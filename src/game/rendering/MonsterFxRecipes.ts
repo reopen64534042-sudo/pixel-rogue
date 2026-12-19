@@ -54,11 +54,12 @@ export function monsterWarningCircle(c: MonsterFxPainter, x: number, y: number, 
   const k = sat(progress), color = cold ? C.iceCyan : C.fireOrange;
   ring(c, x, y, r, C.danger, 0.64, 36);
   if (inner > 0) ring(c, x, y, inner, C.iceDeep, 0.8);
-  ring(c, x, y, Math.max(inner + 1, r - (r - inner) * k), color, 0.38, 28);
+  // 收缩圈与最后一格刻度在 k=1 才收束/点亮，避免预警视觉早于伤害结算结束。
+  if (k < 1 || inner > 0) ring(c, x, y, Math.max(inner + 1, r - (r - inner) * k), color, 0.38, 28);
   for (let i = 0; i < 8; i++) {
     const a = i / 8 * TAU, dx = Math.cos(a), dy = Math.sin(a);
     c.beam(x + dx * (r - 3), y + dy * (r - 3), x + dx * (r + 3), y + dy * (r + 3), 1, color, 0.7);
-    if (i < Math.ceil(k * 8)) fleck(c, x + dx * (r + 5), y + dy * (r + 5), color, 0.8, 1);
+    if (i < Math.floor(k * 8)) fleck(c, x + dx * (r + 5), y + dy * (r + 5), color, 0.8, 1);
   }
 }
 
