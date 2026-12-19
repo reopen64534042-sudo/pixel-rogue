@@ -7,6 +7,19 @@
  */
 export const KNOCK_DAMP = 12;
 
+/**
+ * #246 玩家受击退（精英践踏）：不再单帧写入坐标，改为短促衰减击退状态。
+ * 初速 = 2 × 位移 ÷ 时长，随剩余时间线性衰减，积分总位移 ≈ 登记距离；
+ * 时长取 0.12–0.18s 区间中值，命中帧位移约为原单帧硬写入的 1/5。
+ */
+export const PLAYER_KNOCK_TIME = 0.15;
+
+/**
+ * #246 贴身方向稳定阈值：玩家与施法者中心距离小于该值时，
+ * 击退方向改用施法瞬间锁定的角度（太刀贴身时亚像素偏移会让方向近似随机）。
+ */
+export const PLAYER_KNOCK_MIN_DIR_DIST = 16;
+
 export const KNOCK = {
   shooter: {
     bolt: 4,

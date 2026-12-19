@@ -2,12 +2,14 @@ import { WORLD, clamp } from "../data/constants";
 import { BULWARK_GUARD, ETYPES, EYE_SLOW, MONSTER_SKILLS as S } from "../data/enemies";
 import { ELEMENTAL_MAGE } from "../data/elementalMage";
 import { ENEMY_ATTACK_PROFILES } from "../data/attackProfiles";
+import { PLAYER_KNOCK_MIN_DIR_DIST } from "../data/knockback";
 import type { Enemy, EnemyAction, EnemyActionKind, Point } from "./types";
 import type { GameCore } from "./GameCore";
 import { enemySkillDamage } from "./DamageMath";
 import { isParalyzed } from "./ElementMath";
 import { addHostileHazard } from "./HostileHazards";
 import { emitEnemyVisual } from "./EnemyVisualEvents";
+import { applyPlayerKnock } from "./PlayerSystem";
 
 export function interruptEnemyAction(e: Enemy): void {
   if (e.action?.kind === "thrust" && e.guard) e.guard.downT = S.thrust.guardDown;
@@ -26,7 +28,7 @@ function begin(e: Enemy, kind: EnemyActionKind, at: Point, angle: number): void 
 }
 
 function hit(core: GameCore, e: Enemy, skill: Exclude<EnemyActionKind, "blink">,
-  aura: number, slow = false, knock = 0): void {
+  aura: number, slow = false, knock = 0, knockAngle = 0): void {
   const p = core.player;
   if (p.hurtCd > 0 || p.dashT > 0) return;
   const result = core.damagePlayer(enemySkillDamage(e.dmg, skill, aura), {
@@ -36,9 +38,15 @@ function hit(core: GameCore, e: Enemy, skill: Exclude<EnemyActionKind, "blink">,
   if (core.state !== "play" || result.effectiveHpLoss <= 0) return;
   if (slow) core.enemySlowT = Math.max(core.enemySlowT, EYE_SLOW.duration);
   if (knock) {
-    const dx = p.x - e.x, dy = p.y - e.y, d = Math.hypot(dx, dy) || 1;
-    p.x = clamp(p.x + dx / d * knock, 24, WORLD.w - 24);
-    p.y = clamp(p.y + dy / d * knock, 24, WORLD.h - 24);
+    // #246：不再单帧写入坐标，改为短促衰减击退状态（applyPlayerKnock + updatePlayer）。
+    // 贴身（与施法者中心距离小于阈值）时方向被亚像素偏移主导，
+    // 回退用施法瞬间锁定的角度（knockAngle），避免推力方向看起来随机。
+    const dx = p.x - e.x, dy = p.y - e.y, d = Math.hypot(dx, dy);
+    if (d >= PLAYER_KNOCK_MIN_DIR_DIST) {
+      applyPlayerKnock(core, dx / d, dy / d, knock);
+    } else {
+      applyPlayerKnock(core, Math.cos(knockAngle), Math.sin(knockAngle), knock);
+    }
   }
 }
 
@@ -68,7 +76,7 @@ function advance(core: GameCore, e: Enemy, a: EnemyAction, dt: number, aura: num
         if (circle(core, a, S.collapse.radius)) hit(core, e, "collapse", aura, true);
         break;
       case "stomp":
-        if (circle(core, a, S.stomp.radius)) hit(core, e, "stomp", aura, false, S.stomp.knock);
+        if (circle(core, a, S.stomp.radius)) hit(core, e, "stomp", aura, false, S.stomp.knock, a.angle);
         break;
       case "blink":
         e.x = clamp(a.x + Math.cos(a.angle) * S.blink.distance, 20, WORLD.w - 20);
