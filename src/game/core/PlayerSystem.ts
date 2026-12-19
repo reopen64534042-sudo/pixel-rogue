@@ -2,6 +2,7 @@ import { BOSS } from "../data/boss";
 import { domainDash } from './DomainSystem';
 import { WORLD, clamp } from "../data/constants";
 import { EYE_SLOW, WEB_ZONE } from "../data/enemies";
+import { PLAYER_KNOCK_TIME } from "../data/knockback";
 import { MAGE_BALANCE } from "../data/mageBalance";
 import {
   WARRIOR_BALANCE as WB,
@@ -55,6 +56,18 @@ function addIaiDistance(core: GameCore, moved: number) {
     core.warriorIaiStacks++;
   }
   if (core.warriorIaiStacks >= cap) core.warriorIaiDist = 0;
+}
+
+/**
+ * #246：登记一次玩家受击退（目前仅精英践踏会传入 knock>0）。
+ * 不再单帧写入坐标：初速 = 2 × 距离 ÷ 时长，updatePlayer 按剩余时间
+ * 线性衰减推进，梯形积分总位移 ≈ 登记距离；世界边界由移动后的统一 clamp 处理。
+ */
+export function applyPlayerKnock(core: GameCore, dirX: number, dirY: number, distPx: number): void {
+  const v0 = (2 * distPx) / PLAYER_KNOCK_TIME;
+  core.playerKnockT = PLAYER_KNOCK_TIME;
+  core.playerKnockVx = dirX * v0;
+  core.playerKnockVy = dirY * v0;
 }
 
 export function updatePlayer(this: GameCore, dt: number) {
@@ -268,6 +281,18 @@ export function updatePlayer(this: GameCore, dt: number) {
     // 「居合」积势：走路攒层，满层后停攒等下一刀（见 warriorBalance.iai）。
     // 势只增不减——挥砍不清空，只有满层触发的居合斩才会归零。
     addIaiDistance(this, Math.hypot(mx, my) * moveSpeed * dt);
+  }
+  // #246 受击退：按剩余时间比例线性衰减推进（梯形中点采样，总位移≈登记距离）；
+  // 不计入「势」，世界边界由下方统一 clamp 处理。
+  if (this.playerKnockT > 0) {
+    const damp = Math.max(0, (this.playerKnockT - dt * 0.5) / PLAYER_KNOCK_TIME);
+    p.x += this.playerKnockVx * damp * dt;
+    p.y += this.playerKnockVy * damp * dt;
+    this.playerKnockT = Math.max(0, this.playerKnockT - dt);
+    if (this.playerKnockT <= 0) {
+      this.playerKnockVx = 0;
+      this.playerKnockVy = 0;
+    }
   }
   // 世界边界
   p.x = clamp(p.x, 24, WORLD.w - 24);

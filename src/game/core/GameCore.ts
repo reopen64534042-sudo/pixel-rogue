@@ -222,6 +222,15 @@ export class GameCore {
   contactKnockCd = 0;
   /** S2「逆矢」：近身反击的冷却剩余秒数。 */
   counterCd = 0;
+  /* —— #246 受击退（精英践踏）——
+   * 按 dodgeBoostT / contactKnockCd 先例放 GameCore：计时类运行状态，
+   * 不进 Player（避免 parity 实体形状与 RuntimeStateProtection 白名单变动）。
+   * resetGame 显式清零，与 contactKnockCd / counterCd 同批。 */
+  /** 受击退剩余时间（秒）；> 0 时由 updatePlayer 按剩余时间比例衰减推进位移。 */
+  playerKnockT = 0;
+  /** 击退初速分量（px/s）：击退期间保持初值，位移按剩余时间收缩，总位移 ≈ 登记距离。 */
+  playerKnockVx = 0;
+  playerKnockVy = 0;
   /**
    * S2：本波是否已经发过节点天赋。
    *
@@ -885,6 +894,9 @@ export class GameCore {
     this.dodgeBoostT = 0;
     this.contactKnockCd = 0;
     this.counterCd = 0;
+    this.playerKnockT = 0;
+    this.playerKnockVx = 0;
+    this.playerKnockVy = 0;
     // S2：精英天赋发放（每波一次）
     this.waveTalentGiven = false;
     this.parts = [];

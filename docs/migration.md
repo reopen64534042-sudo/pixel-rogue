@@ -4590,3 +4590,16 @@ dmg = Math.ceil(e.hp - 1);
 - 保存：`AudioSettings` 使用独立 `pixelrogue_audio` v1 记录，刷新、重开局保留；校验版本、类型和有限范围，读取失败回退默认且不自动覆盖原值，存储不可用时面板提示并保持本次调整有效。音频面板独立管理 DOM，支持方向键滑条、Tab 焦点循环与 Esc 逐层返回，关闭/重置/销毁时清理面板。
 - 验证：`npm run typecheck`、`npm run build` 与 `git diff --check` 通过；保留 Vite 大 chunk 提示。通过浏览器 UI 受控检查入口、65% / 41% + 静音刷新后保留、方向键 40→41、恢复默认、零音量禁用试听、M 静音状态与 Esc 返回；试听操作后未捕获浏览器 warning/error。桌面与窄窗口检查面板显示和滚动，截图在忽略目录 `output/audio-settings-desktop.png`。
 - 按项目裁定未新增/修改测试、未运行 Vitest / Playwright 套件。`tests/browser/touch.spec.ts` 仍假定点击暂停设置直接打开摇杆面板，现需先经通用菜单；旧入口/文案断言留待授权测试批次更新。未进行真实触屏设备操作、自然战斗试听或设备扬声器/耳机听感验收。
+
+## 精英践踏击退平滑化（v189，2026-12-19，Issue #246）
+
+- 现象：太刀贴身打岩石巨兽精英时，践踏命中的瞬间角色像被"传送"约 80px，方向还显得随机。排查报告（`output/issue-246-investigation-2026-12-19.md`）确认根因是 `EnemyBehaviors.hit()` 的 knock 分支对玩家坐标做单帧硬写入（`p.x/p.y` 直接加 80px），不是震屏或相机错觉；贴身时方向由亚像素偏移主导。
+- 方案：按调研方案 2（平滑击退）+ 方案 3（贴身方向稳定）实现，不改 0.7s 前摇、R80 判定半径、6s 冷却与伤害结算；击退总位移保持 80px。
+- 实现：
+  - `data/knockback.ts` 新增 `PLAYER_KNOCK_TIME = 0.15`（0.12–0.18s 区间中值）与 `PLAYER_KNOCK_MIN_DIR_DIST = 16`。
+  - `EnemyBehaviors.hit()` 不再写坐标：距离 ≥ 阈值时按玩家相对方向登记击退；贴身（< 16px）时回退用施法瞬间锁定的角度（stomp 调用点传入 `a.angle`），消除方向随机。仅 stomp 传 knock>0，其余技能路径不受影响。
+  - `PlayerSystem.applyPlayerKnock` 登记初速（2 × 距离 ÷ 时长），`updatePlayer` 在移动后、世界边界 clamp 前按剩余时间线性衰减推进（梯形中点采样，60Hz 下 9 帧积分总位移恰为 80px）；击退位移不计入居合「势」。
+  - `GameCore` 新增 `playerKnockT / playerKnockVx / playerKnockVy` 运行状态，按 dodgeBoostT / contactKnockCd 先例放 GameCore 并在 `resetGame` 显式清零：不进 Player 实体，parity JSON 形状与 `RuntimeStateProtection` 白名单均无需变动。
+  - Boss 三首巨兽的践踏本就无击退（`hitPlayer` 无 knock 参数），不在本次范围。
+- 测试影响评估：parity 严格对照仅波次 1/3（slime/bat 全中性；brute 精英波 4 起出现，践踏路径不在对照内），上游 v8 无 stomp/knock 代码；本次改动无既有断言过期，未改任何测试基线。`node scripts/audit-combat-contracts.mjs` 无错误，`docs/combat-coverage.md` 无需刷新（damagePlayer 调用的 type/form/skillId 未变）。
+- 验证：便携 Node 22.22.2 下 `npm run typecheck`、`npm run build` 通过（保留既有 Vite 大 chunk 提示）；combat 契约审计通过。未运行 Vitest / Playwright（按 2026-10-29 验证标准）；未做实机试玩，击退手感（0.15s 时长、贴身方向回退）需自然玩法验收，必要时在 #246 回帖调整数值。
