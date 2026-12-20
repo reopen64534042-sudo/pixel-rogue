@@ -40,6 +40,7 @@ import { COMBAT_BALANCE, MISSILE_DAMAGE } from "../game/data/combatBalance";
 import { fmtHp } from "../game/data/constants";
 import { DAMAGE_TYPES, RESISTANCE_TYPES } from "../game/data/damageTypes";
 import { resolveDifficulty } from "../game/data/difficulty";
+import { DOMAIN, domainXpNext } from "../game/data/domain";
 import {
   ELEMENTAL_MAGE,
   MAGE_BUILD,
@@ -73,9 +74,10 @@ import {
   displayTalentTier,
 } from "../game/data/talents";
 import { WARRIOR_BALANCE, warriorTriDashCd } from "../game/data/warriorBalance";
-import { buildDomainStats } from "./DomainStats";
+import { buildDomainStats, renderDomainTalentDetail } from "./DomainStats";
 import { element } from "./dom";
 import {
+  WEAPON_ICON_ID,
   esc,
   renderIcon,
   renderTalentIcon,
@@ -84,10 +86,92 @@ import {
 } from "./icons";
 import { hide, lianShanDesc, show } from "./uiShared";
 
+const compactSep = (value: string | number): string =>
+  String(value)
+    .replace(/／/g, "/")
+    .replace(/\s*\/\s*/g, "/");
+
 const lbl = (icon: IconId, text: string) =>
-  `${renderIcon(icon, "1.1em")} ${esc(text)}`;
+  `<span class="stat-icon" aria-hidden="true">${renderIcon(icon, "1.05em")}</span><span class="stat-label-text">${esc(compactSep(text))}</span>`;
+
+const DIMMABLE_ZERO_LABELS = new Set([
+  "护甲",
+  "闪避",
+  "吸血",
+  "生命回复",
+  "全局增伤",
+  "火焰增伤",
+  "雷电增伤",
+  "冰霜增伤",
+  "火焰抗性",
+  "冰霜抗性",
+  "雷电抗性",
+  "引力抗性",
+]);
+
+const GROUP_META: Readonly<
+  Record<string, { cls: string; icon: IconId; fallbackTitle: string }>
+> = {
+  "stat-combat": { cls: "cat-output", icon: "sword", fallbackTitle: "输出" },
+  "stat-knockback": {
+    cls: "cat-control",
+    icon: "magnet",
+    fallbackTitle: "击退",
+  },
+  "stat-defense": { cls: "cat-survival", icon: "shield", fallbackTitle: "生存" },
+  "stat-sustain": { cls: "cat-sustain", icon: "heart", fallbackTitle: "续航" },
+  "stat-utility": { cls: "cat-utility", icon: "compass", fallbackTitle: "功能" },
+  "stat-info": { cls: "cat-info", icon: "book", fallbackTitle: "局内信息" },
+};
+
+interface PortraitSpec {
+  id:
+    | "katana"
+    | "greatsword"
+    | "shooter-charged"
+    | "shooter-laser"
+    | "shooter-missile"
+    | "mage"
+    | "domain";
+  weaponIcon: IconId;
+  profName: string;
+  weaponName: string;
+}
+
+const PORTRAIT_ASSETS = {
+  katana: "assets/characters/katana-ronin-64x64.png",
+  greatsword: "assets/characters/greatsword-mercenary-96x96.png",
+  shooterBody: "assets/characters/shooter-scout-body-64x64.png",
+  shooterWeapons: "assets/characters/shooter-scout-weapons-32x24.png",
+  mage: "assets/characters/mage-witch-64x64.png",
+  domain: "assets/characters/domain-warden-64x64.png",
+  domainSeal: "assets/characters/domain-seal-8x10.png",
+} as const;
+
+const PORTRAIT_SIZE = 48;
+const PORTRAIT_INNER = 44;
 
 export class StatsPanelUI {
+  private chromeReady = false;
+  private foldDim = true;
+  private selectedTalent: string | null = null;
+  private heroBannerEl: HTMLElement | null = null;
+  private keyBadgeEl: HTMLElement | null = null;
+  private dimToggleBtn: HTMLButtonElement | null = null;
+  private warriorStyleCard: HTMLElement | null = null;
+  private detailSlotEl: HTMLElement | null = null;
+  private leftPaneEl: HTMLElement | null = null;
+  private rightPaneEl: HTMLElement | null = null;
+  private scrollTargets: HTMLElement[] = [];
+  private talentFocusCleanups: (() => void)[] = [];
+  private activeDomainForFocus = false;
+  private focusBound = false;
+  private resizeObserver: ResizeObserver | null = null;
+  private portraitImages = new Map<string, HTMLImageElement>();
+  private portraitReqId = 0;
+  private readonly onWindowResize = () => this.updateAllScrollHints();
+  private readonly onScroll = () => this.updateAllScrollHints();
+
   constructor(private readonly core: GameCore) {}
 
   bind(): void {
@@ -105,11 +189,11 @@ export class StatsPanelUI {
   }
 
   open(): void {
-    // Issue #100：从暂停进入时是「返回暂停」，文案不能写返回战斗
-    element("btn-statclose").textContent =
-      this.core.statsFrom === "pause" ? "返 回" : "返回战斗 (C)";
+    this.ensureChrome();
+    this.syncCloseButton();
     this.buildStats();
     show("ov-stats");
+    this.updateAllScrollHints();
   }
 
   close(): void {
@@ -122,36 +206,732 @@ export class StatsPanelUI {
   }
 
   syncKeyLabel(): void {
-    const statClose = document.getElementById("btn-statclose");
-    if (statClose)
-      statClose.textContent = `返回战斗 (${keyLabel(this.core.keybinds.stats)})`;
+    this.syncCloseButton();
   }
 
   dispose(): void {
+    window.removeEventListener("resize", this.onWindowResize);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    for (const el of this.scrollTargets) {
+      el.removeEventListener("scroll", this.onScroll);
+    }
+    this.scrollTargets = [];
+    this.portraitReqId += 1;
+    this.portraitImages.clear();
     const overlay = document.getElementById("ov-stats");
     if (overlay) overlay.onpointerdown = null;
+    if (this.dimToggleBtn) this.dimToggleBtn.onclick = null;
+    for (const cleanup of this.talentFocusCleanups) cleanup();
+    this.talentFocusCleanups = [];
+    this.focusBound = false;
+    const tl = document.getElementById("talent-list");
+    if (tl) {
+      tl.onmouseover = null;
+      tl.onmouseleave = null;
+      tl.onclick = null;
+      tl.onkeydown = null;
+      tl.onpointerdown = null;
+    }
+  }
+
+  private syncCloseButton(): void {
+    const statClose = document.getElementById("btn-statclose");
+    const fromPause = this.core.statsFrom === "pause";
+    const keyText = keyLabel(this.core.keybinds.stats);
+    if (statClose) {
+      if (fromPause) {
+        statClose.textContent = "返 回";
+      } else {
+        statClose.innerHTML =
+          `返回战斗 <span class="px-keycap">${esc(keyText)}</span>`;
+      }
+    }
+    if (this.keyBadgeEl) {
+      if (fromPause) {
+        this.keyBadgeEl.hidden = true;
+      } else {
+        this.keyBadgeEl.hidden = false;
+        this.keyBadgeEl.innerHTML =
+          `<span class="stats-key-hint">开关</span><span class="px-keycap">${esc(keyText)}</span>`;
+      }
+    }
+  }
+
+  /**
+   * Idempotently upgrade static #ov-stats markup into the WP-04 RPG dossier
+   * structure while preserving every existing DOM id referenced by Core/DomainStats.
+   */
+  private ensureChrome(): void {
+    if (this.chromeReady) return;
+    const overlay = document.getElementById("ov-stats");
+    if (!overlay) return;
+    this.chromeReady = true;
+    overlay.classList.add("px-mask");
+
+    const titleEl = overlay.querySelector<HTMLElement>(":scope > h2");
+    const containerEl = overlay.querySelector<HTMLElement>(
+      ":scope > .stats-container",
+    );
+
+    if (titleEl) {
+      const topbar = document.createElement("div");
+      topbar.className = "stats-topbar";
+      titleEl.classList.add("stats-main-title");
+      titleEl.innerHTML =
+        `${renderIcon("scroll", "1.1em")} <span>角色属性与天赋</span>`;
+      const keyBadge = document.createElement("div");
+      keyBadge.id = "stats-key-badge";
+      keyBadge.className = "stats-key-badge";
+      this.keyBadgeEl = keyBadge;
+      overlay.insertBefore(topbar, titleEl);
+      topbar.append(titleEl, keyBadge);
+    }
+
+    if (containerEl) {
+      const banner = document.createElement("section");
+      banner.id = "stats-hero-banner";
+      banner.className = "px-panel stats-hero";
+      banner.setAttribute("aria-label", "角色总览");
+      overlay.insertBefore(banner, containerEl);
+      this.heroBannerEl = banner;
+    }
+
+    // Wrap left column inside a scroll-fade pane and convert flat groups into .px-card blocks.
+    const leftCol = document.getElementById("stat-grid");
+    if (leftCol && leftCol.parentElement) {
+      this.leftPaneEl = this.wrapScrollPane(leftCol, "stats-pane-left");
+      leftCol.classList.toggle("fold-dim", this.foldDim);
+
+      const toolbar = document.createElement("div");
+      toolbar.className = "stats-left-toolbar";
+      const labelEl = document.createElement("span");
+      labelEl.className = "stats-toolbar-title";
+      labelEl.innerHTML = `${renderIcon("chart", "1.05em")} <span>属性明细</span>`;
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.id = "btn-toggle-dim";
+      toggleBtn.className = "stats-dim-toggle";
+      toggleBtn.setAttribute("aria-pressed", String(!this.foldDim));
+      toggleBtn.onclick = () => {
+        this.foldDim = !this.foldDim;
+        leftCol.classList.toggle("fold-dim", this.foldDim);
+        toggleBtn.setAttribute("aria-pressed", String(!this.foldDim));
+        this.syncDimBadges();
+        this.updateAllScrollHints();
+      };
+      this.dimToggleBtn = toggleBtn;
+      toolbar.append(labelEl, toggleBtn);
+      leftCol.insertBefore(toolbar, leftCol.firstChild);
+
+      const groupIds = [
+        "stat-combat",
+        "stat-knockback",
+        "stat-defense",
+        "stat-sustain",
+        "stat-utility",
+        "stat-info",
+      ];
+      for (const gridId of groupIds) {
+        const gridEl = document.getElementById(gridId);
+        if (!gridEl) continue;
+        const meta = GROUP_META[gridId];
+        const prevTitle =
+          gridEl.previousElementSibling instanceof HTMLElement &&
+          gridEl.previousElementSibling.classList.contains("stats-group-title")
+            ? gridEl.previousElementSibling
+            : null;
+        const card = document.createElement("section");
+        card.className = `px-card stat-group-card ${meta.cls}`;
+        card.dataset.group = gridId;
+
+        const header = document.createElement("div");
+        header.className = "stat-group-header";
+
+        const titleWrap = document.createElement("div");
+        titleWrap.className = "stat-group-head-left";
+        const iconSpan = document.createElement("span");
+        iconSpan.className = "stat-group-ico";
+        iconSpan.setAttribute("aria-hidden", "true");
+        iconSpan.innerHTML = renderIcon(meta.icon, "1.05em");
+        titleWrap.appendChild(iconSpan);
+
+        if (prevTitle) {
+          leftCol.insertBefore(card, prevTitle);
+          titleWrap.appendChild(prevTitle);
+        } else {
+          leftCol.insertBefore(card, gridEl);
+          const fallback = document.createElement("div");
+          fallback.className = "stats-group-title";
+          fallback.textContent = meta.fallbackTitle;
+          titleWrap.appendChild(fallback);
+        }
+
+        const countBtn = document.createElement("button");
+        countBtn.type = "button";
+        countBtn.className = "stat-group-dim-chip hidden";
+        countBtn.onclick = () => {
+          this.foldDim = false;
+          leftCol.classList.remove("fold-dim");
+          if (this.dimToggleBtn)
+            this.dimToggleBtn.setAttribute("aria-pressed", "true");
+          this.syncDimBadges();
+          this.updateAllScrollHints();
+        };
+
+        header.append(titleWrap, countBtn);
+
+        const emptyNote = document.createElement("div");
+        emptyNote.className = "stat-card-empty hidden";
+        emptyNote.textContent = "暂无已激活属性（点击展开空值项）";
+        emptyNote.onclick = () => countBtn.click();
+
+        card.append(header, gridEl, emptyNote);
+      }
+
+      this.registerScrollTarget(leftCol);
+    }
+
+    // Upgrade right column: top compact weapon card + always-visible talent badge grid & fixed detail slot.
+    const rightCol = overlay.querySelector<HTMLElement>(".stats-col-right");
+    if (rightCol && rightCol.parentElement) {
+      this.rightPaneEl = this.wrapScrollPane(rightCol, "stats-pane-right");
+
+      const weaponEl = document.getElementById("stat-weapon");
+      if (weaponEl) {
+        weaponEl.classList.add("px-card", "weapon-card");
+        const rulesEl = document.getElementById("stat-special-rules");
+        const upgradesEl = document.getElementById("stat-special-upgrades");
+        if (rulesEl && upgradesEl && !weaponEl.querySelector(".weapon-folds")) {
+          const folds = document.createElement("div");
+          folds.className = "weapon-folds";
+          weaponEl.appendChild(folds);
+          folds.append(rulesEl, upgradesEl);
+        }
+        rulesEl?.addEventListener("toggle", () => this.updateAllScrollHints());
+        upgradesEl?.addEventListener("toggle", () =>
+          this.updateAllScrollHints(),
+        );
+        this.registerScrollTarget(weaponEl);
+      }
+
+      if (!document.getElementById("stat-warrior-style")) {
+        const wCard = document.createElement("section");
+        wCard.id = "stat-warrior-style";
+        wCard.className = "stats-section px-card weapon-card warrior-style-card";
+        wCard.hidden = true;
+        rightCol.insertBefore(wCard, weaponEl ?? rightCol.firstChild);
+        this.warriorStyleCard = wCard;
+      }
+
+      const talentListEl = document.getElementById("talent-list");
+      const talentSection = talentListEl?.closest("section");
+      if (talentSection && talentListEl) {
+        talentSection.id = "stat-talents-card";
+        talentSection.classList.add("px-card", "talents-card");
+
+        const talentTitleEl = document.getElementById("stat-talents-title");
+        const talentHelpEl = document.getElementById("stat-talents-help");
+        if (
+          talentTitleEl &&
+          !talentSection.querySelector(".talents-card-header")
+        ) {
+          const head = document.createElement("div");
+          head.className = "talents-card-header";
+          talentSection.insertBefore(head, talentTitleEl);
+          head.appendChild(talentTitleEl);
+          if (talentHelpEl) head.appendChild(talentHelpEl);
+        }
+
+        if (!document.getElementById("talent-detail-slot")) {
+          const slot = document.createElement("div");
+          slot.id = "talent-detail-slot";
+          slot.className = "talent-detail-slot";
+          slot.setAttribute("aria-live", "polite");
+          talentSection.appendChild(slot);
+          this.detailSlotEl = slot;
+        }
+        this.registerScrollTarget(talentListEl);
+      }
+
+      this.registerScrollTarget(rightCol);
+    }
+
+    window.addEventListener("resize", this.onWindowResize);
+    if (typeof ResizeObserver !== "undefined" && containerEl) {
+      this.resizeObserver = new ResizeObserver(() =>
+        this.updateAllScrollHints(),
+      );
+      this.resizeObserver.observe(containerEl);
+    }
+  }
+
+  private wrapScrollPane(col: HTMLElement, paneClass: string): HTMLElement {
+    const parent = col.parentElement!;
+    if (parent.classList.contains("stats-pane")) return parent;
+    const pane = document.createElement("div");
+    pane.className = `stats-pane ${paneClass}`;
+    parent.insertBefore(pane, col);
+
+    const fadeTop = document.createElement("div");
+    fadeTop.className = "stats-scroll-fade top";
+    fadeTop.setAttribute("aria-hidden", "true");
+
+    const fadeBottom = document.createElement("div");
+    fadeBottom.className = "stats-scroll-fade bottom";
+    fadeBottom.setAttribute("aria-hidden", "true");
+
+    pane.append(fadeTop, col, fadeBottom);
+    return pane;
+  }
+
+  private registerScrollTarget(el: HTMLElement): void {
+    if (this.scrollTargets.includes(el)) return;
+    el.addEventListener("scroll", this.onScroll, { passive: true });
+    this.scrollTargets.push(el);
+  }
+
+  private updateScrollHint(pane: HTMLElement | null, scroller: HTMLElement | null): void {
+    if (!pane || !scroller) return;
+    const maxScroll = scroller.scrollHeight - scroller.clientHeight;
+    pane.classList.toggle("can-scroll-top", maxScroll > 2 && scroller.scrollTop > 2);
+    pane.classList.toggle(
+      "can-scroll-bottom",
+      maxScroll > 2 && scroller.scrollTop < maxScroll - 2,
+    );
+  }
+
+  private updateAllScrollHints(): void {
+    const leftCol = document.getElementById("stat-grid");
+    this.updateScrollHint(this.leftPaneEl, leftCol);
+    const weaponEl = document.getElementById("stat-weapon");
+    const talentListEl = document.getElementById("talent-list");
+    if (this.rightPaneEl) {
+      const rightCol = this.rightPaneEl.querySelector<HTMLElement>(
+        ".stats-col-right",
+      );
+      this.updateScrollHint(this.rightPaneEl, rightCol);
+    }
+    for (const box of [weaponEl, talentListEl]) {
+      if (!box) continue;
+      const max = box.scrollHeight - box.clientHeight;
+      box.classList.toggle("is-scrollable-top", max > 2 && box.scrollTop > 2);
+      box.classList.toggle(
+        "is-scrollable-bottom",
+        max > 2 && box.scrollTop < max - 2,
+      );
+    }
+  }
+
+  private resolvePortrait(): PortraitSpec {
+    if (this.core.prof === "mage") {
+      if (isDomain(this.core)) {
+        return {
+          id: "domain",
+          weaponIcon: WEAPON_ICON_ID.domain,
+          profName: "法师",
+          weaponName: "坍缩领域",
+        };
+      }
+      return {
+        id: "mage",
+        weaponIcon: WEAPON_ICON_ID.arcane,
+        profName: "法师",
+        weaponName: "元素使",
+      };
+    }
+    if (this.core.prof === "warrior") {
+      if (this.core.warriorStyle === "greatsword") {
+        return {
+          id: "greatsword",
+          weaponIcon: WEAPON_ICON_ID.greatsword,
+          profName: "战士",
+          weaponName: "大剑",
+        };
+      }
+      return {
+        id: "katana",
+        weaponIcon: WEAPON_ICON_ID.katana,
+        profName: "战士",
+        weaponName: "太刀",
+      };
+    }
+    if (this.core.shooterWeapon === "laser") {
+      return {
+        id: "shooter-laser",
+        weaponIcon: WEAPON_ICON_ID.laser,
+        profName: "射手",
+        weaponName: "激光",
+      };
+    }
+    if (this.core.shooterWeapon === "missile") {
+      return {
+        id: "shooter-missile",
+        weaponIcon: WEAPON_ICON_ID.missile,
+        profName: "射手",
+        weaponName: "导弹",
+      };
+    }
+    return {
+      id: "shooter-charged",
+      weaponIcon: WEAPON_ICON_ID.charged,
+      profName: "射手",
+      weaponName: "强化弹",
+    };
+  }
+
+  private loadPortraitImg(
+    src: string,
+    onReady: () => void,
+  ): HTMLImageElement | null {
+    const cached = this.portraitImages.get(src);
+    if (cached) {
+      if (cached.complete && cached.naturalWidth > 0) return cached;
+      return null;
+    }
+    const img = new Image();
+    img.onload = onReady;
+    img.src = src;
+    this.portraitImages.set(src, img);
+    return img.complete && img.naturalWidth > 0 ? img : null;
+  }
+
+  private drawPortraitCrop(
+    ctx: CanvasRenderingContext2D,
+    img: HTMLImageElement,
+    sx: number,
+    sy: number,
+    sw: number,
+    sh: number,
+  ): void {
+    const scale = Math.min(PORTRAIT_INNER / sw, PORTRAIT_INNER / sh);
+    const dw = Math.round(sw * scale);
+    const dh = Math.round(sh * scale);
+    const dx = Math.round((PORTRAIT_SIZE - dw) / 2);
+    const dy = Math.round((PORTRAIT_SIZE - dh) / 2);
+    ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+  }
+
+  private paintPortrait(
+    canvas: HTMLCanvasElement,
+    id: PortraitSpec["id"],
+    reqId: number,
+  ): void {
+    if (reqId !== this.portraitReqId || !canvas.isConnected) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, PORTRAIT_SIZE, PORTRAIT_SIZE);
+    const redraw = () => this.paintPortrait(canvas, id, reqId);
+
+    if (id === "katana") {
+      const img = this.loadPortraitImg(PORTRAIT_ASSETS.katana, redraw);
+      if (img) this.drawPortraitCrop(ctx, img, 25, 35, 20, 24);
+      return;
+    }
+    if (id === "greatsword") {
+      const img = this.loadPortraitImg(PORTRAIT_ASSETS.greatsword, redraw);
+      if (img) this.drawPortraitCrop(ctx, img, 32, 49, 30, 34);
+      return;
+    }
+    if (id === "mage") {
+      const img = this.loadPortraitImg(PORTRAIT_ASSETS.mage, redraw);
+      if (img) this.drawPortraitCrop(ctx, img, 20, 24, 30, 35);
+      return;
+    }
+    if (id === "domain") {
+      const body = this.loadPortraitImg(PORTRAIT_ASSETS.domain, redraw);
+      const seal = this.loadPortraitImg(PORTRAIT_ASSETS.domainSeal, redraw);
+      if (seal) ctx.drawImage(seal, 3, 19, 8, 10);
+      if (body) this.drawPortraitCrop(ctx, body, 25, 35, 15, 24);
+      if (seal) ctx.drawImage(seal, 37, 13, 8, 10);
+      return;
+    }
+
+    const body = this.loadPortraitImg(PORTRAIT_ASSETS.shooterBody, redraw);
+    const weapons = this.loadPortraitImg(
+      PORTRAIT_ASSETS.shooterWeapons,
+      redraw,
+    );
+    if (!body) return;
+    const row =
+      id === "shooter-laser" ? 1 : id === "shooter-missile" ? 2 : 0;
+    const off = document.createElement("canvas");
+    off.width = 64;
+    off.height = 64;
+    const octx = off.getContext("2d");
+    if (!octx) return;
+    octx.imageSmoothingEnabled = false;
+    octx.drawImage(body, 0, 0, 64, 64, 0, 0, 64, 64);
+    if (weapons) octx.drawImage(weapons, 0, row * 24, 32, 24, 15, 39, 32, 24);
+    const scale = Math.min(PORTRAIT_INNER / 18, PORTRAIT_INNER / 28);
+    const dw = Math.round(18 * scale);
+    const dh = Math.round(28 * scale);
+    const dx = Math.round((PORTRAIT_SIZE - dw) / 2);
+    const dy = Math.round((PORTRAIT_SIZE - dh) / 2);
+    ctx.drawImage(off, 23, 32, 18, 28, dx, dy, dw, dh);
+  }
+
+  private renderHeroBanner(domain: boolean): void {
+    const banner = this.heroBannerEl;
+    if (!banner) return;
+    const p = this.core.player;
+    const portrait = this.resolvePortrait();
+    const isMage = this.core.prof === "mage";
+    const isWarrior = this.core.prof === "warrior";
+    const isLaser =
+      this.core.prof === "shooter" && this.core.shooterWeapon === "laser";
+    const isMissile =
+      this.core.prof === "shooter" && this.core.shooterWeapon === "missile";
+    const isBoss = isBossWave(this.core.waveN);
+    const waveLabel = isBoss
+      ? `W${this.core.waveN} · 首领 ${BOSS.name}`
+      : `W${this.core.waveN} · ${waveTheme(this.core.waveN).name}`;
+
+    // Real weapon progress (zero fake values for warrior styles without weapon XP)
+    let progressHtml = "";
+    if (domain) {
+      const lv = this.core.domain.level;
+      const maxLv = DOMAIN.maxLevel;
+      const need = domainXpNext(lv);
+      const pct = need ? Math.max(0, Math.min(100, (this.core.domain.xp / need) * 100)) : 100;
+      const txt = need ? `${this.core.domain.xp}/${need} 有效黑洞` : "已满级";
+      progressHtml = this.heroProgressBar(`武器 Lv.${lv}/${maxLv}`, txt, pct, "domain");
+    } else if (isMage) {
+      const lv = this.core.mageStaffLevel;
+      const maxLv = STAFF_LEVELS.length;
+      const need = STAFF_LEVELS[lv - 1]?.xpToNext ?? null;
+      const pct = need === null ? 100 : Math.max(0, Math.min(100, (this.core.mageStaffXp / need) * 100));
+      const txt = need === null ? "已满级" : `${this.core.mageStaffXp}/${need} 有效施法`;
+      progressHtml = this.heroProgressBar(`法杖 Lv.${lv}/${maxLv}`, txt, pct, "mage");
+    } else if (isLaser) {
+      const lv = this.core.laserLevel;
+      const maxLv = LASER_XP.length;
+      const need = LASER_XP[lv - 1];
+      const pct = need == null ? 100 : Math.max(0, Math.min(100, (this.core.laserXp / need) * 100));
+      const txt = need == null ? "已满级" : `${this.core.laserXp.toFixed(1)}/${need} 秒照射`;
+      progressHtml = this.heroProgressBar(`武器 Lv.${lv}/${maxLv}`, txt, pct, "cyan");
+    } else if (isMissile) {
+      const lv = this.core.missile.level;
+      const maxLv = MISSILE_XP.length;
+      const need = MISSILE_XP[lv - 1];
+      const pct = need == null ? 100 : Math.max(0, Math.min(100, (this.core.missile.xp / need) * 100));
+      const txt = need == null ? "已满级" : `${this.core.missile.xp}/${need} 有效齐射`;
+      progressHtml = this.heroProgressBar(`武器 Lv.${lv}/${maxLv}`, txt, pct, "gold");
+    } else if (isWarrior) {
+      const learnedCount = Object.values(p.upCounts).filter((v) => v > 0).length;
+      progressHtml =
+        `<div class="hero-prog">` +
+        `<div class="hero-prog-top"><strong class="hero-prog-lv">流派成长</strong><span class="hero-prog-txt">由天赋驱动 · 已学 ${learnedCount} 项</span></div>` +
+        `<div class="hero-prog-meta"><span>经验</span><strong>${Math.round(p.xp)}/${p.xpNext}</strong></div>` +
+        `<div class="hero-prog-track"><div class="hero-prog-fill is-warrior" style="width:${Math.max(0, Math.min(100, p.xpNext > 0 ? (p.xp / p.xpNext) * 100 : 0)).toFixed(1)}%"></div></div>` +
+        `</div>`;
+    } else {
+      const lv = this.core.specialLevel;
+      const maxLv = SPECIAL_LEVELS.length;
+      const st = getSpecialLevelStats(lv);
+      const maxed = lv >= maxLv || st.xpToNext === null;
+      const pct = maxed ? 100 : Math.max(0, Math.min(100, (this.core.specialXp / st.xpToNext!) * 100));
+      const txt = maxed ? "已满级" : `${this.core.specialXp.toFixed(1)}/${st.xpToNext} 经验`;
+      progressHtml = this.heroProgressBar(`武器 Lv.${lv}/${maxLv}`, txt, pct, "gold");
+    }
+
+    // 4 Core KPI metrics — strictly derived from live game state / DamageMath / COMBAT_BALANCE
+    const atkLabel = domain
+      ? "基础伤害"
+      : isMage
+        ? "元素伤害"
+        : isWarrior
+          ? "近战伤害"
+          : "基础攻击";
+    const atkVal = isWarrior
+      ? warriorSwingDamage(this.core).toFixed(1)
+      : p.damage.toFixed(1);
+    const atkSub = domain
+      ? `领域值 ${p.domainValue ?? DOMAIN.valueBase}`
+      : isMage
+        ? `法阵基准 ${(p.damage * MAGE_BALANCE.elementBaseMul).toFixed(1)}`
+        : isWarrior
+          ? `穿甲 ${Math.round(WARRIOR_BALANCE.armorPen * 100)}%`
+          : isLaser
+            ? `DPS ${laserDps(p, this.core.laserLevel).toFixed(1)}`
+            : isMissile
+              ? `主弹 ${missileDamage(this.core).toFixed(1)}`
+              : `魔弹 ${boltDamage(p).toFixed(1)}`;
+
+    const hpRatio = p.maxhp > 0 ? Math.max(0, Math.min(100, (p.hp / p.maxhp) * 100)) : 0;
+    const hpLow = hpRatio > 0 && hpRatio < 45;
+
+    const defVal = p.defense ?? 0;
+    const physMit = Math.round(
+      (1 - COMBAT_BALANCE.armorK / (COMBAT_BALANCE.armorK + Math.max(0, defVal))) *
+        100,
+    );
+    const armorSub =
+      p.tough > 0
+        ? `护甲 ${defVal}·减伤 ${Math.round(p.tough * 100)}%`
+        : `护甲 ${defVal}`;
+
+    const lianShanActive = isWarrior && this.core.warriorLianShanT > 0;
+    const critEff = Math.min(
+      1,
+      p.crit + (lianShanActive ? WARRIOR_BALANCE.lianShan.critBonus : 0),
+    );
+    const critMulEff = domain
+      ? p.critMul
+      : critMultiplier(p) +
+        (lianShanActive ? WARRIOR_BALANCE.lianShan.critBonus : 0);
+
+    const diff = resolveDifficulty(
+      this.core.prof,
+      this.core.waveN,
+      this.core.qualityScore,
+    );
+    const hasDiff =
+      diff.hpMul !== 1 ||
+      diff.attackMul !== 1 ||
+      diff.armorAdd !== 0 ||
+      diff.totalDr > 0.0001;
+
+    banner.innerHTML = `
+      <div class="stats-hero-id">
+        <div class="stats-portrait px-card" aria-hidden="true">
+          <canvas class="stats-portrait-canvas" width="${PORTRAIT_SIZE}" height="${PORTRAIT_SIZE}"></canvas>
+          <span class="stats-portrait-badge">${renderIcon(portrait.weaponIcon, "13px")}</span>
+        </div>
+        <div class="stats-hero-meta">
+          <div class="stats-hero-name-row">
+            <span class="stats-hero-name">${esc(portrait.profName)} · ${esc(portrait.weaponName)}</span>
+            <span class="hero-pill is-lv">Lv.${p.lvl}</span>
+          </div>
+          <div class="stats-hero-chips">
+            <span class="hero-pill${isBoss ? " is-boss" : " is-wave"}">${isBoss ? renderIcon("warning", "1em") + " " : ""}${esc(waveLabel)}</span>
+            ${hasDiff ? `<span class="hero-pill is-diff">${renderIcon("tornado", "1em")} 减伤${(diff.totalDr * 100).toFixed(0)}%</span>` : ""}
+          </div>
+        </div>
+      </div>
+      <div class="stats-hero-prog">${progressHtml}</div>
+      <div class="stats-kpi-grid">
+        <div class="px-card stats-kpi kpi-atk">
+          <div class="kpi-k">${renderIcon(domain ? "orb" : isMage ? "orb" : "sword", "1em")} <span>${atkLabel}</span></div>
+          <div class="kpi-v px-num">${atkVal}</div>
+          <div class="kpi-sub">${esc(atkSub)}</div>
+        </div>
+        <div class="px-card stats-kpi kpi-hp${hpLow ? " is-low" : ""}">
+          <div class="kpi-k">${renderIcon("heart", "1em")} <span>生命</span></div>
+          <div class="kpi-v px-num">${esc(fmtHp(p.hp, p.maxhp))}</div>
+          <div class="kpi-hp-track" aria-hidden="true"><div class="kpi-hp-fill" style="width:${hpRatio.toFixed(1)}%"></div></div>
+        </div>
+        <div class="px-card stats-kpi kpi-def">
+          <div class="kpi-k">${renderIcon("armor", "1em")} <span>护甲减伤</span></div>
+          <div class="kpi-v px-num">${physMit > 0 ? `-${physMit}%` : "0%"}</div>
+          <div class="kpi-sub">${esc(armorSub)}</div>
+        </div>
+        <div class="px-card stats-kpi kpi-crit">
+          <div class="kpi-k">${renderIcon("explosion", "1em")} <span>暴击</span></div>
+          <div class="kpi-v px-num">${Math.round(critEff * 100)}%</div>
+          <div class="kpi-sub">暴伤 ${Math.round(critMulEff * 100)}%${lianShanActive ? "·锐势" : ""}</div>
+        </div>
+      </div>
+    `;
+    const portraitCanvas = banner.querySelector<HTMLCanvasElement>(
+      ".stats-portrait-canvas",
+    );
+    if (portraitCanvas) {
+      this.portraitReqId += 1;
+      this.paintPortrait(portraitCanvas, portrait.id, this.portraitReqId);
+    }
+  }
+
+  private heroProgressBar(
+    labelText: string,
+    xpText: string,
+    percent: number,
+    tone: "domain" | "mage" | "cyan" | "gold",
+  ): string {
+    return (
+      `<div class="hero-prog">` +
+      `<div class="hero-prog-top"><strong class="hero-prog-lv">${esc(labelText)}</strong><span class="hero-prog-txt">${esc(xpText)}</span></div>` +
+      `<div class="hero-prog-track" role="progressbar" aria-label="武器升级进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent.toFixed(1)}" aria-valuetext="${esc(xpText)}"><div class="hero-prog-fill is-${tone}" style="width:${percent.toFixed(1)}%"></div></div>` +
+      `</div>`
+    );
+  }
+
+  private syncDimBadges(): void {
+    const leftCol = document.getElementById("stat-grid");
+    if (!leftCol) return;
+    let totalDim = 0;
+    for (const card of leftCol.querySelectorAll<HTMLElement>(
+      ".stat-group-card",
+    )) {
+      const allRows = card.querySelectorAll<HTMLElement>(".stat-group-grid .row");
+      const dimRows = card.querySelectorAll<HTMLElement>(
+        ".stat-group-grid .row.dim",
+      );
+      const dimCount = dimRows.length;
+      const activeCount = allRows.length - dimCount;
+      totalDim += dimCount;
+
+      const chip = card.querySelector<HTMLButtonElement>(".stat-group-dim-chip");
+      if (chip) {
+        if (this.foldDim && dimCount > 0) {
+          chip.classList.remove("hidden");
+          chip.textContent = `隐藏空值 ${dimCount}`;
+        } else {
+          chip.classList.add("hidden");
+        }
+      }
+      const emptyNote = card.querySelector<HTMLElement>(".stat-card-empty");
+      if (emptyNote) {
+        const showEmpty = this.foldDim && allRows.length > 0 && activeCount === 0;
+        emptyNote.classList.toggle("hidden", !showEmpty);
+      }
+    }
+
+    if (this.dimToggleBtn) {
+      if (totalDim === 0) {
+        this.dimToggleBtn.classList.add("hidden");
+      } else {
+        this.dimToggleBtn.classList.remove("hidden");
+        this.dimToggleBtn.innerHTML = this.foldDim
+          ? `${renderIcon("arrowDown", "0.95em")} <span>显示空值 (${totalDim})</span>`
+          : `${renderIcon("arrowUp", "0.95em")} <span>收起空值 (${totalDim})</span>`;
+      }
+    }
   }
 
   buildStats(): void {
-    const domain = isDomain(this.core),
-      statsPanel = document.getElementById("ov-stats");
+    this.ensureChrome();
+    this.syncCloseButton();
+
+    const domain = isDomain(this.core);
+    const statsPanel = document.getElementById("ov-stats");
     if (statsPanel) statsPanel.dataset.weapon = domain ? "domain" : "other";
     const controlTitle = document.getElementById("stat-control-title");
     if (controlTitle)
-      controlTitle.textContent = domain ? "牵引与控制" : "击退（弱 / 中 / 强）";
+      controlTitle.textContent = domain ? "牵引与控制" : "击退 (弱/中/强)";
     const talentHelp = document.getElementById("stat-talents-help");
-    if (talentHelp) talentHelp.hidden = domain;
+    if (talentHelp) {
+      talentHelp.hidden = false;
+      talentHelp.textContent = "悬停/点击/聚焦查看详情";
+    }
     const domainStatusTitle = document.getElementById(
       "stat-special-status-title",
     );
     if (domainStatusTitle) domainStatusTitle.textContent = "专属机制";
+
+    if (this.warriorStyleCard) this.warriorStyleCard.hidden = true;
+
     if (domain) {
       buildDomainStats(this.core);
+      this.renderHeroBanner(true);
+      this.syncDimBadges();
+      this.bindTalentGrid(true);
+      this.updateAllScrollHints();
       return;
     }
+
     const p = this.core.player;
-    // S3-C：UI 与战斗系统同源——魔弹读 DamageMath.boltDamage、暴伤读有效值
-    // critMultiplier（含致命觉醒），不再各自复算公式；基础攻击与增伤乘区分展示
     const pct = (v: number) => (v * 100).toFixed(0) + "%";
     const resist = p.resistances ?? {};
     const typeBonus = p.typeDamageBonus ?? {};
@@ -161,8 +941,6 @@ export class StatsPanelUI {
           COMBAT_BALANCE.armorK / (COMBAT_BALANCE.armorK + Math.max(0, def))) *
           100,
       );
-    // S3：法师的伤害基线与攻速是元素/施法口径——沿用射手的「基础攻击/魔弹/攻速」
-    // 会让玩家以为自己在加物理攻击（属性面板已同步改口径）。
     const isMage = this.core.prof === "mage";
     const isLaser =
       this.core.prof === "shooter" && this.core.shooterWeapon === "laser";
@@ -179,7 +957,6 @@ export class StatsPanelUI {
             : 0
       : 0;
     const currentElement = isMage ? mageCurrentElement(this.core) : null;
-    // 「居合」的势：势只增不减，满层后下一刀自动变居合斩（见 warriorBalance.iai）
     const iaiCap =
       isWarrior && this.core.warriorStyle === "katana"
         ? warriorIaiCap(this.core)
@@ -197,16 +974,13 @@ export class StatsPanelUI {
             ? "跃击"
             : "旋斩";
     const iaiStacks = this.core.warriorIaiStacks;
+
     const outputRows: [string, string | number][] = [
-      // 文案更名（S3-C）：p.damage 是攻击基线（技能系数/raw），非 globalDamageBonus
-      // #178：战士首行显示实际普通挥砍伤害（攻击基线）；流只增幅居合，
-      // 由下方「流层数」行单独标注；条件倍率（重斩/破围/气势）也各自成行。
       isMage
         ? [lbl("orb", "元素伤害"), p.damage.toFixed(1)]
         : isWarrior
           ? [lbl("sword", "近战伤害"), warriorSwingDamage(this.core).toFixed(1)]
           : [lbl("sword", "基础攻击"), p.damage.toFixed(1)],
-      // 战士职业底座：近战无视护甲，面板显式展示，避免伤害变化无解释。
       ...(isWarrior
         ? ([[lbl("axe", "护甲穿透"), pct(WARRIOR_BALANCE.armorPen)]] as [
             string,
@@ -236,7 +1010,7 @@ export class StatsPanelUI {
         : isWarrior
           ? this.core.warriorStyle === "greatsword"
             ? ([
-                [lbl("axe", "重斩"), "每 3 下 · 250% · 范围 +50%"],
+                [lbl("axe", "重斩"), "每3下 · 250% · 范围+50%"],
                 ...((p.upCounts["三段斩"] || 0) > 0
                   ? ([
                       [
@@ -302,7 +1076,7 @@ export class StatsPanelUI {
             : isMissile
               ? ([
                   [lbl("missile", "主弹基准伤害"), missileDamage(this.core).toFixed(1)],
-                  [lbl("clock", "常规装填"), missileReload(this.core).toFixed(2) + " 秒"],
+                  [lbl("clock", "常规装填"), missileReload(this.core).toFixed(2) + "s"],
                 ] as [string, string | number][])
               : ([
                   [
@@ -331,7 +1105,7 @@ export class StatsPanelUI {
                 (MAGE_BALANCE.castWindup + MAGE_BALANCE.castInterval);
               const windup = MAGE_BALANCE.castWindup / castRate;
               const interval = MAGE_BALANCE.castInterval / castRate;
-              return `${rate.toFixed(2)} 次/秒 · 周期 ${(1 / rate).toFixed(2)}s（前摇 ${windup.toFixed(2)} / 间隔 ${interval.toFixed(2)}）`;
+              return `${rate.toFixed(2)}/秒 · 周期 ${(1 / rate).toFixed(2)}s（前摇${windup.toFixed(2)}/间隔${interval.toFixed(2)}）`;
             })(),
           ]
         : isLaser
@@ -347,8 +1121,8 @@ export class StatsPanelUI {
             : [
                 lbl("lightning", "攻速"),
                 (p.fireRate * (1 + p.haste * 0.1)).toFixed(2) +
-                  " /秒" +
-                  (p.haste ? ` (狂热 +${p.haste * 10}%)` : ""),
+                  "/秒" +
+                  (p.haste ? `（狂热+${p.haste * 10}%）` : ""),
               ],
       [
         lbl("explosion", "暴击"),
@@ -363,7 +1137,7 @@ export class StatsPanelUI {
         ).toFixed(0) +
           "%" +
           (isWarrior && this.core.warriorLianShanT > 0
-            ? `（锐势 +${(WARRIOR_BALANCE.lianShan.critBonus * 100).toFixed(0)}% · 剩 ${this.core.warriorLianShanT.toFixed(1)}s）`
+            ? `（锐势+${(WARRIOR_BALANCE.lianShan.critBonus * 100).toFixed(0)}% · 剩${this.core.warriorLianShanT.toFixed(1)}s）`
             : ""),
       ],
       [
@@ -377,10 +1151,9 @@ export class StatsPanelUI {
         ).toFixed(0) +
           "%" +
           (isWarrior && this.core.warriorLianShanT > 0
-            ? `（锐势 +${(WARRIOR_BALANCE.lianShan.critBonus * 100).toFixed(0)}%）`
+            ? `（锐势+${(WARRIOR_BALANCE.lianShan.critBonus * 100).toFixed(0)}%）`
             : ""),
       ],
-      // 职业专属输出行：射手穿透，战士流层数；法师的轮盘/套装/强化在右侧法杖面板。
       ...(isMage
         ? []
         : isWarrior
@@ -388,9 +1161,9 @@ export class StatsPanelUI {
             ? ([
                 [
                   lbl("wave", "流层数"),
-                  `${this.core.warriorFlowStacks} / ${flowCap}${
+                  `${this.core.warriorFlowStacks}/${flowCap}${
                     this.core.warriorFlowStacks > 0
-                      ? ` · 居合 +${Math.round(
+                      ? ` · 居合+${Math.round(
                           WARRIOR_BALANCE.flow.dmgPerStack *
                             this.core.warriorFlowStacks *
                             100,
@@ -415,7 +1188,6 @@ export class StatsPanelUI {
               : ([
                   [lbl("trident", "穿透"), p.pierce + professionPierce(this.core.prof)],
                 ] as [string, string | number][])),
-      // 全局增伤：法师保留完整行；射手/战士只在非零时显示。
       ...(isMage || p.globalDamageBonus
         ? ([
             [
@@ -435,6 +1207,7 @@ export class StatsPanelUI {
           ] as [string, string | number][])
         : []),
     ];
+
     const knockRows: [string, string | number][] = [];
     if (isMage) {
       knockRows.push([lbl("orb", "法阵"), knockLevel(KNOCK.mage.cast)]);
@@ -448,7 +1221,7 @@ export class StatsPanelUI {
         ]);
       if ((p.upCounts["破围"] || 0) > 0)
         knockRows.push([
-          lbl("axe", "破围挥砍（3 敌+）"),
+          lbl("axe", "破围挥砍（3敌+）"),
           knockLevel(style.knock * WARRIOR_BALANCE.breakoutKnockMul),
         ]);
       if ((p.upCounts["剑气"] || 0) > 0)
@@ -460,7 +1233,7 @@ export class StatsPanelUI {
     } else if (isLaser) {
       knockRows.push([
         lbl("laser", "激光"),
-        p.upCounts["光压退敌"] ? "弱（每 0.4 秒）" : "无",
+        p.upCounts["光压退敌"] ? "弱（每0.4秒）" : "无",
       ]);
       if (p.upCounts["紧急散射"])
         knockRows.push([lbl("laser", "紧急散射"), knockLevel(LASER.escapeKnock)]);
@@ -479,19 +1252,15 @@ export class StatsPanelUI {
         knockRows.push([lbl("laser", "激光"), knockLevel(KNOCK.shooter.laser)]);
     }
     if (p.orbit > 0) knockRows.push([lbl("swirl", "环绕飞刃"), knockLevel(KNOCK.orbit)]);
-    // 被动反击也占击退预算（护盾破碎反震 / 荆棘受击反伤），
-    // 有对应构筑时才列出来，避免空行干扰。
     if (p.shield > 0) knockRows.push([lbl("shield", "护盾反震"), knockLevel(KNOCK.shock)]);
     if (p.thorns > 0) knockRows.push([lbl("cactus", "荆棘反伤"), knockLevel(KNOCK.thorns)]);
 
     const survivalRows: [string, string | number][] = [
       [lbl("heart", "生命"), fmtHp(p.hp, p.maxhp)],
-      // S3-C：护甲/元素抗性与战斗计算同公式（K/(K+DEF)，与减伤乘算）
       [
         lbl("armor", "护甲"),
         p.defense ? `${p.defense}（物理/引力 -${physMit(p.defense)}%）` : "—",
       ],
-      // 从注册表派生；非元素使也在真正获得抗性/弱点后显示。
       ...(isMage || RESISTANCE_TYPES.some((type) => (resist[type] ?? 0) !== 0)
         ? RESISTANCE_TYPES.map((type): [string, string | number] => {
             const icon: IconId =
@@ -518,12 +1287,13 @@ export class StatsPanelUI {
         : []),
       [lbl("swirl", "闪避"), p.dodge ? (p.dodge * 100).toFixed(0) + "%" : "—"],
     ];
+
     const sustainRows: [string, string | number][] = [
       [lbl("fang", "吸血"), p.lifesteal ? (p.lifesteal * 100).toFixed(1) + "%" : "—"],
-      [lbl("sparkle", "生命回复"), p.regen ? p.regen.toFixed(1) + " /秒" : "—"],
+      [lbl("sparkle", "生命回复"), p.regen ? p.regen.toFixed(1) + "/秒" : "—"],
     ];
+
     const utilityRows: [string, string | number][] = [
-      // 显示当前实际移速（含冲刺/闪避加成与蛛网减速），不再单独列冲刺加成行。
       [lbl("boot", "移动速度"), Math.round(playerMoveSpeed(this.core))],
       [
         isMage ? lbl("target", "施法距离") : isWarrior ? lbl("target", "近战范围") : lbl("target", "射程"),
@@ -553,6 +1323,7 @@ export class StatsPanelUI {
               ] as [string, string | number][])
             : []),
     ];
+
     const dynamicDifficulty = resolveDifficulty(
       this.core.prof,
       this.core.waveN,
@@ -577,7 +1348,7 @@ export class StatsPanelUI {
       ],
       [
         lbl("wave", "当前波次"),
-        `${this.core.waveN} · ${isBossWave(this.core.waveN) ? `首领 · ${BOSS.name}` : waveTheme(this.core.waveN).name}（配额 ${this.core.quota}）`,
+        `${this.core.waveN} · ${isBossWave(this.core.waveN) ? `首领 · ${BOSS.name}` : waveTheme(this.core.waveN).name}（配额${this.core.quota}）`,
       ],
       ...(dynamicDifficulty.hpMul === 1 &&
       dynamicDifficulty.attackMul === 1 &&
@@ -587,10 +1358,20 @@ export class StatsPanelUI {
         : ([
             [
               lbl("tornado", "动态难度"),
-              `减伤 ${(dynamicDifficulty.totalDr * 100).toFixed(0)}% · 生命 ×${dynamicDifficulty.hpMul.toFixed(2)} · 护甲 +${Math.round(dynamicDifficulty.armorAdd)} · 攻击 ×${dynamicDifficulty.attackMul.toFixed(2)}`,
+              `减伤${(dynamicDifficulty.totalDr * 100).toFixed(0)}% · 生命×${dynamicDifficulty.hpMul.toFixed(2)} · 护甲+${Math.round(dynamicDifficulty.armorAdd)} · 攻击×${dynamicDifficulty.attackMul.toFixed(2)}`,
             ],
           ] as [string, string | number][])),
     ];
+
+    const isDimRow = (rawLabel: string, v: string | number): boolean => {
+      const s = compactSep(v);
+      if (s === "—" || s === "未学习" || s === "未解锁") return true;
+      for (const key of DIMMABLE_ZERO_LABELS) {
+        if (rawLabel.includes(`>${key}<`) && /^0(?:\.0+)?(?:%|\/s|\/秒)?$/.test(s))
+          return true;
+      }
+      return false;
+    };
 
     const renderRows = (
       items: [string, string | number][],
@@ -598,8 +1379,10 @@ export class StatsPanelUI {
     ) =>
       items
         .map(([k, v]) => {
-          const isDim = v === "—" || v === "未学习";
-          return `<div class="row${isDim ? " dim" : ""}${isWide(k) ? " wide" : ""}"><span class="k">${k}</span><span class="v${isDim ? " dim" : ""}">${v}</span></div>`;
+          const isDim = isDimRow(k, v);
+          const formatted = compactSep(v);
+          const wide = isWide(k) || formatted.length >= 10;
+          return `<div class="row${isDim ? " dim" : ""}${wide ? " wide" : ""}"><span class="k">${k}</span><span class="v${isDim ? " dim" : ""}">${esc(formatted)}</span></div>`;
         })
         .join("");
 
@@ -616,7 +1399,6 @@ export class StatsPanelUI {
     if (utilityEl) utilityEl.innerHTML = renderRows(utilityRows);
     if (infoEl) infoEl.innerHTML = renderRows(infoRows);
 
-    // 强化弹：射手专属成长信息，法师隐藏整组。
     const specialTitle = document.getElementById("stat-special-title");
     const specialEl = document.getElementById("stat-special");
     const specialUpgradesTitle = document.getElementById(
@@ -634,6 +1416,7 @@ export class StatsPanelUI {
     const statusEl = document.getElementById("stat-special-status");
     const statusList = document.getElementById("stat-special-status-list");
     const statusTitle = document.getElementById("stat-special-status-title");
+
     if (statusEl) statusEl.hidden = true;
     if (statusList) {
       statusList.innerHTML = "";
@@ -643,36 +1426,33 @@ export class StatsPanelUI {
     if (weaponEl) weaponEl.hidden = !isShooter && !isMage;
     if (rulesEl) rulesEl.hidden = !isLaser && !isMissile && !isMage;
     if (rulesList) rulesList.innerHTML = "";
-    const renderProgress = (
-      level: number,
-      maxLevel: number,
-      xp: number,
-      need: number | null,
-      unit: string,
-      digits: 0 | 1 = 1,
-    ) => {
-      if (!progressEl) return;
-      const maxed = need === null;
-      const percent = maxed ? 100 : Math.max(0, Math.min(100, (xp / need) * 100));
-      const value = maxed
-        ? "已满级"
-        : xp.toFixed(digits) + " / " + need + " " + unit;
-      progressEl.innerHTML =
-        '<div class="weapon-progress-label"><strong>Lv.' +
-        level +
-        " / " +
-        maxLevel +
-        "</strong><span>" +
-        value +
-        "</span></div>" +
-        '<div class="weapon-progress-track" role="progressbar" aria-label="武器升级进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' +
-        percent.toFixed(1) +
-        '" aria-valuetext="' +
-        value +
-        '"><div class="weapon-progress-fill" style="width:' +
-        percent +
-        '%"></div></div>';
-    };
+
+    // Compact style summary card for Warrior so right-top matches Shooter/Mage structure.
+    if (this.warriorStyleCard) {
+      if (isWarrior) {
+        const isGreatsword = this.core.warriorStyle === "greatsword";
+        this.warriorStyleCard.hidden = false;
+        this.warriorStyleCard.innerHTML = isGreatsword
+          ? `<div class="weapon-card-head"><h3 class="stats-group-title">${renderIcon("dagger", "1.05em")} <span>大剑流核心</span></h3><span class="hero-pill is-lv">重斩周期 3</span></div>` +
+            `<div class="stat-group-grid weapon-stats">` +
+            `<div class="row"><span class="k">${lbl("axe", "重斩倍率")}</span><span class="v">250% · 范围+50%</span></div>` +
+            `<div class="row"><span class="k">${lbl("axe", "护甲穿透")}</span><span class="v">${pct(WARRIOR_BALANCE.armorPen)}</span></div>` +
+            `</div>`
+          : `<div class="weapon-card-head"><h3 class="stats-group-title">${renderIcon("sword", "1.05em")} <span>太刀流核心</span></h3><span class="hero-pill is-lv">快攻连击</span></div>` +
+            `<div class="stat-group-grid weapon-stats">` +
+            `<div class="row"><span class="k">${lbl("sword", "挥砍伤害")}</span><span class="v">${warriorSwingDamage(this.core).toFixed(1)}</span></div>` +
+            `<div class="row"><span class="k">${lbl("axe", "护甲穿透")}</span><span class="v">${pct(WARRIOR_BALANCE.armorPen)}</span></div>` +
+            `</div>`;
+      } else {
+        this.warriorStyleCard.hidden = true;
+      }
+    }
+
+    if (progressEl) {
+      progressEl.innerHTML = "";
+      progressEl.hidden = true;
+    }
+
     if (specialTitle) {
       specialTitle.style.display = isShooter || isMage ? "" : "none";
       specialTitle.textContent = isMage
@@ -689,20 +1469,12 @@ export class StatsPanelUI {
       specialEl.style.display = isShooter || isMage ? "" : "none";
       if (isShooter && isLaser) {
         const level = this.core.laserLevel;
-        const need = LASER_XP[level - 1];
         const l = this.core.laser;
-        renderProgress(
-          level,
-          LASER_XP.length,
-          this.core.laserXp,
-          need,
-          "秒有效照射",
-        );
         specialEl.innerHTML = renderRows([
-          [lbl("laser", "光束数量"), String(laserBeamCount(this.core)) + " 束"],
+          [lbl("laser", "光束数量"), `${laserBeamCount(this.core)} 束`],
           [lbl("lightning", "单束基础 DPS"), laserDps(p, level).toFixed(1)],
-          [lbl("clock", "每轮照射"), laserDuration(this.core).toFixed(2) + " 秒"],
-          [lbl("battery", "常规回充"), laserRecharge(this.core).toFixed(2) + " 秒"],
+          [lbl("clock", "每轮照射"), laserDuration(this.core).toFixed(2) + "s"],
+          [lbl("battery", "常规回充"), laserRecharge(this.core).toFixed(2) + "s"],
           [
             lbl("recycle", "回充效率"),
             "+" + ((p.laserRechargeEfficiency ?? 0) * 100).toFixed(1) + "%",
@@ -710,9 +1482,9 @@ export class StatsPanelUI {
           [
             lbl("repeat", "当前阶段"),
             l.phase === "channel"
-              ? "照射 · 剩 " + l.remaining.toFixed(2) + " 秒"
+              ? `照射 · 剩${l.remaining.toFixed(2)}s`
               : l.phase === "recharge"
-                ? "回充 · 剩 " + l.remaining.toFixed(2) + " 秒"
+                ? `回充 · 剩${l.remaining.toFixed(2)}s`
                 : "等待目标",
           ],
           [lbl("ruler", "光束射程"), laserRange(this.core).toFixed(0) + " px"],
@@ -724,16 +1496,18 @@ export class StatsPanelUI {
                 this.core.laserUpgrades.includes("pierce"),
                 !!p.upCounts["偏振穿透"],
               ) * 100
-            ).toFixed(0) + "% / 目标",
+            ).toFixed(0) + "%/目标",
           ],
           [
-            laserBeamCount(this.core) === 3 ? lbl("target", "主 / 副束焦点") : lbl("target", "当前焦点"),
+            laserBeamCount(this.core) === 3
+              ? lbl("target", "主/副束焦点")
+              : lbl("target", "当前焦点"),
             (laserBeamCount(this.core) === 3
               ? [l, l.sideAims[-1], l.sideAims[1]]
               : [l]
             )
               .map((aim) => (aim.focus * 100).toFixed(0) + "%")
-              .join(" / "),
+              .join("/"),
           ],
         ]);
         if (rulesList)
@@ -758,31 +1532,25 @@ export class StatsPanelUI {
         );
         if (specialUpgradesTitle)
           specialUpgradesTitle.textContent =
-            "当前升级 (" + upgrades.length + "/" + LASER_UPGRADES.length + ")";
+            `当前升级 (${upgrades.length}/${LASER_UPGRADES.length})`;
         if (specialUpgradesList)
           specialUpgradesList.innerHTML = upgrades.length
             ? upgrades
                 .map(
                   (u) =>
-                    '<div class="special-upgrade"><span class="su-name">' +
-                    u.name +
-                    '</span><span class="su-desc">' +
-                    u.desc +
-                    "</span></div>",
+                    `<div class="special-upgrade"><span class="su-name">${esc(u.name)}</span><span class="su-desc">${esc(compactSep(u.desc))}</span></div>`,
                 )
                 .join("")
             : '<div class="special-upgrade-empty">Lv.4 起，每级获得一条武器升级</div>';
       } else if (isShooter && isMissile) {
-        const m = this.core.missile,
-          need = MISSILE_XP[m.level - 1];
-        const twin = m.upgrades.includes("twin"),
-          next = (m.rounds % MISSILE.cycle) + 1;
+        const m = this.core.missile;
+        const twin = m.upgrades.includes("twin");
+        const next = (m.rounds % MISSILE.cycle) + 1;
         const thirdEffects = [
           ...(m.upgrades.includes("pressure") ? ["增压"] : []),
           ...(p.upCounts["蜂巢弹舱"] ? ["蜂群"] : []),
           ...(p.upCounts["离子战斗部"] ? ["离子"] : []),
         ];
-        renderProgress(m.level, MISSILE_XP.length, m.xp, need, "次有效齐射", 0);
         specialEl.innerHTML = renderRows([
           [lbl("target", "主弹基准伤害"), missileDamage(this.core).toFixed(1)],
           [lbl("missile", "每轮主弹"), twin ? "2 枚" : "1 枚"],
@@ -792,13 +1560,12 @@ export class StatsPanelUI {
           ],
           [
             lbl("repeat", "下一轮"),
-            next +
-              " / " +
-              MISSILE.cycle +
-              (next === MISSILE.cycle && thirdEffects.length ? " · 强化" : ""),
+            `${next}/${MISSILE.cycle}${
+              next === MISSILE.cycle && thirdEffects.length ? " · 强化" : ""
+            }`,
           ],
-          [lbl("clock", "常规装填"), missileReload(this.core).toFixed(2) + " 秒"],
-          [lbl("hourglass", "装填剩余"), m.reload.toFixed(2) + " 秒"],
+          [lbl("clock", "常规装填"), missileReload(this.core).toFixed(2) + "s"],
+          [lbl("hourglass", "装填剩余"), m.reload.toFixed(2) + "s"],
           [lbl("ruler", "索敌射程"), missileRange(this.core).toFixed(0) + " px"],
           [lbl("explosion", "爆炸半径"), missileRadius(this.core).toFixed(1) + " px"],
           [
@@ -822,18 +1589,17 @@ export class StatsPanelUI {
             [lbl("target", "猎杀信标"), beaconActive ? "已锁定" : "无目标"],
             [
               lbl("hourglass", "信标剩余"),
-              (beaconActive ? m.beaconUntil - this.core.time : 0).toFixed(1) +
-                " 秒",
+              (beaconActive ? m.beaconUntil - this.core.time : 0).toFixed(1) + "s",
             ],
           );
         if (p.upCounts["弱点破译"])
           statusRows.push([
             lbl("search", "破译进度"),
-            (beaconActive ? m.decode : 0) + " / " + MISSILE.decodeThreshold,
+            `${beaconActive ? m.decode : 0}/${MISSILE.decodeThreshold}`,
           ]);
         if (p.upCounts["蜂群回收"])
           statusRows.push(
-            [lbl("recycle", "回收库存"), m.ammo + " / " + MISSILE.ammoCap],
+            [lbl("recycle", "回收库存"), `${m.ammo}/${MISSILE.ammoCap}`],
             [lbl("missile", "已安排补射"), m.reservedAmmo + " 枚"],
           );
         if (p.upCounts["过载共振"]) {
@@ -844,9 +1610,7 @@ export class StatsPanelUI {
             [lbl("lightning", "带电目标"), charges.length + " 个"],
             [
               lbl("gem", "最高电荷"),
-              Math.max(0, ...charges.map(([, charge]) => charge.count)) +
-                " / " +
-                MISSILE.chargeThreshold,
+              `${Math.max(0, ...charges.map(([, charge]) => charge.count))}/${MISSILE.chargeThreshold}`,
             ],
           );
         }
@@ -856,8 +1620,7 @@ export class StatsPanelUI {
             [lbl("shieldBadge", "应急装甲"), armorActive ? "生效中" : "未生效"],
             [
               lbl("hourglass", "装甲剩余"),
-              (armorActive ? m.armorUntil - this.core.time : 0).toFixed(2) +
-                " 秒",
+              (armorActive ? m.armorUntil - this.core.time : 0).toFixed(2) + "s",
             ],
           );
         }
@@ -876,17 +1639,12 @@ export class StatsPanelUI {
             [
               "强化轮效果",
               thirdEffects.length
-                ? thirdEffects.join(" · ") +
-                  "，每第 " +
-                  MISSILE.cycle +
-                  " 轮共同触发"
+                ? `${thirdEffects.join(" · ")}，每第 ${MISSILE.cycle} 轮共同触发`
                 : "尚未获得蜂群、离子或重型增压能力",
             ],
             [
               "本轮装填",
-              (m.reload > 0 ? m.reloadTotal : missileReload(this.core)).toFixed(
-                2,
-              ) + " 秒；按发射时的属性确定",
+              `${(m.reload > 0 ? m.reloadTotal : missileReload(this.core)).toFixed(2)} 秒；按发射时的属性确定`,
             ],
             [
               "吸血",
@@ -894,8 +1652,7 @@ export class StatsPanelUI {
             ],
             [
               "成长与派生",
-              (this.core.tutorialMode ? "教程命中不授经验；" : "") +
-                "主爆炸每轮最多 1 经验，小弹、电弧与余烬不计",
+              `${this.core.tutorialMode ? "教程命中不授经验；" : ""}主爆炸每轮最多 1 经验，小弹、电弧与余烬不计`,
             ],
             [
               "暴击与触发",
@@ -915,27 +1672,17 @@ export class StatsPanelUI {
         );
         if (specialUpgradesTitle)
           specialUpgradesTitle.textContent =
-            "当前升级 (" +
-            upgrades.length +
-            "/" +
-            MISSILE_UPGRADES.length +
-            ")";
+            `当前升级 (${upgrades.length}/${MISSILE_UPGRADES.length})`;
         if (specialUpgradesList)
           specialUpgradesList.innerHTML = upgrades.length
             ? upgrades
                 .map(
                   (u) =>
-                    '<div class="special-upgrade"><span class="su-name">' +
-                    u.name +
-                    '</span><span class="su-desc">' +
-                    u.desc +
-                    "</span></div>",
+                    `<div class="special-upgrade"><span class="su-name">${esc(u.name)}</span><span class="su-desc">${esc(compactSep(u.desc))}</span></div>`,
                 )
                 .join("")
             : '<div class="special-upgrade-empty">Lv.4 起，每级获得一条武器升级</div>';
       } else if (isMage) {
-        const level = this.core.mageStaffLevel;
-        const need = STAFF_LEVELS[level - 1]?.xpToNext ?? null;
         const el = mageCurrentElement(this.core);
         const elementName = el ? MAGE_ELEMENTS[el].name : "—";
         const beatKind = mageBeatKind(this.core);
@@ -955,9 +1702,9 @@ export class StatsPanelUI {
           : "—";
         const subNames = this.core.mageSubOrder
           .map((e) => MAGE_ELEMENTS[e].name)
-          .join(" → ");
+          .join("→");
         const wheel = grandmaster
-          ? `第 ${this.core.mageCastsInPhase + 1}/${MAGE_CASTS_PER_ELEMENT} 拍 · ${mageBeatLabel(this.core)} · 主 ${mainName} · 副 ${subNames}`
+          ? `第${this.core.mageCastsInPhase + 1}/${MAGE_CASTS_PER_ELEMENT}拍 · ${mageBeatLabel(this.core)} · 主${mainName} · 副${subNames}`
           : this.core.mageElements.length
             ? `${elementOrderLabel(this.core.mageElements)} · ${this.core.mageCastsInPhase}/${MAGE_CASTS_PER_ELEMENT}`
             : "未选元素";
@@ -969,26 +1716,18 @@ export class StatsPanelUI {
         const beatLabel = lbl("music", "当前拍");
         const reactionLabel = lbl("yinYang", "已掌握反应");
         const reactionNames = grandmaster
-          ? `六反应全解锁 · 专精 ${this.core.mageReactionIds.map((id) => MAGE_REACTIONS[id].name).join(" / ") || "—"}`
+          ? `六反应全解锁 · 专精 ${this.core.mageReactionIds.map((id) => MAGE_REACTIONS[id].name).join("/") || "—"}`
           : this.core.mageReactionIds.length
             ? this.core.mageReactionIds
                 .map((id) => MAGE_REACTIONS[id].name)
-                .join(" / ")
+                .join("/")
             : "未领悟";
-        renderProgress(
-          level,
-          STAFF_LEVELS.length,
-          this.core.mageStaffXp,
-          need,
-          "次有效施法",
-          0,
-        );
         specialEl.innerHTML = renderRows(
           [
             [lbl("orb", "当前元素"), elementName],
             ...(grandmaster
               ? ([
-                  [grandmasterLabel, `主 ${mainName} · 副 ${subNames}`],
+                  [grandmasterLabel, `主${mainName} · 副${subNames}`],
                   [
                     strongFormLabel,
                     this.core.mageMainElement
@@ -1029,14 +1768,14 @@ export class StatsPanelUI {
           [
             lbl("orb", "棱镜"),
             prismTier > 0
-              ? `${prismLabel}${prism ? ` · ${MAGE_ELEMENTS[prism.element].name}→${elementName} · ${prism.t.toFixed(1)}s · ${prism.charges} 发` : " · 待生成"}`
+              ? `${prismLabel}${prism ? ` · ${MAGE_ELEMENTS[prism.element].name}→${elementName} · ${prism.t.toFixed(1)}s · ${prism.charges}发` : " · 待生成"}`
               : "未领悟",
           ],
           [
             lbl("puzzle", "棱镜特化"),
             prismTier > 0
               ? this.core.mageSuit === "A"
-                ? "A · 分裂 2 点"
+                ? "A · 分裂2点"
                 : this.core.mageSuit === "B"
                   ? "B · 集火主点"
                   : "套装未定"
@@ -1050,12 +1789,12 @@ export class StatsPanelUI {
                 ? "分影 · 第4下"
                 : "未领悟",
           ],
-          [lbl("clock", "ICD"), `${mageReactionIcd(this.core).toFixed(1)} 秒`],
+          [lbl("clock", "ICD"), `${mageReactionIcd(this.core).toFixed(1)}s`],
           ...((this.core.player.upCounts["护咒壁"] || 0) > 0
             ? ([
                 [
                   lbl("lightning", "护咒壁"),
-                  `护盾 ${Math.round(mageWardShieldAmount(this.core))} · ${this.core.mageCharge}/${MAGE_BALANCE.chargeFull}`,
+                  `护盾${Math.round(mageWardShieldAmount(this.core))} · ${this.core.mageCharge}/${MAGE_BALANCE.chargeFull}`,
                 ],
               ] as [string, string][])
             : []),
@@ -1137,7 +1876,7 @@ export class StatsPanelUI {
             ...(this.core.mageUpgrades.includes("splitShadow")
               ? ([
                   [
-                    "分影 / 双影协奏",
+                    "分影/双影协奏",
                     "分影：第 4 下召唤左右残影，法阵 80%，只挂附着/触发反应，反应伤害 60%；双影协奏：双影常驻，第 2/4 下协同，法阵 100%，反应伤害 80%；独立反应预算、无视本体 ICD、不结算直伤",
                   ],
                 ] as [string, string][])
@@ -1147,7 +1886,7 @@ export class StatsPanelUI {
           const def = MAGE_ELEMENTS[id];
           const level = this.core.mageElementPickLevels[index] ?? 0;
           return {
-            name: `${renderTalentIcon(def.ico, "1.1em")} ${esc(`元素 · ${def.name}（${level > 0 ? `Lv${level}` : "DEV"}）`)}`,
+            name: `${renderTalentIcon(def.ico, "1.05em")} ${esc(`元素 · ${def.name}（${level > 0 ? `Lv${level}` : "DEV"}）`)}`,
             desc: `本局第 ${index + 1} 元素 · 状态 ${def.statusName}`,
           };
         });
@@ -1155,7 +1894,7 @@ export class StatsPanelUI {
           const def = MAGE_REACTIONS[id];
           const level = this.core.mageReactionUnlockLevels[index] ?? 0;
           return {
-            name: `${renderIcon("yinYang", "1.1em")} ${esc(`${def.name}（${level > 0 ? `Lv${level}` : "DEV"}）`)}`,
+            name: `${renderIcon("yinYang", "1.05em")} ${esc(`${def.name}（${level > 0 ? `Lv${level}` : "DEV"}）`)}`,
             desc: `${MAGE_ELEMENTS[def.from].name}→${MAGE_ELEMENTS[def.to].name} · ${def.desc}`,
           };
         });
@@ -1169,7 +1908,7 @@ export class StatsPanelUI {
           return [{ ...def, desc: def.desc + prismCurrent }];
         });
         const cardHtml = (u: { name: string; desc: string }, rawName = false) =>
-          `<div class="special-upgrade"><span class="su-name">${rawName ? u.name : esc(u.name)}</span><span class="su-desc">${replaceEmojisWithIcons(u.desc)}</span></div>`;
+          `<div class="special-upgrade"><span class="su-name">${rawName ? u.name : esc(u.name)}</span><span class="su-desc">${replaceEmojisWithIcons(compactSep(u.desc))}</span></div>`;
         if (specialUpgradesTitle)
           specialUpgradesTitle.textContent = `当前强化 (${upgrades.length}/${Math.max(MAGE_UPGRADE_SLOTS, upgrades.length)})`;
         if (specialUpgradesList) {
@@ -1189,19 +1928,10 @@ export class StatsPanelUI {
       } else if (isShooter) {
         const level = this.core.specialLevel;
         const specialStats = getSpecialLevelStats(level);
-        const maxed =
-          level >= SPECIAL_LEVELS.length || specialStats.xpToNext === null;
         const upgrades = this.core.specialUpgrades.flatMap((id) => {
           const found = SPECIAL_UPGRADES.find((item) => item.id === id);
           return found ? [found] : [];
         });
-        renderProgress(
-          level,
-          SPECIAL_LEVELS.length,
-          this.core.specialXp,
-          maxed ? null : specialStats.xpToNext,
-          "经验",
-        );
         const rows: [string, string][] = [
           [lbl("trident", "强化穿透"), `+${specialStats.pierceBonus}`],
           [lbl("bird", "飞行"), specialStats.infiniteFlight ? "无限" : "有限"],
@@ -1215,7 +1945,7 @@ export class StatsPanelUI {
             ? upgrades
                 .map(
                   (upgrade) =>
-                    `<div class="special-upgrade"><span class="su-name">${upgrade.name}</span><span class="su-desc">${upgrade.desc}</span></div>`,
+                    `<div class="special-upgrade"><span class="su-name">${esc(upgrade.name)}</span><span class="su-desc">${esc(compactSep(upgrade.desc))}</span></div>`,
                 )
                 .join("")
             : '<div class="special-upgrade-empty">尚未获得强化弹升级</div>';
@@ -1226,14 +1956,10 @@ export class StatsPanelUI {
     const learned = Object.entries(p.upCounts).filter(([, lv]) => lv > 0);
     const talentTitle = document.getElementById("stat-talents-title");
     if (talentTitle)
-      talentTitle.textContent = "已学天赋 · " + learned.length + " 项";
+      talentTitle.textContent = `已学天赋 · ${learned.length} 项`;
     if (!learned.length) {
       tl.innerHTML = '<div class="talent-empty">暂未习得任何天赋</div>';
     } else {
-      // S2 修复：分类顺序**从已学卡派生**，不再写死四个旧分类。
-      // 之前写死 ["攻击","增幅","技能","防御"]，而射手卡的 cat 是槽位名
-      //（核心/标记/距离/生存/脱离/机动），导致 18 张新卡一张都不显示——
-      // 数值其实生效，玩家却以为「天赋没用」。
       const KNOWN_CATS = ["攻击", "增幅", "技能", "防御"];
       const usedCats = [
         ...new Set(
@@ -1252,7 +1978,6 @@ export class StatsPanelUI {
           const u = UPGRADES.find((item) => item.n === n);
           return u && u.cat === cat;
         });
-        // Issue #46：组内按稀有度从低到高，同稀有度按等级从高到低
         const tierOf = (n: string) =>
           UPGRADES.find((item) => item.n === n)?.t ?? 0;
         inCat.sort((x, y) => tierOf(x[0]) - tierOf(y[0]) || y[1] - x[1]);
@@ -1260,218 +1985,202 @@ export class StatsPanelUI {
         const catIco = CAT_ICO[cat] ? renderTalentIcon(CAT_ICO[cat], "1.05em") : "";
         const catColor = CAT_COLOR[cat] || "#e8fbff";
         html += `<div class="talent-cat-group">`;
-        html += `<div class="talent-cat-header" style="color:${catColor}">${catIco ? `${catIco} ` : ""}${esc(cat)} (${inCat.length})</div>`;
-        html += `<div class="talent-cat-tags">`;
+        html += `<div class="talent-cat-header" style="color:${catColor}">${catIco ? `${catIco} ` : ""}${esc(cat)} <span class="talent-cat-count">${inCat.length}</span></div>`;
+        html += `<div class="talent-badge-grid">`;
         for (const [n, lv] of inCat) {
           const u = UPGRADES.find((item) => item.n === n)!;
           const chainLayer = chainDisplayLayer(u, UPGRADES);
           const displayTier = displayTalentTier(u, UPGRADES);
-          const suffix =
+          const pip =
             u.max > 1
-              ? ` Lv.${lv}`
+              ? `Lv.${lv}`
               : chainLayer
-                ? ` L${chainLayer}`
+                ? `L${chainLayer}`
                 : "";
-          html += `<span class="talent-tag t${displayTier}" data-n="${esc(n)}">${renderTalentIcon(u.ico, "1.05em")} ${esc(n)}${esc(suffix)}</span>`;
+          html += `<span class="talent-badge px-card px-card-r${displayTier} t${displayTier}" data-n="${esc(n)}" tabindex="0" role="button" aria-label="${esc(n)}${pip ? ` ${esc(pip)}` : ""}">${pip ? `<span class="tb-pip">${esc(pip)}</span>` : ""}<span class="tb-ico" aria-hidden="true">${renderTalentIcon(u.ico, "22px")}</span><span class="tb-name">${esc(n)}</span></span>`;
         }
         html += `</div></div>`;
       }
       tl.innerHTML = html;
     }
 
-    const tooltip = document.getElementById("talent-tooltip");
-    const stage = document.getElementById("stage");
-    const statsOverlay = document.getElementById("ov-stats");
+    this.renderHeroBanner(false);
+    this.syncDimBadges();
+    this.bindTalentGrid(false);
+    this.updateAllScrollHints();
+  }
 
-    const updateTooltipPosition = (e: MouseEvent) => {
-      if (!tooltip || !stage) return;
-      const stageRect = stage.getBoundingClientRect();
-      const ttWidth = tooltip.offsetWidth || 260;
-      const ttHeight = tooltip.offsetHeight || 180;
+  private renderTalentDetail(name: string, domain: boolean): void {
+    const slot = this.detailSlotEl;
+    if (!slot) return;
+    if (domain) {
+      const html = renderDomainTalentDetail(name);
+      slot.className = "talent-detail-slot tt-t0";
+      slot.innerHTML =
+        html ??
+        '<div class="td-empty">悬停、点击或键盘聚焦任意天赋徽章查看效果</div>';
+      return;
+    }
 
-      let x = e.clientX - stageRect.left + 16;
-      let y = e.clientY - stageRect.top + 16;
+    const p = this.core.player;
+    const u = UPGRADES.find((item) => item.n === name);
+    if (!u) {
+      slot.className = "talent-detail-slot";
+      slot.innerHTML =
+        '<div class="td-empty">悬停、点击或键盘聚焦任意天赋徽章查看效果</div>';
+      return;
+    }
+    const lv = p.upCounts[u.n] || 0;
+    const desc =
+      u.n === "连闪"
+        ? lianShanDesc(this.core.warriorStyle)
+        : u.dyn
+          ? u.dyn(p)
+          : u.d;
+    const curDesc =
+      u.n === "连闪"
+        ? this.core.warriorStyle === "katana"
+          ? "冲刺后 2 秒锐势：暴击率与暴击伤害 +30%"
+          : "冲刺后 2 秒内下一刀视为重斩"
+        : u.cur
+          ? u.cur(p)
+          : desc;
+    const catColor = CAT_COLOR[u.cat] || "#57e6ff";
+    const chainLayer = chainDisplayLayer(u, UPGRADES);
+    const displayTier = displayTalentTier(u, UPGRADES);
+    const showLevel = u.max > 1;
 
-      if (x + ttWidth > stageRect.width - 8) {
-        x = e.clientX - stageRect.left - ttWidth - 16;
-      }
-      if (y + ttHeight > stageRect.height - 8) {
-        y = e.clientY - stageRect.top - ttHeight - 16;
-      }
-      if (x < 8) x = 8;
-      if (y < 8) y = 8;
-
-      tooltip.style.left = `${x}px`;
-      tooltip.style.top = `${y}px`;
-    };
-
-    const renderTooltip = (tag: HTMLElement) => {
-      if (!tooltip) return;
-      const u = UPGRADES.find((item) => item.n === tag.dataset.n)!;
-      const lv = p.upCounts[u.n] || 0;
-      const desc =
-        u.n === "连闪"
-          ? lianShanDesc(this.core.warriorStyle)
-          : u.dyn
-            ? u.dyn(p)
-            : u.d;
-      const curDesc =
-        u.n === "连闪"
-          ? this.core.warriorStyle === "katana"
-            ? "冲刺后 2 秒锐势：暴击率与暴击伤害 +30%"
-            : "冲刺后 2 秒内下一刀视为重斩"
-          : u.cur
-            ? u.cur(p)
-            : desc;
-      const catColor = CAT_COLOR[u.cat] || "#57e6ff";
-      const chainLayer = chainDisplayLayer(u, UPGRADES);
-      const displayTier = displayTalentTier(u, UPGRADES);
-      // 一次性天赋（max 1）不显示等级与「当前等级生效效果」：
-      // 二者对 max 1 的卡是重复信息，机制说明已包含全部内容。
-      const showLevel = u.max > 1;
-
-      tooltip.className = `talent-tooltip tt-t${displayTier}`;
-      tooltip.innerHTML = `
-        <div class="tt-header">
-          <span class="tt-ico">${renderTalentIcon(u.ico, "1em")}</span>
-          <div class="tt-title-wrap">
-            <div class="tt-name t${displayTier}">${esc(u.n)}</div>
-            <div class="tt-sub">
-              <span class="tt-tier t${displayTier}">${esc(TIERS[displayTier])}</span>
-              <span class="tt-cat" style="color:${catColor}">[${esc(u.cat)}${chainLayer ? ` · L${chainLayer}` : ""}]</span>
-              ${showLevel ? `<span class="tt-lvl">Lv.${lv} / ${u.max}</span>` : ""}
-            </div>
+    slot.className = `talent-detail-slot tt-t${displayTier}`;
+    slot.innerHTML = `
+      <div class="td-header">
+        <span class="td-ico" aria-hidden="true">${renderTalentIcon(u.ico, "22px")}</span>
+        <div class="td-title-wrap">
+          <div class="td-name t${displayTier}">${esc(u.n)}</div>
+          <div class="td-sub">
+            <span class="td-tier t${displayTier}">${esc(TIERS[displayTier])}</span>
+            <span class="td-cat" style="color:${catColor}">[${esc(u.cat)}${chainLayer ? `·L${chainLayer}` : ""}]</span>
+            ${showLevel ? `<span class="td-lvl">Lv.${lv}/${u.max}</span>` : ""}
           </div>
         </div>
-        <div class="tt-divider"></div>
-        <div class="tt-section">
-          <div class="tt-label">天赋机制说明</div>
-          <div class="tt-desc">${replaceEmojisWithIcons(desc)}</div>
-        </div>
-        ${
-          showLevel
-            ? `<div class="tt-cur-box">
-                 <div class="tt-label">当前等级生效效果 (Lv.${lv})</div>
-                 <div class="tt-cur-val">${replaceEmojisWithIcons(curDesc)}</div>
-               </div>`
-            : ""
-        }
-        ${
-          lv < u.max
-            ? `<div class="tt-next-box">
-                 <div class="tt-label">下级提升预览</div>
-                 <div class="tt-next-val">${replaceEmojisWithIcons(u.pv(p))}</div>
-               </div>`
-            : ""
-        }
-      `;
-      tooltip.classList.remove("hidden");
-    };
+      </div>
+      <div class="td-desc">${replaceEmojisWithIcons(compactSep(desc))}</div>
+      ${
+        showLevel
+          ? `<div class="td-box is-cur"><span class="td-box-k">当前 Lv.${lv}</span><span class="td-box-v">${replaceEmojisWithIcons(compactSep(curDesc))}</span></div>`
+          : ""
+      }
+      ${
+        lv < u.max
+          ? `<div class="td-box is-next"><span class="td-box-k">下级</span><span class="td-box-v">${replaceEmojisWithIcons(compactSep(u.pv(p)))}</span></div>`
+          : ""
+      }
+    `;
+  }
 
-    const hideTooltip = () => {
-      if (tooltip) tooltip.classList.add("hidden");
-    };
+  private bindTalentGrid(domain: boolean): void {
+    const tl = document.getElementById("talent-list");
+    const slot = this.detailSlotEl;
+    if (!tl || !slot) return;
 
-    /**
-     * Issue #96（M2-2）：触屏没有 mouseleave，「点开就关不掉」。
-     *
-     * 分工：
-     * - 鼠标：沿用 hover 展开（onmouseover/mousemove/mouseleave），不动 PC 手感；
-     * - 触控/笔：pointerdown 切换（点开 / 再点收起 / 点空白收起），并跳过随后的 click。
-     * `shownTag` 只在 pointerdown 与 click 里写，hover 不写——否则 PC 上「鼠标已经展开 + 点击」
-     * 会立刻命中同一条而被误判成收起。
-     */
-    let shownTag: HTMLElement | null = null;
-    let skipNextClick = false;
-    const isVisible = () =>
-      tooltip !== null && !tooltip.classList.contains("hidden");
+    const badges = Array.from(tl.querySelectorAll<HTMLElement>("span[data-n]"));
     const tagOf = (target: EventTarget | null) =>
       target instanceof Element
         ? target.closest<HTMLElement>("span[data-n]")
         : null;
-    const clearActive = () => {
-      tl.querySelectorAll(".talent-tag.active").forEach((el) =>
-        el.classList.remove("active"),
-      );
+
+    const setActiveBadge = (target: HTMLElement | null) => {
+      for (const b of badges) b.classList.remove("is-active", "active");
+      if (target) {
+        target.classList.add("is-active", "active");
+      }
     };
-    const closeTooltip = () => {
-      shownTag = null;
-      clearActive();
-      hideTooltip();
+
+    const showPinned = () => {
+      const target =
+        badges.find((b) => b.dataset.n === this.selectedTalent) ??
+        badges[0] ??
+        null;
+      if (target && target.dataset.n) {
+        this.selectedTalent = target.dataset.n;
+        setActiveBadge(target);
+        this.renderTalentDetail(target.dataset.n, domain);
+      } else {
+        this.selectedTalent = null;
+        slot.className = "talent-detail-slot";
+        slot.innerHTML =
+          '<div class="td-empty">习得天赋后，悬停/点击/聚焦徽章可在此查看完整效果</div>';
+      }
     };
-    const showTag = (sp: HTMLElement, e: MouseEvent) => {
-      clearActive();
-      sp.classList.add("active");
-      renderTooltip(sp);
-      updateTooltipPosition(e);
-      shownTag = sp;
-    };
-    /** 触屏的确定性开关：点开、再点收起，都与「当前展示的是不是这一条」比较 */
-    const toggleTag = (sp: HTMLElement, e: MouseEvent) => {
-      if (shownTag === sp && isVisible()) closeTooltip();
-      else showTag(sp, e);
-    };
+
+    this.activeDomainForFocus = domain;
+    showPinned();
 
     tl.onmouseover = (e) => {
       const sp = tagOf(e.target);
-      if (!sp) {
-        hideTooltip();
-        return;
-      }
-      clearActive();
-      sp.classList.add("active");
-      renderTooltip(sp);
-      updateTooltipPosition(e);
-    };
-
-    tl.onmousemove = (e) => {
-      const sp = tagOf(e.target);
-      if (sp && isVisible()) updateTooltipPosition(e);
+      if (!sp?.dataset.n) return;
+      setActiveBadge(sp);
+      this.renderTalentDetail(sp.dataset.n, this.activeDomainForFocus);
     };
 
     tl.onmouseleave = () => {
-      clearActive();
-      hideTooltip();
-      shownTag = null;
+      showPinned();
     };
 
-    tl.onpointerdown = (e) => {
-      // 鼠标交给 hover 逻辑，避免 PC 上点一下就收起
-      if (e.pointerType === "mouse") return;
-      // 触控本轮由这里决定开关，随后的 click 不再重复处理
-      skipNextClick = true;
-      const sp = tagOf(e.target);
-      if (!sp) {
-        closeTooltip();
-        return;
-      }
-      toggleTag(sp, e as unknown as MouseEvent);
-    };
+    if (!this.focusBound) {
+      this.focusBound = true;
+      const onFocusIn = (e: FocusEvent) => {
+        const sp = tagOf(e.target);
+        if (!sp?.dataset.n) return;
+        for (const el of tl.querySelectorAll<HTMLElement>("span[data-n]"))
+          el.classList.remove("is-active", "active");
+        sp.classList.add("is-active", "active");
+        this.renderTalentDetail(sp.dataset.n, this.activeDomainForFocus);
+      };
+      const onFocusOut = (e: FocusEvent) => {
+        const next = e.relatedTarget;
+        if (next instanceof Node && tl.contains(next)) return;
+        const currentBadges = Array.from(
+          tl.querySelectorAll<HTMLElement>("span[data-n]"),
+        );
+        const pinned =
+          currentBadges.find((b) => b.dataset.n === this.selectedTalent) ??
+          currentBadges[0] ??
+          null;
+        for (const el of currentBadges)
+          el.classList.remove("is-active", "active");
+        if (pinned?.dataset.n) {
+          pinned.classList.add("is-active", "active");
+          this.renderTalentDetail(pinned.dataset.n, this.activeDomainForFocus);
+        }
+      };
+      tl.addEventListener("focusin", onFocusIn);
+      tl.addEventListener("focusout", onFocusOut);
+      this.talentFocusCleanups.push(
+        () => tl.removeEventListener("focusin", onFocusIn),
+        () => tl.removeEventListener("focusout", onFocusOut),
+      );
+    }
 
     tl.onclick = (e) => {
-      if (skipNextClick) {
-        skipNextClick = false;
-        return;
-      }
       const sp = tagOf(e.target);
-      if (!sp) {
-        closeTooltip();
-        return;
-      }
-      // 鼠标点击同样支持切换（无 hover 能力的设备走不到这里，但有键盘/辅助技术在）
-      toggleTag(sp, e);
+      if (!sp?.dataset.n) return;
+      this.selectedTalent = sp.dataset.n;
+      setActiveBadge(sp);
+      this.renderTalentDetail(sp.dataset.n, this.activeDomainForFocus);
     };
 
-    /*
-     * 点属性面板空白处收起：触屏上浏览器补发的 mouseover 不可靠，
-     * 这里用 pointerdown（鼠标/触摸都触发）做确定性关闭。
-     */
-    if (statsOverlay)
-      statsOverlay.onpointerdown = (e) => {
-        const inside =
-          e.target instanceof Element &&
-          e.target.closest("#talent-list span[data-n]") !== null;
-        if (!inside) closeTooltip();
-      };
+    tl.onkeydown = (e) => {
+      const sp = tagOf(e.target);
+      if (!sp?.dataset.n) return;
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        this.selectedTalent = sp.dataset.n;
+        setActiveBadge(sp);
+        this.renderTalentDetail(sp.dataset.n, this.activeDomainForFocus);
+      }
+    };
+
+    // Keep floating legacy tooltip hidden so it never covers the badge grid.
+    document.getElementById("talent-tooltip")?.classList.add("hidden");
   }
 }

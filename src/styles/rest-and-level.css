@@ -1,457 +1,1007 @@
+/* ============================================================================
+ * WP-04: 属性强化 (#bp-attr)、天赋三选一 (#bp-level) 与波次休整结算 (#bp-rest)
+ * 暗夜星渊像素奇幻风格（基于 tokens.css，高对比度 >= 4.5:1，弹性防爆框布局）
+ * ============================================================================ */
+
+/* 覆盖 tokens.css .px-panel 的 position: relative，确保三块面板精确定位在底部 */
+#bp-level.px-panel,
+#bp-attr.px-panel,
+#bp-rest.px-panel {
+  position: absolute;
+}
+
+/* 兼容旧布局选择器（供其它视图/测试引用，不引入已删置换入口） */
 #cards {
   display: flex;
-  gap: 2vmin;
+  gap: 12px;
 }
-.card {
-  width: 22vmin;
-  min-height: 26vmin;
-  background: #161a2e;
-  border: 0.4vmin solid #3d4a7a;
-  padding: 2vmin 1.4vmin;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1.6vmin;
-  transition: all 0.12s;
-}
-@media (hover: hover) {
-  .card:hover {
-    border-color: #ffd24a;
-    transform: translateY(-0.8vmin) scale(1.03);
-    background: #1c2240;
-  }
-}
-.card.new {
-  border-color: #ff6b9d;
-}
-.card .ico {
-  font-size: 4.6vmin;
-}
-.card .nm {
-  color: #57e6ff;
-  font-size: 1.7vmin;
-}
-.card .ds {
-  color: #9aa3c7;
-  font-size: 1.4vmin;
-  line-height: 1.9;
-}
-.card .lv {
-  color: #ff6b9d;
-  font-size: 1.2vmin;
-}
-.card .up {
-  color: #4dff88;
-  font-size: 1.25vmin;
-  line-height: 1.7;
-}
-/* 详情说明移动到属性面板部分集中管理 */
-/* 稀有度配色 */
-.card .tier {
-  font-size: 1.2vmin;
-  letter-spacing: 0.2vmin;
-}
-.card.r0 {
-  border-color: #c7cff2;
-}
-.card.r0 .tier {
-  color: #e8e8f0;
-}
-.card.r1 {
-  border-color: #2f9e5f;
-}
-.card.r1 .tier {
-  color: #4dff88;
-}
-.card.r2 {
-  border-color: #8a4fd4;
-}
-.card.r2 .tier {
-  color: #c07bff;
-}
-.card.r3 {
-  border-color: #c9a227;
-}
-.card.r3 .tier {
-  color: #ffd24a;
-}
-.card .cat {
-  font-size: 1.2vmin;
-}
-.card {
-  position: relative;
-}
-/* 刷新按钮基样式（#107）：流式元素，具体位置由所在容器决定，不再绝对定位 */
-.refr {
-  cursor: pointer;
-  background: #141a33;
-  border: 0.25vmin solid #3d4a7a;
-  color: #c7cff2;
-  font-family: inherit;
-  font-size: 1.4vmin;
-  padding: 0.5vmin 0.8vmin;
-}
-@media (hover: hover) {
-  .refr:hover {
-    border-color: #57e6ff;
-    color: #57e6ff;
-  }
-}
-/* 结算与战报列表 */
+
+/* 结算与战报列表（GameOverUI 等沿用） */
 #report-list {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0.8vmin 3vmin;
+  gap: 6px 20px;
   text-align: left;
-  font-size: 1.5vmin;
+  font-size: clamp(11px, 1.45vmin, 14px);
   max-height: 52vmin;
   overflow-y: auto;
-  padding: 1vmin;
+  padding: 8px;
 }
 #report-list .k {
-  color: #9aa3c7;
+  color: var(--px-text-secondary);
 }
 #report-list .v {
-  color: #e8fbff;
+  color: var(--px-text-primary);
 }
 
 /* ============================================================
-   独立面板 1: 升级选择面板 (.level-panel / #bp-level)
+   面板通用：下沉锚定底部，基于 #stage 高度严格留出中央角色视野
    ============================================================ */
 .level-panel {
-  position: absolute;
   left: 50%;
-  bottom: 2vmin;
+  bottom: 6px;
   transform: translateX(-50%);
   z-index: 12;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 1.2vmin;
-  background: rgba(10, 14, 28, 0.72);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 0.25vmin solid rgba(87, 230, 255, 0.45);
-  box-shadow: 0 1vmin 3.5vmin rgba(0, 0, 0, 0.65), 0 0 2vmin rgba(87, 230, 255, 0.15);
-  padding: 1.6vmin 2.4vmin 2vmin 2.4vmin;
+  align-items: stretch;
+  gap: 5px;
+  padding: 5px 10px 6px;
   box-sizing: border-box;
+  max-width: 96%;
+  max-height: 45%;
+  overflow-y: auto;
+}
+#bp-attr.level-panel {
+  width: min(96%, 920px);
+  max-height: 43%;
+}
+#bp-level.level-panel {
+  width: min(96%, 890px);
+  max-height: 46%;
 }
 .level-panel.hidden {
   display: none !important;
 }
+
 .level-header {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.3vmin;
+  justify-content: space-between;
+  gap: 4px 10px;
+  padding: 0 2px;
 }
 .bp-title {
-  color: #ffd24a;
-  font-size: 1.6vmin;
-  letter-spacing: 0.15vmin;
-  text-shadow: 0 0.2vmin 0.6vmin rgba(0, 0, 0, 0.8);
-  text-align: center;
-  line-height: 1.4;
-}
-.level-subhint {
-  color: #7d8bb3;
-  font-size: 1.15vmin;
-  letter-spacing: 0.05vmin;
-}
-
-/* 升级卡片流 */
-#bp-cards {
-  display: flex;
-  justify-content: center;
-  gap: 2.2vmin;
-  width: 100%;
-}
-/* S2 修复：属性面板四张卡横排。
-   此前 #attr-cards 在样式表里**没有任何布局规则**，退化成块级竖排；
-   天赋的 #bp-cards 有 flex 所以一直是横的，两者本应一致。 */
-#attr-cards {
-  display: flex;
-  justify-content: center;
-  gap: 2.2vmin;
-  width: 100%;
-}
-#attr-cards .card {
-  /* 属性卡是 4 张（天赋 3 张），用弹性宽度避免固定 19.5vmin 时偏挤 */
-  flex: 1 1 0;
-  max-width: 19.5vmin;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--px-accent-gold);
+  font-size: clamp(12px, 1.8vmin, 15px);
+  letter-spacing: 0.05em;
+  text-shadow: 0 2px 0 var(--px-bg-void);
+  line-height: 1.2;
   min-width: 0;
 }
-/* 窄屏（移动端 M2 在推进）四列会挤压，回退 2×2 */
-@media (max-width: 720px) {
-  #attr-cards {
+.bp-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.bp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+  line-height: 1.25;
+  border: 1px solid var(--px-border-card);
+  background: var(--px-surface-l2);
+  color: var(--px-text-primary);
+  box-shadow: inset 0 1px 0 rgba(238, 241, 251, 0.08);
+  white-space: nowrap;
+}
+.bp-pill.is-cyan {
+  border-color: var(--px-accent-cyan);
+  color: var(--px-accent-cyan);
+  background: rgba(26, 159, 212, 0.16);
+}
+.bp-pill.is-green {
+  border-color: var(--px-accent-positive);
+  color: var(--px-accent-positive);
+  background: rgba(47, 158, 95, 0.18);
+}
+.bp-pill.is-gold {
+  border-color: var(--px-accent-gold);
+  color: var(--px-accent-gold);
+  background: rgba(255, 210, 74, 0.16);
+}
+.level-subhint {
+  flex: 1 0 100%;
+  color: var(--px-text-secondary);
+  font-size: 11px;
+  line-height: 1.3;
+  text-align: center;
+}
+.level-subhint.hidden {
+  display: none;
+}
+
+/* ============================================================
+   卡片网格（弹性防爆框，兼容德/俄长文本）
+   ============================================================ */
+#attr-cards,
+#bp-cards {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+}
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  cursor: pointer;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  text-align: left;
+  transition:
+    transform 0.1s steps(2, end),
+    border-color 0.1s ease,
+    background-color 0.1s ease,
+    box-shadow 0.1s ease;
+}
+#attr-cards .card {
+  flex: 1 1 0;
+  min-width: 0;
+}
+#bp-cards .card {
+  flex: 1 1 0;
+  max-width: 292px;
+  min-width: 0;
+  min-height: 146px;
+}
+
+@media (max-width: 760px) {
+  #attr-cards,
+  #bp-cards {
     flex-wrap: wrap;
   }
   #attr-cards .card {
-    flex: 1 1 40%;
-    max-width: 40%;
+    flex: 1 1 calc(50% - 6px);
+  }
+  #bp-cards .card {
+    flex: 1 1 calc(50% - 6px);
+    max-width: none;
   }
 }
-#bp-cards .card {
-  width: 19.5vmin;
-  /* 固定高度：刷新出的短文本卡不再改变整排高度；长文本在 .ds 内滚动 */
-  height: 26vmin;
-  background: rgba(16, 21, 40, 0.9);
-  border: 0.3vmin solid #3d4a7a;
-  padding: 1.4vmin 1.2vmin;
+
+.card.new {
+  box-shadow:
+    inset 0 3px 0 0 var(--px-accent-crimson),
+    inset 0 -2px 0 0 rgba(7, 8, 15, 0.45),
+    0 0 0 2px var(--px-border-outer),
+    0 4px 0 0 rgba(7, 8, 15, 0.65);
+}
+
+/* 卡片顶部：稀有度彩带顶栏 + 分类标签 + 右上立体键帽 [1]-[4] */
+.card-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 4px 5px 3px 7px;
+  border-bottom: 1px solid rgba(7, 8, 15, 0.7);
+  min-height: 22px;
+}
+.card-ribbon.r0 {
+  background: linear-gradient(90deg, rgba(167, 179, 214, 0.24), rgba(34, 42, 74, 0.85));
+}
+.card-ribbon.r1 {
+  background: linear-gradient(90deg, rgba(77, 255, 136, 0.26), rgba(18, 48, 38, 0.88));
+}
+.card-ribbon.r2 {
+  background: linear-gradient(90deg, rgba(192, 123, 255, 0.3), rgba(44, 24, 68, 0.9));
+}
+.card-ribbon.r3 {
+  background: linear-gradient(90deg, rgba(255, 210, 74, 0.34), rgba(64, 44, 16, 0.9));
+}
+
+.ribbon-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.ribbon-tier {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  line-height: 1.15;
+  white-space: nowrap;
+  color: var(--px-text-primary);
+}
+.card.r0 .ribbon-tier,
+.card.px-card-r0 .ribbon-tier {
+  color: var(--px-rarity-r0);
+}
+.card.r1 .ribbon-tier,
+.card.px-card-r1 .ribbon-tier {
+  color: var(--px-rarity-r1);
+}
+.card.r2 .ribbon-tier,
+.card.px-card-r2 .ribbon-tier {
+  color: var(--px-rarity-r2);
+}
+.card.r3 .ribbon-tier,
+.card.px-card-r3 .ribbon-tier {
+  color: var(--px-rarity-r3);
+}
+.ribbon-tier.is-common {
+  color: var(--px-text-secondary);
+}
+
+.ribbon-cat {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  font-size: 11px;
+  line-height: 1.2;
+  background: rgba(7, 8, 15, 0.55);
+  border: 1px solid rgba(238, 241, 251, 0.14);
+  color: var(--px-text-primary);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ribbon-cat.grp-offense {
+  color: #ff9eb1;
+  border-color: rgba(255, 77, 109, 0.45);
+}
+.ribbon-cat.grp-defense {
+  color: #7dffb2;
+  border-color: rgba(77, 255, 136, 0.45);
+}
+.ribbon-cat.grp-special {
+  color: #7eeeff;
+  border-color: rgba(87, 230, 255, 0.45);
+}
+.ribbon-cat.grp-utility {
+  color: #ffe27a;
+  border-color: rgba(255, 210, 74, 0.45);
+}
+
+.card-keycap {
+  flex-shrink: 0;
+  font-size: 11px;
+  min-width: 20px;
+  padding: 2px 5px 1px;
+  color: var(--px-accent-gold);
+  border-color: var(--px-border-keycap);
+}
+
+/* ============================================================
+   属性卡内容区：32x32 图标 + 名称 → 大号增量 → 决策对照条 → 短注
+   ============================================================ */
+.attr-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 7px 1px;
+  min-width: 0;
+}
+.ico-frame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--px-surface-l1);
+  border: 1px solid var(--px-border-ridge);
+  box-shadow: inset 0 1px 0 rgba(238, 241, 251, 0.08);
+  padding: 2px;
+}
+.attr-ico-32 {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+}
+.card .nm {
+  color: var(--px-text-primary);
+  font-size: clamp(12px, 1.55vmin, 13px);
+  line-height: 1.2;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.attr-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.attr-delta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  padding: 0 7px 2px;
+}
+.attr-delta {
+  font-size: clamp(15px, 2.2vmin, 18px);
+  line-height: 1.1;
+  color: var(--px-accent-positive);
+  text-shadow: 0 2px 0 var(--px-bg-void);
+}
+.attr-delta.r2 {
+  color: var(--px-rarity-r2);
+}
+.attr-delta.r3 {
+  color: var(--px-rarity-r3);
+}
+.bless-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 4px;
+  font-size: 11px;
+  line-height: 1.15;
+  color: var(--px-accent-gold);
+  background: rgba(255, 210, 74, 0.14);
+  border: 1px solid rgba(255, 210, 74, 0.5);
+}
+
+/* 决策对照条（当前 → 选后） */
+.attr-compare {
+  margin: 0 7px;
+  padding: 3px 6px;
+  background: var(--px-surface-l1);
+  border: 1px solid var(--px-border-ridge);
   display: flex;
   flex-direction: column;
+  gap: 2px;
+}
+.cmp-values {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.8vmin;
-  cursor: pointer;
+  justify-content: flex-start;
+  gap: 3px;
+  font-size: 11px;
+  line-height: 1.15;
+}
+.cmp-before {
+  color: var(--px-text-secondary);
+}
+.cmp-arrow {
+  color: var(--px-accent-cyan);
+  margin: 0 1px;
+}
+.cmp-after {
+  color: var(--px-accent-positive);
+}
+.cmp-bar-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  font-size: 11px;
+  line-height: 1.1;
+  color: var(--px-text-secondary);
+}
+.cap-tag {
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 1.15;
+  border: 1px solid transparent;
+}
+.cap-tag.is-near {
+  color: var(--px-accent-gold);
+  border-color: rgba(255, 210, 74, 0.55);
+  background: rgba(255, 210, 74, 0.14);
+}
+.cap-tag.is-at {
+  color: var(--px-accent-danger);
+  border-color: rgba(255, 91, 91, 0.65);
+  background: rgba(255, 91, 91, 0.16);
+}
+.cmp-bar {
   position: relative;
-  box-sizing: border-box;
-  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+  height: 6px;
+  width: 100%;
+  background: #0b0e1c;
+  border: 1px solid var(--px-border-card);
+  overflow: hidden;
 }
-@media (hover: hover) {
-  #bp-cards .card:hover {
-    transform: translateY(-0.8vmin);
-    background: rgba(24, 32, 60, 0.96);
-    box-shadow: 0 0.8vmin 2.5vmin rgba(0, 0, 0, 0.7), 0 0 1.2vmin rgba(87, 230, 255, 0.3);
-  }
+.cmp-bar-curr,
+.cmp-bar-gain {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
 }
-/* S2：天赋卡不再按稀有度区分外观。
-   射手池的稀有度尚未讨论（暂定全部普通），四档统一白色描边；
-   hover 只做轻微提亮、不再变色。属性面板的稀有度配色在 `.card.rN .tier`（另一段）。 */
-#bp-cards .card {
-  border-color: #e8f0ff;
+.cmp-bar-curr {
+  background: var(--px-accent-cyan);
 }
-@media (hover: hover) {
-  #bp-cards .card:hover {
-    border-color: #ffffff;
-    box-shadow: 0 0.8vmin 2.5vmin rgba(0, 0, 0, 0.7), 0 0 1.2vmin rgba(232, 240, 255, 0.3);
-  }
+.cmp-bar-gain {
+  background: var(--px-accent-positive);
 }
-#bp-cards .card .tier {
-  font-size: 1.1vmin;
-  letter-spacing: 0.1vmin;
-  font-weight: bold;
+.cmp-bar-gain.is-cap {
+  background: var(--px-accent-gold);
 }
-#bp-cards .card .cat {
-  font-size: 1.1vmin;
-}
-/* 刷新按钮（#107）：卡片底部、三分之一宽度居中。
-   卡片本身是 flex column + align-items:center，margin-top:auto 把按钮推到底部。
-   字体、字号、字重刻意对齐卡片内的 .nm/.up —— 原先是 inherit + weight 400，
-   比周围文字细一档，放在深色块里显得飘。 */
-#bp-cards .card .refr {
-  width: 33%;
+
+.attr-note {
   margin-top: auto;
+  padding: 3px 7px 4px;
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--px-text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+/* ============================================================
+   天赋卡内容区：图标标题 → 链进度点 → 高亮数字说明 → 换一张
+   ============================================================ */
+.talent-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 7px 2px;
+  min-width: 0;
+}
+.talent-head .ico-frame {
+  padding: 2px;
+}
+.talent-title-col {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.talent-card .nm {
+  color: var(--px-accent-cyan);
+}
+.new-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 4px;
+  font-size: 10px;
+  line-height: 1.1;
+  color: var(--px-accent-gold);
+  background: rgba(255, 77, 109, 0.2);
+  border: 1px solid var(--px-accent-crimson);
+}
+
+/* 链层级进度点（●─●─○） */
+.chain-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 5px;
+  margin: 1px 7px 0;
+  padding: 2px 5px;
+  background: var(--px-surface-l1);
+  border-left: 2px solid var(--px-rarity-r2);
+  font-size: 11px;
+  line-height: 1.15;
+  min-width: 0;
+}
+.chain-row.is-secret {
+  border-left-color: var(--px-accent-gold);
+}
+.chain-dots {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.chain-dot {
+  width: 7px;
+  height: 7px;
+  display: inline-block;
+  border: 1px solid var(--px-border-outer);
+}
+.chain-dot.is-done {
+  background: var(--px-accent-cyan);
+}
+.chain-dot.is-curr {
+  background: var(--px-accent-gold);
+  box-shadow: 0 0 0 1px var(--px-accent-gold);
+}
+.chain-dot.is-next {
+  background: var(--px-surface-l3);
+  border-color: var(--px-text-muted);
+}
+.chain-link {
+  width: 8px;
+  height: 2px;
+  background: var(--px-border-card);
+  display: inline-block;
+}
+.chain-label {
+  color: var(--px-rarity-r2);
+  white-space: nowrap;
+}
+.chain-secret-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--px-accent-gold);
+  white-space: nowrap;
+}
+.chain-req {
+  color: var(--px-text-secondary);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.talent-card .ds {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 4px 8px;
+  color: var(--px-text-primary);
+  font-size: 11px;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
+}
+.talent-card .ds-inner {
+  display: block;
+}
+.num-hi {
+  color: var(--px-accent-gold);
+  font-weight: 400;
+}
+
+/* 卡内单卡刷新按钮 */
+#bp-cards .card .refr {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: auto 7px 5px;
+  padding: 2px 7px;
   cursor: pointer;
-  background: rgba(14, 18, 36, 0.9);
-  border: 0.15vmin solid #3d4a7a;
-  color: #9aa3c7;
+  background: var(--px-surface-l1);
+  border: 1px solid var(--px-border-card);
+  color: var(--px-text-secondary);
   font-family: var(--font-pixel);
   font-variant-numeric: tabular-nums;
-  font-size: 1.15vmin;
-  font-weight: bold;
-  padding: 0;
-  line-height: 1.2;
-  border-radius: 0.25vmin;
-  transition: border-color 0.1s ease, color 0.1s ease, background 0.1s ease;
+  font-size: 11px;
+  line-height: 1.15;
+  align-self: flex-end;
+  transition:
+    border-color 0.1s ease,
+    color 0.1s ease,
+    background-color 0.1s ease;
 }
-/* 触屏单独放大：vmin 在手机上过小（844×390 时 1vmin≈3.9px），
-   按桌面比例渲染的按钮会小到点不中，因此用 max() 给字号兜底。 */
 @media (pointer: coarse) {
   #bp-cards .card .refr {
-    font-size: max(8px, 1.7vmin);
-    line-height: 1.3;
-    min-height: 13px;
+    min-height: 24px;
+    padding: 5px 10px;
+    font-size: 12px;
   }
 }
 @media (hover: hover) {
   #bp-cards .card .refr:hover {
-    border-color: #57e6ff;
-    color: #57e6ff;
-    background: #1c264a;
+    border-color: var(--px-accent-cyan);
+    color: var(--px-accent-cyan);
+    background: var(--px-surface-l2-hover);
   }
 }
-#bp-cards .card .ico {
-  font-size: 3.2vmin;
-  line-height: 1;
-  margin: 0.2vmin 0;
-}
-#bp-cards .card .nm {
-  color: #57e6ff;
-  font-size: 1.4vmin;
-  font-weight: bold;
-  text-align: center;
-}
-#bp-cards .card .ds {
-  width: 100%;
-  min-height: 0;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  color: #9aa3c7;
-  font-size: 1.15vmin;
-  line-height: 1.5;
-  text-align: center;
-  flex: 1 1 auto;
-}
-#bp-cards .card .ds-inner {
+
+/* 底部操作栏（刷新 [R] / 查看属性 [C] / 跳过宝箱） */
+.bp-footer {
   display: flex;
-  width: 100%;
-  min-height: 100%;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
+  gap: 6px 10px;
+  padding-top: 0;
 }
-/* S3 职业池：链层级与前置（L2 · 需 前置卡）。
-   让玩家看得见「我在构筑一条链」而不是随手拿卡（设计文档 §3.4）。 */
-#bp-cards .card .chain {
-  color: #c07bff;
-  font-size: 1.05vmin;
-  line-height: 1.3;
-  text-align: center;
-  letter-spacing: 0.04vmin;
-  opacity: 0.9;
+.bp-sub-btn:not(.hidden) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 3px 10px;
+  font-size: 11px;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  border: 2px solid var(--px-border-card);
+  background: var(--px-surface-l2);
+  color: var(--px-text-primary);
+  box-shadow:
+    inset 0 1px 0 rgba(238, 241, 251, 0.1),
+    0 2px 0 var(--px-bg-void);
 }
-#bp-cards .card .up {
-  width: 100%;
-  background: rgba(30, 80, 48, 0.35);
-  border-left: 0.25vmin solid #4dff88;
-  color: #4dff88;
-  font-size: 1.15vmin;
-  line-height: 1.5;
-  padding: 0.3vmin 0.5vmin;
-  text-align: center;
-  box-sizing: border-box;
+.bp-sub-btn.hidden,
+#bp-boxskip.hidden {
+  display: none !important;
 }
-#bp-cards .card .lv {
-  color: #ff6b9d;
-  font-size: 1.05vmin;
-  font-weight: bold;
-  letter-spacing: 0.05vmin;
+.bp-sub-btn:disabled {
+  border-color: var(--px-border-ridge);
+  color: var(--px-text-muted);
+  background: var(--px-surface-l1);
+  opacity: 0.72;
+}
+@media (hover: hover) {
+  .bp-sub-btn:not(:disabled):hover {
+    border-color: var(--px-accent-cyan);
+    color: var(--px-accent-cyan);
+    background: var(--px-surface-l2-hover);
+    transform: translateY(-1px);
+  }
 }
 
 /* ============================================================
-   独立面板 2: 休整结算面板 (.rest-panel / #bp-rest)
+   波次休整结算面板 (#bp-rest)
    ============================================================ */
 .rest-panel {
-  position: absolute;
   left: 50%;
-  bottom: 1.6vmin;
+  bottom: 6px;
   transform: translateX(-50%);
-  width: 92%;
-  max-width: 110vmin;
+  width: min(94%, 760px);
+  max-height: 50%;
+  overflow-y: auto;
   z-index: 11;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 1.2vmin;
-  background: rgba(10, 14, 28, 0.7);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 0.25vmin solid rgba(87, 230, 255, 0.4);
-  box-shadow: 0 1vmin 3.5vmin rgba(0, 0, 0, 0.65);
-  padding: 1.6vmin 2.6vmin 1.8vmin 2.6vmin;
+  align-items: stretch;
+  gap: 6px;
+  padding: 7px 12px 8px;
   box-sizing: border-box;
 }
 .rest-panel.hidden {
   display: none !important;
 }
+
 .rest-header {
-  width: 100%;
-  text-align: center;
-}
-.rest-title {
-  color: #ffd24a;
-  font-size: 1.6vmin;
-  letter-spacing: 0.18vmin;
-  font-weight: bold;
-  text-shadow: 0 0.2vmin 0.8vmin rgba(255, 210, 74, 0.35);
-}
-.rest-body {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1.2vmin;
-}
-.rest-report-wrap {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.6vmin;
-}
-.rest-section-title {
-  color: #7d8bb3;
-  font-size: 1.15vmin;
-  letter-spacing: 0.1vmin;
-}
-#bp-report {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.8vmin 1.4vmin;
-  justify-content: center;
   align-items: center;
-  font-size: 1.35vmin;
-  line-height: 1.6;
-  width: 100%;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--px-border-ridge);
 }
-#bp-report .tot {
-  color: #ffd24a;
-  font-size: 1.45vmin;
-  font-weight: bold;
-  border: 0.2vmin solid #ffd24a;
-  background: rgba(255, 210, 74, 0.15);
-  padding: 0.35vmin 1vmin;
-  letter-spacing: 0.1vmin;
-  box-shadow: 0 0 0.8vmin rgba(255, 210, 74, 0.25);
-}
-#bp-report .it {
-  background: rgba(18, 24, 48, 0.75);
-  border: 0.2vmin solid #2e3a66;
-  padding: 0.35vmin 0.9vmin;
-  color: #9aa3c7;
+.rest-title {
   display: inline-flex;
   align-items: center;
-  gap: 0.5vmin;
+  gap: 6px;
+  color: var(--px-accent-gold);
+  font-size: clamp(14px, 2vmin, 17px);
+  letter-spacing: 0.06em;
+  text-shadow: 0 2px 0 var(--px-bg-void);
+  min-width: 0;
 }
-#bp-report .it b {
-  color: #e8fbff;
-  font-weight: bold;
+
+/* 3 枚紧凑战果徽章 */
+.rest-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
-#bp-report .it.mage-sub {
-  flex: 1 0 100%;
-  justify-content: center;
-  gap: 0.8vmin;
-  padding: 0;
-  border-color: transparent;
-  background: transparent;
-  color: #7d8bb3;
-  font-size: 1.15vmin;
+.rest-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  background: var(--px-surface-l2);
+  border: 1px solid var(--px-border-card);
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--px-text-primary);
+  white-space: nowrap;
 }
-#bp-report .it.mage-sub b {
-  color: #c7cff2;
+.rest-badge .badge-k {
+  color: var(--px-text-secondary);
+}
+.rest-badge .badge-v {
+  color: var(--px-text-primary);
+  font-weight: 400;
+}
+.rest-badge.is-flawless {
+  border-color: var(--px-accent-positive);
+  background: rgba(77, 255, 136, 0.14);
+}
+.rest-badge.is-flawless .badge-v {
+  color: var(--px-accent-positive);
+}
+.rest-badge.is-hurt {
+  border-color: rgba(255, 91, 91, 0.65);
+  background: rgba(255, 91, 91, 0.12);
+}
+.rest-badge.is-hurt .badge-v {
+  color: var(--px-accent-danger);
+}
+
+/* 中部：横向可视化伤害柱状占比条 */
+.rest-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.rest-report-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 9px;
+  background: #0d1122;
+  border: 1px solid var(--px-border-ridge);
+}
+.rest-section-title,
+.rest-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--px-text-secondary);
+  font-size: 12px;
+  line-height: 1.2;
+}
+.rest-total-chip {
+  color: var(--px-accent-gold);
+  background: rgba(255, 210, 74, 0.14);
+  border: 1px solid rgba(255, 210, 74, 0.5);
+  padding: 1px 7px;
+  font-size: 12px;
+}
+
+#bp-report {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  max-height: 132px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.dmg-empty {
+  color: var(--px-text-secondary);
+  font-size: 12px;
+  text-align: center;
+  padding: 10px 0;
+}
+.dmg-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dmg-bar-row {
+  display: grid;
+  grid-template-columns: minmax(96px, 28%) minmax(80px, 1fr) auto minmax(38px, auto);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.2;
+}
+.dmg-src {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--px-text-primary);
+}
+.dmg-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dmg-track {
+  position: relative;
+  height: 10px;
+  background: var(--px-surface-l1);
+  border: 1px solid var(--px-border-ridge);
+  overflow: hidden;
+  min-width: 0;
+}
+.dmg-fill {
+  height: 100%;
+  min-width: 3px;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.25);
+}
+.dmg-val {
+  color: var(--px-text-primary);
+  text-align: right;
+  white-space: nowrap;
+}
+.dmg-pct {
+  color: var(--px-text-secondary);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.mage-sub-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--px-border-ridge);
+}
+.mage-sub-chip {
+  font-size: 11px;
+  color: var(--px-text-secondary);
+  background: var(--px-surface-l2);
+  border: 1px solid var(--px-border-ridge);
+  padding: 2px 6px;
+}
+.mage-sub-chip b {
+  color: var(--px-text-primary);
+  font-weight: 400;
+}
+
+/* 底部：下一波战术情报栏 */
+.next-wave-intel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 6px 10px;
+  background: var(--px-surface-l2);
+  border: 1px solid var(--px-border-card);
+  border-left: 3px solid var(--px-accent-cyan);
+  min-width: 0;
+}
+.next-wave-intel.is-elite {
+  background: linear-gradient(90deg, rgba(255, 91, 91, 0.16), rgba(24, 30, 54, 0.96));
+  border-color: rgba(255, 210, 74, 0.6);
+  border-left-color: var(--px-accent-danger);
+}
+.next-wave-intel.is-boss {
+  background: linear-gradient(90deg, rgba(255, 77, 109, 0.28), rgba(64, 44, 16, 0.92));
+  border-color: var(--px-accent-gold);
+  border-left-color: var(--px-accent-danger);
+  box-shadow: inset 0 1px 0 rgba(255, 210, 74, 0.25);
+}
+.intel-main {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  color: var(--px-text-primary);
+  font-size: 13px;
+  line-height: 1.25;
+  min-width: 0;
+}
+.next-wave-intel.is-elite .intel-main,
+.next-wave-intel.is-boss .intel-main {
+  color: var(--px-accent-gold);
+}
+.intel-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.intel-chip {
+  padding: 1px 6px;
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--px-text-secondary);
+  background: rgba(7, 8, 15, 0.55);
+  border: 1px solid var(--px-border-ridge);
+}
+.intel-chip.is-cyan {
+  color: var(--px-accent-cyan);
+  border-color: rgba(87, 230, 255, 0.5);
+}
+.intel-chip.is-gold {
+  color: var(--px-accent-gold);
+  border-color: rgba(255, 210, 74, 0.55);
+}
+.intel-chip.is-danger {
+  color: #ffb4b4;
+  border-color: rgba(255, 91, 91, 0.65);
+  background: rgba(255, 91, 91, 0.16);
 }
 
 /* 休整操作按钮行 */
 .bp-actions {
   display: flex;
-  gap: 2vmin;
-  margin-top: 0.2vmin;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
+  gap: 10px;
 }
-#bp-next {
-  font-size: 1.55vmin;
-  padding: 1.1vmin 3.2vmin;
-  border-color: #57e6ff;
-  background: rgba(14, 30, 56, 0.85);
-  color: #57e6ff;
-  font-weight: bold;
-  box-shadow: 0 0.4vmin 1.6vmin rgba(0, 0, 0, 0.5), 0 0 1vmin rgba(87, 230, 255, 0.3);
+#bp-subswap:not(.hidden) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: 12px;
+  border: 2px solid var(--px-border-card);
+  background: var(--px-surface-l2);
+  color: var(--px-text-primary);
+}
+#bp-subswap.hidden {
+  display: none !important;
+}
+@media (hover: hover) {
+  #bp-subswap:not(.hidden):hover {
+    border-color: var(--px-rarity-r2);
+    color: var(--px-rarity-r2);
+    background: var(--px-surface-l2-hover);
+  }
+}
+#bp-next:not(.hidden),
+.rest-next-btn:not(.hidden) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 16px;
+  font-size: clamp(13px, 1.7vmin, 15px);
+  line-height: 1.2;
+  letter-spacing: 0.05em;
+  border: 2px solid var(--px-accent-gold);
+  background: linear-gradient(180deg, #2d3e6d 0%, #1b274b 100%);
+  color: var(--px-accent-gold);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 210, 74, 0.35),
+    0 3px 0 var(--px-bg-void);
+}
+#bp-next.hidden {
+  display: none !important;
+}
+.keycap-on-primary {
+  background: var(--px-accent-gold);
+  color: var(--px-bg-void);
+  border-color: #fff2b2;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 2px 0 #8a6400,
+    0 3px 0 var(--px-bg-void);
 }
 @media (hover: hover) {
   #bp-next:hover {
-    background: #57e6ff;
-    color: #0b0c14;
-    transform: translateY(-0.3vmin);
-    box-shadow: 0 0.6vmin 2vmin rgba(87, 230, 255, 0.5);
+    background: var(--px-accent-gold);
+    color: var(--px-bg-void);
+    border-color: var(--px-white);
+    transform: translateY(-2px);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.6),
+      0 5px 0 var(--px-bg-void);
+  }
+  #bp-next:hover .keycap-on-primary {
+    background: var(--px-bg-void);
+    color: var(--px-accent-gold);
+    border-color: var(--px-bg-void);
+  }
+}
+
+@media (max-width: 600px) {
+  .dmg-bar-row {
+    grid-template-columns: minmax(76px, 34%) minmax(50px, 1fr) auto auto;
+    gap: 5px;
+  }
+  .bp-actions {
+    justify-content: stretch;
+  }
+  #bp-next {
+    flex: 1 1 auto;
   }
 }

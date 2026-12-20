@@ -122,19 +122,23 @@ export class GameOverUI {
           ? core.mageWeapon === "domain"
             ? "法师 · 坍缩领域"
             : "法师 · 元素使"
-          : "射手";
+          : core.shooterWeapon === "laser"
+            ? "射手 · 激光"
+            : core.shooterWeapon === "missile"
+              ? "射手 · 导弹"
+              : "射手 · 强化弹";
     element("over-meta").textContent =
-      `第 ${summary.wave} 波 · ${fmtTime(summary.time)} · 等级 ${summary.level}`;
+      `第 ${summary.wave} 波 · ${fmtTime(summary.time)} · Lv.${summary.level}`;
     element("over-class").textContent = `${profLabel} · ${CURRENT_VERSION}`;
 
     const cause = summary.death;
     if (cause) {
       const overkill = Math.max(0, cause.amount - cause.hpBefore);
-      const typeLabel = DAMAGE_TYPES[cause.type]?.label ?? "未知";
+      const typeLabel = esc(DAMAGE_TYPES[cause.type]?.label ?? "未知");
       const formLabel =
         cause.form === "melee" ? "近战" : cause.form === "ranged" ? "远程" : "其他";
       element("over-cause").innerHTML =
-        `<div class="over-cause-main">${damageCauseLabel(cause)}</div>` +
+        `<div class="over-cause-main">${esc(damageCauseLabel(cause))}</div>` +
         `<div class="over-cause-detail">最后一击 <b>${num(cause.amount)}</b> 伤害` +
         ` · ${typeLabel} · ${formLabel}` +
         (overkill > 0.5 ? ` · 溢出 ${num(overkill)}` : "") +
@@ -148,22 +152,22 @@ export class GameOverUI {
       ? `<div class="over-subtitle">最近受击</div>${recent
           .map(
             (hit) =>
-              `<div class="over-hit"><span>${fmtTime(hit.t)}</span><span>${num(hit.amount)} 伤害</span><span>${damageCauseLabel(hit)}</span></div>`,
+              `<div class="over-hit"><span>${fmtTime(hit.t)}</span><span>${num(hit.amount)} 伤害</span><span>${esc(damageCauseLabel(hit))}</span></div>`,
           )
           .join("")}`
       : "";
 
-    const metrics: [string, string][] = [
-      ["击杀", num(summary.kills)],
-      ["总伤害", num(summary.totalDamage)],
-      ["承受伤害", num(summary.damageTaken)],
-      ["精英 / 首领", `${summary.eliteKills} / ${summary.bossKills}`],
-      ["属性选择", `${summary.attributePicks.length} 次`],
+    const metrics: [Parameters<typeof renderIcon>[0], string, string][] = [
+      ["skull", "击杀", num(summary.kills)],
+      ["sword", "总伤害", num(summary.totalDamage)],
+      ["heart", "承受伤害", num(summary.damageTaken)],
+      ["crown", "精英 / 首领", `${summary.eliteKills} / ${summary.bossKills}`],
+      ["diamond", "属性选择", `${summary.attributePicks.length} 次`],
     ];
     element("over-stats").innerHTML = metrics
       .map(
-        ([label, value]) =>
-          `<div class="over-metric"><span>${label}</span><b>${value}</b></div>`,
+        ([icon, label, value]) =>
+          `<div class="over-metric"><span class="over-metric-k">${renderIcon(icon, "1em")} ${esc(label)}</span><b>${esc(value)}</b></div>`,
       )
       .join("");
     const causeLabels: Record<string, string> = {
@@ -181,8 +185,8 @@ export class GameOverUI {
       ? `<div class="over-subtitle">承伤构成</div>${taken
           .map(
             ([cause, value]) =>
-              `<div class="over-dmg-row"><div class="over-dmg-head"><span>${causeLabels[cause] ?? cause}</span><span>${num(value)} <i>${((value / summary.damageTaken) * 100).toFixed(0)}%</i></span></div>` +
-              `<div class="over-dmg-track"><i style="width:${Math.max(2, Math.round((value / takenMax) * 100))}%"></i></div></div>`,
+              `<div class="over-dmg-row"><div class="over-dmg-head"><span>${esc(causeLabels[cause] ?? cause)}</span><span>${num(value)} <i>${((value / summary.damageTaken) * 100).toFixed(0)}%</i></span></div>` +
+              `<div class="over-dmg-track over-dmg-track-taken"><i style="width:${Math.max(2, Math.round((value / takenMax) * 100))}%"></i></div></div>`,
           )
           .join("")}`
       : "";

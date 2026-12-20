@@ -1650,54 +1650,16 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
 
   ctx.screen(); // 结束镜头缩放，以下 HUD 用全分辨率绘制
 
-  // ---- HUD (整数坐标保证清晰) ----
-  ctx.fillStyle = "#10131f";
-  ctx.fillRect(0, 0, W, 3);
-  ctx.fillStyle = "#57e6ff";
-  ctx.fillRect(
-    0,
-    0,
-    Math.round(W * Math.min(1, this.player.xp / this.player.xpNext)),
-    3,
-  );
-  // HP
-  ctx.fillStyle = "#10131f";
-  ctx.fillRect(6, 8, 84, 7);
-  ctx.fillStyle = "#3a0d0d";
-  ctx.fillRect(7, 9, 82, 5);
-  ctx.fillStyle =
-    this.player.hp / this.player.maxhp < 0.45 ? "#ff5b5b" : "#ff4d6d";
-  ctx.fillRect(
-    7,
-    9,
-    Math.round(82 * Math.max(0, this.player.hp / this.player.maxhp)),
-    5,
-  );
-  ctx.font = '16px "Press Start 2P", monospace';
-  ctx.fillStyle = "#e8e8f0";
+  // ---- HUD (整数坐标保证清晰；辅助函数与纯表现层状态置于文件末尾，不触及 ctx.screen() 之前代码) ----
+  // 仅在非全屏模态的局内状态（state === "play"，涵盖 phase 的 play/levelup/report）绘制顶部 HUD 与 Boss 血条，
+  // 排除 start / stats / pause / over，避免全屏遮罩边缘透出 Canvas HUD 文字。
+  if (this.state === "play") {
+    drawTopHud(this, ctx);
+    drawBossHud(this, ctx);
+  }
+  ctx.globalAlpha = 1;
   ctx.textAlign = "left";
-  ctx.fillText("Lv" + this.player.lvl, 6, 34);
-  ctx.fillText(fmtHp(this.player.hp, this.player.maxhp), 6, 56); // 血量数值 (与计时同规格)
-  // 护盾层数改到角色护盾环（见玩家绘制段）；HUD 不再显示小格。
-  // Issue #51：冲刺充能格已移至角色脚下（见玩家绘制段），不再占用 HUD
-  // 时间 (带波次号, 16px 像素字体)
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#ffd24a";
-  ctx.font = '16px "Press Start 2P", monospace';
-  ctx.fillText(
-    "W" +
-      this.waveN +
-      " " +
-      (this.wavePhase === "rest" ? "REST" : fmtTime(this.time)),
-    W / 2,
-    24,
-  );
-  drawBossHud(this, ctx);
-  // 击杀
-  ctx.textAlign = "right";
-  ctx.fillStyle = "#9aa3c7";
-  ctx.fillText("x" + this.kills, W - 6, 22);
-  ctx.textAlign = "left";
+  ctx.textPaddingBottom = 0;
 
   // 受伤红闪
   if (this.hurtFlash > 0) {
@@ -1709,4 +1671,543 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     ctx.fillRect(W - 2, 0, 2, H);
     ctx.globalAlpha = 1;
   }
+}
+
+/**
+ * 顶部 HUD 色板与暗夜表面色（严格对齐 src/game/data/palette.ts 与 src/styles/tokens.css；
+ * 为遵守 ctx.screen() 之前只读边界，不新增顶部 import）。
+ */
+const HUD_COLORS = {
+  ink0: "#1a0a2a",
+  white: "#ffffff",
+  bone: "#e8e8f0",
+  steelLight: "#c5c7cf",
+  steelMid: "#8b8f9a",
+  pGold: "#f4a940",
+  slimeLite: "#9dff9d",
+  slimeMid: "#4dd44d",
+  stoneRed: "#c05050",
+  stoneDark: "#3a0d0d",
+  gold: "#ffd24a",
+  iceCyan: "#57e6ff",
+  iceDeep: "#1a9fd4",
+  danger: "#ff5b5b",
+  hpPink: "#ff4d6d",
+  fireOrange: "#ff8c3a",
+  voidBg: "#07080f",
+  groove: "#10131f",
+  surfaceL1: "#121629",
+  surfaceL3: "#222a4a",
+  surfaceL3Shadow: "#0f1326",
+  borderRidge: "#2e3b66",
+  borderKeycap: "#4d5f94",
+  textPrimary: "#eef1fb",
+  textSecondary: "#a7b3d6",
+} as const;
+
+const HUD_FONT_SIZE = 12;
+const HUD_FONT = `${HUD_FONT_SIZE}px "Fusion Pixel 12px", monospace`;
+const HUD_Y = 6;
+const HUD_H = 16;
+const HUD_TEXT_Y = HUD_Y + 12;
+const HUD_EDGE_PAD = 6;
+const HUD_GAP = 3;
+const LOW_HP_RATIO = 0.45;
+const CRITICAL_HP_RATIO = 0.25;
+
+/** 7×6 像素心形（1=主体, 2=高光, 3=暗部） */
+const ICON_HEART: readonly string[] = [
+  ".11.11.",
+  "1211111",
+  "1111113",
+  ".11113.",
+  "..113..",
+  "...3...",
+];
+
+/** 7×6 像素骷髅（0=空洞, 1=骨白, 2=高光, 3=阴影） */
+const ICON_SKULL: readonly string[] = [
+  ".11111.",
+  "2111113",
+  "1001003",
+  "1001003",
+  ".11013.",
+  ".10101.",
+];
+
+/** 5×5 像素波次旗帜（1=旗面, 2=旗杆, 3=暗部） */
+const ICON_WAVE_FLAG: readonly string[] = [
+  "2111.",
+  "21111",
+  "2333.",
+  "2....",
+  "2....",
+];
+
+/** 5×5 像素首领王冠（1=金冠, 2=底座, 3=宝石） */
+const ICON_BOSS_CROWN: readonly string[] = [
+  "1.1.1",
+  "11111",
+  "11311",
+  "11111",
+  "22222",
+];
+
+/** 5×5 像素休整晶石（1=主体, 2=高光） */
+const ICON_REST_CRYSTAL: readonly string[] = [
+  "..2..",
+  ".211.",
+  "11111",
+  ".111.",
+  "..1..",
+];
+
+/** 3×3 像素等级菱形（1=鎏金, 2=白芯） */
+const ICON_LV_DIAMOND: readonly string[] = [
+  ".1.",
+  "121",
+  ".1.",
+];
+
+/** 5×5 像素暂停双竖条（1=主体） */
+const ICON_PAUSE_BARS: readonly string[] = [
+  "11.11",
+  "11.11",
+  "11.11",
+  "11.11",
+  "11.11",
+];
+
+interface HudHpTrailState {
+  trailHp: number;
+  lastHp: number;
+  lastMaxHp: number;
+  lastTime: number;
+  holdT: number;
+}
+
+/** 纯表现层延迟扣血白条状态；按 GameCore 实例隔离，不污染玩法状态。 */
+const HUD_HP_TRAIL = new WeakMap<GameCore, HudHpTrailState>();
+
+let hudMeasureCtx: CanvasRenderingContext2D | null | undefined;
+
+function getHudMeasureCtx(): CanvasRenderingContext2D | null {
+  if (hudMeasureCtx !== undefined) return hudMeasureCtx;
+  if (typeof document === "undefined") {
+    hudMeasureCtx = null;
+    return null;
+  }
+  const canvas = document.createElement("canvas");
+  hudMeasureCtx = canvas.getContext("2d");
+  return hudMeasureCtx;
+}
+
+function estimateHudTextWidth(text: string, fontSize: number): number {
+  let width = 0;
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code > 0xff) {
+      width += fontSize;
+    } else if (ch === "." || ch === ":" || ch === "!" || ch === "|" || ch === "i" || ch === "l" || ch === " ") {
+      width += fontSize * 0.35;
+    } else if (ch === "/" || ch === ",") {
+      width += fontSize * 0.45;
+    } else {
+      width += fontSize * 0.6;
+    }
+  }
+  return Math.ceil(width);
+}
+
+function measureHudText(text: string, fontSize: number): number {
+  if (!text) return 0;
+  const mctx = getHudMeasureCtx();
+  if (!mctx) return estimateHudTextWidth(text, fontSize);
+  const fontSpec = `${fontSize}px "Fusion Pixel 12px", monospace`;
+  if (mctx.font !== fontSpec) mctx.font = fontSpec;
+  const measured = Math.ceil(mctx.measureText(text).width);
+  return measured > 0 ? measured : estimateHudTextWidth(text, fontSize);
+}
+
+function formatHudHp(hp: number, maxhp: number): string {
+  const validMax = Number.isFinite(maxhp) && maxhp > 0 ? maxhp : 1;
+  const safeMax = Math.max(1, Math.round(validMax));
+  const clamped = Number.isFinite(hp) ? Math.max(0, Math.min(validMax, hp)) : 0;
+  const safeHp =
+    clamped <= 0
+      ? 0
+      : clamped >= validMax - 1e-6
+        ? safeMax
+        : Math.min(safeMax, Math.ceil(clamped));
+  // 复用已有 fmtHp 导出（避免改动顶部 import 行）：整数上限时恒输出紧凑整数 "X/Y"。
+  return fmtHp(safeHp, safeMax);
+}
+
+function hudKeyLabel(key: string): string {
+  const k = key.toLowerCase();
+  if (k === " ") return "空格";
+  if (k === "escape") return "Esc";
+  if (k === "arrowup") return "↑";
+  if (k === "arrowdown") return "↓";
+  if (k === "arrowleft") return "←";
+  if (k === "arrowright") return "→";
+  if (k.length === 1) return k.toUpperCase();
+  return k.charAt(0).toUpperCase() + k.slice(1);
+}
+
+function updateHudHpTrail(core: GameCore): number {
+  const maxHp = Number.isFinite(core.player.maxhp) && core.player.maxhp > 0 ? core.player.maxhp : 1;
+  const hp = Number.isFinite(core.player.hp) ? Math.max(0, Math.min(maxHp, core.player.hp)) : 0;
+  const now = Number.isFinite(core.time) ? core.time : 0;
+  const prev = HUD_HP_TRAIL.get(core);
+  if (!prev || now < prev.lastTime || (now === 0 && prev.lastTime > 0)) {
+    HUD_HP_TRAIL.set(core, { trailHp: hp, lastHp: hp, lastMaxHp: maxHp, lastTime: now, holdT: 0 });
+    return hp;
+  }
+  const dt = Math.max(0, Math.min(0.1, now - prev.lastTime));
+  if (maxHp !== prev.lastMaxHp) {
+    if (hp >= prev.lastHp) {
+      prev.trailHp = hp;
+      prev.holdT = 0;
+    } else {
+      prev.trailHp = Math.min(maxHp, Math.max(hp, prev.trailHp));
+    }
+  }
+  if (hp >= maxHp - 1e-6 || hp >= prev.trailHp) {
+    prev.trailHp = hp;
+    prev.holdT = 0;
+  } else if (hp < prev.lastHp) {
+    prev.holdT = prev.trailHp > prev.lastHp ? 0.16 : 0.22;
+  } else if (dt > 0) {
+    if (prev.holdT > 0) {
+      prev.holdT = Math.max(0, prev.holdT - dt);
+    } else {
+      const drainRate = Math.max(maxHp * 0.65, (prev.trailHp - hp) * 4.5);
+      prev.trailHp = Math.max(hp, prev.trailHp - drainRate * dt);
+    }
+  }
+  prev.lastHp = hp;
+  prev.lastMaxHp = maxHp;
+  prev.lastTime = now;
+  return prev.trailHp;
+}
+
+function drawHudBitmap(
+  ctx: PixelPainter,
+  rows: readonly string[],
+  x: number,
+  y: number,
+  colors: Readonly<Record<string, string>>,
+) {
+  for (let ry = 0; ry < rows.length; ry++) {
+    const row = rows[ry];
+    let rx = 0;
+    while (rx < row.length) {
+      const ch = row[rx];
+      const color = ch === "." ? undefined : colors[ch];
+      if (!color) {
+        rx++;
+        continue;
+      }
+      let end = rx + 1;
+      while (end < row.length && row[end] === ch) end++;
+      ctx.fillStyle = color;
+      ctx.fillRect(x + rx, y + ry, end - rx, 1);
+      rx = end;
+    }
+  }
+}
+
+function drawHudCapsule(
+  ctx: PixelPainter,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  ridge: string,
+  topAccent: string,
+) {
+  ctx.fillStyle = HUD_COLORS.voidBg;
+  ctx.fillRect(x + 1, y, w - 2, h);
+  ctx.fillRect(x, y + 1, w, h - 2);
+  ctx.fillStyle = ridge;
+  ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+  ctx.fillStyle = topAccent;
+  ctx.fillRect(x + 2, y + 1, w - 4, 1);
+  ctx.fillStyle = HUD_COLORS.surfaceL1;
+  ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+}
+
+function drawHudKeycap(
+  ctx: PixelPainter,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  active: boolean,
+) {
+  ctx.fillStyle = HUD_COLORS.voidBg;
+  ctx.fillRect(x + 1, y, w - 2, h);
+  ctx.fillRect(x, y + 1, w, h - 2);
+  ctx.fillStyle = active ? HUD_COLORS.gold : HUD_COLORS.borderKeycap;
+  ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+  ctx.fillStyle = HUD_COLORS.surfaceL3Shadow;
+  ctx.fillRect(x + 1, y + h - 3, w - 2, 2);
+  ctx.fillStyle = HUD_COLORS.surfaceL3;
+  ctx.fillRect(x + 2, y + 2, w - 4, h - 5);
+  ctx.globalAlpha = active ? 0.2 : 0.12;
+  ctx.fillStyle = HUD_COLORS.white;
+  ctx.fillRect(x + 2, y + 2, w - 4, 1);
+  ctx.globalAlpha = 1;
+}
+
+function drawTopHud(core: GameCore, ctx: PixelPainter) {
+  if (core.state !== "play") return;
+
+  ctx.globalAlpha = 1;
+  ctx.font = HUD_FONT;
+  ctx.textAlign = "left";
+  ctx.textPaddingBottom = 0;
+
+  // 1. 顶部经验细条（3px 高：2px 能量槽 + 1px 底边分隔）
+  const xpRatio =
+    core.player.xpNext > 0 && Number.isFinite(core.player.xp)
+      ? Math.max(0, Math.min(1, core.player.xp / core.player.xpNext))
+      : 1;
+  const xpFillW = Math.round(W * xpRatio);
+  ctx.fillStyle = HUD_COLORS.groove;
+  ctx.fillRect(0, 0, W, 2);
+  ctx.fillStyle = HUD_COLORS.voidBg;
+  ctx.fillRect(0, 2, W, 1);
+  if (xpFillW > 0) {
+    ctx.fillStyle = xpRatio >= 1 ? HUD_COLORS.gold : HUD_COLORS.iceCyan;
+    ctx.fillRect(0, 0, xpFillW, 1);
+    ctx.fillStyle = xpRatio >= 1 ? HUD_COLORS.pGold : HUD_COLORS.iceDeep;
+    ctx.fillRect(0, 1, xpFillW, 1);
+    if (xpFillW < W) {
+      ctx.fillStyle = HUD_COLORS.white;
+      ctx.fillRect(xpFillW - 1, 0, 1, 2);
+    }
+  }
+
+  // 2. 先测算中上方波次胶囊，以便左侧血条在超长译文下自适应收窄不撞框
+  const bossActive = Boolean(
+    core.bossState &&
+      !core.bossState.enemy.dead &&
+      core.wavePhase === "fight",
+  );
+  const isRest = core.wavePhase === "rest";
+  const isCollect = core.wavePhase === "collect";
+  const waveText = "W" + Math.max(1, Math.floor(core.waveN));
+  const stateText = isRest ? "REST" : fmtTime(Math.max(0, core.time));
+  const waveTextW = measureHudText(waveText, HUD_FONT_SIZE);
+  const stateTextW = measureHudText(stateText, HUD_FONT_SIZE);
+  const centerPadX = 5;
+  const centerIconW = 5;
+  const centerIconGap = 3;
+  const centerSepW = 5;
+  const centerContentW =
+    centerIconW + centerIconGap + waveTextW + centerSepW + stateTextW;
+  const centerW = Math.max(66, centerPadX * 2 + centerContentW);
+  const centerX = Math.round((W - centerW) / 2);
+
+  // 3. 左上角：紧凑 Lv.X 徽章 + 描边血条胶囊（含延迟扣血白条 + 整数血量）
+  const lvText = "Lv." + Math.max(1, Math.floor(core.player.lvl));
+  const lvTextW = measureHudText(lvText, HUD_FONT_SIZE);
+  const lvPadX = 4;
+  const lvIconW = 3;
+  const lvGap = 2;
+  const lvW = Math.max(32, lvPadX * 2 + lvIconW + lvGap + lvTextW);
+  const lvX = HUD_EDGE_PAD;
+
+  drawHudCapsule(ctx, lvX, HUD_Y, lvW, HUD_H, HUD_COLORS.borderRidge, HUD_COLORS.gold);
+  drawHudBitmap(ctx, ICON_LV_DIAMOND, lvX + lvPadX, HUD_Y + 7, {
+    "1": HUD_COLORS.gold,
+    "2": HUD_COLORS.white,
+  });
+  ctx.fillStyle = HUD_COLORS.gold;
+  ctx.fillText(lvText, lvX + lvPadX + lvIconW + lvGap, HUD_TEXT_Y);
+
+  const maxHp = Number.isFinite(core.player.maxhp) && core.player.maxhp > 0 ? core.player.maxhp : 1;
+  const curHp = Number.isFinite(core.player.hp) ? Math.max(0, Math.min(maxHp, core.player.hp)) : 0;
+  const trailHp = updateHudHpTrail(core);
+  const hpRatio = Math.max(0, Math.min(1, curHp / maxHp));
+  const trailRatio = Math.max(hpRatio, Math.min(1, trailHp / maxHp));
+  const lowHp = hpRatio < LOW_HP_RATIO;
+  const criticalHp = hpRatio < CRITICAL_HP_RATIO;
+  const pulseOn = criticalHp && Math.floor(Math.max(0, core.time) * 4) % 2 === 0;
+
+  const hpText = formatHudHp(curHp, maxHp);
+  const hpTextW = measureHudText(hpText, HUD_FONT_SIZE);
+  const hpX = lvX + lvW + HUD_GAP;
+  const hpPadL = 4;
+  const heartW = 7;
+  const heartGap = 3;
+  const barGap = 4;
+  const hpPadR = 4;
+  const fixedHpW = hpPadL + heartW + heartGap + 2 + barGap + hpTextW + hpPadR;
+  const availBarW = Math.max(24, centerX - HUD_EDGE_PAD - hpX - fixedHpW);
+  const barInnerW = Math.max(24, Math.min(54, availBarW));
+  const barOuterW = barInnerW + 2;
+  const hpW = fixedHpW + barInnerW;
+
+  const hpRidge = lowHp
+    ? pulseOn
+      ? HUD_COLORS.danger
+      : HUD_COLORS.stoneRed
+    : HUD_COLORS.borderRidge;
+  const hpAccent = lowHp ? HUD_COLORS.danger : HUD_COLORS.hpPink;
+  drawHudCapsule(ctx, hpX, HUD_Y, hpW, HUD_H, hpRidge, hpAccent);
+
+  drawHudBitmap(ctx, ICON_HEART, hpX + hpPadL, HUD_Y + 5, {
+    "1": lowHp ? HUD_COLORS.danger : HUD_COLORS.hpPink,
+    "2": HUD_COLORS.white,
+    "3": pulseOn ? HUD_COLORS.danger : HUD_COLORS.stoneRed,
+  });
+
+  const barX = hpX + hpPadL + heartW + heartGap;
+  const barY = HUD_Y + 4;
+  ctx.fillStyle = HUD_COLORS.voidBg;
+  ctx.fillRect(barX, barY, barOuterW, 8);
+  ctx.fillStyle = HUD_COLORS.stoneDark;
+  ctx.fillRect(barX + 1, barY + 1, barInnerW, 6);
+  if (trailRatio > hpRatio + 0.002) {
+    const trailW = Math.min(barInnerW, Math.max(1, Math.round(barInnerW * trailRatio)));
+    ctx.fillStyle = HUD_COLORS.bone;
+    ctx.fillRect(barX + 1, barY + 1, trailW, 6);
+    ctx.fillStyle = HUD_COLORS.white;
+    ctx.fillRect(barX + 1, barY + 1, trailW, 1);
+  }
+  if (hpRatio > 0) {
+    const fillW = Math.min(barInnerW, Math.max(1, Math.round(barInnerW * hpRatio)));
+    ctx.fillStyle = lowHp
+      ? pulseOn
+        ? HUD_COLORS.fireOrange
+        : HUD_COLORS.danger
+      : HUD_COLORS.hpPink;
+    ctx.fillRect(barX + 1, barY + 1, fillW, 6);
+    ctx.fillStyle = HUD_COLORS.stoneRed;
+    ctx.fillRect(barX + 1, barY + 6, fillW, 1);
+    ctx.globalAlpha = 0.28;
+    ctx.fillStyle = HUD_COLORS.white;
+    ctx.fillRect(barX + 1, barY + 1, fillW, 1);
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.fillStyle = lowHp ? HUD_COLORS.danger : HUD_COLORS.textPrimary;
+  ctx.fillText(hpText, barX + barOuterW + barGap, HUD_TEXT_Y);
+
+  // 4. 中上方：波次胶囊 + 计时/REST + 清场进度细条（Boss 波让位给 Boss 血条）
+  const centerRidge = bossActive ? HUD_COLORS.stoneRed : HUD_COLORS.borderRidge;
+  const centerAccent = bossActive
+    ? HUD_COLORS.gold
+    : isRest
+      ? HUD_COLORS.slimeMid
+      : isCollect
+        ? HUD_COLORS.iceCyan
+        : HUD_COLORS.gold;
+  drawHudCapsule(ctx, centerX, HUD_Y, centerW, HUD_H, centerRidge, centerAccent);
+
+  const centerInnerX = centerX + Math.round((centerW - centerContentW) / 2);
+  if (bossActive) {
+    drawHudBitmap(ctx, ICON_BOSS_CROWN, centerInnerX, HUD_Y + 6, {
+      "1": HUD_COLORS.gold,
+      "2": HUD_COLORS.pGold,
+      "3": HUD_COLORS.danger,
+    });
+  } else if (isRest || isCollect) {
+    drawHudBitmap(ctx, ICON_REST_CRYSTAL, centerInnerX, HUD_Y + 6, {
+      "1": isRest ? HUD_COLORS.slimeMid : HUD_COLORS.iceCyan,
+      "2": isRest ? HUD_COLORS.slimeLite : HUD_COLORS.white,
+    });
+  } else {
+    drawHudBitmap(ctx, ICON_WAVE_FLAG, centerInnerX, HUD_Y + 6, {
+      "1": HUD_COLORS.gold,
+      "2": HUD_COLORS.steelLight,
+      "3": HUD_COLORS.pGold,
+    });
+  }
+
+  const waveTextX = centerInnerX + centerIconW + centerIconGap;
+  ctx.fillStyle = HUD_COLORS.gold;
+  ctx.fillText(waveText, waveTextX, HUD_TEXT_Y);
+  ctx.fillStyle = bossActive ? HUD_COLORS.stoneRed : HUD_COLORS.borderRidge;
+  ctx.fillRect(waveTextX + waveTextW + 2, HUD_Y + 4, 1, HUD_H - 8);
+  ctx.fillStyle = isRest
+    ? HUD_COLORS.slimeLite
+    : isCollect
+      ? HUD_COLORS.iceCyan
+      : bossActive
+        ? HUD_COLORS.white
+        : HUD_COLORS.textPrimary;
+  ctx.fillText(stateText, waveTextX + waveTextW + centerSepW, HUD_TEXT_Y);
+
+  if (!bossActive && !core.tutorialMode) {
+    const totalQuota = Math.max(1, core.quota);
+    const unspawned = Math.max(0, totalQuota - core.spawnedThisWave);
+    const remaining = unspawned + core.enemies.length;
+    const cleared = Math.max(0, totalQuota - remaining);
+    const clearRatio =
+      isRest || isCollect ? 1 : Math.max(0, Math.min(1, cleared / totalQuota));
+    const progOuterX = centerX + 3;
+    const progOuterW = centerW - 6;
+    const progInnerW = Math.max(4, progOuterW - 2);
+    const progY = HUD_Y + HUD_H;
+    ctx.fillStyle = HUD_COLORS.voidBg;
+    ctx.fillRect(progOuterX, progY, progOuterW, 3);
+    ctx.fillStyle = HUD_COLORS.groove;
+    ctx.fillRect(progOuterX + 1, progY, progInnerW, 2);
+    const progFillW = Math.round(progInnerW * clearRatio);
+    if (progFillW > 0) {
+      const almostClear = !isRest && !isCollect && remaining > 0 && remaining <= 5;
+      ctx.fillStyle =
+        isRest || isCollect
+          ? HUD_COLORS.slimeMid
+          : almostClear
+            ? HUD_COLORS.gold
+            : HUD_COLORS.iceCyan;
+      ctx.fillRect(progOuterX + 1, progY, progFillW, 1);
+      ctx.fillStyle =
+        isRest || isCollect
+          ? HUD_COLORS.slimeMid
+          : almostClear
+            ? HUD_COLORS.pGold
+            : HUD_COLORS.iceDeep;
+      ctx.fillRect(progOuterX + 1, progY + 1, progFillW, 1);
+    }
+  }
+
+  // 5. 右上角：像素骷髅击杀胶囊 + 立体像素暂停键帽（仅在 state === "play" 渲染）
+  const pauseKey = hudKeyLabel(core.keybinds?.pause ?? "p");
+  const pauseKeyW = measureHudText(pauseKey, HUD_FONT_SIZE);
+  const pausePadX = 4;
+  const pauseIconW = 5;
+  const pauseIconGap = 3;
+  const pauseW = Math.max(22, pausePadX * 2 + pauseIconW + pauseIconGap + pauseKeyW);
+  const pauseX = W - HUD_EDGE_PAD - pauseW;
+
+  drawHudKeycap(ctx, pauseX, HUD_Y, pauseW, HUD_H, false);
+  drawHudBitmap(ctx, ICON_PAUSE_BARS, pauseX + pausePadX, HUD_Y + 5, {
+    "1": HUD_COLORS.textSecondary,
+  });
+  ctx.fillStyle = HUD_COLORS.textPrimary;
+  ctx.fillText(pauseKey, pauseX + pausePadX + pauseIconW + pauseIconGap, HUD_TEXT_Y - 1);
+
+  const killText = String(Math.max(0, Math.floor(core.kills)));
+  const killTextW = measureHudText(killText, HUD_FONT_SIZE);
+  const killPadX = 4;
+  const skullW = 7;
+  const skullGap = 3;
+  const killW = Math.max(30, killPadX * 2 + skullW + skullGap + killTextW);
+  const killX = pauseX - HUD_GAP - killW;
+
+  drawHudCapsule(ctx, killX, HUD_Y, killW, HUD_H, HUD_COLORS.borderRidge, HUD_COLORS.steelMid);
+  drawHudBitmap(ctx, ICON_SKULL, killX + killPadX, HUD_Y + 5, {
+    "0": HUD_COLORS.ink0,
+    "1": HUD_COLORS.bone,
+    "2": HUD_COLORS.white,
+    "3": HUD_COLORS.steelLight,
+  });
+  ctx.fillStyle = HUD_COLORS.textPrimary;
+  ctx.fillText(killText, killX + killPadX + skullW + skullGap, HUD_TEXT_Y);
 }

@@ -5,7 +5,7 @@ import { keyLabel, loadKeyBindings } from "../game/data/keybindings";
 import { CodexUI } from "./CodexUI";
 import { element } from "./dom";
 import { GameOverUI } from "./GameOverUI";
-import { esc, renderIcon } from "./icons";
+import { esc, ICON_IDS, renderIcon, type IconId } from "./icons";
 import { RestAndLevelUI } from "./RestAndLevelUI";
 import { SettingsUI } from "./SettingsUI";
 import { StartMenuUI } from "./StartMenuUI";
@@ -14,6 +14,26 @@ import { hide, show } from "./uiShared";
 
 /** 低血量红边阈值：与 HUD 血条变红阈值一致（draw.ts 的 <0.45）。 */
 const LOW_HP_RATIO = 0.45;
+const ICON_ID_SET: ReadonlySet<string> = new Set(ICON_IDS);
+/** 全屏模态覆盖层：任一打开时临时隐匿底层非暂停浮层，根治文字透出串扰。 */
+const MODAL_OVERLAY_IDS = [
+  "ov-start",
+  "ov-stats",
+  "ov-pause",
+  "ov-settings",
+  "ov-audio",
+  "ov-keybinds",
+  "ov-input",
+  "ov-codex",
+  "ov-changelog",
+  "ov-over",
+  "ov-prof-pick",
+  "ov-tutorial-pick",
+  "ov-shooter-weapon",
+  "ov-mage-weapon",
+  "ov-warrior-style",
+  "ov-orient",
+] as const;
 
 export class GameUI {
   /** 图鉴面板：开始界面与暂停界面共用同一实例（Issue #78） */
@@ -31,6 +51,8 @@ export class GameUI {
   private resumeCount = 0;
   /** 低血量屏幕边缘提示层（index.html 的静态节点） */
   private lowHpEl: HTMLElement | null = null;
+  /** 监听模态层 class 切换，统一维护 #stage.modal-open 状态。 */
+  private modalObserver: MutationObserver | null = null;
 
   constructor(public core: GameCore) {
     this.codex = new CodexUI(core);
@@ -72,10 +94,12 @@ export class GameUI {
           if (this.settings.isOpen) this.settings.close();
           hide("ov-pause");
         }
+        this.syncModalState();
       },
       stats: (open) => {
         if (open) this.statsPanel.open();
         else this.statsPanel.close();
+        this.syncModalState();
       },
       level: () => this.openLevelPanel(),
       attr: () => this.openAttrPanel(),
@@ -84,6 +108,7 @@ export class GameUI {
         this.clearResumeCountdown();
         this.restAndLevel.hideAll();
         this.gameOver.open();
+        this.syncModalState();
       },
     };
 
@@ -108,8 +133,48 @@ export class GameUI {
       this.core.togglePause();
     };
     this.restAndLevel.bind();
+    this.hydrateIcons();
+    this.observeModalOverlays();
     // #182：按钮上的键位文案跟随已保存的键位，不再依赖 index.html 的硬编码
     this.syncKeyLabels();
+    this.syncModalState();
+  }
+
+  /** 将 index.html 中静态 `[data-icon]` 占位符统一水合为 icons.ts 像素 SVG。 */
+  private hydrateIcons(): void {
+    const nodes = document.querySelectorAll<HTMLElement>("[data-icon]");
+    for (const node of nodes) {
+      if (node.dataset.iconHydrated === "1") continue;
+      const id = node.dataset.icon as IconId | undefined;
+      if (!id || !ICON_ID_SET.has(id)) continue;
+      const rawSize = node.dataset.iconSize?.trim() || "1.1em";
+      const size = /^\d+$/.test(rawSize) ? Number(rawSize) : rawSize;
+      const cls = node.dataset.iconClass?.trim() || "";
+      node.innerHTML = renderIcon(id, size, cls);
+      node.dataset.iconHydrated = "1";
+    }
+  }
+
+  private observeModalOverlays(): void {
+    if (typeof MutationObserver === "undefined") return;
+    this.modalObserver?.disconnect();
+    const observer = new MutationObserver(() => this.syncModalState());
+    for (const id of MODAL_OVERLAY_IDS) {
+      const el = document.getElementById(id);
+      if (el) observer.observe(el, { attributes: true, attributeFilter: ["class"] });
+    }
+    this.modalObserver = observer;
+  }
+
+  /** 任一全屏模态层打开时为 #stage 加上 modal-open，隐匿底部非暂停面板防透字串扰。 */
+  private syncModalState(): void {
+    const stage = document.getElementById("stage");
+    if (!stage) return;
+    const anyOpen = MODAL_OVERLAY_IDS.some((id) => {
+      const el = document.getElementById(id);
+      return !!el && !el.classList.contains("hidden");
+    });
+    stage.classList.toggle("modal-open", anyOpen);
   }
 
   /**
@@ -122,7 +187,7 @@ export class GameUI {
   syncKeyLabels(): void {
     // 复用 keyLabel()：与键位设置面板同一套格式化（空格 / Esc / 方向键 / 大写）
     element("btn-pause").innerHTML =
-      `${renderIcon("pause", "1.05em")} 暂停 (${esc(keyLabel(this.core.keybinds.pause))})`;
+      `${renderIcon("pause", "1.05em")} 暂停 <span class="px-keycap">${esc(keyLabel(this.core.keybinds.pause))}</span>`;
     this.statsPanel.syncKeyLabel();
     this.restAndLevel.syncKeyLabel();
   }
@@ -141,6 +206,7 @@ export class GameUI {
     this.startMenu.hideOverlays();
     this.startMenu.resetState();
     if (this.lowHpEl) this.lowHpEl.style.opacity = "0";
+    this.syncModalState();
   }
 
   /**
@@ -170,6 +236,9 @@ export class GameUI {
   }
 
   dispose(): void {
+    this.modalObserver?.disconnect();
+    this.modalObserver = null;
+    this.startMenu.dispose();
     this.settings.dispose();
     this.clearResumeCountdown();
     this.core.view = {
@@ -239,11 +308,21 @@ export class GameUI {
 
   /** 关闭最上层覆盖面板；返回是否关闭了某层（键位路由据此决定是否继续处理）。 */
   dismissOverlay(): boolean {
-    if (this.settings.dismissAudio()) return true;
-    if (this.startMenu.dismissOverlay()) return true;
-    if (this.settings.dismissWindow()) return true;
+    if (this.settings.dismissAudio()) {
+      this.syncModalState();
+      return true;
+    }
+    if (this.startMenu.dismissOverlay()) {
+      this.syncModalState();
+      return true;
+    }
+    if (this.settings.dismissWindow()) {
+      this.syncModalState();
+      return true;
+    }
     if (this.codex.isOpen) {
       this.codex.close();
+      this.syncModalState();
       return true;
     }
     return false;
@@ -357,6 +436,7 @@ export class GameUI {
     this.startMenu.hideOverlays(true);
     this.startMenu.resetState();
     this.startMenu.showStart();
+    this.syncModalState();
   }
 
   /** 重新开始需二次确认：首次点击只改按钮文案，4 秒内没有第二次点击则自动复原。 */
@@ -374,7 +454,7 @@ export class GameUI {
     window.clearTimeout(this.restartTimer);
     this.restartTimer = undefined;
     const button = element("btn-restart");
-    button.textContent = "返 回 主 界 面";
+    button.textContent = "返回主界面";
     button.classList.remove("armed");
   }
 }
