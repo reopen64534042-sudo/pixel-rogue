@@ -8,6 +8,12 @@
 
 ---
 
+## v190 · 2026-12-20 · WP-01 UI/CSS 拆分与移除熔炼置换
+
+- 【清理】彻底删除已于 v60 关闭入口的「熔炼与置换」系统：移除 `SwapSystem.ts`、`#bp-swap` / `#bp-swapbtn`、`GameCore` / `TalentSystem` / `WaveSystem` / `types` 中的相关字段与命令（含 `"swap"` 状态、`legacyAvailTalents` 与 `cardsOfTier`）、对应 CSS 规则以及测试中的过时熔炼用例与 `meltRollFor` 辅助函数。
+- 【调整】将 `src/ui/GameUI.ts`（2811 行）无损拆分为 `uiShared` / `StartMenuUI` / `RestAndLevelUI` / `StatsPanelUI` / `GameOverUI` / `SettingsUI`，`GameUI.ts` 收敛为对外接口不变的薄门面（379 行）；将 `src/styles/game.css`（2209 行）按原层叠顺序拆分为 `base` / `start-menu` / `rest-and-level` / `stats-panel` / `settings` / `game-over` 六个分文件，`game.css` 作为 `@import` 入口。
+- 【说明】保留法师大法师副元素交换（`#bp-subswap` / `swapMageSubOrder`）、元素反应「融化」（`melt`）及面向旧版 HTML 的 `original.spec.ts` / `parity.test.ts` 与 `LEGACY_UPGRADES`；本轮不改变任何战斗规则或界面运行行为。
+
 ## v189 · 2026-12-19 · 精英践踏击退平滑化
 
 - 【修复】岩石巨兽精英「践踏」命中不再把玩家单帧推开 80px（受击瞬间的"传送感"）：改为约 0.15 秒的短促衰减击退，总位移保持不变；贴身时击退方向改用施法瞬间锁定的角度，不再因亚像素偏移显得随机。不改变 0.7 秒前摇、80px 判定半径、6 秒冷却与伤害结算。

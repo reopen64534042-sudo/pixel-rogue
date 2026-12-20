@@ -1,5 +1,18 @@
 # 迁移记录与验收基线
 
+## WP-01：拆分 GameUI/CSS 并彻底移除熔炼与置换（v190，2026-12-20）
+
+- 依据 `docs/steam-release-plan.md` 第零、一、六节 WP-01（代码提交 `9d60265`，分支 `refactor/wp-01-ui-split-remove-swap`）：
+  - **彻底删除熔炼与置换**：删除 `src/game/core/SwapSystem.ts`；移除 `GameCore`（`openSwap` / `setSwapTarget` / `selectedCount` / `selectMaterial` / `melt`、`swapUsedThisRest` / `swapOpen` / `swTarget` / `swSel`、`legacyAvailTalents` / `cardsOfTier` 绑定）、`TalentSystem.legacyAvailTalents`、`WaveSystem.cardsOfTier` 与重置语句、`types.GameState` 的 `"swap"`；删除 `index.html` 的 `#bp-swap` / `#bp-swapbtn` 及 CSS 中 317 行熔炉/置换规则。
+  - **无损拆分前端文件**：`src/ui/GameUI.ts`（2811 行 → 379 行薄门面）拆出 `uiShared.ts`、`StartMenuUI.ts`、`RestAndLevelUI.ts`、`StatsPanelUI.ts`、`GameOverUI.ts`、`SettingsUI.ts`（`StatsPanelUI.ts` 保留全部六武器详情，WP-04 可进一步细分）；`src/styles/game.css`（2209 行 → 6 行 `@import` 入口）按原层叠顺序拆出 `base.css`、`start-menu.css`、`rest-and-level.css`、`stats-panel.css`、`settings.css`、`game-over.css`（保留 1892 行 + 删除 317 行 = 2209 行）。
+  - **刻意保留**：法师大法师副元素交换（`#bp-subswap` / `swapMageSubOrder`）、元素反应 `melt`（融化）、`TouchControls` 使用的 `.key`、历史对照 `tests/browser/original.spec.ts` / `tests/parity.test.ts` 与 `src/game/data/talents/legacy.ts`（`LEGACY_UPGRADES`）。
+- **测试断言清理留痕**（因 `tsconfig.json` 包含 `tests/`，按策划案决策 5 同步移除已失效的熔炼测试引用）：
+  - 删除 `tests/helpers.ts` 的 `meltRollFor`。
+  - 清理 `tests/game.test.ts`、`tests/panel-commands.test.ts`、`tests/s4c-c3-baseline.test.ts`、`tests/s4c-c3a-life.test.ts`、`tests/s4c-c3b-shield.test.ts`、`tests/s4c-c3c-runtime.test.ts`、`tests/s4c-damage-talent-sources.test.ts`、`tests/s4c-multiplicative-talent-sources.test.ts`、`tests/s4c-talent-stat-sources.test.ts` 中仅面向熔炼/置换 API 的用例与断言（保留 `recompute`、`learnTalent` 零随机、换波重置等非熔炼断言）。
+  - 清理 `tests/browser/game.spec.ts` 中 `#bp-swap` / `#bp-swapbtn` / `#sw-*` 的交互断言。
+  - `tests/s4c-c3c-runtime.test.ts` 与 `tests/s4c-recompute-audit.test.ts` 保留历史注释说明，待 WP-16 全量测试清债批次统一整理。
+- **验证**：`npm run typecheck` 通过、`npm run build` 通过（155 modules，1.50s）。按 2026-10-29 验证标准未运行 Vitest / Playwright 与浏览器实机视觉验收；`AGENTS.md`、`CHANGELOG.md`、`src/game/data/changelog.ts` 与 `docs/talent-pool-design-rules.md` 已同步。
+
 ## 元素使 P2b：三形态与主球连线（v187，2026-11-02）
 
 - 处理 #281（P2b）：火「陨火天降」延迟陨火 + 2 灼烧 + 燃烧地面；冰「极寒新星」3 落点 + 2 凝冰 + 减速场；雷「雷暴」5 目标雷伤 + 雷印。
