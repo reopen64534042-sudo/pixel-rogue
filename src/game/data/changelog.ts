@@ -8,6 +8,21 @@ export interface ChangelogEntry {
 /** 更新日志（最新在前）。约定：功能 PR 合并时递增版本号，且每条按【加强】【削弱】【调整】【新增】【清理】【修复】【说明】分类开头。 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v194",
+    date: "2026-12-20",
+    title: "WP-05 战场可读性、打击感升级与画面/辅助设置",
+    items: [
+      "【新增】新增 src/services/DisplaySettings.ts（SaveBackend 持久化，键 pixelrogue_display_v1，v: 1 校验、坏档不覆写并记录 lastError），支持缩放模式（fit 默认 / integer）、震屏强度（0 / 0.5 / 1）、伤害数字（all / important / off）、友方特效透明度（0.3–1.0）、敌方预警高对比与低血红边提示 6 项设置。",
+      "【新增】设置菜单新增「画面与辅助」子窗口（DisplaySettingsUI.ts / #ov-display），沿用 .px-panel / .px-card / .px-keycap 风格，支持即时生效、恢复默认、trapTabFocus、Esc 逐层返回与坏档错误提示；GameUI.syncLowHp() 接入低血红边开关。",
+      "【调整】src/main.ts 按 scaleMode 实时更新 #stage 尺寸：默认 fit 保持 16:9 等比填满视口并维持 pixelated 采样，消除 1280×720 / 2K / Steam Deck 大黑边；切回 integer 立即恢复整数倍缩放。",
+      "【新增】新增 OffscreenIndicators.ts（全 fillRect 像素绘制、零 Math.random、仅 fight 阶段显示），绘制红粗（Boss/精英）、金菱（宝箱/徽记/精英金球）与青脉冲（存活 1..8 只指向最近敌人，避开顶部 HUD）分级边缘指示器。",
+      "【调整】PixelPainter.ts 支持 sprite() 白剪影、silhouetteOverride 与 alphaScale；draw.ts 升级敌人受击剪影闪白（缺图回退原逻辑），接入伤害飘字过滤、友方特效透明度与敌方预警/敌弹高对比描边；顶部 HUD 仅在 state === \"play\" 绘制避免透字。",
+      "【新增】新增纯表现层顿帧器 Hitstop.ts（不进入 GameCore、不改变模拟步长与确定性），GameScene.ts 只读观测 Boss 换阶段、黑洞落地、三段斩与居合大字触发 30–40ms 渲染帧保持（分事件冷却），并按 shakeStrength 缩放相机震屏偏移。",
+      "【修复】修复 GameScene.ts 中 DomainWeaponState 类型导入与 settings.css 中 .display-row-inline 纵向撑高溢出的布局问题。",
+      "【说明】未改动任何战斗数值、核心逻辑或 RNG 序列；已通过 typecheck、build、diff 检查及 1280×720 浏览器截图验收，自然战斗顿帧/闪白/过滤与高对比表现待后续试玩验证。",
+    ],
+  },
+  {
     version: "v193",
     date: "2026-12-20",
     title: "WP-04 五大核心 UI 像素化重塑",

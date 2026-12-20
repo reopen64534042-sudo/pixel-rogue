@@ -4,17 +4,24 @@ import "./styles/touch.css";
 import Phaser from "phaser";
 import { GameScene } from "./game/scenes/GameScene";
 import { W, H } from "./game/data/constants";
+import {
+  getDisplayPreferences,
+  subscribeDisplayPreferences,
+} from "./services/DisplaySettings";
 
 function fit() {
+  const { scaleMode } = getDisplayPreferences();
   const available = Math.min(innerWidth / W, innerHeight / H);
-  const scale = available >= 1 ? Math.floor(available) : available;
+  const scale = scaleMode === "integer" && available >= 1 ? Math.floor(available) : available;
   const stage = document.getElementById("stage");
   if (stage) {
     stage.style.width = `${W * scale}px`;
     stage.style.height = `${H * scale}px`;
+    stage.dataset.scaleMode = scaleMode;
   }
 }
 fit();
+const unsubscribeDisplay = subscribeDisplayPreferences(() => fit());
 window.addEventListener("resize", fit);
 await document.fonts
   .load('12px "Fusion Pixel 12px"')
@@ -40,6 +47,7 @@ const game = new Phaser.Game({
 });
 if (import.meta.hot)
   import.meta.hot.dispose(() => {
+    unsubscribeDisplay();
     window.removeEventListener("resize", fit);
     game.destroy(true);
   });

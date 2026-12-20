@@ -5,7 +5,10 @@ import { preloadMissileVfx } from "../rendering/vfx/missile/MissileVfxPhaser";
 import { clearMissileTransient } from "../core/MissileSystem";
 import { DomainCharacter, DOMAIN_CHARACTER, registerDomainCharacter } from '../rendering/characters/DomainCharacter';
 import { DomainNumbers, preloadDomainArt } from '../rendering/DomainRenderer';
-import type { Enemy, FloatingText } from '../core/types';
+import type { BossPhase, Enemy, FloatingText } from '../core/types';
+import type { DomainWeaponState } from "../data/domain";
+import { getDisplayPreferences } from "../../services/DisplaySettings";
+import { HITSTOP_EVENTS, Hitstop } from "../rendering/Hitstop";
 import { LaserV137Bridge } from "../rendering/vfx/laser/LaserV137Bridge";
 import { LaserVfxPlayer, type LaserVfxCommand } from "../rendering/vfx/laser/LaserVfxPlayer";
 import { drawLaserVfxPainter } from "../rendering/vfx/laser/LaserVfxPainter";
@@ -92,6 +95,13 @@ export class GameScene extends Phaser.Scene {
   private readonly mageCharacter = new MageCharacter();
   private readonly mageVfx = new MageVfx();
   private readonly monsterAnimation = new MonsterAnimation();
+  private readonly hitstop = new Hitstop();
+  private seenTexts = new WeakSet<FloatingText>();
+  private lastDomainRef: DomainWeaponState | null = null;
+  private lastBlackHoleId: number | null = null;
+  private lastBossEnemy: Enemy | null = null;
+  private lastBossPhase: BossPhase | null = null;
+  private hasRenderedPlayFrame = false;
   private readonly drawMonster = (e: Enemy) => this.monsterAnimation.draw(this.painter, e);
   private readonly drawCharacter = (x: number, y: number) =>
     this.domainCharacter.draw(this.painter, x, y) || this.katanaCharacter.draw(this.painter, x, y) || this.greatswordCharacter.draw(this.painter, x, y) || this.shooterCharacter.drawBody(this.painter, x, y) || this.mageCharacter.draw(this.painter, x, y);
@@ -267,6 +277,7 @@ export class GameScene extends Phaser.Scene {
       this.mageCharacter.reset();
       this.mageVfx.reset();
       this.monsterAnimation.reset();
+      this.resetHitstopTracking();
       if (import.meta.env.DEV) delete window.__PIXEL_ROGUE__;
     });
     // Explicit test mode only; production bundles contain no control bridge.
@@ -729,6 +740,88 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private resetHitstopTracking() {
+    this.hitstop.reset();
+    this.seenTexts = new WeakSet<FloatingText>();
+    this.lastDomainRef = null;
+    this.lastBlackHoleId = null;
+    this.lastBossEnemy = null;
+    this.lastBossPhase = null;
+    this.hasRenderedPlayFrame = false;
+  }
+
+  /**
+   * 只读观测本帧高光事件并同步水位线（不修改 GameCore 任何数组或状态字段）。
+   * 仅在 play 状态下调用；allowTrigger 为 false 时仅同步水位线，不触发顿帧。
+   */
+  private observeHitstopEvents(allowTrigger: boolean): boolean {
+    const core = this.core;
+    if (core.domain !== this.lastDomainRef) {
+      this.hitstop.reset();
+      this.seenTexts = new WeakSet<FloatingText>();
+      this.lastDomainRef = core.domain;
+      this.lastBlackHoleId = core.domain.blackHole?.id ?? null;
+      this.lastBossEnemy = core.bossState?.enemy ?? null;
+      this.lastBossPhase = core.bossState?.phase ?? null;
+      this.hasRenderedPlayFrame = false;
+      for (const text of core.texts) this.seenTexts.add(text);
+      return false;
+    }
+
+    let bossPhaseUp = false;
+    const bossState = core.bossState;
+    if (bossState) {
+      if (
+        bossState.enemy === this.lastBossEnemy &&
+        this.lastBossPhase !== null &&
+        bossState.phase > this.lastBossPhase
+      ) {
+        bossPhaseUp = true;
+      }
+      this.lastBossEnemy = bossState.enemy;
+      this.lastBossPhase = bossState.phase;
+    } else {
+      this.lastBossEnemy = null;
+      this.lastBossPhase = null;
+    }
+
+    const holeId = core.domain.blackHole?.id ?? null;
+    const blackHoleLanded = holeId !== null && holeId !== this.lastBlackHoleId;
+    this.lastBlackHoleId = holeId;
+
+    let iaiHit = false;
+    let triHit = false;
+    for (const text of core.texts) {
+      if (this.seenTexts.has(text)) continue;
+      this.seenTexts.add(text);
+      if (text.triDmg) triHit = true;
+      else if (text.iaiDmg) iaiHit = true;
+    }
+
+    if (!allowTrigger) return false;
+    if (bossPhaseUp) {
+      const cfg = HITSTOP_EVENTS.bossPhase;
+      return this.hitstop.trigger(cfg.durationMs, cfg.cooldownMs, "bossPhase");
+    }
+    if (blackHoleLanded) {
+      const cfg = HITSTOP_EVENTS.domainBlackHole;
+      return this.hitstop.trigger(
+        cfg.durationMs,
+        cfg.cooldownMs,
+        "domainBlackHole",
+      );
+    }
+    if (triHit) {
+      const cfg = HITSTOP_EVENTS.triSlash;
+      return this.hitstop.trigger(cfg.durationMs, cfg.cooldownMs, "triSlash");
+    }
+    if (iaiHit) {
+      const cfg = HITSTOP_EVENTS.iaiSlash;
+      return this.hitstop.trigger(cfg.durationMs, cfg.cooldownMs, "iaiSlash");
+    }
+    return false;
+  }
+
   update(_now: number, delta: number) {
     if (!this.painter) return;
     // Issue #95：输入在模拟推进前落盘，否则摇杆方向会晚一帧生效
@@ -759,30 +852,45 @@ export class GameScene extends Phaser.Scene {
     this.mageCharacter.capture(this.core);
     this.mageVfx.capture(this.core);
     this.monsterAnimation.capture(this.core);
-    this.painter.begin();
-    this.domainNumbers.begin(this.core.texts);
-    if (this.core.state === "start") {
-      this.cameras.main.setScroll(0, 0);
-      this.painter.fillStyle = "#0b0c14";
-      this.painter.fillRect(0, 0, W, H);
-      for (const s of this.stars) {
-        s.y += s.v * Math.min(delta / 1000, 0.033);
-        if (s.y > H) {
-          s.y = -2;
-          s.x = Math.random() * W;
-        }
-        this.painter.fillStyle = s.s > 2 ? "#57e6ff" : "#3d4a7a";
-        this.painter.fillRect(Math.round(s.x), Math.round(s.y), 1, 1);
-      }
+    let holdFrame = false;
+    if (this.core.state === "play") {
+      const triggered = this.observeHitstopEvents(true);
+      holdFrame = triggered
+        ? false
+        : this.hitstop.update(delta) && this.hasRenderedPlayFrame;
     } else {
-      const shake = Math.min(this.core.shake, SHAKE_MAX);
-      // 震屏偏移必须取整：小数滚动会让画布做亚像素采样，整屏的字和精灵一起发糊。
-      // 高攻速时多次命中叠加震屏，不取整会糊成「屏幕全花、看不清怪」（用户实机反馈）。
-      this.cameras.main.setScroll(
-        Math.round(this.core.cam.x + (shake ? (Math.random() - 0.5) * shake : 0)),
-        Math.round(this.core.cam.y + (shake ? (Math.random() - 0.5) * shake : 0)),
-      );
-      draw.call(this.core, this.painter, this.drawLaserAnimation, this.drawCharacter, this.drawShooterWeapon, this.drawShooterEcho, this.mageVfx, this.drawDomainNumber, this.drawMonster);
+      this.hitstop.reset();
+      this.observeHitstopEvents(false);
+      this.hasRenderedPlayFrame = false;
+    }
+    if (!holdFrame) {
+      this.painter.begin();
+      this.domainNumbers.begin(this.core.texts);
+      if (this.core.state === "start") {
+        this.cameras.main.setScroll(0, 0);
+        this.painter.fillStyle = "#0b0c14";
+        this.painter.fillRect(0, 0, W, H);
+        for (const s of this.stars) {
+          s.y += s.v * Math.min(delta / 1000, 0.033);
+          if (s.y > H) {
+            s.y = -2;
+            s.x = Math.random() * W;
+          }
+          this.painter.fillStyle = s.s > 2 ? "#57e6ff" : "#3d4a7a";
+          this.painter.fillRect(Math.round(s.x), Math.round(s.y), 1, 1);
+        }
+      } else {
+        const shakeScale = getDisplayPreferences().shakeStrength;
+        const shake = Math.min(this.core.shake, SHAKE_MAX) * shakeScale;
+        // 震屏偏移必须取整：小数滚动会让画布做亚像素采样，整屏的字和精灵一起发糊。
+        // 高攻速时多次命中叠加震屏，不取整会糊成「屏幕全花、看不清怪」（用户实机反馈）。
+        this.cameras.main.setScroll(
+          Math.round(this.core.cam.x + (shake ? (Math.random() - 0.5) * shake : 0)),
+          Math.round(this.core.cam.y + (shake ? (Math.random() - 0.5) * shake : 0)),
+        );
+        draw.call(this.core, this.painter, this.drawLaserAnimation, this.drawCharacter, this.drawShooterWeapon, this.drawShooterEcho, this.mageVfx, this.drawDomainNumber, this.drawMonster);
+        if (this.core.state === "play") this.hasRenderedPlayFrame = true;
+      }
     }
     // v77：低血量屏幕边缘提示（DOM 覆盖层；只改 opacity，不碰画布）
     this.ui.syncLowHp();

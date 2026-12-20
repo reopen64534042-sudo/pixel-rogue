@@ -400,6 +400,10 @@
         音 频
         <small>总音量 / 音效音量 / 静音</small>
       </button>
+      <button class="btn settings-menu-btn" id="btn-settings-display" type="button">
+        画 面 与 辅 助
+        <small>缩放模式 / 震屏 / 伤害数字 / 特效透明度 / 高对比 / 低血提示</small>
+      </button>
       <button class="btn settings-menu-btn" id="btn-settings-keys">
         键 位
         <small>移动 / 冲刺 / 暂停 / 角色属性</small>
@@ -448,6 +452,77 @@
       <div class="settings-actions audio-footer">
         <button class="btn" id="btn-audio-reset" type="button">恢复默认</button>
         <button class="btn" id="btn-audio-back" type="button">返回设置</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- 设置子窗口：画面与辅助 -->
+  <div id="ov-display" class="overlay px-mask hidden" role="dialog" aria-modal="true" aria-labelledby="display-title" aria-describedby="display-save-hint">
+    <section class="px-panel display-panel">
+      <div class="display-heading">
+        <span class="display-eyebrow">DISPLAY</span>
+        <h2 id="display-title">画 面 与 辅 助</h2>
+        <p class="settings-hint display-save-hint" id="display-save-hint" role="status"></p>
+      </div>
+      <div class="display-controls">
+        <div class="px-card display-row">
+          <div class="display-row-head">
+            <span class="display-label" id="display-scale-label">缩放模式</span>
+            <div class="display-options" role="group" aria-labelledby="display-scale-label">
+              <button class="btn display-opt" id="btn-display-scale-fit" type="button" aria-pressed="true">铺满适配</button>
+              <button class="btn display-opt" id="btn-display-scale-integer" type="button" aria-pressed="false">严格整数倍</button>
+            </div>
+          </div>
+          <p class="display-desc">保持 16:9 像素比例；铺满适配无大黑边，整数倍边缘更锐利</p>
+        </div>
+        <div class="px-card display-row">
+          <div class="display-row-head">
+            <span class="display-label" id="display-shake-label">震屏强度</span>
+            <div class="display-options" role="group" aria-labelledby="display-shake-label">
+              <button class="btn display-opt" id="btn-display-shake-0" type="button" aria-pressed="false">关 0%</button>
+              <button class="btn display-opt" id="btn-display-shake-50" type="button" aria-pressed="false">弱 50%</button>
+              <button class="btn display-opt" id="btn-display-shake-100" type="button" aria-pressed="true">强 100%</button>
+            </div>
+          </div>
+          <p class="display-desc">按比例缩放受击、技能爆发与首领震动幅度</p>
+        </div>
+        <div class="px-card display-row">
+          <div class="display-row-head">
+            <span class="display-label" id="display-dmg-label">伤害数字</span>
+            <div class="display-options" role="group" aria-labelledby="display-dmg-label">
+              <button class="btn display-opt" id="btn-display-dmg-all" type="button" aria-pressed="true">全部</button>
+              <button class="btn display-opt" id="btn-display-dmg-important" type="button" aria-pressed="false">仅暴击与大字</button>
+              <button class="btn display-opt" id="btn-display-dmg-off" type="button" aria-pressed="false">关闭</button>
+            </div>
+          </div>
+          <p class="display-desc">隐藏普通伤害数字时仍保留波次、升级等系统提示</p>
+        </div>
+        <div class="px-card display-row">
+          <div class="display-row-head">
+            <label class="display-label" for="display-ally-fx-opacity">友方特效透明度</label>
+            <output id="display-ally-fx-opacity-value" for="display-ally-fx-opacity">100%</output>
+          </div>
+          <input id="display-ally-fx-opacity" class="audio-slider" type="range" min="30" max="100" step="1" value="100" aria-describedby="display-ally-fx-desc">
+          <p class="display-desc" id="display-ally-fx-desc">降低己方弹幕与技能特效透明度，方便辨识敌方预警与弹道</p>
+        </div>
+        <div class="px-card display-row display-row-inline">
+          <div class="display-row-text">
+            <span class="display-label" id="display-hc-label">敌方预警高对比</span>
+            <p class="display-desc">增强敌方危险区、预警圈与敌弹外框对比度</p>
+          </div>
+          <button class="btn display-toggle" id="btn-display-high-contrast" type="button" aria-labelledby="display-hc-label" aria-pressed="false">已关闭</button>
+        </div>
+        <div class="px-card display-row display-row-inline">
+          <div class="display-row-text">
+            <span class="display-label" id="display-lowhp-label">低血红边提示</span>
+            <p class="display-desc">生命值低于 45% 时在屏幕边缘显示红色提示</p>
+          </div>
+          <button class="btn display-toggle" id="btn-display-low-hp" type="button" aria-labelledby="display-lowhp-label" aria-pressed="true">已开启</button>
+        </div>
+      </div>
+      <div class="settings-actions display-footer">
+        <button class="btn" id="btn-display-reset" type="button">恢复默认</button>
+        <button class="btn" id="btn-display-back" type="button">返回设置 <span class="px-keycap">Esc</span></button>
       </div>
     </section>
   </div>

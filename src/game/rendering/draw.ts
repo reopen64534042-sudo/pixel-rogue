@@ -26,7 +26,10 @@ import {
 } from "../data/warriorBalance";
 import { getSpecialLevelStats } from "../data/specialShot";
 import { TRUE_DAMAGE_OUTLINE } from "../core/CombatSystem";
-import { ELITE_AFFIX_INFO } from "../data/enemies";
+import { ELITE_AFFIX_INFO, CHARGER_CHARGE, ELITE_NOVA, MONSTER_SKILLS } from "../data/enemies";
+import { BOSS, BOSS_STOMP_RADIUS } from "../data/boss";
+import { getDisplayPreferences, type DamageNumberMode } from "../../services/DisplaySettings";
+import { drawOffscreenIndicators } from "./OffscreenIndicators";
 import { spriteEntry } from "./assetRegistry";
 import { drawGreatswordSlash } from "./vfx/greatswordSlash";
 import {
@@ -197,6 +200,10 @@ function drawChargeBar(
 
 export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => boolean, character?: CharacterDrawing,
   shooterWeapon?: () => void, shooterEcho?: ShooterEchoDrawing, mageVfx?: MageVfx, domainNumber?: (t: FloatingText) => boolean, monsterDrawing?: (e: Enemy) => boolean) {
+  const displayPrefs = getDisplayPreferences();
+  const allyFxAlpha = Math.max(0.3, Math.min(1, displayPrefs.allyFxOpacity));
+  const highContrast = displayPrefs.highContrastTelegraph;
+  const damageMode = displayPrefs.damageNumbers;
   const TS = 16,
     tw = WORLD.w / TS,
     th = WORLD.h / TS;
@@ -271,6 +278,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     if (rect) ctx.sprite(rect.tex, rect.x, rect.y, rect.w, rect.h);
   }
 
+  ctx.alphaScale = allyFxAlpha;
   drawMissileGround(this, ctx);
   drawDomainGround(this,ctx);
   // Issue #45：焦土燃烧地带
@@ -341,12 +349,15 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
     ctx.globalAlpha = 1;
   }
+  ctx.alphaScale = 1;
 
   // 织网蛛蛛网：预警时金色圈收缩，生效后画白色网纹；网只减速，不造成伤害。
   drawBossGround(this, ctx);
   drawEnemySkills(this, ctx);
+  if (highContrast) drawHighContrastTelegraphs(this, ctx);
   // 陨星预告（#112）：圆环与十字合并为一次 lineStyle + strokePath。
   // 原先每个陨石要 2 次 beginPath + 2 次 strokePath，多个陨石时反复打断批次。
+  ctx.alphaScale = allyFxAlpha;
   if (this.meteors.length) {
     const rings: number[] = [];
     for (const m of this.meteors)
@@ -406,6 +417,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       ctx.globalAlpha = 1;
     }
   }
+  ctx.alphaScale = 1;
   // 法师：脚下施法条 = 元素相位条（23×1：4×5px 段 + 3×1px 间隔）。
   // 已完成段填对应拍的元素色；当前施法段用白线填充。
   // 大法师四拍：副1/副2/主/主强各有颜色；普通元素使四段同为当前轮盘色。
@@ -471,6 +483,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   }
   // ---- 法师：镜像/踏影假人（吸引仇恨的诱饵）----
   // 优先复用本体角色绘制（魔女图集/当前帧/脚底锚点）；缺图回退旧 player 或紫色方块。
+  ctx.alphaScale = allyFxAlpha;
   for (const d of this.mageDecoys) {
     ctx.globalAlpha = 0.45;
     if (!character?.(d.x, d.y)) {
@@ -773,6 +786,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
+  ctx.alphaScale = 1;
 
   // 敌人
   for (const e of this.enemies) {
@@ -793,8 +807,16 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     if (e.slowT > 0) ctx.globalAlpha = 0.9;
     if (e.action?.kind === "blink" && e.action.phase === "windup") ctx.globalAlpha = Math.max(0.15, e.action.t / e.action.max);
     if (e.type === "burrower" && e.burrowState === "dive") ctx.globalAlpha = 0.55;
+    const hitFlash = e.flash > 0;
+    let drewSprite = false;
     if (!burrowHidden) {
-      if (!monsterDrawing?.(e)) ctx.sprite(rect.tex, x, y, w, h);
+      if (hitFlash) ctx.silhouetteOverride = 0xffffff;
+      drewSprite = monsterDrawing?.(e) ?? false;
+      if (!drewSprite) {
+        drewSprite = ctx.hasTexture(rect.tex);
+        ctx.sprite(rect.tex, x, y, w, h, hitFlash && drewSprite);
+      }
+      if (hitFlash) ctx.silhouetteOverride = null;
       if (e.boss) drawBossHead(this, ctx);
     }
     ctx.globalAlpha = 1;
@@ -860,7 +882,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       ctx.fillRect(x, y + h - 1, w, 1);
       ctx.globalAlpha = 1;
     }
-    if (e.flash > 0) {
+    if (hitFlash && !burrowHidden && !drewSprite) {
       ctx.globalAlpha = 0.7;
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(x, y, w, h);
@@ -897,6 +919,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   }
 
   // 剑气/裂地：脱离角色的移动波面（素材由 GameScene 预载）。
+  ctx.alphaScale = allyFxAlpha;
   if (this.warriorWaves.length) {
     for (const w of this.warriorWaves) {
       drawGreatswordWave(ctx, {
@@ -953,6 +976,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   const leapPose = greatswordLeapPose(this.warriorLeapState);
   if (this.warriorLeapState)
     drawGreatswordLeapDescent(ctx, this.warriorLeapState, this.player.x, this.player.y);
+  ctx.alphaScale = 1;
   // S3 法师「镜像」虚影：半透明 + 紫色调（不可受击的状态要看得见）
   let playerAlpha =
     this.magePhaseT > 0 ? 0.4 : this.player.dashT > 0 ? 0.6 : 1;
@@ -1196,6 +1220,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   }
 
   // 近战刀光：太刀碧水扫击、大剑金白宽刃；未加载时大剑回退同心弧。
+  ctx.alphaScale = allyFxAlpha;
   for (const s of this.slashes) {
     if (s.weapon === "greatsword" && s.impact) continue;
     const k = Math.max(0, s.life / s.max);
@@ -1458,16 +1483,25 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     );
   }
 
+  ctx.alphaScale = 1;
+
   // Enemy projectile core and directional tail share the new monster materials.
-  for (const b of this.ebullets) drawMonsterProjectile(ctx, b, this.time);
+  for (const b of this.ebullets) {
+    if (highContrast && !b.reflected) {
+      drawHighContrastProjectileRim(ctx, b.x, b.y, b.r);
+    }
+    drawMonsterProjectile(ctx, b, this.time);
+  }
 
   // 粒子
+  ctx.alphaScale = allyFxAlpha;
   for (const q of this.parts) {
     ctx.globalAlpha = Math.min(1, q.life * 2.5);
     ctx.fillStyle = q.c;
     ctx.fillRect(Math.round(q.x), Math.round(q.y), 2, 2);
   }
   ctx.globalAlpha = 1;
+  ctx.alphaScale = 1;
 
   shooterWeapon?.();
   // 飘字：每条文字在生命周期内绑定固定 label 槽位，只更新坐标/透明度，
@@ -1482,6 +1516,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
   }
   for (const t of this.texts) {
+    if (!shouldDrawFloatingText(t, damageMode)) continue;
     if (t.domainDmg && domainNumber?.(t)) continue;
     const layers = t.reactionName
       ? 3
@@ -1654,6 +1689,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   // 仅在非全屏模态的局内状态（state === "play"，涵盖 phase 的 play/levelup/report）绘制顶部 HUD 与 Boss 血条，
   // 排除 start / stats / pause / over，避免全屏遮罩边缘透出 Canvas HUD 文字。
   if (this.state === "play") {
+    drawOffscreenIndicators(this, ctx);
     drawTopHud(this, ctx);
     drawBossHud(this, ctx);
   }
@@ -1670,6 +1706,204 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     ctx.fillRect(0, 0, 2, H);
     ctx.fillRect(W - 2, 0, 2, H);
     ctx.globalAlpha = 1;
+  }
+}
+
+/** 根据 DisplayPreferences.damageNumbers 过滤飘字；系统/波次/升级/状态提示始终保留。 */
+function shouldDrawFloatingText(t: FloatingText, mode: DamageNumberMode): boolean {
+  if (mode === "all") return true;
+  const isNumeric = /^\+?\d+(?:\.\d+)?$/.test(t.s);
+  const isHealing = t.s.startsWith("+") && t.c === "#4dff88" && !t.trueDmg;
+  const isDamageLike =
+    (isNumeric && !isHealing) ||
+    Boolean(
+      t.domainDmg ||
+        t.iaiDmg ||
+        t.triDmg ||
+        t.trueDmg ||
+        t.specialDmg ||
+        t.critDmg ||
+        (t.reactionId && !t.reactionName),
+    );
+  if (mode === "off") return !isDamageLike;
+  if (!isDamageLike) return true;
+  if (t.trueDmg || t.critDmg || t.big || t.iaiDmg || t.triDmg || t.reactionId) return true;
+  if (t.domainDmg === "collapse" || t.domainDmg === "terminal") return true;
+  return false;
+}
+
+/** 高对比敌方弹幕外圈轮廓：暗底外框 + 亮红预警描边，不改动判定半径。 */
+function drawHighContrastProjectileRim(ctx: PixelPainter, x: number, y: number, r: number): void {
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  const outer = Math.max(3, Math.round(r) + 2);
+  ctx.globalAlpha = 0.9;
+  ctx.fillStyle = "#07080f";
+  ctx.fillRect(rx - outer, ry - outer + 1, outer * 2, outer * 2 - 2);
+  ctx.fillRect(rx - outer + 1, ry - outer, outer * 2 - 2, outer * 2);
+  ctx.globalAlpha = 0.95;
+  ctx.strokeStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.arc(rx, ry, Math.max(2, Math.round(r) + 1), 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+function drawContrastRing(
+  ctx: PixelPainter,
+  x: number,
+  y: number,
+  r: number,
+  color: string,
+  innerRim = true,
+): void {
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  const rr = Math.max(2, Math.round(r));
+  ctx.globalAlpha = 0.9;
+  ctx.strokeStyle = "#07080f";
+  ctx.beginPath();
+  ctx.arc(rx, ry, rr + 1, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = 0.98;
+  ctx.strokeStyle = color;
+  ctx.beginPath();
+  ctx.arc(rx, ry, rr, 0, Math.PI * 2);
+  ctx.stroke();
+  if (innerRim && rr > 4) {
+    ctx.globalAlpha = 0.7;
+    ctx.strokeStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(rx, ry, rr - 1, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawContrastLane(
+  ctx: PixelPainter,
+  ox: number,
+  oy: number,
+  angle: number,
+  length: number,
+  width: number,
+  color: string,
+): void {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const x2 = ox + c * length;
+  const y2 = oy + s * length;
+  const half = width / 2;
+  const nx = -s;
+  const ny = c;
+  for (const side of [-1, 1]) {
+    const bx = nx * (half + 1) * side;
+    const by = ny * (half + 1) * side;
+    const px = nx * half * side;
+    const py = ny * half * side;
+    ctx.beam(ox + bx, oy + by, x2 + bx, y2 + by, 1, "#07080f", 0.9);
+    ctx.beam(ox + px, oy + py, x2 + px, y2 + py, 1, color, 0.98);
+  }
+  ctx.beam(
+    x2 + nx * half,
+    y2 + ny * half,
+    x2 - nx * half,
+    y2 - ny * half,
+    1,
+    "#ffffff",
+    0.85,
+  );
+}
+
+/** 高对比敌方预警叠层：复用数据层真实几何，不改变布局或碰撞判定。 */
+function drawHighContrastTelegraphs(core: GameCore, ctx: PixelPainter): void {
+  const camX = core.cam.x;
+  const camY = core.cam.y;
+  const onScreen = (x: number, y: number, r: number) =>
+    x + r >= camX - 24 && y + r >= camY - 24 && x - r <= camX + VIEW.w + 24 && y - r <= camY + VIEW.h + 24;
+
+  // Boss 地面危险区与打击圈
+  for (const h of core.bossHazards) {
+    if (!onScreen(h.x, h.y, h.r)) continue;
+    const color = h.kind === "fire" ? "#ff8c3a" : h.kind === "frost" ? "#57e6ff" : "#ffd24a";
+    drawContrastRing(ctx, h.x, h.y, h.r, color, false);
+  }
+  for (const z of core.bossStrikes) {
+    if (!onScreen(z.x, z.y, z.r)) continue;
+    const color = z.type === "lightning" ? "#ffd24a" : "#57e6ff";
+    drawContrastRing(ctx, z.x, z.y, z.r, color, true);
+    if (z.innerR > 0) drawContrastRing(ctx, z.x, z.y, z.innerR, "#ff4d6d", false);
+  }
+
+  // Boss 招式起手预警
+  const s = core.bossState;
+  if (s && !s.enemy.dead && s.action === "windup" && s.attack) {
+    const e = s.enemy;
+    if (s.attack === "stomp") {
+      drawContrastRing(ctx, e.x, e.y, BOSS_STOMP_RADIUS, "#ff4d6d", true);
+    } else if (s.attack === "charge") {
+      drawContrastLane(
+        ctx,
+        e.x - Math.cos(s.angle) * e.r,
+        e.y - Math.sin(s.angle) * e.r,
+        s.angle,
+        BOSS.charge.speed * BOSS.charge.duration + e.r * 2,
+        (e.r + core.player.r) * 2,
+        "#ff4d6d",
+      );
+    } else if (s.attack === "breath") {
+      const a0 = s.angle - BOSS.breath.arc / 2;
+      const a1 = s.angle + BOSS.breath.arc / 2;
+      ctx.globalAlpha = 0.98;
+      ctx.strokeStyle = "#ffd24a";
+      ctx.beginPath();
+      ctx.moveTo(Math.round(e.x), Math.round(e.y));
+      ctx.lineTo(
+        Math.round(e.x + Math.cos(a0) * BOSS.breath.radius),
+        Math.round(e.y + Math.sin(a0) * BOSS.breath.radius),
+      );
+      ctx.arc(Math.round(e.x), Math.round(e.y), BOSS.breath.radius, a0, a1);
+      ctx.lineTo(Math.round(e.x), Math.round(e.y));
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    } else if (s.attack === "nova") {
+      drawContrastRing(ctx, e.x, e.y, BOSS.nova.innerRadius, "#ff4d6d", false);
+      drawContrastRing(ctx, e.x, e.y, BOSS.nova.radius, "#57e6ff", true);
+    } else if (s.attack === "chain") {
+      drawContrastLane(ctx, e.x, e.y, s.angle, BOSS.chain.length, BOSS.chain.width, "#57e6ff");
+    }
+  }
+
+  // 蛛网起手圈
+  for (const z of core.webZones) {
+    if (z.arm <= 0 || !onScreen(z.x, z.y, z.R)) continue;
+    drawContrastRing(ctx, z.x, z.y, z.R, "#ffd24a", false);
+  }
+
+  // 普通/精英怪预警
+  for (const e of core.enemies) {
+    if (e.dead || e.boss || !onScreen(e.x, e.y, 240)) continue;
+    if (e.fuse > 0) drawContrastRing(ctx, e.x, e.y, 38 + core.player.r, "#ff4d6d", true);
+    if (e.burrowState === "surface") drawContrastRing(ctx, e.x, e.y, 24, "#ffd24a", true);
+    if (e.chargeState === "windup") {
+      drawContrastLane(
+        ctx,
+        e.x,
+        e.y,
+        Math.atan2(e.chargeDy ?? 0, e.chargeDx ?? 1),
+        CHARGER_CHARGE.distance,
+        (e.r + core.player.r) * 2,
+        "#ff4d6d",
+      );
+    }
+    if ((e.novaT ?? 0) > 0) drawContrastRing(ctx, e.x, e.y, ELITE_NOVA.radius, "#57e6ff", true);
+    const a = e.action;
+    if (!a || a.phase !== "windup") continue;
+    if (a.kind === "tether" || a.kind === "gaze" || a.kind === "thrust") {
+      drawContrastLane(ctx, a.x, a.y, a.angle, MONSTER_SKILLS[a.kind].length, MONSTER_SKILLS[a.kind].width, "#ff4d6d");
+    } else if (a.kind === "lob" || a.kind === "stomp" || a.kind === "collapse" || a.kind === "sonic") {
+      drawContrastRing(ctx, a.x, a.y, MONSTER_SKILLS[a.kind].radius, "#ff5b5b", true);
+    }
   }
 }
 

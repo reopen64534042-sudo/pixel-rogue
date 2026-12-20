@@ -1,5 +1,14 @@
 # 迁移记录与验收基线
 
+## WP-05：战场可读性、打击感升级与画面/辅助设置（v194，2026-12-20）
+
+- 依据 `docs/steam-release-plan.md` §四、§六（WP-05）与 `docs/task-last-enemies-indicator.md`（分支 `feat/wp-05-readability-display`，基于 `ba469fe`），由 `/swarm` 三路独占文件并行实现并经只读核验与浏览器实机验收：
+  - **画面与辅助设置及缩放适配（`src/services/DisplaySettings.ts`、`src/ui/DisplaySettingsUI.ts`、`SettingsUI.ts`、`GameUI.ts`、`settings.css`、`main.ts`、`index.html`）**：镜像 `AudioSettings.ts` + `SaveBackend` 契约（键 `pixelrogue_display_v1`，`{ v: 1, ...prefs }` 校验、坏档不覆写并记录 `lastError`，内存快照即时生效并订阅通知）；`main.ts` 按 `scaleMode` 实时更新 `#stage` 尺寸（`"fit"` 默认 16:9 等比填满并保持 `pixelated` 采样，`"integer"` 回退原整数倍缩放）；`#ov-display` 子窗口复用 `.px-panel`/`.px-card`/`.px-keycap` 并支持 6 项设置、恢复默认、错误提示、`trapTabFocus` 与 Esc 逐层返回；`GameUI.syncLowHp()` 读取 `lowHpVignette`。
+  - **视野外指示器、受击剪影闪白与渲染过滤（`src/game/rendering/OffscreenIndicators.ts`、`PixelPainter.ts`、`draw.ts`）**：`OffscreenIndicators.ts` 全 `fillRect` 绘制、零 `Math.random`、确定性相位 `Math.sin(core.time * ...)`、仅 `state === "play" && wavePhase === "fight"` 显示（红粗 Boss/精英、金菱宝箱/徽记/精英金球、存活 `1..8` 青脉冲最近敌人箭头及视野内头顶标记，避开顶部 HUD）；`PixelPainter.ts` 新增 `sprite()` 可选 `silhouette`、`silhouetteOverride` 与 `alphaScale`；`draw.ts` 升级敌人受击闪白为纯白精灵剪影（缺图回退原方块逻辑），接入 `damageNumbers`（`"important"` 保留暴击/真伤/反应/居合/三段斩/大字/治疗/系统提示，`"off"` 仅隐藏普通伤害飘字）、`allyFxOpacity`（不波及玩家本体与敌方预警）与 `highContrastTelegraph`（复用真实预警几何与敌弹外框），并确保顶部 HUD 仅在 `state === "play"` 绘制。
+  - **表现层顿帧与震屏缩放（`src/game/rendering/Hitstop.ts`、`GameScene.ts`）**：纯表现层 `Hitstop`（不进入 `GameCore`，不改变 `FixedClock`/dt/RNG），钳制 `25–40ms`、单帧 `dtMs` 封顶 `100ms`、按事件冷却；`GameScene.ts` 通过 `WeakSet`/引用水位线只读观测 Boss 换阶段（40ms/400ms）、黑洞落地（34ms/450ms）、三段斩（32ms/280ms）与居合（30ms/280ms），触发渲染帧保持（模拟/输入/音频照常），相机震屏偏移按 `shakeStrength` 缩放而不改写 `core.shake`。
+- **验证与返工闭环**：验证轮检出并修复 2 处问题——`GameScene.ts` 中 `DomainState` 误导入（改用 `../data/domain` 的 `DomainWeaponState`）与 `settings.css` 中 `.display-row-inline` 缺 `flex-direction: row` 导致 `1280×720` 下开关卡纵向撑高溢出。最终 `npm run typecheck`、`npm run build`、`git diff --check` 全绿（退出码 0），`src/game/core/`、`src/game/data/`（除本轮文档更新的 `changelog.ts`）零改动、无新增 `any` / `Math.random`。`1280×720` 浏览器验证（0 控制台/页面报错）：`"fit"` `#stage=1280×720`、`"integer"` `#stage=960×540`、6 项设置刷新持久保留、坏档 `{INVALID_JSON!!!` 不覆写且显示错误提示、Esc 逐层返回、C 面板无顶部 HUD 透字、受控 `fight` 夹具下红/青/金指示器清晰且 10 只怪（> 8 阈值）自动隐藏青色箭头。
+- **未实机验证项与留痕**：顿帧手感、受击纯白剪影闪白、友方特效透明度、伤害数字过滤与敌方预警高对比度目前完成代码审计与构建通过，尚未在自然战斗长局中实测；按 2026-10-29 验证标准未运行 Vitest / Playwright；用户已在本机启动 `npm run dev` 试用。
+
 ## WP-04：五大核心 UI 像素化重塑（v193，2026-12-20）
 
 - 依据 `docs/steam-release-plan.md` §1 与 §6 WP-04（分支 `feat/wp-04-pixel-ui-redesign`，基于 `117609e`，代码提交 `00158d3`），由 `/swarm` 四路独占文件并行实现并经三轮只读核验与浏览器实机验收：

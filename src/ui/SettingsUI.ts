@@ -10,6 +10,7 @@ import {
   type KeyAction,
 } from "../game/data/keybindings";
 import { AudioSettingsUI } from "./AudioSettingsUI";
+import { DisplaySettingsUI } from "./DisplaySettingsUI";
 import { element, trapTabFocus } from "./dom";
 import { hide, show } from "./uiShared";
 
@@ -17,6 +18,7 @@ export class SettingsUI {
   /** 设置菜单 / 键位子窗口 / 改键捕获态（v79，v81 拆子窗口） */
   private settingsOpen = false;
   private readonly audioSettings: AudioSettingsUI;
+  private readonly displaySettings: DisplaySettingsUI;
   private settingsOrigin: HTMLElement | null = null;
   private keybindsOpen = false;
   private captureAction: KeyAction | null = null;
@@ -27,6 +29,7 @@ export class SettingsUI {
     private readonly onKeybindsChanged: () => void,
   ) {
     this.audioSettings = new AudioSettingsUI(core.audio);
+    this.displaySettings = new DisplaySettingsUI();
   }
 
   get isOpen(): boolean {
@@ -40,6 +43,7 @@ export class SettingsUI {
   bind(): void {
     element("btn-pause-settings").onclick = () => this.open();
     element("btn-settings-audio").onclick = () => this.audioSettings.open();
+    element("btn-settings-display").onclick = () => this.displaySettings.open();
     element("btn-settings-keys").onclick = () => this.openKeybinds();
     element("btn-keyreset").onclick = () => {
       this.core.keybinds = { ...DEFAULT_KEYBINDS };
@@ -58,6 +62,8 @@ export class SettingsUI {
     if (this.core.state !== "pause" && this.core.state !== "start") return;
     this.settingsOrigin =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.audioSettings.close();
+    this.displaySettings.close();
     this.settingsOpen = true;
     this.keybindsOpen = false;
     this.captureAction = null;
@@ -68,6 +74,7 @@ export class SettingsUI {
 
   close(): void {
     this.audioSettings.close();
+    this.displaySettings.close();
     hide("ov-input");
     this.settingsOpen = false;
     this.keybindsOpen = false;
@@ -80,6 +87,7 @@ export class SettingsUI {
 
   resetState(): void {
     this.audioSettings.close();
+    this.displaySettings.close();
     hide("ov-input");
     this.hideOverlays();
     this.settingsOpen = false;
@@ -98,6 +106,12 @@ export class SettingsUI {
     return true;
   }
 
+  dismissDisplay(): boolean {
+    if (!this.displaySettings.isOpen) return false;
+    this.displaySettings.close(true);
+    return true;
+  }
+
   dismissWindow(): boolean {
     if (this.keybindsOpen) {
       this.closeKeybinds();
@@ -112,6 +126,7 @@ export class SettingsUI {
 
   dispose(): void {
     this.audioSettings.dispose();
+    this.displaySettings.dispose();
   }
 
   /**
@@ -120,6 +135,7 @@ export class SettingsUI {
    */
   handleKey(event: KeyboardEvent): boolean {
     if (this.audioSettings.handleKey(event)) return true;
+    if (this.displaySettings.handleKey(event)) return true;
     if (this.settingsOpen && !element("ov-input").classList.contains("hidden")) {
       if (event.key === "Escape") {
         event.preventDefault();

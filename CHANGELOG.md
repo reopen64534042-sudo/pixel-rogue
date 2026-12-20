@@ -8,6 +8,17 @@
 
 ---
 
+## v194 · 2026-12-20 · WP-05 战场可读性、打击感升级与画面/辅助设置
+
+- 【新增】新增 `src/services/DisplaySettings.ts`（经由 `SaveBackend` 持久化，键 `pixelrogue_display_v1`，`v: 1` 严格校验、坏档绝不覆写并记录 `lastError`），提供缩放模式（`"fit"` 默认 / `"integer"`）、震屏强度（`0 / 0.5 / 1`）、伤害数字过滤（`"all" / "important" / "off"`）、友方特效透明度（`0.3–1.0`）、敌方预警高对比与低血红边提示 6 项设置及实时订阅接口。
+- 【新增】设置菜单新增「画面与辅助」子窗口（`DisplaySettingsUI.ts`、`#ov-display`），沿用 `.px-panel` / `.px-card` / `.px-keycap` 像素风格，支持即时生效、恢复默认、`trapTabFocus`、Esc 逐层返回与坏档错误提示；`GameUI.syncLowHp()` 接入低血红边开关。
+- 【调整】`src/main.ts` 按 `scaleMode` 实时调整 `#stage` 尺寸：默认 `"fit"` 保持 16:9 等比填满视口并维持 `pixelated` 采样，消除 `1280×720` / 2K / Steam Deck 大黑边；切回 `"integer"` 立即恢复原整数倍缩放。
+- 【新增】新增 `src/game/rendering/OffscreenIndicators.ts`（全 `fillRect` 像素绘制、零 `Math.random`、仅 `state === "play" && wavePhase === "fight"` 显示），在 `draw.ts` 的 `ctx.screen()` 之后绘制分级边缘指示器：红粗箭头（视野外 Boss/精英）、金菱（视野外宝箱/成长徽记与精英金球）、青脉冲箭头/头顶标记（存活敌人 `1..8` 时指向最近敌人，避开顶部 HUD）。
+- 【调整】`PixelPainter.ts` 的 `sprite()` 新增可选纯白剪影与 `silhouetteOverride` 支持，并新增 `alphaScale`；`draw.ts` 将敌人受击闪白升级为精灵纯白剪影（缺图回退原方块逻辑），接入伤害数字过滤（`"important"` 保留暴击/真伤/反应/居合/三段斩/大字/治疗/系统提示，`"off"` 仅隐藏普通伤害飘字）、友方技能特效透明度与敌方预警/敌弹高对比描边；顶部 HUD 仅在 `state === "play"` 绘制，防止打开 C 面板/暂停时透字。
+- 【新增】新增纯表现层顿帧器 `src/game/rendering/Hitstop.ts`（不进入 `GameCore`，不改变固定步长与确定性）；`GameScene.ts` 只读观测 Boss 阶段切换、黑洞落地、三段斩与居合大字并触发 30–40ms 极短渲染帧保持（分事件冷却防卡顿），同时按 `shakeStrength` 缩放相机震屏偏移而不改写 `core.shake`。
+- 【修复】修复 `GameScene.ts` 中 `DomainState` 类型导入错误（改为 `DomainWeaponState`）与 `settings.css` 中 `.display-row-inline` 缺少 `flex-direction: row` 导致 `1280×720` 下两个开关行纵向撑高溢出的布局问题。
+- 【说明】本轮未改动 `src/game/core/`、`src/game/data/`（除本更新日志条目）或任何 RNG 序列与战斗数值；已通过 `npm run typecheck`、`npm run build`、`git diff --check` 及 `1280×720` 浏览器截图核验（缩放/设置持久化/坏档保护/C 面板无透字/边缘指示器与阈值），顿帧手感、受击剪影闪白、特效透明度/飘字过滤/高对比预警待后续自然战斗验收。
+
 ## v193 · 2026-12-20 · WP-04 五大核心 UI 像素化重塑
 
 - 【调整】外壳与开始/选人/结算页：`index.html` 体积由 `101,219 B` 瘦身至 `28,865 B`（-71.5%），21 处内联 `<svg>` 改为 `<span data-icon>` 占位并由 `GameUI.hydrateIcons()` 启动水合；移除开始界面「试玩版」字样，升级 `.px-panel` / `.px-card` / `.px-keycap` 视觉层次，职业/武器/流派/教程选择卡接入 `48×44` 像素人物预览画布（复用 `public/assets/characters/`）与真实配置四维属性条；`GameOverUI` 接入像素图标并补全射手武器标签。

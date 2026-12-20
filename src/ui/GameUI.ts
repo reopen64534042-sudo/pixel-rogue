@@ -2,6 +2,7 @@ import type { GameCore } from "../game/core/GameCore";
 import { CURRENT_VERSION } from "../game/data/changelog";
 import { fmtTime } from "../game/data/constants";
 import { keyLabel, loadKeyBindings } from "../game/data/keybindings";
+import { getDisplayPreferences } from "../services/DisplaySettings";
 import { CodexUI } from "./CodexUI";
 import { element } from "./dom";
 import { GameOverUI } from "./GameOverUI";
@@ -22,6 +23,7 @@ const MODAL_OVERLAY_IDS = [
   "ov-pause",
   "ov-settings",
   "ov-audio",
+  "ov-display",
   "ov-keybinds",
   "ov-input",
   "ov-codex",
@@ -220,6 +222,10 @@ export class GameUI {
       this.lowHpEl ??
       (this.lowHpEl = document.getElementById("low-hp-vignette"));
     if (!overlay) return;
+    if (!getDisplayPreferences().lowHpVignette) {
+      if (overlay.style.opacity !== "0") overlay.style.opacity = "0";
+      return;
+    }
     const p = this.core.player;
     const ratio = p.maxhp > 0 ? p.hp / p.maxhp : 0;
     const active =
@@ -309,6 +315,10 @@ export class GameUI {
   /** 关闭最上层覆盖面板；返回是否关闭了某层（键位路由据此决定是否继续处理）。 */
   dismissOverlay(): boolean {
     if (this.settings.dismissAudio()) {
+      this.syncModalState();
+      return true;
+    }
+    if (this.settings.dismissDisplay()) {
       this.syncModalState();
       return true;
     }

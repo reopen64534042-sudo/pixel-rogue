@@ -94,6 +94,10 @@ export class PixelPainter {
   fillStyle = "#ffffff";
   strokeStyle = "#ffffff";
   globalAlpha = 1;
+  /** 纯表现层全局透明度倍率（用于友方特效透明度设置，不影响 HUD/敌人）。 */
+  alphaScale = 1;
+  /** 临时纯色剪影覆盖色（如敌人受击白闪），由调用方成对设置/复位。 */
+  silhouetteOverride: number | null = null;
   font = `8px ${PIXEL_FONT_FAMILY}`;
   textAlign: CanvasTextAlign = "left";
   /** 浮动文字的额外底部留白（中文非像素字体时防裁切）。 */
@@ -124,6 +128,11 @@ export class PixelPainter {
     this.hud = false;
     this.active = null;
     this.globalAlpha = 1;
+    this.alphaScale = 1;
+    this.silhouetteOverride = null;
+  }
+  private scaledAlpha(alpha: number): number {
+    return Math.max(0, Math.min(1, alpha * this.alphaScale));
   }
   screen() {
     this.active = null;
@@ -145,12 +154,12 @@ export class PixelPainter {
   }
   fillRect(x: number, y: number, w: number, h: number) {
     this.batch()
-      .fillStyle(this.color(this.fillStyle), this.globalAlpha)
+      .fillStyle(this.color(this.fillStyle), this.scaledAlpha(this.globalAlpha))
       .fillRect(x, y, w, h);
   }
   beginPath() {
     this.batch()
-      .lineStyle(1, this.color(this.strokeStyle), this.globalAlpha)
+      .lineStyle(1, this.color(this.strokeStyle), this.scaledAlpha(this.globalAlpha))
       .beginPath();
   }
   moveTo(x: number, y: number) {
@@ -174,7 +183,7 @@ export class PixelPainter {
     if (pts.length < 3) return;
     this.active = null;
     const g = this.batch();
-    g.lineStyle(1, this.color(color), alpha);
+    g.lineStyle(1, this.color(color), this.scaledAlpha(alpha));
     g.beginPath();
     for (let i = 0; i + 2 < pts.length; i += 3) {
       const x = pts[i],
@@ -200,7 +209,7 @@ export class PixelPainter {
     if (pts.length < 6) return;
     this.active = null;
     const g = this.batch();
-    g.lineStyle(1, this.color(color), alpha);
+    g.lineStyle(1, this.color(color), this.scaledAlpha(alpha));
     g.beginPath();
     for (let i = 0; i + 5 < pts.length; i += 6) {
       g.moveTo(pts[i], pts[i + 1]);
@@ -211,18 +220,18 @@ export class PixelPainter {
   }
   /** 固定宽度束线，复用现有 Graphics 批次；不创建额外动画或纹理。 */
   beam(x1: number, y1: number, x2: number, y2: number, width: number, color: string, alpha: number) {
-    this.batch().lineStyle(width, this.color(color), alpha).beginPath()
+    this.batch().lineStyle(width, this.color(color), this.scaledAlpha(alpha)).beginPath()
       .moveTo(x1, y1).lineTo(x2, y2).strokePath();
   }
   /** 细束收尖与折射节点共用的实心多边形，沿用 Graphics 对象池。 */
   polygon(points: readonly number[], color: string, alpha: number) {
     if (points.length < 6) return;
-    const g = this.batch().fillStyle(this.color(color), alpha).beginPath();
+    const g = this.batch().fillStyle(this.color(color), this.scaledAlpha(alpha)).beginPath();
     g.moveTo(points[0], points[1]);
     for (let i = 2; i + 1 < points.length; i += 2) g.lineTo(points[i], points[i + 1]);
     g.closePath().fillPath();
   }
-  sprite(key: string, x: number, y: number, w?: number, h?: number) {
+  sprite(key: string, x: number, y: number, w?: number, h?: number, silhouette?: boolean) {
     this.active = null;
     const img =
       this.images[this.ii] ?? this.scene.add.image(0, 0, key).setOrigin(0);
@@ -233,7 +242,7 @@ export class PixelPainter {
       .setCrop()
       .setPosition(x, y)
       .setVisible(true)
-      .setAlpha(this.globalAlpha)
+      .setAlpha(this.scaledAlpha(this.globalAlpha))
       // 对象池跨帧复用：必须把 spriteRot 留下的旋转与「居中原点」复位。
       // 否则飞刃用过的槽位被普通贴图复用时，会带着上一帧的旋转角绘制（画面整体转动），
       // 并按中心定位导致坐标偏移半个贴图（主角偏离视觉中心）。见 Issue #85。
@@ -241,6 +250,8 @@ export class PixelPainter {
       .setRotation(0)
       .setDepth(this.depth++)
       .setScrollFactor(this.hud ? 0 : 1);
+    const tint = silhouette ? 0xffffff : this.silhouetteOverride;
+    if (tint !== null) img.setTint(tint).setTintMode(Phaser.TintModes.FILL);
     if (w !== undefined && h !== undefined) img.setDisplaySize(w, h);
     else img.setScale(1);
   }
@@ -261,7 +272,7 @@ export class PixelPainter {
       .clearTint()
       .setCrop()
       .setVisible(true)
-      .setAlpha(this.globalAlpha)
+      .setAlpha(this.scaledAlpha(this.globalAlpha))
       .setOrigin(0.5)
       .setPosition(cx, cy)
       .setRotation(angle)
@@ -277,16 +288,17 @@ export class PixelPainter {
     img.setTexture(key, frame).clearTint().setCrop().setVisible(true)
       .setOrigin(pose.originX, pose.originY).setPosition(pose.x, pose.y)
       .setRotation(pose.angle).setScale(pose.scaleX, pose.scaleY)
-      .setAlpha(this.globalAlpha).setDepth(this.depth++)
+      .setAlpha(this.scaledAlpha(this.globalAlpha)).setDepth(this.depth++)
       .setScrollFactor(this.hud ? 0 : 1);
-    if (pose.silhouette !== undefined) img.setTint(pose.silhouette).setTintMode(Phaser.TintModes.FILL);
+    const tint = pose.silhouette !== undefined ? pose.silhouette : this.silhouetteOverride;
+    if (tint !== null) img.setTint(tint).setTintMode(Phaser.TintModes.FILL);
     if (pose.crop) img.setCrop(pose.crop.x, pose.crop.y, pose.crop.width, pose.crop.height);
   }
   private textState(): TextDrawState {
     return {
       fontSize: Number.parseInt(this.font, 10),
       fillStyle: this.fillStyle,
-      alpha: this.globalAlpha,
+      alpha: this.scaledAlpha(this.globalAlpha),
       depth: this.depth++,
       scrollFactor: this.hud ? 0 : 1,
       textAlign: this.textAlign,

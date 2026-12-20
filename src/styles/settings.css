@@ -137,6 +137,156 @@
   padding-top: 1.8vmin;
   border-top: 1px solid var(--audio-edge);
 }
+#ov-display {
+  --audio-accent: var(--px-accent-cyan);
+  --audio-edge: var(--px-border-ridge);
+  --audio-text: var(--px-text-primary);
+  z-index: 80;
+  background: #0a0b14;
+  padding: clamp(8px, 1.6vmin, 16px);
+  overflow-y: auto;
+}
+.display-panel {
+  flex-shrink: 0;
+  width: min(92vmin, 640px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: clamp(10px, 1.8vmin, 18px) clamp(12px, 2.2vmin, 22px);
+  text-align: left;
+}
+.display-heading {
+  text-align: center;
+}
+.display-eyebrow {
+  display: block;
+  margin-bottom: 0.5vmin;
+  color: var(--px-accent-cyan);
+  font-size: clamp(9px, 1.1vmin, 12px);
+  letter-spacing: 0.35em;
+}
+.display-heading .settings-hint {
+  margin-top: 0.5vmin;
+  font-size: clamp(10px, 1.25vmin, 13px);
+  line-height: 1.45;
+}
+.display-save-hint.is-error {
+  color: var(--px-accent-gold);
+}
+.display-controls {
+  display: grid;
+  gap: clamp(6px, 1vmin, 10px);
+  margin: clamp(8px, 1.4vmin, 14px) 0;
+}
+.display-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: clamp(7px, 1.1vmin, 11px) clamp(10px, 1.5vmin, 14px);
+}
+@media (hover: hover) {
+  .display-row.px-card:hover {
+    transform: none;
+    border-color: var(--px-border-card);
+    background-color: var(--px-surface-l2);
+    box-shadow:
+      inset 0 1px 0 0 rgba(238, 241, 251, 0.1),
+      inset 0 -2px 0 0 rgba(7, 8, 15, 0.45),
+      0 0 0 2px var(--px-border-outer),
+      0 4px 0 0 rgba(7, 8, 15, 0.65);
+  }
+}
+.display-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.display-row-inline {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.display-row-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  flex: 1 1 200px;
+  min-width: 0;
+  text-align: left;
+}
+.display-row .audio-slider {
+  height: 26px;
+  margin: 2px 0;
+}
+.display-label {
+  color: var(--px-text-primary);
+  font-size: clamp(11px, 1.55vmin, 15px);
+  overflow-wrap: break-word;
+}
+.display-row-head output {
+  color: var(--px-accent-cyan);
+  font-size: clamp(11px, 1.4vmin, 14px);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: var(--font-num-features);
+  flex-shrink: 0;
+}
+.display-desc {
+  color: var(--px-text-secondary);
+  font-size: clamp(9px, 1.18vmin, 12px);
+  line-height: 1.45;
+  overflow-wrap: break-word;
+}
+.display-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.display-panel .btn {
+  min-height: 32px;
+  padding: 6px 11px;
+  font-size: clamp(10px, 1.35vmin, 13px);
+  letter-spacing: 0.05em;
+  min-width: 0;
+}
+.display-opt,
+.display-toggle {
+  flex: 0 1 auto;
+}
+.display-toggle {
+  min-width: 78px;
+}
+.display-panel .btn.is-active,
+.display-panel .btn[aria-pressed="true"] {
+  background: var(--px-surface-l3);
+  border-color: var(--px-accent-cyan);
+  color: var(--px-accent-cyan);
+}
+.display-panel .btn:focus-visible,
+.display-panel .audio-slider:focus-visible {
+  outline: 2px solid var(--px-accent-gold);
+  outline-offset: 2px;
+}
+.display-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: clamp(8px, 1.2vmin, 12px);
+  padding-top: clamp(8px, 1.4vmin, 14px);
+  border-top: 2px solid var(--px-border-ridge);
+}
+.display-footer .px-keycap {
+  font-size: 0.8em;
+  padding: 0.16em 0.4em 0.14em;
+}
 .settings-menu {
   display: flex;
   flex-direction: column;
