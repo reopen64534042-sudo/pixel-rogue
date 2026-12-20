@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { enemy, fresh, learn, meltRollFor, talent, ticks } from "./helpers";
+import { enemy, fresh, learn, talent, ticks } from "./helpers";
 import { statBase } from "../src/game/data/stats";
 import {
   boltDamage,
@@ -187,101 +187,6 @@ describe("S4-C C2-A · 无关天赋、重算幂等与投影所有权", () => {
     //（fresh 实例无血包成长，语义等价 0），不用默认参数掩盖漏传
     applyTalentStatProjection(g.player, { potionMaxHpGrow: g.potionMaxHpGrow });
     expect(g.player.damage).toBe(11);
-  });
-});
-
-describe("S4-C C2-A · 置换链路：移除/获得伤害天赋后正确重算", () => {
-  it("置换移除全部磨刃：材料 2×磨刃 → damage 回落基础值 11", () => {
-    const g = fresh();
-    learn(g, "磨刃", 2);
-    expect(g.player.damage).toBe(13.310000000000002);
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(1);
-    g.selectMaterial("磨刃");
-    g.selectMaterial("磨刃");
-    // S2：旧卡「分裂射击」已删除，改用同为 t1 且不影响 damage 的「致命一击」
-    vi.spyOn(Math, "random").mockReturnValue(meltRollFor(g, 1, "致命一击"));
-    const output = g.melt();
-    expect(output?.n).toBe("致命一击");
-    expect(g.player.picks).toEqual(["致命一击"]);
-    expect(g.player.damage).toBe(11);
-    expect(g.player.damage).toBe(legacyDamage(g.player.picks));
-    g.recompute();
-    expect(g.player.damage).toBe(11); // 重算幂等
-  });
-
-  it("置换保留部分层级：磨刃×3 熔 2 → 剩 1 级 ×1.1", () => {
-    const g = fresh();
-    learn(g, "磨刃", 3);
-    expect(g.player.damage).toBe(14.641000000000004);
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(1);
-    g.selectMaterial("磨刃");
-    g.selectMaterial("磨刃");
-    // S2：旧卡「分裂射击」已删除，改用同为 t1 且不影响 damage 的「致命一击」
-    vi.spyOn(Math, "random").mockReturnValue(meltRollFor(g, 1, "致命一击"));
-    g.melt();
-    // 剩余 1 级磨刃保留 + 输出卡致命一击（只影响暴击率，不动 damage）
-    expect(g.player.picks).toEqual(["磨刃", "致命一击"]);
-    expect(g.player.damage).toBe(12.100000000000001);
-    expect(g.player.damage).toBe(legacyDamage(g.player.picks));
-  });
-
-  it("置换获得狂怒：材料 2×磨刃 → 输出卡经 learnTalent 投影 ×1.2", () => {
-    const g = fresh();
-    learn(g, "磨刃", 2);
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(1);
-    g.selectMaterial("磨刃");
-    g.selectMaterial("磨刃");
-    vi.spyOn(Math, "random").mockReturnValue(meltRollFor(g, 1, "狂怒")); // 按池位置反算，不写死索引
-    const output = g.melt();
-    expect(output?.n).toBe("狂怒");
-    expect(g.player.picks).toEqual(["狂怒"]);
-    expect(g.player.damage).toBe(13.2);
-    expect(g.player.damage).toBe(legacyDamage(g.player.picks));
-    g.recompute();
-    expect(g.player.damage).toBe(13.2);
-  });
-
-  it("置换获得毁灭本能：材料 2×狂怒 → 输出卡投影 ×1.3", () => {
-    const g = fresh();
-    learn(g, "狂怒", 2);
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(2);
-    g.selectMaterial("狂怒");
-    g.selectMaterial("狂怒");
-    vi.spyOn(Math, "random").mockReturnValue(meltRollFor(g, 2, "毁灭本能")); // 按池位置反算，不写死索引
-    const output = g.melt();
-    expect(output?.n).toBe("毁灭本能");
-    expect(g.player.damage).toBe(14.3);
-    expect(g.player.damage).toBe(legacyDamage(g.player.picks));
-  });
-
-  it("置换移除交错伤害卡：picks 顺序重算与旧基准逐位一致", () => {
-    const g = fresh();
-    learnOrder(g, ["磨刃", "狂怒", "磨刃", "毁灭本能", "闪避本能"]);
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(1);
-    // t0 材料：磨刃×2 + 闪避本能×1 → 首选磨刃推导目标档 1
-    g.selectMaterial("磨刃");
-    g.selectMaterial("磨刃");
-    vi.spyOn(Math, "random").mockReturnValue(meltRollFor(g, 1, "致命一击"));
-    g.melt();
-    // 剩余 picks：狂怒 → 毁灭本能 → 闪避本能（顺序保留）+ 输出卡致命一击
-    expect(g.player.picks).toEqual([
-      "狂怒",
-      "毁灭本能",
-      "闪避本能",
-      "致命一击",
-    ]);
-    expect(g.player.damage).toBe(legacyDamage(g.player.picks));
-    expect(g.player.damage).toBe(17.16); // (11×1.2)×1.3，致命一击不影响 damage
   });
 });
 

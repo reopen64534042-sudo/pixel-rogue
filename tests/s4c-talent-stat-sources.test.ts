@@ -125,24 +125,6 @@ describe("S4-C C1 · 觉醒边界与会心深渊组合", () => {
       expect(getPlayerCombatStats(g.player).critMultiplier).toBe(3.4);
     }
   });
-
-  it("置换移除致命一击层级后觉醒按 upCounts 现值自动失效", () => {
-    const g = fresh();
-    learn(g, "致命一击", 8);
-    expect(getPlayerCombatStats(g.player).critMultiplier).toBe(2.4);
-    // 同档 t1 材料：致命一击 + 守护之刃 → 目标档 2（首选材料自动推导）
-    learn(g, "守护之刃");
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.selectMaterial("致命一击");
-    g.selectMaterial("守护之刃");
-    vi.spyOn(Math, "random").mockReturnValue(0); // t2 池首 = 会心深渊
-    g.melt();
-    // upCounts["致命一击"] 8→7：低于 critMaxLevel，觉醒失效
-    expect(g.player.upCounts["致命一击"]).toBe(7);
-    expect(g.player.critMul).toBe(2.5);
-    expect(getPlayerCombatStats(g.player).critMultiplier).toBe(2.5);
-  });
 });
 
 describe("S4-C C1 · 交错顺序、shadow 双源对照与重算幂等", () => {
@@ -218,58 +200,6 @@ describe("S4-C C1 · 获取路径：升级、宝箱、置换全链路同步", ()
     expect(g.player.defense).toBe(45);
   });
 
-  it("置换：材料全部移除 → 输出卡获得 → defense 键删除、输出属性就位；随后重算幂等", () => {
-    const g = fresh();
-    learn(g, "磐石", 2);
-    expect(g.player.defense).toBe(30);
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(2);
-    g.selectMaterial("磐石");
-    g.selectMaterial("磐石");
-    vi.spyOn(Math, "random").mockReturnValue(0); // t2 池首 = 会心深渊
-    const output = g.melt();
-    expect(output?.n).toBe("会心深渊");
-    expect(g.player.picks).toEqual(["会心深渊"]);
-    expect(g.player.upCounts["磐石"]).toBeUndefined();
-    expect(g.player.defense).toBeUndefined(); // 无来源 → 键删除（旧语义一致）
-    expect(g.player.critMul).toBe(2.5);
-    const critMulAfterMelt = g.player.critMul;
-    g.recompute();
-    expect(g.player.critMul).toBe(critMulAfterMelt);
-    expect(g.player.defense).toBeUndefined();
-  });
-
-  it("置换：剩余材料层级保留（磐石×3 熔 2 → defense 15）", () => {
-    const g = fresh();
-    learn(g, "磐石", 3);
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(2);
-    g.selectMaterial("磐石");
-    g.selectMaterial("磐石");
-    vi.spyOn(Math, "random").mockReturnValue(0);
-    g.melt();
-    expect(g.player.defense).toBe(15);
-    expect(g.player.critMul).toBe(2.5);
-  });
-
-  it("置换输出元素亲和：typeDamageBonus 由投影重建（fire/lightning 键存在）", () => {
-    const g = fresh();
-    learn(g, "磐石", 2);
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(2);
-    g.selectMaterial("磐石");
-    g.selectMaterial("磐石");
-    vi.spyOn(Math, "random").mockReturnValue(0.99); // t2 池末位 = 元素亲和
-    const output = g.melt();
-    expect(output?.n).toBe("元素亲和");
-    expect(g.player.defense).toBeUndefined(); // 磐石来源全部移除
-    expect(g.player.typeDamageBonus?.fire).toBe(0.1);
-    expect(g.player.typeDamageBonus?.lightning).toBe(0.1);
-  });
-
   it("P3：真实升级面板路径（openLevelPanel + chooseSlot）获得迁移天赋并立即投影", () => {
     const g = fresh();
     g.pendingLevels = 1;
@@ -334,26 +264,13 @@ describe("S4-C C1 · P2 修订：typeDamageBonus 键级来源所有权", () => {
     expect(g.player.critMul).toBe(2.5);
   });
 
-  it("兼容边界：recompute/melt 路径沿用历史行为——非迁移键不保留（recompute 先整体删键）", () => {
+  it("兼容边界：recompute 路径沿用历史行为——非迁移键不保留（recompute 先整体删键）", () => {
     const g = fresh();
     g.player.typeDamageBonus = { physical: 0.5 };
     g.recompute();
     // recompute 的 S3-B 历史语义：先删整个 typeDamageBonus 键再重放，
     // 外部键在该路径不保留（本轮不修改，属 R 系列运行状态范畴之外的既有行为）
     expect(g.player.typeDamageBonus).toBeUndefined();
-    // melt 内部调用 recompute，同样沿用
-    const g2 = fresh();
-    g2.player.typeDamageBonus = { physical: 0.5 };
-    learn(g2, "磐石", 2);
-    g2.wavePhase = "rest";
-    g2.openSwap();
-    g2.setSwapTarget(2);
-    g2.selectMaterial("磐石");
-    g2.selectMaterial("磐石");
-    vi.spyOn(Math, "random").mockReturnValue(0); // t2 池首 = 会心深渊
-    g2.melt();
-    expect(g2.player.typeDamageBonus).toBeUndefined();
-    expect(g2.player.critMul).toBe(2.5);
   });
 });
 
@@ -377,20 +294,13 @@ describe("S4-C C1 · 非本批状态与 RNG 纪律", () => {
     expect(runtimeState(g)).toBe(before);
   });
 
-  it("learnTalent 消耗零随机数；melt 全流程恰好一次（输出池抽取）", () => {
+  it("learnTalent 消耗零随机数", () => {
     const g = fresh();
     learnOrder(g, ["磐石", "铁布衫", "致命一击", "会心深渊", "元素亲和"]);
-    learn(g, "闪避本能"); // 凑同档 t0 材料
     const spy = vi.spyOn(Math, "random");
     const before = spy.mock.calls.length;
     learn(g, "磐石");
     expect(spy.mock.calls.length).toBe(before);
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.selectMaterial("铁布衫"); // 首选材料推导目标档 1
-    g.selectMaterial("闪避本能");
-    g.melt();
-    expect(spy.mock.calls.length).toBe(before + 1);
   });
 });
 

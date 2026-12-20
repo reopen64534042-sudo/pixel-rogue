@@ -22,7 +22,7 @@
     </button>
   </div>
 
-  <!-- 底部非打断面板: 升级 / 休整统计 / 置换 (游戏不暂停) -->
+  <!-- 底部非打断面板: 升级 / 休整统计 (游戏不暂停) -->
   <!-- 升级选择面板 (独立组件，专注升级选卡，居于中下方) -->
   <div id="bp-level" class="level-panel hidden">
     <div class="level-header">
@@ -47,7 +47,7 @@
     <button class="btn" id="attr-refresh">刷新（每波一次）</button>
   </div>
 
-  <!-- 休整结算面板 (独立组件，专注波次结算、伤害统计与置换) -->
+  <!-- 休整结算面板 (独立组件，专注波次结算与伤害统计) -->
   <div id="bp-rest" class="rest-panel hidden">
     <div class="rest-header">
       <div class="rest-title">☠ 敌潮清空 · 波次结算</div>
@@ -57,24 +57,9 @@
         <div class="rest-section-title">本波伤害统计</div>
         <div id="bp-report"></div>
       </div>
-      <div id="bp-swap" class="hidden">
-        <div id="sw-form">
-          <div class="swap-header">
-            <span class="key" id="sw-hint">置换: 点击下方库存选材料（每波限 1 次 · 1级=1张卡）</span>
-          </div>
-          <div id="sw-inv"></div>
-          <button class="btn swb" id="sw-melt">🔥 熔 炼 (0/2)</button>
-        </div>
-        <div id="sw-result" class="hidden">
-          <div class="sw-result-title">🔥 熔 炼 成 功 ！</div>
-          <div id="sw-result-card" class="sw-card"></div>
-          <button class="btn swb" id="sw-confirm">✔ 确认收下</button>
-        </div>
-      </div>
     </div>
     <div class="bp-actions">
       <button class="btn hidden" id="bp-subswap">⇄ 交换副元素顺序</button>
-      <button class="btn" id="bp-swapbtn">⚗ 打开置换</button>
       <button class="btn btn-primary" id="bp-next">▶ 开始下一波</button>
     </div>
   </div>

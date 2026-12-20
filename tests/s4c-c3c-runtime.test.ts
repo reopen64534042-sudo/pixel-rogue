@@ -201,32 +201,6 @@ describe("S4-C C3-C · 契约 §7.2 验收：冲刺（G-15～G-19）", () => {
     expect(g.player.dashRe).toBe(1.2);
   });
 
-  it("G-17 熔掉充能卡：充能上限 2→1 夹紧 charges、dashRe 保留（真实置换）", () => {
-    const g = fresh();
-    learn(g, "疾影步"); // #137 前用于解锁冲刺，现仅提供 dashMax −0.4 档
-    // S2：旧卡「双段疾冲」已删除，用射手机动槽「双段疾冲」（同为 t0、同为 +1 充能）
-    learn(g, "双段疾冲");
-    learn(g, "疾风之靴"); // 第二份同档 t0 材料（melt 须两份同档）
-    expect(g.player.dashChargeLv).toBe(1);
-    g.player.dashCharges = 2; // 已充满
-    g.player.dashRe = 0.4;
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(1);
-    g.selectMaterial("双段疾冲");
-    g.selectMaterial("疾风之靴");
-    const rand = vi.spyOn(Math, "random").mockReturnValue(0.4); // t1 池内固定输出
-    const output = g.melt();
-    expect(output).toBeTruthy(); // 产出具体是哪张由 t1 池决定，本用例只验证夹紧语义
-    expect(g.player.upCounts["双段疾冲"]).toBeUndefined();
-    expect(g.player.upCounts["疾风之靴"]).toBeUndefined();
-    expect(g.player.dashChargeLv).toBe(0); // 来源随材料移除
-    expect(g.player.dashLv).toBe(2); // #137：基础 1 + 疾影步 1 级（材料仅移除双段疾冲/疾风之靴）
-    expect(g.player.dashCharges).toBe(1); // min(2, dchMax=1)——不补回、只夹紧
-    expect(g.player.dashRe).toBe(0.4); // 剩余时间原样（不缩放、不清零）
-    expect(rand).toHaveBeenCalledTimes(1);
-  });
-
   it("G-18 正在冲刺时重算不中断：实际位移延续、自然结束后接触无敌门控关闭", () => {
     // 随机性固化（本用例原先没有固定 Math.random，是全套里唯一会偶发误报的用例）：
     // 断言「冲刺结束后接触伤害必定结算」，就不能让暴击掷骰改变这一击的伤害量、
@@ -268,48 +242,6 @@ describe("S4-C C3-C · 契约 §7.2 验收：冲刺（G-15～G-19）", () => {
     ticks(g, 3); // 跨过 dashT 终点
     expect(g.player.dashT).toBeLessThanOrEqual(0);
     expect(g.player.hp).toBeLessThan(hpDuringDash); // 门控关闭后同一接触路径生效
-  });
-
-  it("G-19 失去疾影步保留双段疾冲：基础冲刺仍在（#137）、充能不清零；重学后 dashMax 降档（真实置换）", () => {
-    const g = fresh();
-    g.quota = 0;
-    g.spawnCd = 1e9;
-    learn(g, "疾影步");
-    learn(g, "双段疾冲");
-    learn(g, "战意沸腾"); // 第二份同档 t1 材料
-    g.player.dashCharges = 2;
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(2);
-    g.selectMaterial("疾影步");
-    g.selectMaterial("战意沸腾");
-    const rand = vi.spyOn(Math, "random").mockReturnValue(0); // t2 池 idx 0 = 会心深渊
-    const output = g.melt();
-    expect(output?.n).toBe("会心深渊");
-    expect(rand).toHaveBeenCalledTimes(1); // 池抽取恰好 1 次
-    // 基线更新依据：Issue #137——dashLv 基础值 1 不随疾影步移除而消失
-    expect(g.player.dashLv).toBe(1);
-    expect(g.player.dashMax).toBe(2.4); // 回落 base（疾影步的 −0.4/级 随材料移除）
-    expect(g.player.dashChargeLv).toBe(1); // 双段疾冲保留
-    expect(g.player.dashCharges).toBe(2); // dchMax 仍=2：不夹紧、不清零
-    // 基础冲刺仍可触发（#137 前此场景 dashLv=0 门死；现在开局自带）
-    g.player.dashT = -0.2;
-    g.keys[" "] = true;
-    ticks(g, 1);
-    expect(g.player.dashT).toBe(0.16);
-    expect(g.player.dashCharges).toBe(1); // 消耗一段
-    g.keys[" "] = false;
-    // 同波重学疾影步：dashLv=2、dashMax=2.0（−0.4/级）、充能沿用不补满
-    learn(g, "疾影步");
-    expect(g.player.dashLv).toBe(2);
-    expect(g.player.dashMax).toBe(2);
-    expect(g.player.dashCharges).toBe(1);
-    g.player.dashT = -0.2;
-    g.keys[" "] = true;
-    ticks(g, 1);
-    expect(g.player.dashT).toBe(0.16); // 重新可触发
-    expect(g.player.dashCharges).toBe(0); // 消耗一段
-    g.keys[" "] = false;
   });
 });
 
@@ -427,7 +359,7 @@ describe("S4-C C3-C · 契约 §7.2 验收：换波与全局（G-20～G-22）", 
     expect(JSON.stringify(Object.keys(g.player).sort())).toBe(keysBefore);
   });
 
-  it("G-22 RNG 与时序纪律：六张卡 learnTalent 零随机、melt 恰好 1 次", () => {
+  it("G-22 RNG 与时序纪律：六张卡 learnTalent 零随机", () => {
     const g = fresh();
     const rand = vi.spyOn(Math, "random");
     for (const n of [
@@ -440,17 +372,6 @@ describe("S4-C C3-C · 契约 §7.2 验收：换波与全局（G-20～G-22）", 
     ])
       learn(g, n);
     expect(rand).toHaveBeenCalledTimes(0); // 学习路径零 RNG（现状即如此）
-    learn(g, "屠戮之欲"); // 第二份同档 t2 材料
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(3); // 材料档 t2 → 输出 t3
-    g.selectMaterial("壁垒");
-    g.selectMaterial("屠戮之欲");
-    rand.mockClear();
-    rand.mockReturnValue(0); // t3 池 [星辰坠落, 击杀狂热] idx 0
-    const output = g.melt();
-    expect(output?.n).toBe("星辰坠落");
-    expect(rand).toHaveBeenCalledTimes(1); // 池抽取恰好 1 次（RNG 纪律不变）
   });
 });
 

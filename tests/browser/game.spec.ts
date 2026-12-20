@@ -47,7 +47,7 @@ test("real Phaser input, UI commands, pause, choices, furnace, death, history, r
     ).toEqual(frozen);
     await page.keyboard.press(key);
   }
-  // Controlled fixtures still exercise actual damage, pickups, selection and melt commands.
+  // Controlled fixtures still exercise actual damage, pickups and selection commands.
   await page.evaluate(() => {
     const g = window.__PIXEL_ROGUE__!.core;
     g.gems.push({ x: g.player.x + 1, y: g.player.y, vx: 0, vy: 0, v: 18 });
@@ -134,28 +134,6 @@ test("real Phaser input, UI commands, pause, choices, furnace, death, history, r
   // S2：天赋改为「精英波前一波」发放，第 3 波末会弹一次，必须确认已收起
   await expect(page.locator("#bp-level")).toBeHidden();
   await expect(page.locator("#bp-attr")).toBeHidden();
-  await page.getByRole("button", { name: "⚗ 打开置换" }).click();
-  // 基线更新依据：Issue #74（两步式置换）——目标稀有度由首选材料自动推导，旧目标按钮已移除
-  const material = page.locator('#sw-inv span[data-n="磨刃"]');
-  await material.click();
-  await material.click();
-  await expect(page.locator("#sw-melt")).toHaveText("🔥 熔 炼 (2/2)");
-  await page.screenshot({ path: "output/playwright/bottombar-swap.png" });
-  const countBefore = await page.evaluate(
-    () => window.__PIXEL_ROGUE__!.core.player.picks.length,
-  );
-  await page.locator("#sw-melt").click();
-  expect(
-    await page.evaluate(() => window.__PIXEL_ROGUE__!.core.player.picks.length),
-  ).toBe(countBefore - 1);
-  await expect(page.locator("#sw-result")).toBeVisible();
-  await expect(page.locator("#sw-result-card .sw-name")).toBeVisible();
-  await page.screenshot({
-    path: "output/playwright/bottombar-swap-result.png",
-  });
-  await page.locator("#sw-confirm").click();
-  await expect(page.locator("#bp-swap")).toBeHidden();
-  await expect(page.locator("#bp-swapbtn")).toBeHidden();
   await page.locator("#bp-next").click();
   expect(await page.evaluate(() => window.__PIXEL_ROGUE__!.core.waveN)).toBe(2);
   await page.evaluate(() => {

@@ -1,0 +1,175 @@
+/* S3 法师池：开局职业选择行。
+   两个职业并排，副标题写明各自的**门控**——这是玩家选职业时唯一需要
+   知道的信息（射手靠距离、法师靠时间），不是数值对比。 */
+.prof-select {
+  display: flex;
+  gap: 1.8vmin;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.prof-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6vmin;
+  min-width: 18vmin;
+  padding: 1.4vmin 3vmin;
+}
+.prof-btn small {
+  font-size: 1.1vmin;
+  letter-spacing: 0;
+  opacity: 0.75;
+}
+/* v99：主界面单一开始按钮 / 二级职业选择卡。 */
+.btn.start-main {
+  font-size: 2.6vmin;
+  padding: 1.8vmin 8vmin;
+}
+.prof-card {
+  min-width: 26vmin;
+  align-items: stretch;
+  gap: 0.8vmin;
+  padding: 2vmin 2.2vmin;
+}
+.prof-stats {
+  display: grid;
+  gap: 0.5vmin;
+  margin-top: 0.6vmin;
+  font-size: 1.25vmin;
+  letter-spacing: 0;
+  color: #c7cff2;
+  text-align: left;
+}
+.prof-stat {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.2vmin;
+  white-space: nowrap;
+}
+.prof-stat b {
+  color: #fff;
+  font-weight: 400;
+}
+.prof-stat i {
+  font-style: normal;
+  font-size: 1.05vmin;
+  opacity: 0.55;
+}
+/* 卡片悬停整块变青时，属性行改用深色，避免白字压青底。 */
+@media (hover: hover) {
+  .prof-card:hover .prof-stats,
+  .prof-card:hover .prof-stat b {
+    color: #0b0c14;
+  }
+  .prof-card:hover .prof-stat i {
+    opacity: 0.7;
+  }
+}
+#ov-prof-pick {
+  z-index: 94;
+}
+.start-actions {
+  display: flex;
+  gap: 1.2vmin;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.version {
+  font-size: 1.2vmin;
+}
+
+/* Issue #55：更新日志面板 */
+#changelog-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1.6vmin;
+  max-height: 62vh;
+  overflow-y: auto;
+  width: min(88vmin, 720px);
+  padding: 0 1vmin;
+  text-align: left;
+}
+.cl-entry {
+  border: 0.25vmin solid #3d4a7a;
+  border-radius: 8px;
+  padding: 1.2vmin 1.6vmin;
+  background: rgba(20, 26, 51, 0.6);
+}
+.cl-entry:first-child {
+  border-color: #ffd24a;
+}
+.cl-head {
+  color: #ffd24a;
+  font-size: 1.7vmin;
+  margin-bottom: 0.8vmin;
+}
+.cl-entry ul {
+  margin: 0;
+  padding-left: 2vmin;
+  color: #c7cff2;
+  font-size: 1.4vmin;
+  line-height: 1.8;
+}
+#ov-tutorial-pick {
+  z-index: 95;
+}
+#ov-warrior-style,
+#ov-mage-weapon {
+  z-index: 96;
+}
+#tutorial-hud {
+  position: absolute;
+  top: 1.2vmin;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(86vmin, 620px);
+  z-index: 6;
+  pointer-events: none;
+  background: rgba(8, 12, 24, 0.92);
+  border: 0.25vmin solid #3a4a7a;
+  border-radius: 4px;
+  padding: 1vmin 1.4vmin;
+  text-align: left;
+}
+.tutorial-step {
+  color: #7d8ec4;
+  font-size: 1.2vmin;
+  letter-spacing: 0.1vmin;
+}
+.tutorial-title {
+  color: #ffd24a;
+  font-size: 1.6vmin;
+  margin: 0.3vmin 0;
+}
+.tutorial-body {
+  color: #cfe0ff;
+  font-size: 1.3vmin;
+  line-height: 1.6;
+}
+.tutorial-hud-actions {
+  display: flex;
+  gap: 1vmin;
+  justify-content: flex-end;
+  margin-top: 0.6vmin;
+  pointer-events: auto;
+}
+#tutorial-hud .btn {
+  font-size: 1.2vmin;
+  padding: 0.4vmin 0.8vmin;
+}
+
+/* 战士流派按钮：太刀碧水青 / 大剑金黄，与战斗表现同色。 */
+#btn-warrior-katana {
+  border-color: #5ef2c8;
+}
+#btn-warrior-katana small {
+  color: #8ff5e0;
+  opacity: 0.9;
+}
+#btn-warrior-greatsword {
+  border-color: #ffd24a;
+}
+#btn-warrior-greatsword small {
+  color: #ffe8a3;
+  opacity: 0.9;
+}

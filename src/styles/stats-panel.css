@@ -1,0 +1,557 @@
+/* 属性面板整体容器与分栏：正文按实际游戏区域收缩，标题与返回按钮固定可见。 */
+#ov-stats:not(.hidden) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  justify-content: stretch;
+  justify-items: center;
+  gap: 1.6vmin;
+  overflow: hidden;
+}
+#ov-stats .stats-container {
+  min-height: 0;
+  height: 100%;
+  max-height: 68vmin;
+}
+.stats-container {
+  display: flex;
+  flex-direction: row;
+  gap: 2.5vmin;
+  width: 94%;
+  max-width: 145vmin;
+  height: 68vmin;
+  max-height: 72vmin;
+  align-items: stretch;
+  justify-content: center;
+}
+.stats-col {
+  flex: 1 1 50%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: rgba(16, 20, 38, 0.75);
+  border: 0.3vmin solid #2a3356;
+  padding: 1.4vmin 1.8vmin;
+  box-sizing: border-box;
+  text-align: left;
+}
+.stats-col-left {
+  overflow-y: auto;
+  padding-right: 1.2vmin;
+}
+.stats-col-right {
+  --stats-accent: #57e6ff;
+  --stats-muted: #9aa3c7;
+  --stats-line: #2a3356;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.stats-col-right:focus-visible,
+.stats-col-right summary:focus-visible {
+  outline: 0.2vmin solid var(--stats-accent);
+  outline-offset: 0.2vmin;
+}
+.stats-section {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.stats-section + .stats-section {
+  margin-top: 1vmin;
+}
+.stats-help {
+  color: var(--stats-muted);
+  font-size: 1.2vmin;
+  line-height: 1.6;
+  margin-bottom: 1vmin;
+}
+.weapon-progress {
+  margin-bottom: 1.3vmin;
+}
+.weapon-progress-label {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5vmin 1vmin;
+  font-size: 1.25vmin;
+  line-height: 1.6;
+  color: var(--stats-muted);
+  margin-bottom: 0.5vmin;
+}
+.weapon-progress-label strong {
+  color: var(--stats-accent);
+}
+.weapon-progress-track {
+  height: 0.7vmin;
+  background: #0c0f1d;
+  border: 0.15vmin solid var(--stats-line);
+}
+.weapon-progress-fill {
+  height: 100%;
+  background: var(--stats-accent);
+}
+.stats-col-right .weapon-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+/* 武器数值复用左栏的字号、横排行与间距，长值在自身单元格内换行。 */
+.stats-col-right .weapon-stats .row,
+.stats-col-right .weapon-stats .k,
+.stats-col-right .weapon-stats .v {
+  min-width: 0;
+}
+.stats-col-right .weapon-stats .v {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.stats-col-right .weapon-stats .row.wide {
+  grid-column: 1 / -1;
+}
+#stat-special-status-list.mage-status {
+  grid-template-columns: minmax(0, 1fr);
+}
+.weapon-rules .stat-group-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.stats-col-right .weapon-rules .row {
+  align-items: flex-start;
+}
+.weapon-rules .k {
+  flex: 0 0 7em;
+}
+.stats-col-right .weapon-rules .v {
+  min-width: 0;
+  font-weight: normal;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.stats-group-title {
+  color: #ffd24a;
+  font-size: 1.6vmin;
+  letter-spacing: 0.15vmin;
+  margin: 0.6vmin 0 0.8vmin 0;
+  padding-bottom: 0.4vmin;
+  border-bottom: 0.2vmin solid #3d4a7a;
+}
+.stat-group-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6vmin 2vmin;
+  font-size: 1.35vmin;
+  margin-bottom: 1.2vmin;
+}
+.stat-group-grid .row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.2vmin;
+  border-bottom: 0.15vmin solid #23283d;
+  padding: 0.45vmin 0;
+  align-items: center;
+}
+/* 规则与升级共享右栏滚动，展开时天赋仍可通过同一滚动区域访问。 */
+.special-upgrades {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+.special-upgrades > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.special-upgrades > summary::-webkit-details-marker {
+  display: none;
+}
+.special-upgrades > summary::after {
+  content: "▾";
+  float: right;
+  color: #ffd24a;
+}
+.special-upgrades:not([open]) > summary::after {
+  content: "▸";
+}
+#stat-special-upgrades-title {
+  margin-top: 0;
+}
+.special-upgrade-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55vmin;
+  min-height: 0;
+  margin-bottom: 1.2vmin;
+  flex: 0 1 auto;
+}
+.special-upgrade {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15vmin;
+  padding: 0.55vmin 0;
+  border-bottom: 0.15vmin solid #23283d;
+  align-items: flex-start;
+  font-size: 1.25vmin;
+  line-height: 1.5;
+}
+.special-upgrade-sep {
+  color: #7d8ec4;
+  font-size: 1.05vmin;
+  letter-spacing: 0.08vmin;
+  margin-top: 0.7vmin;
+  padding-top: 0.5vmin;
+  border-top: 0.1vmin solid #2a3356;
+}
+.special-upgrade-sep:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.special-upgrade .su-name {
+  color: #ffd24a;
+  font-weight: bold;
+}
+.special-upgrade .su-desc {
+  color: #9aa3c7;
+  white-space: normal;
+}
+.special-upgrade-empty {
+  color: #4f587a;
+  font-size: 1.2vmin;
+  padding: 0.5vmin 0;
+}
+.stat-group-grid .k {
+  color: #9aa3c7;
+}
+.stat-group-grid .v {
+  color: #e8fbff;
+  font-weight: bold;
+}
+/* 空值行保留但淡化 */
+.stat-group-grid .row.dim .k,
+.stat-group-grid .row.dim .v,
+.stat-group-grid .v.dim {
+  color: #4f587a !important;
+  font-weight: normal;
+}
+
+/* 领域师面板：常用数值短行对齐，长规则单独展开；仅作用于领域武器。 */
+#ov-stats[data-weapon="domain"] .stats-col-right {
+  --stats-accent: #c8afff;
+}
+#ov-stats[data-weapon="domain"] .stat-group-grid,
+#ov-stats[data-weapon="domain"] .special-upgrade,
+#ov-stats[data-weapon="domain"] .weapon-progress-label,
+#ov-stats[data-weapon="domain"] .stats-help {
+  font-family: "Microsoft YaHei", sans-serif;
+  font-size: clamp(12px, 1.6vmin, 15px);
+  line-height: 1.6;
+}
+#ov-stats[data-weapon="domain"] .stat-group-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 2vmin;
+  row-gap: 0;
+}
+#ov-stats[data-weapon="domain"] .stat-group-grid .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: baseline;
+  column-gap: 0.8vmin;
+  min-width: 0;
+  min-height: 3vmin;
+  padding: 0.55vmin 0;
+}
+#ov-stats[data-weapon="domain"] .stat-group-grid .k {
+  min-width: 0;
+}
+#ov-stats[data-weapon="domain"] .stat-group-grid .k,
+#ov-stats[data-weapon="domain"] .special-upgrade .su-name {
+  display: grid;
+  grid-template-columns: 1.25em minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 0.4em;
+}
+#ov-stats[data-weapon="domain"] .stat-icon {
+  display: inline-block;
+  width: 1.25em;
+  text-align: center;
+  font-family: "Segoe UI Emoji", "Apple Color Emoji", sans-serif;
+}
+#ov-stats[data-weapon="domain"] .row.dim .stat-icon {
+  opacity: 0.45;
+}
+#ov-stats[data-weapon="domain"] .stat-group-grid .v {
+  text-align: right;
+  white-space: nowrap;
+  font-family: Consolas, "Microsoft YaHei", monospace;
+  font-variant-numeric: tabular-nums;
+}
+#ov-stats[data-weapon="domain"] .weapon-rules .stat-group-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+#ov-stats[data-weapon="domain"] .weapon-rules .row {
+  grid-template-columns: 6.5em minmax(0, 1fr);
+  align-items: start;
+  gap: 1.2vmin;
+  padding: 0.75vmin 0;
+}
+#ov-stats[data-weapon="domain"] .weapon-rules .v {
+  text-align: left;
+  white-space: normal;
+  font-family: "Microsoft YaHei", sans-serif;
+  font-weight: normal;
+}
+#ov-stats[data-weapon="domain"] .special-upgrade {
+  display: grid;
+  grid-template-columns: 7em minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 1.2vmin;
+  padding: 0.75vmin 0;
+}
+#ov-stats[data-weapon="domain"] .weapon-progress-label {
+  font-variant-numeric: tabular-nums;
+}
+#ov-stats[data-weapon="domain"] .weapon-progress .stats-help {
+  margin: 0.45vmin 0 0;
+}
+@media (max-width: 600px) {
+  #ov-stats[data-weapon="domain"] .stat-group-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #ov-stats[data-weapon="domain"] .special-upgrade,
+  #ov-stats[data-weapon="domain"] .weapon-rules .row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.3vmin;
+  }
+}
+
+/* 右栏天赋列表与分类 */
+#talent-list {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.2vmin;
+  margin-bottom: 1.2vmin;
+}
+.talent-cat-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6vmin;
+}
+.talent-cat-header {
+  font-size: 1.35vmin;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+  gap: 0.6vmin;
+  padding: 0.2vmin 0;
+}
+.talent-cat-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8vmin;
+}
+.talent-tag {
+  border: 0.25vmin solid #3d4a7a;
+  color: #c7cff2;
+  font-size: 1.25vmin;
+  padding: 0.6vmin 1vmin;
+  background: #141a33;
+  cursor: pointer;
+  transition: all 0.12s;
+  user-select: none;
+}
+@media (hover: hover) {
+  .talent-tag:hover {
+    transform: translateY(-0.2vmin);
+    background: #1c2347;
+  }
+}
+.talent-tag.active {
+  box-shadow: 0 0 0.8vmin rgba(255, 255, 255, 0.4);
+  transform: translateY(-0.2vmin);
+  background: #242e5a;
+}
+/* 稀有度配色 (边框与文字同步) */
+.talent-tag.t0 {
+  border-color: #8b9bb4;
+  color: #e8e8f0;
+}
+.talent-tag.t1 {
+  border-color: #2f9e5f;
+  color: #4dff88;
+}
+.talent-tag.t2 {
+  border-color: #8a4fd4;
+  color: #c07bff;
+}
+.talent-tag.t3 {
+  border-color: #c9a227;
+  color: #ffd24a;
+}
+.talent-empty {
+  color: #5d678c;
+  font-size: 1.35vmin;
+  padding: 2vmin 0;
+  text-align: center;
+}
+
+
+/* 天赋悬浮详情窗口 (Tooltip) */
+.talent-tooltip {
+  position: absolute;
+  z-index: 50;
+  pointer-events: none;
+  width: 32vmin;
+  min-width: 250px;
+  max-width: 38vmin;
+  background: rgba(14, 18, 36, 0.96);
+  border: 0.3vmin solid #3d4a7a;
+  box-shadow: 0 0.8vmin 2.5vmin rgba(0, 0, 0, 0.8), 0 0 1.2vmin rgba(40, 60, 120, 0.4);
+  padding: 1.4vmin 1.6vmin;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8vmin;
+  text-align: left;
+  box-sizing: border-box;
+  opacity: 1;
+  transition: opacity 0.08s ease-out;
+}
+.talent-tooltip.hidden {
+  display: none !important;
+  opacity: 0;
+}
+.talent-tooltip.tt-t0 {
+  border-color: #8b9bb4;
+  box-shadow: 0 0.8vmin 2.5vmin rgba(0, 0, 0, 0.8), 0 0 1vmin rgba(232, 232, 240, 0.2);
+}
+.talent-tooltip.tt-t1 {
+  border-color: #2f9e5f;
+  box-shadow: 0 0.8vmin 2.5vmin rgba(0, 0, 0, 0.8), 0 0 1.2vmin rgba(77, 255, 136, 0.25);
+}
+.talent-tooltip.tt-t2 {
+  border-color: #8a4fd4;
+  box-shadow: 0 0.8vmin 2.5vmin rgba(0, 0, 0, 0.8), 0 0 1.4vmin rgba(192, 123, 255, 0.3);
+}
+.talent-tooltip.tt-t3 {
+  border-color: #ffd24a;
+  box-shadow: 0 0.8vmin 2.5vmin rgba(0, 0, 0, 0.8), 0 0 1.6vmin rgba(255, 210, 74, 0.35);
+}
+
+.tt-header {
+  display: flex;
+  gap: 1.2vmin;
+  align-items: center;
+}
+.tt-ico {
+  font-size: 3.2vmin;
+  line-height: 1;
+}
+.tt-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3vmin;
+}
+.tt-name {
+  font-size: 1.5vmin;
+  font-weight: bold;
+  letter-spacing: 0.08vmin;
+}
+.tt-name.t0 { color: #e8e8f0; }
+.tt-name.t1 { color: #4dff88; }
+.tt-name.t2 { color: #c07bff; }
+.tt-name.t3 { color: #ffd24a; }
+.tt-sub {
+  display: flex;
+  gap: 0.8vmin;
+  font-size: 1.15vmin;
+  align-items: center;
+}
+.tt-tier {
+  font-size: 1.05vmin;
+  border: 0.15vmin solid;
+  padding: 0.1vmin 0.4vmin;
+}
+.tt-tier.t0 { border-color: #8b9bb4; color: #e8e8f0; }
+.tt-tier.t1 { border-color: #2f9e5f; color: #4dff88; }
+.tt-tier.t2 { border-color: #8a4fd4; color: #c07bff; }
+.tt-tier.t3 { border-color: #c9a227; color: #ffd24a; }
+.tt-lvl {
+  color: #ff6b9d;
+  font-weight: bold;
+}
+.tt-divider {
+  height: 0.15vmin;
+  background: #23283d;
+  margin: 0.1vmin 0;
+}
+.tt-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3vmin;
+}
+.tt-label {
+  font-size: 1vmin;
+  color: #727eab;
+  letter-spacing: 0.1vmin;
+  text-transform: uppercase;
+}
+.tt-desc {
+  font-size: 1.25vmin;
+  color: #9aa3c7;
+  line-height: 1.6;
+}
+.tt-cur-box {
+  background: rgba(30, 42, 75, 0.45);
+  border-left: 0.3vmin solid #57e6ff;
+  padding: 0.6vmin 0.8vmin;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2vmin;
+}
+.tt-cur-box .tt-label {
+  color: #57e6ff;
+}
+.tt-cur-val {
+  font-size: 1.3vmin;
+  color: #e8fbff;
+  font-weight: bold;
+  line-height: 1.5;
+}
+.tt-next-box {
+  background: rgba(25, 55, 38, 0.35);
+  border-left: 0.3vmin solid #4dff88;
+  padding: 0.5vmin 0.8vmin;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2vmin;
+}
+.tt-next-box .tt-label {
+  color: #4dff88;
+}
+.tt-next-val {
+  font-size: 1.2vmin;
+  color: #a4f5c2;
+  line-height: 1.5;
+}
+
+/* 小视口降级为单列 */
+@media (max-width: 768px), (max-height: 520px) {
+  .stats-container {
+    flex-direction: column;
+    justify-content: flex-start;
+    height: 72vmin;
+    max-height: 72vmin;
+    overflow-y: auto;
+  }
+  .stats-col {
+    flex: 0 0 auto;
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+  }
+  .weapon-rules .row {
+    flex-direction: column;
+    gap: 0.4vmin;
+  }
+  .weapon-rules .k {
+    flex-basis: auto;
+  }
+}
+#ov-stats {
+  z-index: 30;
+}

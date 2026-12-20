@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { enemy, fresh, learn, meltRollFor, talent, ticks } from "./helpers";
+import { enemy, fresh, learn, talent, ticks } from "./helpers";
 import { statBase } from "../src/game/data/stats";
 import { boltDamage } from "../src/game/core/DamageMath";
 import type { GameCore } from "../src/game/core/GameCore";
@@ -326,85 +326,6 @@ describe("S4-C C2-B · 获取路径：升级面板、宝箱强化、置换全链
       legacyMultiplicative(["疾速扳机", "疾速扳机"]).fireRate,
     );
     expect(g.bpMode).toBeNull();
-  });
-
-  it("置换移除全部：磁力护符×2 → magnet 回落基础值 36", () => {
-    const g = fresh();
-    learn(g, "磁力护符", 2);
-    expect(g.player.magnet).toBe(70.55999999999999);
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(1);
-    g.selectMaterial("磁力护符");
-    g.selectMaterial("磁力护符");
-    // S2：旧卡「分裂射击」已删除，改用同为 t1 且不影响 magnet 的「致命一击」
-    vi.spyOn(Math, "random").mockReturnValue(meltRollFor(g, 1, "致命一击"));
-    const output = g.melt();
-    expect(output?.n).toBe("致命一击");
-    expect(g.player.picks).toEqual(["致命一击"]);
-    expect(g.player.magnet).toBe(36);
-    expect(g.player.magnet).toBe(legacyMultiplicative(g.player.picks).magnet);
-    g.recompute();
-    expect(g.player.magnet).toBe(36); // 重算幂等
-  });
-
-  it("置换保留部分层级：磁力护符×3 熔 2 → 剩 1 级 ×1.4", () => {
-    const g = fresh();
-    learn(g, "磁力护符", 3);
-    expect(g.player.magnet).toBe(98.78399999999998);
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(1);
-    g.selectMaterial("磁力护符");
-    g.selectMaterial("磁力护符");
-    // S2：旧卡「分裂射击」已删除，改用同为 t1 且不影响 magnet 的「致命一击」
-    vi.spyOn(Math, "random").mockReturnValue(meltRollFor(g, 1, "致命一击"));
-    g.melt();
-    // 剩余 1 级磁力护符保留 + 输出卡致命一击
-    expect(g.player.picks).toEqual(["磁力护符", "致命一击"]);
-    expect(g.player.magnet).toBe(50.4);
-    expect(g.player.magnet).toBe(legacyMultiplicative(g.player.picks).magnet);
-  });
-
-  it("置换获得 C2-B 输出卡：2×疾风之靴 → 广域法印（t1 池 idx4），area/speed 各自正确", () => {
-    const g = fresh();
-    learn(g, "疾风之靴", 2);
-    expect(g.player.speed).toBe(75.02000000000001);
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(1);
-    g.selectMaterial("疾风之靴");
-    g.selectMaterial("疾风之靴");
-    // t1 池 12 项（含穿透之矢）：广域法印 idx 4 → random 0.35（floor(4.2)=4）
-    vi.spyOn(Math, "random").mockReturnValue(meltRollFor(g, 1, "广域法印"));
-    const output = g.melt();
-    expect(output?.n).toBe("广域法印");
-    expect(g.player.picks).toEqual(["广域法印"]);
-    expect(g.player.speed).toBe(62); // 疾风之靴来源全部移除
-    expect(g.player.area).toBe(1.2); // 输出卡经 learnTalent 投影
-    expect(g.player.area).toBe(legacyMultiplicative(g.player.picks).area);
-    g.recompute();
-    expect(g.player.area).toBe(1.2);
-  });
-
-  it("置换输出 C2-A 卡与残留 C2-B 卡共存：两族来源同时正确解析", () => {
-    const g = fresh();
-    learnOrder(g, ["广域法印", "磨刃", "广域法印"]);
-    expect(g.player.area).toBe(1.44);
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(1);
-    // t1 材料：广域法印×2 → 目标档 2；产出按 t2 池位置反算（S2 删卡后顺序已变）
-    g.selectMaterial("广域法印");
-    g.selectMaterial("广域法印");
-    vi.spyOn(Math, "random").mockReturnValue(meltRollFor(g, 2, "会心深渊"));
-    const output = g.melt();
-    expect(output?.n).toBe("会心深渊");
-    // 剩余 picks：磨刃（保留）+ 会心深渊（输出）
-    expect(g.player.picks).toEqual(["磨刃", "会心深渊"]);
-    expect(g.player.area).toBe(1); // 广域法印来源全部移除
-    expect(g.player.damage).toBe(12.100000000000001); // 磨刃保留 + 会心深渊无贡献
-    expect(g.player.damage).toBe(legacyDamage(g.player.picks));
   });
 });
 

@@ -2,7 +2,7 @@ import type { DamageTypeId } from "../data/damageTypes";
 import type { MageElement, MageReactionId } from "../data/elementalMage";
 export type Mode = "start" | "play" | "stats" | "pause" | "over";
 export type Panel = "level" | "rest" | "box" | "attr" | null;
-export type GameState = Mode | "levelup" | "report" | "swap";
+export type GameState = Mode | "levelup" | "report";
 export type WavePhase = "fight" | "collect" | "rest";
 export type DamageSource =
   | "bullet"
@@ -273,9 +273,8 @@ export interface Talent {
    * S2 退役标记：卡仍在表内（parity 的逐字段对照、图鉴 id、存档兼容都要它），
    * 但不进任何抽取池。
    *
-   * 与 `hidden` 分开是必要的：`hidden` 是**原版就有**的语义（如「不屈」），
-   * 熔炉在 S2 过渡期仍要按原样排除它；`retired` 只表示「被新体系取代」，
-   * 熔炉继续认这些卡（见 `legacyAvailTalents`）。
+   * 与 `hidden` 分开是必要的：`hidden` 是**原版就有**的语义（如「不屈」）；
+   * `retired` 只表示「被新体系取代」。
    */
   retired?: number;
   n: string;
