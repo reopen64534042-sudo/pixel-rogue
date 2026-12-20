@@ -1,5 +1,18 @@
 # 迁移记录与验收基线
 
+## WP-04：五大核心 UI 像素化重塑（v193，2026-12-20）
+
+- 依据 `docs/steam-release-plan.md` §1 与 §6 WP-04（分支 `feat/wp-04-pixel-ui-redesign`，基于 `117609e`，代码提交 `00158d3`），由 `/swarm` 四路独占文件并行实现并经三轮只读核验与浏览器实机验收：
+  - **外壳、开始/选人/结算与模态隔离（`index.html`、`GameUI.ts`、`StartMenuUI.ts`、`GameOverUI.ts`、`base.css`、`start-menu.css`、`game-over.css`、`GameScene.ts`）**：`index.html` 从 `101,219 B` 瘦身至 `28,865 B`（-71.5%），21 处内联 `<svg>` 全部替换为 `<span data-icon>` 占位并由 `GameUI.hydrateIcons()` 幂等水合；移除「试玩版」字样，选择卡接入复用 `public/assets/characters/` 7 套真实素材的 `48×44` `pixelated` `<canvas>` 预览与真实配置四维属性条；`MutationObserver` 同步 `#stage.modal-open` 隐藏底层非暂停浮层（含 `ov-start` 防止 `#btn-pause` 穿透），桌面端 `#btn-pause` 悬停/聚焦显形避免与右上 Canvas `[P]` 重复；`GameScene.ts` 补齐 `attr` 态 `R` 键调用 `core.refreshAttr()`。
+  - **属性强化、天赋三选一与波次休整结算（`RestAndLevelUI.ts`、`rest-and-level.css`）**：`#bp-attr` 收紧至 `max-height: 43%`（实测 `top=401.47px` 低于 `1280×720` 下画面中心 `360px`），呈现稀有度彩带、`[1]-[4]` 键帽、`32×32` 像素图标、大号增量、基于 `clonePlayer + attributeStatSources + applyTalentStatProjection` 的真实 `当前 → 选后` 对照条与底部 `刷新 [R]` / `查看属性 [C]`；`#bp-level` 补链层级进度点并移除 `.ds` `max-height: 82px` 截断；`#bp-rest` 重构为 3 枚紧凑战果徽章（0 承伤高亮「无伤」）、降序横向伤害柱状占比条、基于真实 `WaveSystem`/`BOSS`/`ELITE_AFFIX_FROM` 的下一波情报栏与 `开始下一波 [F]`；修复 `.hidden` 被 `display: inline-flex` 覆盖导致 `#bp-boxskip` / `#bp-subswap` 误显及属性卡重复 `上限` 文案。
+  - **C 面板 RPG 档案化（`StatsPanelUI.ts`、`DomainStats.ts`、`stats-panel.css`）**：顶部新增 `#stats-hero-banner`（包围盒居中 `48×48` 像素小像、`Lv/W`、武器经验条、4 项大字 KPI 卡）；左栏拆为高对比 `.px-card` 分组块、可折叠 0 值次级项、清除宽斜杠 `／`、长值行整行排布消除拆字与孤字，并收紧内边距确保「生存」与「续航」卡完整露出于首屏折叠线上方；右栏重构为紧凑武器卡（移除全部 5 个特殊武器分支与顶栏重复的武器进度条）+ 默认首屏可见的已学天赋像素图标徽章网格与固定详情槽；`open()` / 关闭按钮与顶栏键帽动态同步 `core.keybinds.stats`；`#ov-stats` 遮罩升至 `rgba(7, 8, 15, 0.97)` 并为 `.stats-topbar` 补实底 `var(--px-surface-l1)`。
+  - **局内顶部 Canvas HUD（`draw.ts` 仅改 `ctx.screen()` 第 1651 行之后）**：左上紧凑 `Lv.X` 徽章 + 带 `WeakMap<GameCore, HudHpTrailState>` 延迟扣血白条与整数血量的描边像素血条；中上按 `measureText` 自适应宽度的波次胶囊与清场细条（Boss 波让位不重叠）；右上像素骷髅击杀数与 `[P]` 键帽；限定 `if (this.state === "play")` 绘制（涵盖 `play/levelup/report`，排除 `start/stats/pause/over`）杜绝透出模态层。
+- **验证与返工闭环**：首轮实机验收检出 7 项缺陷（法师武器页返回按钮裁切、`#bp-boxskip`/`#bp-subswap` 覆盖 `.hidden` 误显、`#bp-attr` 遮挡中央角色、重复 `上限` 与 `连闪` 截断、领域/射手右栏徽章底边截断、左栏拆字与角色小像偏小偏下、`#btn-pause` 开始页穿透与重复）及用户追加的 `#ov-stats` 2 处细节（HUD 透字、重复武器进度条与左栏间距）均已完成修复并经复验；`npm run typecheck`、`npm run build`、`git diff --check` 全绿；`01-start-menu` 取自生产 `vite preview`，其余 `1280×720` 截图取自 DEV `--mode e2e` 受控状态。按 2026-10-29 验证标准未运行 Vitest / Playwright。
+- **留痕与待后续跟进**：
+  - `index.html` 最终 `28,865 B`（高于早期 `15–20 KB` 粗估），系保留完整模态 DOM 骨架与 13 张带 `<canvas>` 预览舞台的选择卡，重复内联 `<svg>` 已清零。
+  - 导弹武器因含 8 项参数（4×2 网格）且 `.weapon-card` 限高 `36%`，`当前升级`（默认折叠）仍位于 `#stat-weapon` 内部滚动折线以下（实测 `weaponScrollOverflow: 181px`），后续如需首屏直视可将其提到参数表上方。
+  - `draw.ts` 中 `ctx.screen()` 之前只读段仍保留旧 `"Press Start 2P"` / `16px` 世界文字（不在 WP-04 改写边界内）；自然长局手玩与实际德/俄译文极限宽度待后续批次验证。
+
 ## WP-03：统一存档抽象层、战绩 v2 与生产构建剥离预览页（v192，2026-12-20）
 
 - 依据 `docs/steam-release-plan.md` 第零、五、六节 WP-03（在 `feat/wp-02-pixel-ui-foundation` 分支继续推进，基于 `c20aa6b`）：

@@ -8,6 +8,20 @@ export interface ChangelogEntry {
 /** 更新日志（最新在前）。约定：功能 PR 合并时递增版本号，且每条按【加强】【削弱】【调整】【新增】【清理】【修复】【说明】分类开头。 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v193",
+    date: "2026-12-20",
+    title: "WP-04 五大核心 UI 像素化重塑",
+    items: [
+      "【调整】外壳与开始/选人/结算页：index.html 由 101,219 B 瘦身至 28,865 B（-71.5%），21 处内联 <svg> 改为 <span data-icon> 占位并由 GameUI.hydrateIcons() 启动水合；移除开始界面「试玩版」字样，升级 .px-panel / .px-card / .px-keycap 视觉层次，选择卡接入 48×44 像素人物预览画布与真实四维属性条；GameOverUI 接入像素图标并补全射手武器标签。",
+      "【修复】模态遮罩串扰与快捷键：全屏模态层启用高不透明度遮罩并通过 #stage.modal-open 自动隐匿底层非暂停浮层（含 ov-start 避免开始页 #btn-pause 穿透）；桌面端 #btn-pause 仅悬停/聚焦显形避免与右上 Canvas [P] 重复；GameScene 补齐属性强化态 R 键刷新（仅 state === \"play\" && bpMode === \"attr\" && !ui.hasOverlay() 生效）。",
+      "【调整】属性强化、天赋三选一与波次休整结算：#bp-attr 下沉收紧（max-height: 43%）避免遮挡中央角色，重塑为稀有度彩带 + [1]-[4] 键帽 + 32×32 像素图标 + 大号增量 + 真实投影「当前 → 选后」对照条 + 刷新 [R] / 查看属性 [C]；#bp-level 补链层级进度点并解除文案高度截断；#bp-rest 重构为 3 枚战果徽章（0 承伤高亮无伤）、横向伤害柱状占比条、下一波情报栏（精英/首领波红金警告）与开始下一波 [F]。",
+      "【修复】修复 rest-and-level.css 中 display: inline-flex 覆盖 .hidden 导致 #bp-boxskip / #bp-subswap 误显的问题，并去除属性卡重复的上限文案。",
+      "【调整】C 面板（#ov-stats）RPG 档案化：顶部新增英雄摘要横幅（48×48 居中角色小像 + Lv/W + 武器进度条 + 4 项大字 KPI 卡）；左栏拆为高对比分组卡、可折叠 0 值次级项、清除宽斜杠并消除拆字与底边截断，收紧内边距确保生存与续航卡首屏露出；右栏重构为去重进度条的武器机制卡与首屏可见的已学天赋徽章网格 + 固定详情槽；动态同步自定义 keybinds.stats。",
+      "【调整】局内顶部 Canvas HUD（draw.ts 仅改 ctx.screen() 之后）：左上紧凑 Lv.X 徽章 + 带延迟扣血白条与整数血量的像素血条；中上自适应宽度波次胶囊与清场细条（Boss 波让位）；右上像素骷髅击杀数与 [P] 键帽；仅在 state === \"play\" 绘制并配合 #ov-stats 0.97 遮罩与顶栏实底根治透字。",
+      "【说明】本轮未改动任何战斗公式、掉落、怪物数值或 draw.ts 世界绘制段；导弹武器 #stat-weapon 内折叠的「当前升级」标题仍位于卡内滚动折线以下（详记 docs/migration.md）。",
+    ],
+  },
+  {
     version: "v192",
     date: "2026-12-20",
     title: "WP-03 统一存档抽象层、战绩 v2 与剥离生产预览页",
