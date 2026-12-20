@@ -8,6 +8,14 @@
 
 ---
 
+## v192 · 2026-12-20 · WP-03 统一存档抽象层、战绩 v2 与剥离生产预览页
+
+- 【新增】新增统一存档后端抽象层 `src/services/SaveBackend.ts`（同步/异步兼容接口、Web 默认 `localStorage` 适配器及 `registerSaveBackend()` 单一注册入口），为后续 WP-14 Electron 本地文件 / Steam Cloud 预留接入点。
+- 【调整】将 5 个既有存储模块（`StorageService` / `CodexStore` / `keybindings` / `AudioSettings` / `tutorialState`）收口至 `SaveBackend`，保留全部既有键名与「损坏或不兼容数据绝不覆盖、记录 `lastError`」容错契约；`keybindings` 与 `tutorialState` 新增 `getKeyBindingsLastError()` / `getTutorialStateLastError()`。
+- 【调整】扩展 `RunRecord` 至 v2（保留必填 `d/t/k/lv/w/up/dmg`，新增可选 `v?: 2`、`prof`、`weapon`、`difficulty`、`victory`、`totalDamage`、`eliteKills`、`bossKills`），`GameCore.gameOver()` 写入完整新字段（当前死亡固定 `victory: false`、`difficulty: 0`）；旧 v1 无 `v` 字段记录原样读取、不报错、不强行改写。
+- 【调整】`vite.config.ts` 新增仅在生产构建生效的 `stripDevPreviewDirs()` 插件（`closeBundle`），确保 `dist/` 不再包含 `boss-preview`、`laser-vfx-preview`、`missile-vfx-preview`，同时保留 `public/*-preview/`、`scripts/build-*-preview.mjs` 与 `npm run dev` 预览不变。
+- 【说明】本轮未改变任何战斗数值或 UI 布局；`joypadSettings.ts`（`pixelrogue_joypad`）未列入本次收口清单，`press-start-2p.ttf` 因仍被 `assets/characters/domain/export-animation-preview.py` 引用暂留未删（详记 `docs/migration.md`）。
+
 ## v191 · 2026-12-20 · WP-02 像素 UI 视觉底座（字体、色阶与图标库）
 
 - 【新增】引入开源可商用 OFL 字体 Fusion Pixel 12px（`public/assets/fonts/fusion-pixel-12px-proportional-zh_hans.otf.woff2`，v2026.11.10）及 `OFL-FusionPixel.txt`，在 `THIRD_PARTY_NOTICES.md` 登记并由 `src/main.ts` 启动预加载；覆盖简繁中日韩、俄文西里尔及德法西葡拉丁重音，消除中英/数字基线与粗细撕裂。

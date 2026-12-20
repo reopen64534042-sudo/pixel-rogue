@@ -1,5 +1,18 @@
 # 迁移记录与验收基线
 
+## WP-03：统一存档抽象层、战绩 v2 与生产构建剥离预览页（v192，2026-12-20）
+
+- 依据 `docs/steam-release-plan.md` 第零、五、六节 WP-03（在 `feat/wp-02-pixel-ui-foundation` 分支继续推进，基于 `c20aa6b`）：
+  - **统一存档抽象层 `SaveBackend`**：新建 `src/services/SaveBackend.ts`（`SyncSaveStore` / `SaveBackend` 同步与异步兼容契约、`createLocalStorageBackend()`、`saveErrorMessage()`、以及预留给 WP-14 Electron 文件 / Steam Cloud 的单一注册入口 `registerSaveBackend()` / `getSaveBackend()` / `resetSaveBackend()`）。
+  - **收口 5 个存储模块**（保持原有键名不变，统一「损坏/不兼容数据绝不覆盖、记录 `lastError`」契约）：`StorageService`（`pixelrogue_records`）、`CodexStore`（`pixelrogue_codex`，补 `!Array.isArray` 校验）、`AudioSettings`（`pixelrogue_audio`，补构造注入、`!Array.isArray` 校验与写前 `read()` 保护）、`keybindings`（`pixelrogue_keys`，新增 `getKeyBindingsLastError()`，保留 v128 `nextWave` 回退，写前检查冲突/损坏返回 `false`）、`tutorialState`（`pixelrogue_tutorial_v1`，导出 `TUTORIAL_KEY` 与 `getTutorialStateLastError()`，校验 `seen` 为布尔映射，写前保护损坏数据返回 `false`）。
+  - **战绩结构 v2（向下兼容 v1）**：`src/services/StorageService.ts` 导出 `RUN_RECORD_VERSION = 2` 与 `RunRecordWeapon`，在保留必填 `d/t/k/lv/w/up/dmg` 前提下新增可选字段 `v?: 2`、`prof`、`weapon`、`difficulty`、`victory`、`totalDamage`、`eliteKills`、`bossKills` 并做严格类型/枚举校验（拒绝未知版本与数组）；旧 v1 记录原样返回不改写。`GameCore.gameOver()` 写入完整 v2 字段（`difficulty: 0`、`victory: false`，`common` 省略 `weapon`）。
+  - **剥离生产预览页**：`vite.config.ts` 新增仅生产构建生效的 `stripDevPreviewDirs()` 插件（`apply: "build"`，`closeBundle`），相对路径越界校验后从 `dist/` 移除 `boss-preview`、`laser-vfx-preview`、`missile-vfx-preview`，不改动 `public/*-preview/`、`scripts/build-*-preview.mjs` 与 `npm run dev`；同步修正 `docs/laser-vfx-assets.md` 过期说明。
+- **验证**：`npm run typecheck` 通过（exit 0）；`npm run build` 通过（exit 0）；`git diff --check` 通过；核实 `dist/` 仅含 `assets`、`index.html`、`PHASER-LICENSE.md`、`THIRD_PARTY_NOTICES.md`，三个 preview 目录均不存在，而 `public/` 下三目录完整保留。按 2026-10-29 验证标准未运行 Vitest / Playwright。
+- **留痕与待后续跟进**：
+  - `src/input/joypadSettings.ts`（`pixelrogue_joypad`）未列入本次 5 模块收口清单，可后续一并接入 `SaveBackend`。
+  - 旧字体 `public/assets/fonts/press-start-2p.ttf`（115,280 B）、`public/assets/fonts/OFL.txt` 与 `public/THIRD_PARTY_NOTICES.md` 第 5 行目前仍保留（WP-02 有意暂留）：离线脚本 `assets/characters/domain/export-animation-preview.py:13` 仍直接引用该字体文件，`BossRenderer.ts` / `BossVfx.ts` / `draw.ts` 仍残留无 `@font-face` 的 `"Press Start 2P", monospace` 字符串，`README.md:506` 仍提及 `assets/fonts/OFL.txt`。待确认迁出/替换脚本字体后一并清理。
+  - 若 WP-14 注入纯异步后端，需在构造 `GameCore` / `AudioService` / `GameUI` 前完成快照预热，以适配现有同步读写入口。
+
 ## WP-02：像素 UI 视觉底座改造（v191，2026-12-20）
 
 - 依据 `docs/steam-release-plan.md` §1 与 §6 WP-02（分支 `feat/wp-02-pixel-ui-foundation`，基于 WP-01 `8d53e9c`），由 `/swarm` 三角色并行完成并验收：

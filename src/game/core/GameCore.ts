@@ -7,7 +7,11 @@ import { clearDomainTransient, devSetDomainLevel } from './DomainSystem';
 import { clearMissileTransient, devSetMissileLevel, missileDash } from "./MissileSystem";
 import { devSetLaserLevel, laserDash } from "./LaserSystem";
 import { AudioService } from "../../services/AudioService";
-import { StorageService } from "../../services/StorageService";
+import {
+  RUN_RECORD_VERSION,
+  StorageService,
+  type RunRecordWeapon,
+} from "../../services/StorageService";
 import { CodexStore, type CodexStorage } from "../codex/CodexStore";
 import { CodexSystem } from "../codex/CodexSystem";
 import { WORLD } from "../data/constants";
@@ -1309,7 +1313,16 @@ export class GameCore {
         value,
       })),
     };
+    const weapon: RunRecordWeapon | undefined =
+      this.prof === "shooter"
+        ? this.shooterWeapon
+        : this.prof === "mage"
+          ? this.mageWeapon
+          : this.prof === "warrior"
+            ? this.warriorStyle
+            : undefined;
     this.storage.append({
+      v: RUN_RECORD_VERSION,
       d: Date.now(),
       t: Math.round(this.time),
       k: this.kills,
@@ -1317,6 +1330,13 @@ export class GameCore {
       w: this.waveN,
       up: { ...p.upCounts },
       dmg: { ...this.dmgBy },
+      prof: this.prof,
+      ...(weapon !== undefined ? { weapon } : {}),
+      difficulty: 0,
+      victory: false,
+      totalDamage,
+      eliteKills: this.runEliteKills,
+      bossKills: this.runBossKills,
     });
     // 局末同步图鉴：与战绩写入同一收口，放在 append 之后避免影响其行为。
     if (this.codex.syncEnemies(this.killLog)) this.killLog = {};

@@ -14,8 +14,8 @@
 - 领域保留三场合成，收拢中心锁定并跟随目标（范围内可攻击Boss→捕获目标→最近敌人），仅失效重选、无目标保留最后位置；捕获名单仍独立快照。W/M独立增强场/洞伤害，全域连斩去重，无量真实过载，形成后黑洞按实际位置向怪群巡游。V2四次强化已撤回。
 - codex/weaponCodex提供七武器归属与只读资料；升级/元素/反应从现有配置派生。CodexUI职业页合并武器资料和天赋、按武器分组；资料数量独立于v1天赋/敌人收藏进度。
 - TutorialSystem复用练习场提供领域八步教程，data/domainTutorial拥有步骤与观察状态；法杖/领域已看记录独立，教程不授领域经验、结束重置演示构筑。
-- src/ui/：DOM 显示及命令适配（GameUI 薄门面协调 StartMenuUI / RestAndLevelUI / StatsPanelUI / GameOverUI / SettingsUI / uiShared，另有 icons / CodexUI / AudioSettingsUI / DomainStats / DevPanel / TouchControls / OrientationGate / dom；icons.ts 维护复用 palette.ts 的 16×16 crispEdges SVG 像素图标库）；src/services/：音频、战绩；src/styles/：样式（game.css 首行 @import tokens.css，定义 Fusion Pixel 12px 字体、色阶与像素面板/键帽通用类，其后按层叠顺序引入 base / start-menu / rest-and-level / stats-panel / settings / game-over，另有 codex.css / touch.css）。
-- public/：随产物发布的字体、许可证与第三方说明。
+- src/ui/：DOM 显示及命令适配（GameUI 薄门面协调 StartMenuUI / RestAndLevelUI / StatsPanelUI / GameOverUI / SettingsUI / uiShared，另有 icons / CodexUI / AudioSettingsUI / DomainStats / DevPanel / TouchControls / OrientationGate / dom；icons.ts 维护复用 palette.ts 的 16×16 crispEdges SVG 像素图标库）；src/services/：统一存档后端 SaveBackend（Web 默认 localStorage，预留 registerSaveBackend 给 WP-14）、音频（AudioService / AudioSettings）与战绩（StorageService）；src/styles/：样式（game.css 首行 @import tokens.css，定义 Fusion Pixel 12px 字体、色阶与像素面板/键帽通用类，其后按层叠顺序引入 base / start-menu / rest-and-level / stats-panel / settings / game-over，另有 codex.css / touch.css）。
+- public/：随产物发布的字体、许可证与第三方说明（boss-preview / laser-vfx-preview / missile-vfx-preview 仅用于 npm run dev，生产构建由 vite.config.ts 剥离）。
 - tests/：规则、原版对照及 browser 冒烟；docs/migration.md：阶段记录。
 - legacy/：保护的原版与 M0 脚本快照；scripts/：历史迁移辅助工具，禁止在最终工程上直接重跑覆盖文件。
 
@@ -35,7 +35,7 @@
 - Scene 管理相机、键盘、固定 60 Hz 更新及监听清理；禁止重复 RAF/输入监听。暂停和属性冻结整个模拟，升级/报告仍非暂停。
 - 状态覆盖 start/play/levelup/stats/pause/report/over：底部面板与模式并行，以 core.phase 读取。波次 fight→collect→rest；收球和升级未完成不能开下一波；熔炉与置换系统已于 v190（WP-01）彻底删除。
 - 天赋/敌人配置集中，不暗改概率、上限、速度、伤害、碰撞、世界范围。原版缺陷的修复必须独立记录复现/期望/差异。
-- 战绩键 pixelrogue_records 与旧数组格式兼容；当前是 v1 战绩，不是局内存档。将来调整须提供版本兼容读取，不能覆盖损坏或未知数据。
+- 战绩键 pixelrogue_records 与旧 v1 数组格式兼容；当前写入 v2 战绩（可选扩展 v/prof/weapon/difficulty/victory/totalDamage/eliteKills/bossKills），不是局内存档。5 个持久化模块（StorageService/CodexStore/keybindings/AudioSettings/tutorialState）已收口至 SaveBackend，均遵循损坏或不兼容数据绝不覆盖并记录 lastError。
 - e2e 开发控制接口只允许 import.meta.env.DEV && MODE==='e2e'，生产不得暴露。
 
 ## 开发与验证命令
