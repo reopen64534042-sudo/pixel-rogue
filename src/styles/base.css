@@ -1,14 +1,9 @@
-@font-face {
-  font-family: "Press Start 2P";
-  src: url("/assets/fonts/press-start-2p.ttf") format("truetype");
-  font-display: swap;
-}
 * {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
   scrollbar-width: thin;
-  scrollbar-color: #2e3962 #0c0f1d;
+  scrollbar-color: var(--px-border-ridge) #0c0f1d;
 }
 /* 自定义像素暗色风格滚动条 */
 ::-webkit-scrollbar {
@@ -35,14 +30,17 @@
 html,
 body {
   height: 100%;
-  background: #07080f;
+  background: var(--px-bg-void);
   overflow: hidden;
 }
 body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-family: "Press Start 2P", "Microsoft YaHei", monospace;
+  font-family: var(--font-pixel);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: var(--font-num-features);
+  color: var(--px-text-primary);
 }
 #stage {
   position: relative;
@@ -63,7 +61,7 @@ canvas {
   align-items: center;
   justify-content: center;
   gap: 2.2vmin;
-  background: rgba(10, 11, 20, 0.88);
+  background: var(--px-surface-l0);
   z-index: 10;
   text-align: center;
 }
@@ -71,23 +69,23 @@ canvas {
   display: none;
 }
 h1 {
-  color: #57e6ff;
+  color: var(--px-accent-cyan);
   font-size: 4.2vmin;
   text-shadow: 0.5vmin 0.5vmin 0 #1a3d8f;
   letter-spacing: 0.3vmin;
 }
 h2 {
-  color: #ffd24a;
+  color: var(--px-accent-gold);
   font-size: 2.4vmin;
   letter-spacing: 0.2vmin;
 }
 p {
-  color: #9aa3c7;
+  color: var(--px-text-secondary);
   font-size: 1.7vmin;
   line-height: 2;
 }
 .accent {
-  color: #ff6b9d;
+  color: var(--px-accent-crimson);
 }
 .btn {
   cursor: pointer;

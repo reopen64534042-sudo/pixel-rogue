@@ -237,7 +237,7 @@
 #ov-stats[data-weapon="domain"] .special-upgrade,
 #ov-stats[data-weapon="domain"] .weapon-progress-label,
 #ov-stats[data-weapon="domain"] .stats-help {
-  font-family: "Microsoft YaHei", sans-serif;
+  font-family: var(--font-pixel);
   font-size: clamp(12px, 1.6vmin, 15px);
   line-height: 1.6;
 }
@@ -269,7 +269,7 @@
   display: inline-block;
   width: 1.25em;
   text-align: center;
-  font-family: "Segoe UI Emoji", "Apple Color Emoji", sans-serif;
+  font-family: var(--font-pixel);
 }
 #ov-stats[data-weapon="domain"] .row.dim .stat-icon {
   opacity: 0.45;
@@ -277,7 +277,7 @@
 #ov-stats[data-weapon="domain"] .stat-group-grid .v {
   text-align: right;
   white-space: nowrap;
-  font-family: Consolas, "Microsoft YaHei", monospace;
+  font-family: var(--font-pixel);
   font-variant-numeric: tabular-nums;
 }
 #ov-stats[data-weapon="domain"] .weapon-rules .stat-group-grid {
@@ -292,7 +292,7 @@
 #ov-stats[data-weapon="domain"] .weapon-rules .v {
   text-align: left;
   white-space: normal;
-  font-family: "Microsoft YaHei", sans-serif;
+  font-family: var(--font-pixel);
   font-weight: normal;
 }
 #ov-stats[data-weapon="domain"] .special-upgrade {

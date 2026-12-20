@@ -1,5 +1,17 @@
 # 迁移记录与验收基线
 
+## WP-02：像素 UI 视觉底座改造（v191，2026-12-20）
+
+- 依据 `docs/steam-release-plan.md` §1 与 §6 WP-02（分支 `feat/wp-02-pixel-ui-foundation`，基于 WP-01 `8d53e9c`），由 `/swarm` 三角色并行完成并验收：
+  - **全语种像素字体与 Tokens**：安装官方 OFL 字体 `public/assets/fonts/fusion-pixel-12px-proportional-zh_hans.otf.woff2`（694,824 B，v2026.11.10）及 `OFL-FusionPixel.txt`，于 `public/THIRD_PARTY_NOTICES.md` 登记（保留原 `press-start-2p.ttf` / `OFL.txt`）；`src/main.ts` 预加载 `12px "Fusion Pixel 12px"`（失败仅告警不阻塞）。新建 `src/styles/tokens.css` 并于 `game.css` 首行引入，复用 `palette.ts` 29 色、建立 L0–L3 表面层级、高对比文字色（`#eef1fb` / `#a7b3d6` / `#677399`）及 `.px-mask` / `.px-panel` / `.px-card` / `.px-card-r0..r3` / `.px-keycap` / `.px-icon` / `.px-num`；`base.css`、`rest-and-level.css`、`stats-panel.css` 及 `PixelPainter.ts` 统一字体族并开启 `tabular-nums`，清除所有旧 `"Press Start 2P"` / `"Microsoft YaHei"` / `"Segoe UI Emoji"` / `Consolas` CSS 覆盖。
+  - **16×16 像素 SVG 图标与 Emoji 清理**：新建 `src/ui/icons.ts`（96 个 16×16 `shape-rendering="crispEdges"` 图标，水平行程合并+缓存，100% 配色源自 `PALETTE_HEX`，零 `any`），提供 `renderIcon` / `iconForEmoji` / `replaceEmojisWithIcons`（纯文本 `esc()` 转义防 XSS）/ `renderTalentIcon` / `renderSourceIcon` / `renderStatIcon`。替换 `index.html`、`uiShared.ts`、`StartMenuUI.ts`、`RestAndLevelUI.ts`、`StatsPanelUI.ts`、`GameOverUI.ts`、`GameUI.ts`、`CodexUI.ts`、`DomainStats.ts`、`TouchControls.ts`（修复 dispose 覆盖 `#btn-pause` 图标）、`DevPanel.ts` 中全部硬编码系统彩色 Emoji；**不修改** `src/game/data/talents/` 及任何战斗规则。
+- **字库覆盖核验**（`fontTools`）：38,213 码点，ASCII 95/95、俄文西里尔 67/67、韩文音节 11,172/11,172、日文假名及采样汉字 100%、简繁 UI 采样 100%、德法西葡拉丁重音 74/75（仅缺 `€`），全仓 UI 中文字符无缺失。
+- **验证**：`npm run typecheck` 通过（exit 0）；`npm run build` 通过（exit 0，1.51s，`dist/assets/fonts/` 字体路径解析正确）；`git diff --check` 通过；静态扫描 `index.html` 与 `src/ui/`（除 `icons.ts` 映射表外）零 Emoji 残留。1280×720 系统 Chrome 预览与 E2E 实查 5 张画面（开始页、职业选择页、属性强化卡、波次结算、C 面板）：零控制台报错、零失败请求、字体 HTTP 200 加载、`nonCrisp: 0`、`emojiMatches: []`。
+- **未阻塞/待后续跟进**：
+  - 波次结算验收截图因测试脚本未写入 `core.waveDamage()` 底层状态显示为空态；`renderDamageLabel` 已静态核对。
+  - 预存布局问题（留待 WP-04）：720p 下 `rest-and-level.css:334-340` 的 `#bp-rest` 右沿与 `#btn-pause` 左沿约重叠 9.3px；`#attr-title` 计算字号为 `11.52px`（略低于 12px 原生像素尺寸）。
+  - `draw.ts`、`BossRenderer.ts`、`BossVfx.ts` 中传给 `PixelPainter` 的旧 `"Press Start 2P"` 字面量已在渲染时被 `PIXEL_FONT_FAMILY` 覆盖，后续可顺手清理。
+
 ## WP-01：拆分 GameUI/CSS 并彻底移除熔炼与置换（v190，2026-12-20）
 
 - 依据 `docs/steam-release-plan.md` 第零、一、六节 WP-01（代码提交 `9d60265`，分支 `refactor/wp-01-ui-split-remove-swap`）：

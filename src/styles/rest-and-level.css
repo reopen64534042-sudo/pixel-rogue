@@ -246,7 +246,8 @@
   background: rgba(14, 18, 36, 0.9);
   border: 0.15vmin solid #3d4a7a;
   color: #9aa3c7;
-  font-family: "Press Start 2P", "Microsoft YaHei", monospace;
+  font-family: var(--font-pixel);
+  font-variant-numeric: tabular-nums;
   font-size: 1.15vmin;
   font-weight: bold;
   padding: 0;

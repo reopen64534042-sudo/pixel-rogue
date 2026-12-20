@@ -75,7 +75,17 @@ import {
 import { WARRIOR_BALANCE, warriorTriDashCd } from "../game/data/warriorBalance";
 import { buildDomainStats } from "./DomainStats";
 import { element } from "./dom";
+import {
+  esc,
+  renderIcon,
+  renderTalentIcon,
+  replaceEmojisWithIcons,
+  type IconId,
+} from "./icons";
 import { hide, lianShanDesc, show } from "./uiShared";
+
+const lbl = (icon: IconId, text: string) =>
+  `${renderIcon(icon, "1.1em")} ${esc(text)}`;
 
 export class StatsPanelUI {
   constructor(private readonly core: GameCore) {}
@@ -192,13 +202,13 @@ export class StatsPanelUI {
       // #178：战士首行显示实际普通挥砍伤害（攻击基线）；流只增幅居合，
       // 由下方「流层数」行单独标注；条件倍率（重斩/破围/气势）也各自成行。
       isMage
-        ? ["🔮 元素伤害", p.damage.toFixed(1)]
+        ? [lbl("orb", "元素伤害"), p.damage.toFixed(1)]
         : isWarrior
-          ? ["⚔️ 近战伤害", warriorSwingDamage(this.core).toFixed(1)]
-          : ["⚔️ 基础攻击", p.damage.toFixed(1)],
+          ? [lbl("sword", "近战伤害"), warriorSwingDamage(this.core).toFixed(1)]
+          : [lbl("sword", "基础攻击"), p.damage.toFixed(1)],
       // 战士职业底座：近战无视护甲，面板显式展示，避免伤害变化无解释。
       ...(isWarrior
-        ? ([["🪓 护甲穿透", pct(WARRIOR_BALANCE.armorPen)]] as [
+        ? ([[lbl("axe", "护甲穿透"), pct(WARRIOR_BALANCE.armorPen)]] as [
             string,
             string | number,
           ][])
@@ -206,7 +216,7 @@ export class StatsPanelUI {
       ...(isMage
         ? ([
             [
-              "☄️ 法阵直伤",
+              lbl("meteor", "法阵直伤"),
               currentElement
                 ? (
                     p.damage *
@@ -219,18 +229,18 @@ export class StatsPanelUI {
                 : "—",
             ],
             [
-              "✹ 状态/反应基准",
+              lbl("starburst", "状态/反应基准"),
               (p.damage * MAGE_BALANCE.elementBaseMul).toFixed(1),
             ],
           ] as [string, string | number][])
         : isWarrior
           ? this.core.warriorStyle === "greatsword"
             ? ([
-                ["🪓 重斩", "每 3 下 · 250% · 范围 +50%"],
+                [lbl("axe", "重斩"), "每 3 下 · 250% · 范围 +50%"],
                 ...((p.upCounts["三段斩"] || 0) > 0
                   ? ([
                       [
-                        "🌀 冲刺段",
+                        lbl("swirl", "冲刺段"),
                         `${triStage + 1}/3 · ${triLabel} · CD ${warriorTriDashCd(p.dashMax, p.lvl).toFixed(1)}s`,
                       ],
                     ] as [string, string][])
@@ -238,7 +248,7 @@ export class StatsPanelUI {
                 ...(this.core.warriorHeavyReadyT > 0
                   ? ([
                       [
-                        "🗡️ 下一刀",
+                        lbl("dagger", "下一刀"),
                         `重斩就绪 · 剩 ${this.core.warriorHeavyReadyT.toFixed(1)}s`,
                       ],
                     ] as [string, string][])
@@ -246,7 +256,7 @@ export class StatsPanelUI {
                 ...(this.core.warriorLeapInvulnT > 0
                   ? ([
                       [
-                        "🛡️ 跃击无敌",
+                        lbl("shield", "跃击无敌"),
                         `剩 ${this.core.warriorLeapInvulnT.toFixed(1)}s`,
                       ],
                     ] as [string, string][])
@@ -254,7 +264,7 @@ export class StatsPanelUI {
                 ...(p.shieldMax > 0
                   ? ([
                       [
-                        "🛡️ 护盾",
+                        lbl("shield", "护盾"),
                         `${p.shield}/${p.shieldMax}${
                           p.shield < p.shieldMax
                             ? ` · 下层 ${Math.ceil(p.shieldCd)}s`
@@ -266,7 +276,7 @@ export class StatsPanelUI {
                 ...(this.core.warriorBloodDebtStacks > 0
                   ? ([
                       [
-                        "🩸 血偿",
+                        lbl("blood", "血偿"),
                         `${this.core.warriorBloodDebtStacks}/${WARRIOR_BALANCE.counterChain.bloodDebtMaxStacks} · 剩 ${this.core.warriorBloodDebtT.toFixed(1)}s`,
                       ],
                     ] as [string, string][])
@@ -275,7 +285,7 @@ export class StatsPanelUI {
             : iaiCap > 0
               ? ([
                   [
-                    "⚔️ 居合势",
+                    lbl("sword", "居合势"),
                     iaiStacks >= iaiCap
                       ? `${iaiStacks}/${iaiCap} · 下一刀居合`
                       : `${iaiStacks}/${iaiCap}`,
@@ -285,23 +295,23 @@ export class StatsPanelUI {
           : isLaser
             ? ([
                 [
-                  "🔆 单束基础 DPS",
+                  lbl("laser", "单束基础 DPS"),
                   laserDps(p, this.core.laserLevel).toFixed(1),
                 ],
               ] as [string, string | number][])
             : isMissile
               ? ([
-                  ["🚀 主弹基准伤害", missileDamage(this.core).toFixed(1)],
-                  ["⏱ 常规装填", missileReload(this.core).toFixed(2) + " 秒"],
+                  [lbl("missile", "主弹基准伤害"), missileDamage(this.core).toFixed(1)],
+                  [lbl("clock", "常规装填"), missileReload(this.core).toFixed(2) + " 秒"],
                 ] as [string, string | number][])
               : ([
                   [
-                    "🏹 普通魔弹",
+                    lbl("bow", "普通魔弹"),
                     boltDamage(p).toFixed(1) +
                       (p.boltDmgMul > 1 ? ` ×${p.boltDmgMul.toFixed(2)}` : ""),
                   ],
                   [
-                    "✨ 强化弹伤害",
+                    lbl("sparkle", "强化弹伤害"),
                     (
                       boltDamage(p) *
                       getSpecialLevelStats(this.core.specialLevel).mul
@@ -310,7 +320,7 @@ export class StatsPanelUI {
                 ] as [string, string | number][])),
       isMage
         ? [
-            "⚡ 施法速度",
+            lbl("lightning", "施法速度"),
             (() => {
               const castRate =
                 p.fireRate *
@@ -326,22 +336,22 @@ export class StatsPanelUI {
           ]
         : isLaser
           ? [
-              "⚡ 光束输出速率",
+              lbl("lightning", "光束输出速率"),
               "×" + (laserOutputRate(p) / statBase("shooter").fireRate).toFixed(2),
             ]
           : isMissile
             ? [
-                "⚡ 装填速率",
+                lbl("lightning", "装填速率"),
                 "×" + (laserOutputRate(p) / statBase("shooter").fireRate).toFixed(2),
               ]
             : [
-                "⚡ 攻速",
+                lbl("lightning", "攻速"),
                 (p.fireRate * (1 + p.haste * 0.1)).toFixed(2) +
                   " /秒" +
                   (p.haste ? ` (狂热 +${p.haste * 10}%)` : ""),
               ],
       [
-        "💥 暴击",
+        lbl("explosion", "暴击"),
         (
           Math.min(
             1,
@@ -357,7 +367,7 @@ export class StatsPanelUI {
             : ""),
       ],
       [
-        "💥 暴击伤害",
+        lbl("explosion", "暴击伤害"),
         (
           (critMultiplier(p) +
             (isWarrior && this.core.warriorLianShanT > 0
@@ -377,7 +387,7 @@ export class StatsPanelUI {
           ? flowCap > 0
             ? ([
                 [
-                  "🌊 流层数",
+                  lbl("wave", "流层数"),
                   `${this.core.warriorFlowStacks} / ${flowCap}${
                     this.core.warriorFlowStacks > 0
                       ? ` · 居合 +${Math.round(
@@ -396,105 +406,105 @@ export class StatsPanelUI {
               ] as [string, string | number][])
             : []
           : isLaser
-            ? ([["🔆 贯穿", "整条束线 · 逐目标衰减"]] as [
+            ? ([[lbl("laser", "贯穿"), "整条束线 · 逐目标衰减"]] as [
                 string,
                 string | number,
               ][])
             : isMissile
               ? []
               : ([
-                  ["🔱 穿透", p.pierce + professionPierce(this.core.prof)],
+                  [lbl("trident", "穿透"), p.pierce + professionPierce(this.core.prof)],
                 ] as [string, string | number][])),
       // 全局增伤：法师保留完整行；射手/战士只在非零时显示。
       ...(isMage || p.globalDamageBonus
         ? ([
             [
-              "✴️ 全局增伤",
+              lbl("starburst", "全局增伤"),
               p.globalDamageBonus ? "+" + pct(p.globalDamageBonus) : "—",
             ],
           ] as [string, string | number][])
         : []),
       ...(isMage
         ? ([
-            ["🌡️ 火焰增伤", typeBonus.fire ? "+" + pct(typeBonus.fire) : "—"],
+            [lbl("thermometer", "火焰增伤"), typeBonus.fire ? "+" + pct(typeBonus.fire) : "—"],
             [
-              "🌩️ 雷电增伤",
+              lbl("storm", "雷电增伤"),
               typeBonus.lightning ? "+" + pct(typeBonus.lightning) : "—",
             ],
-            ["❄️ 冰霜增伤", typeBonus.frost ? "+" + pct(typeBonus.frost) : "—"],
+            [lbl("frost", "冰霜增伤"), typeBonus.frost ? "+" + pct(typeBonus.frost) : "—"],
           ] as [string, string | number][])
         : []),
     ];
     const knockRows: [string, string | number][] = [];
     if (isMage) {
-      knockRows.push(["🔮 法阵", knockLevel(KNOCK.mage.cast)]);
+      knockRows.push([lbl("orb", "法阵"), knockLevel(KNOCK.mage.cast)]);
     } else if (isWarrior) {
       const style = WARRIOR_BALANCE.styles[this.core.warriorStyle];
-      knockRows.push(["⚔️ 挥砍", knockLevel(style.knock)]);
+      knockRows.push([lbl("sword", "挥砍"), knockLevel(style.knock)]);
       if (this.core.warriorStyle === "greatsword")
         knockRows.push([
-          "🪓 重斩",
+          lbl("axe", "重斩"),
           knockLevel(style.knock * WARRIOR_BALANCE.heavyKnockMul),
         ]);
       if ((p.upCounts["破围"] || 0) > 0)
         knockRows.push([
-          "🪓 破围挥砍（3 敌+）",
+          lbl("axe", "破围挥砍（3 敌+）"),
           knockLevel(style.knock * WARRIOR_BALANCE.breakoutKnockMul),
         ]);
       if ((p.upCounts["剑气"] || 0) > 0)
-        knockRows.push(["🗡️ 剑气", knockLevel(KNOCK.warrior.qi)]);
+        knockRows.push([lbl("dagger", "剑气"), knockLevel(KNOCK.warrior.qi)]);
       if ((p.upCounts["跃击"] || 0) > 0)
-        knockRows.push(["🦘 跃击", knockLevel(KNOCK.warrior.leap)]);
+        knockRows.push([lbl("leap", "跃击"), knockLevel(KNOCK.warrior.leap)]);
       if ((p.upCounts["斩浪"] || 0) > 0)
-        knockRows.push(["💨 斩浪", knockLevel(KNOCK.warrior.dash)]);
+        knockRows.push([lbl("dash", "斩浪"), knockLevel(KNOCK.warrior.dash)]);
     } else if (isLaser) {
       knockRows.push([
-        "🔆 激光",
+        lbl("laser", "激光"),
         p.upCounts["光压退敌"] ? "弱（每 0.4 秒）" : "无",
       ]);
       if (p.upCounts["紧急散射"])
-        knockRows.push(["🔆 紧急散射", knockLevel(LASER.escapeKnock)]);
+        knockRows.push([lbl("laser", "紧急散射"), knockLevel(LASER.escapeKnock)]);
     } else if (isMissile) {
-      knockRows.push(["🚀 主导弹", knockLevel(MISSILE.mainKnock)]);
+      knockRows.push([lbl("missile", "主导弹"), knockLevel(MISSILE.mainKnock)]);
       if (p.upCounts["蜂巢弹舱"])
-        knockRows.push(["🛰️ 微型弹", knockLevel(MISSILE.microKnock)]);
+        knockRows.push([lbl("satellite", "微型弹"), knockLevel(MISSILE.microKnock)]);
       if (p.upCounts["近炸保险"])
-        knockRows.push(["🔆 近炸保险", knockLevel(MISSILE.escapeKnock)]);
+        knockRows.push([lbl("laser", "近炸保险"), knockLevel(MISSILE.escapeKnock)]);
     } else {
-      knockRows.push(["🏹 普通魔弹", knockLevel(KNOCK.shooter.bolt)]);
-      knockRows.push(["✨ 强化弹", knockLevel(KNOCK.shooter.charged)]);
+      knockRows.push([lbl("bow", "普通魔弹"), knockLevel(KNOCK.shooter.bolt)]);
+      knockRows.push([lbl("sparkle", "强化弹"), knockLevel(KNOCK.shooter.charged)]);
       if (this.core.specialUpgrades.includes("missile"))
-        knockRows.push(["🚀 导弹", knockLevel(KNOCK.shooter.missile)]);
+        knockRows.push([lbl("missile", "导弹"), knockLevel(KNOCK.shooter.missile)]);
       if (this.core.specialUpgrades.includes("laser"))
-        knockRows.push(["🔆 激光", knockLevel(KNOCK.shooter.laser)]);
+        knockRows.push([lbl("laser", "激光"), knockLevel(KNOCK.shooter.laser)]);
     }
-    if (p.orbit > 0) knockRows.push(["🌀 环绕飞刃", knockLevel(KNOCK.orbit)]);
+    if (p.orbit > 0) knockRows.push([lbl("swirl", "环绕飞刃"), knockLevel(KNOCK.orbit)]);
     // 被动反击也占击退预算（护盾破碎反震 / 荆棘受击反伤），
     // 有对应构筑时才列出来，避免空行干扰。
-    if (p.shield > 0) knockRows.push(["🛡️ 护盾反震", knockLevel(KNOCK.shock)]);
-    if (p.thorns > 0) knockRows.push(["🌵 荆棘反伤", knockLevel(KNOCK.thorns)]);
+    if (p.shield > 0) knockRows.push([lbl("shield", "护盾反震"), knockLevel(KNOCK.shock)]);
+    if (p.thorns > 0) knockRows.push([lbl("cactus", "荆棘反伤"), knockLevel(KNOCK.thorns)]);
 
     const survivalRows: [string, string | number][] = [
-      ["❤️ 生命", fmtHp(p.hp, p.maxhp)],
+      [lbl("heart", "生命"), fmtHp(p.hp, p.maxhp)],
       // S3-C：护甲/元素抗性与战斗计算同公式（K/(K+DEF)，与减伤乘算）
       [
-        "🪨 护甲",
+        lbl("armor", "护甲"),
         p.defense ? `${p.defense}（物理/引力 -${physMit(p.defense)}%）` : "—",
       ],
       // 从注册表派生；非元素使也在真正获得抗性/弱点后显示。
       ...(isMage || RESISTANCE_TYPES.some((type) => (resist[type] ?? 0) !== 0)
         ? RESISTANCE_TYPES.map((type): [string, string | number] => {
-            const icon =
+            const icon: IconId =
               type === "fire"
-                ? "🌋"
+                ? "volcano"
                 : type === "frost"
-                  ? "❄️"
+                  ? "frost"
                   : type === "lightning"
-                    ? "🌩️"
-                    : "🛡️";
+                    ? "storm"
+                    : "shield";
             const value = resist[type] ?? 0;
             return [
-              `${icon} ${DAMAGE_TYPES[type].label}抗性`,
+              lbl(icon, `${DAMAGE_TYPES[type].label}抗性`),
               value
                 ? pct(
                     Math.max(
@@ -506,17 +516,17 @@ export class StatsPanelUI {
             ];
           })
         : []),
-      ["🌀 闪避", p.dodge ? (p.dodge * 100).toFixed(0) + "%" : "—"],
+      [lbl("swirl", "闪避"), p.dodge ? (p.dodge * 100).toFixed(0) + "%" : "—"],
     ];
     const sustainRows: [string, string | number][] = [
-      ["🦷 吸血", p.lifesteal ? (p.lifesteal * 100).toFixed(1) + "%" : "—"],
-      ["✨ 生命回复", p.regen ? p.regen.toFixed(1) + " /秒" : "—"],
+      [lbl("fang", "吸血"), p.lifesteal ? (p.lifesteal * 100).toFixed(1) + "%" : "—"],
+      [lbl("sparkle", "生命回复"), p.regen ? p.regen.toFixed(1) + " /秒" : "—"],
     ];
     const utilityRows: [string, string | number][] = [
       // 显示当前实际移速（含冲刺/闪避加成与蛛网减速），不再单独列冲刺加成行。
-      ["👟 移动速度", Math.round(playerMoveSpeed(this.core))],
+      [lbl("boot", "移动速度"), Math.round(playerMoveSpeed(this.core))],
       [
-        isMage ? "🎯 施法距离" : isWarrior ? "🎯 近战范围" : "🎯 射程",
+        isMage ? lbl("target", "施法距离") : isWarrior ? lbl("target", "近战范围") : lbl("target", "射程"),
         Math.round(
           isLaser
             ? laserRange(this.core)
@@ -526,20 +536,20 @@ export class StatsPanelUI {
         ),
       ],
       ...(isMage
-        ? ([["🌐 法阵范围", "×" + p.area.toFixed(2)]] as [
+        ? ([[lbl("globe", "法阵范围"), "×" + p.area.toFixed(2)]] as [
             string,
             string | number,
           ][])
         : isLaser
           ? ([
               [
-                "🔋 回充效率",
+                lbl("battery", "回充效率"),
                 "+" + ((p.laserRechargeEfficiency ?? 0) * 100).toFixed(1) + "%",
               ],
             ] as [string, string | number][])
           : isMissile
             ? ([
-                ["💥 主弹爆炸半径", missileRadius(this.core).toFixed(1) + " px"],
+                [lbl("explosion", "主弹爆炸半径"), missileRadius(this.core).toFixed(1) + " px"],
               ] as [string, string | number][])
             : []),
     ];
@@ -549,14 +559,14 @@ export class StatsPanelUI {
       this.core.qualityScore,
     );
     const infoRows: [string, string | number][] = [
-      ["📈 等级", p.lvl],
-      ["📘 下级所需经验", p.xpNext],
+      [lbl("chart", "等级"), p.lvl],
+      [lbl("book", "下级所需经验"), p.xpNext],
       [
-        "🌱 等级成长/级",
+        lbl("sprout", "等级成长/级"),
         levelGrowthSummary(this.core.prof, 1, this.core.mageWeapon),
       ],
       [
-        "🌿 等级成长累计",
+        lbl("leaf", "等级成长累计"),
         levelGrowthSteps(p.lvl) > 0
           ? levelGrowthSummary(
               this.core.prof,
@@ -566,7 +576,7 @@ export class StatsPanelUI {
           : "—",
       ],
       [
-        "🌊 当前波次",
+        lbl("wave", "当前波次"),
         `${this.core.waveN} · ${isBossWave(this.core.waveN) ? `首领 · ${BOSS.name}` : waveTheme(this.core.waveN).name}（配额 ${this.core.quota}）`,
       ],
       ...(dynamicDifficulty.hpMul === 1 &&
@@ -576,7 +586,7 @@ export class StatsPanelUI {
         ? []
         : ([
             [
-              "🌪️ 动态难度",
+              lbl("tornado", "动态难度"),
               `减伤 ${(dynamicDifficulty.totalDr * 100).toFixed(0)}% · 生命 ×${dynamicDifficulty.hpMul.toFixed(2)} · 护甲 +${Math.round(dynamicDifficulty.armorAdd)} · 攻击 ×${dynamicDifficulty.attackMul.toFixed(2)}`,
             ],
           ] as [string, string | number][])),
@@ -689,26 +699,26 @@ export class StatsPanelUI {
           "秒有效照射",
         );
         specialEl.innerHTML = renderRows([
-          ["🔆 光束数量", String(laserBeamCount(this.core)) + " 束"],
-          ["⚡ 单束基础 DPS", laserDps(p, level).toFixed(1)],
-          ["⏱ 每轮照射", laserDuration(this.core).toFixed(2) + " 秒"],
-          ["🔋 常规回充", laserRecharge(this.core).toFixed(2) + " 秒"],
+          [lbl("laser", "光束数量"), String(laserBeamCount(this.core)) + " 束"],
+          [lbl("lightning", "单束基础 DPS"), laserDps(p, level).toFixed(1)],
+          [lbl("clock", "每轮照射"), laserDuration(this.core).toFixed(2) + " 秒"],
+          [lbl("battery", "常规回充"), laserRecharge(this.core).toFixed(2) + " 秒"],
           [
-            "♻️ 回充效率",
+            lbl("recycle", "回充效率"),
             "+" + ((p.laserRechargeEfficiency ?? 0) * 100).toFixed(1) + "%",
           ],
           [
-            "🔁 当前阶段",
+            lbl("repeat", "当前阶段"),
             l.phase === "channel"
               ? "照射 · 剩 " + l.remaining.toFixed(2) + " 秒"
               : l.phase === "recharge"
                 ? "回充 · 剩 " + l.remaining.toFixed(2) + " 秒"
                 : "等待目标",
           ],
-          ["📏 光束射程", laserRange(this.core).toFixed(0) + " px"],
-          ["🌐 光束宽度", laserWidth(this.core).toFixed(1) + " px"],
+          [lbl("ruler", "光束射程"), laserRange(this.core).toFixed(0) + " px"],
+          [lbl("globe", "光束宽度"), laserWidth(this.core).toFixed(1) + " px"],
           [
-            "➡️ 贯穿保留",
+            lbl("arrowRight", "贯穿保留"),
             (
               laserPierceRetention(
                 this.core.laserUpgrades.includes("pierce"),
@@ -717,7 +727,7 @@ export class StatsPanelUI {
             ).toFixed(0) + "% / 目标",
           ],
           [
-            laserBeamCount(this.core) === 3 ? "🎯 主 / 副束焦点" : "🎯 当前焦点",
+            laserBeamCount(this.core) === 3 ? lbl("target", "主 / 副束焦点") : lbl("target", "当前焦点"),
             (laserBeamCount(this.core) === 3
               ? [l, l.sideAims[-1], l.sideAims[1]]
               : [l]
@@ -774,25 +784,25 @@ export class StatsPanelUI {
         ];
         renderProgress(m.level, MISSILE_XP.length, m.xp, need, "次有效齐射", 0);
         specialEl.innerHTML = renderRows([
-          ["🎯 主弹基准伤害", missileDamage(this.core).toFixed(1)],
-          ["🚀 每轮主弹", twin ? "2 枚" : "1 枚"],
+          [lbl("target", "主弹基准伤害"), missileDamage(this.core).toFixed(1)],
+          [lbl("missile", "每轮主弹"), twin ? "2 枚" : "1 枚"],
           [
-            "⚔️ 常规单枚",
+            lbl("sword", "常规单枚"),
             (twin ? MISSILE_DAMAGE.twin * 100 : 100).toFixed(0) + "% 基准",
           ],
           [
-            "🔁 下一轮",
+            lbl("repeat", "下一轮"),
             next +
               " / " +
               MISSILE.cycle +
               (next === MISSILE.cycle && thirdEffects.length ? " · 强化" : ""),
           ],
-          ["⏱ 常规装填", missileReload(this.core).toFixed(2) + " 秒"],
-          ["⏳ 装填剩余", m.reload.toFixed(2) + " 秒"],
-          ["📏 索敌射程", missileRange(this.core).toFixed(0) + " px"],
-          ["💥 爆炸半径", missileRadius(this.core).toFixed(1) + " px"],
+          [lbl("clock", "常规装填"), missileReload(this.core).toFixed(2) + " 秒"],
+          [lbl("hourglass", "装填剩余"), m.reload.toFixed(2) + " 秒"],
+          [lbl("ruler", "索敌射程"), missileRange(this.core).toFixed(0) + " px"],
+          [lbl("explosion", "爆炸半径"), missileRadius(this.core).toFixed(1) + " px"],
           [
-            "🔋 最近一轮",
+            lbl("battery", "最近一轮"),
             m.lastVolley
               ? m.lastVolley.xpGiven
                 ? "有效命中"
@@ -800,7 +810,7 @@ export class StatsPanelUI {
               : "尚未发射",
           ],
           [
-            "🔧 当前状态",
+            lbl("settings", "当前状态"),
             m.reload > 0 ? "装填中" : m.pending.length ? "发射中" : "待发",
           ],
         ]);
@@ -809,31 +819,31 @@ export class StatsPanelUI {
           !!m.beacon && !m.beacon.dead && m.beaconUntil > this.core.time;
         if (p.upCounts["猎杀信标"])
           statusRows.push(
-            ["🎯 猎杀信标", beaconActive ? "已锁定" : "无目标"],
+            [lbl("target", "猎杀信标"), beaconActive ? "已锁定" : "无目标"],
             [
-              "⏳ 信标剩余",
+              lbl("hourglass", "信标剩余"),
               (beaconActive ? m.beaconUntil - this.core.time : 0).toFixed(1) +
                 " 秒",
             ],
           );
         if (p.upCounts["弱点破译"])
           statusRows.push([
-            "🔍 破译进度",
+            lbl("search", "破译进度"),
             (beaconActive ? m.decode : 0) + " / " + MISSILE.decodeThreshold,
           ]);
         if (p.upCounts["蜂群回收"])
           statusRows.push(
-            ["♻️ 回收库存", m.ammo + " / " + MISSILE.ammoCap],
-            ["🚀 已安排补射", m.reservedAmmo + " 枚"],
+            [lbl("recycle", "回收库存"), m.ammo + " / " + MISSILE.ammoCap],
+            [lbl("missile", "已安排补射"), m.reservedAmmo + " 枚"],
           );
         if (p.upCounts["过载共振"]) {
           const charges = [...m.charges].filter(
             ([enemy, charge]) => !enemy.dead && charge.until > this.core.time,
           );
           statusRows.push(
-            ["⚡ 带电目标", charges.length + " 个"],
+            [lbl("lightning", "带电目标"), charges.length + " 个"],
             [
-              "💠 最高电荷",
+              lbl("gem", "最高电荷"),
               Math.max(0, ...charges.map(([, charge]) => charge.count)) +
                 " / " +
                 MISSILE.chargeThreshold,
@@ -843,9 +853,9 @@ export class StatsPanelUI {
         if (p.upCounts["应急装甲"]) {
           const armorActive = m.reload > 0 && this.core.time < m.armorUntil;
           statusRows.push(
-            ["🔰 应急装甲", armorActive ? "生效中" : "未生效"],
+            [lbl("shieldBadge", "应急装甲"), armorActive ? "生效中" : "未生效"],
             [
-              "⏳ 装甲剩余",
+              lbl("hourglass", "装甲剩余"),
               (armorActive ? m.armorUntil - this.core.time : 0).toFixed(2) +
                 " 秒",
             ],
@@ -951,7 +961,13 @@ export class StatsPanelUI {
           : this.core.mageElements.length
             ? `${elementOrderLabel(this.core.mageElements)} · ${this.core.mageCastsInPhase}/${MAGE_CASTS_PER_ELEMENT}`
             : "未选元素";
-        const wheelLabel = grandmaster ? "🧭 当前节奏" : "🧭 本局元素反应路径";
+        const wheelLabel = grandmaster
+          ? lbl("compass", "当前节奏")
+          : lbl("compass", "本局元素反应路径");
+        const grandmasterLabel = lbl("crown", "元素大法师");
+        const strongFormLabel = lbl("fire", "主强形态");
+        const beatLabel = lbl("music", "当前拍");
+        const reactionLabel = lbl("yinYang", "已掌握反应");
         const reactionNames = grandmaster
           ? `六反应全解锁 · 专精 ${this.core.mageReactionIds.map((id) => MAGE_REACTIONS[id].name).join(" / ") || "—"}`
           : this.core.mageReactionIds.length
@@ -969,12 +985,12 @@ export class StatsPanelUI {
         );
         specialEl.innerHTML = renderRows(
           [
-            ["🔮 当前元素", elementName],
+            [lbl("orb", "当前元素"), elementName],
             ...(grandmaster
               ? ([
-                  ["👑 元素大法师", `主 ${mainName} · 副 ${subNames}`],
+                  [grandmasterLabel, `主 ${mainName} · 副 ${subNames}`],
                   [
-                    "🔥 主强形态",
+                    strongFormLabel,
                     this.core.mageMainElement
                       ? ELEMENTAL_MAGE.grandmaster.forms[
                           this.core.mageMainElement
@@ -982,23 +998,23 @@ export class StatsPanelUI {
                       : "—",
                   ],
                   [
-                    "🎵 当前拍",
+                    beatLabel,
                     `${mageBeatLabel(this.core)} · ×${beatMul.toFixed(2)}`,
                   ],
                 ] as [string, string][])
               : []),
             [wheelLabel, wheel],
-            ["☄️ 法阵直伤", direct.toFixed(1)],
-            ["✹ 状态/反应基准", base.toFixed(1)],
-            ["🌐 法阵半径", mageCircleRadius(this.core).toFixed(0) + " px"],
-            ["☯ 已掌握反应", reactionNames],
+            [lbl("meteor", "法阵直伤"), direct.toFixed(1)],
+            [lbl("starburst", "状态/反应基准"), base.toFixed(1)],
+            [lbl("globe", "法阵半径"), mageCircleRadius(this.core).toFixed(0) + " px"],
+            [reactionLabel, reactionNames],
           ],
           (label) =>
             label === wheelLabel ||
-            label === "☯ 已掌握反应" ||
-            label === "👑 元素大法师" ||
-            label === "🔥 主强形态" ||
-            label === "🎵 当前拍",
+            label === reactionLabel ||
+            label === grandmasterLabel ||
+            label === strongFormLabel ||
+            label === beatLabel,
         );
         const prismTier = magePrismTier(this.core);
         const prism = this.core.magePrism;
@@ -1011,13 +1027,13 @@ export class StatsPanelUI {
             : 0;
         const statusRows: [string, string | number][] = [
           [
-            "🔮 棱镜",
+            lbl("orb", "棱镜"),
             prismTier > 0
               ? `${prismLabel}${prism ? ` · ${MAGE_ELEMENTS[prism.element].name}→${elementName} · ${prism.t.toFixed(1)}s · ${prism.charges} 发` : " · 待生成"}`
               : "未领悟",
           ],
           [
-            "🧩 棱镜特化",
+            lbl("puzzle", "棱镜特化"),
             prismTier > 0
               ? this.core.mageSuit === "A"
                 ? "A · 分裂 2 点"
@@ -1027,18 +1043,18 @@ export class StatsPanelUI {
               : "未领悟",
           ],
           [
-            "👥 分影",
+            lbl("users", "分影"),
             splitTier === 2
               ? "双影协奏 · 第2/4下"
               : splitTier === 1
                 ? "分影 · 第4下"
                 : "未领悟",
           ],
-          ["⏱ ICD", `${mageReactionIcd(this.core).toFixed(1)} 秒`],
+          [lbl("clock", "ICD"), `${mageReactionIcd(this.core).toFixed(1)} 秒`],
           ...((this.core.player.upCounts["护咒壁"] || 0) > 0
             ? ([
                 [
-                  "⚡ 护咒壁",
+                  lbl("lightning", "护咒壁"),
                   `护盾 ${Math.round(mageWardShieldAmount(this.core))} · ${this.core.mageCharge}/${MAGE_BALANCE.chargeFull}`,
                 ],
               ] as [string, string][])
@@ -1046,7 +1062,7 @@ export class StatsPanelUI {
           ...((this.core.player.upCounts[MAGE_BUILD.pierce.name] || 0) > 0
             ? ([
                 [
-                  "✦ 破法",
+                  lbl("star", "破法"),
                   `${Math.round(MAGE_BUILD.pierce.resistancePen * 100)}% 元素抗性穿透`,
                 ],
               ] as [string, string][])
@@ -1131,7 +1147,7 @@ export class StatsPanelUI {
           const def = MAGE_ELEMENTS[id];
           const level = this.core.mageElementPickLevels[index] ?? 0;
           return {
-            name: `${def.ico} 元素 · ${def.name}（${level > 0 ? `Lv${level}` : "DEV"}）`,
+            name: `${renderTalentIcon(def.ico, "1.1em")} ${esc(`元素 · ${def.name}（${level > 0 ? `Lv${level}` : "DEV"}）`)}`,
             desc: `本局第 ${index + 1} 元素 · 状态 ${def.statusName}`,
           };
         });
@@ -1139,7 +1155,7 @@ export class StatsPanelUI {
           const def = MAGE_REACTIONS[id];
           const level = this.core.mageReactionUnlockLevels[index] ?? 0;
           return {
-            name: `☯ ${def.name}（${level > 0 ? `Lv${level}` : "DEV"}）`,
+            name: `${renderIcon("yinYang", "1.1em")} ${esc(`${def.name}（${level > 0 ? `Lv${level}` : "DEV"}）`)}`,
             desc: `${MAGE_ELEMENTS[def.from].name}→${MAGE_ELEMENTS[def.to].name} · ${def.desc}`,
           };
         });
@@ -1152,20 +1168,20 @@ export class StatsPanelUI {
               : "";
           return [{ ...def, desc: def.desc + prismCurrent }];
         });
-        const cardHtml = (u: { name: string; desc: string }) =>
-          `<div class="special-upgrade"><span class="su-name">${u.name}</span><span class="su-desc">${u.desc}</span></div>`;
+        const cardHtml = (u: { name: string; desc: string }, rawName = false) =>
+          `<div class="special-upgrade"><span class="su-name">${rawName ? u.name : esc(u.name)}</span><span class="su-desc">${replaceEmojisWithIcons(u.desc)}</span></div>`;
         if (specialUpgradesTitle)
           specialUpgradesTitle.textContent = `当前强化 (${upgrades.length}/${Math.max(MAGE_UPGRADE_SLOTS, upgrades.length)})`;
         if (specialUpgradesList) {
           const sections = [
             elementHistory.length
-              ? `<div class="special-upgrade-sep">本局元素</div>${elementHistory.map(cardHtml).join("")}`
+              ? `<div class="special-upgrade-sep">本局元素</div>${elementHistory.map((u) => cardHtml(u, true)).join("")}`
               : "",
             reactionHistory.length
-              ? `<div class="special-upgrade-sep">已领悟反应</div>${reactionHistory.map(cardHtml).join("")}`
+              ? `<div class="special-upgrade-sep">已领悟反应</div>${reactionHistory.map((u) => cardHtml(u, true)).join("")}`
               : "",
             upgrades.length
-              ? `<div class="special-upgrade-sep">法杖强化</div>${upgrades.map(cardHtml).join("")}`
+              ? `<div class="special-upgrade-sep">法杖强化</div>${upgrades.map((u) => cardHtml(u)).join("")}`
               : '<div class="special-upgrade-empty">法杖 Lv.2 起自动领悟强化</div>',
           ];
           specialUpgradesList.innerHTML = sections.join("");
@@ -1187,8 +1203,8 @@ export class StatsPanelUI {
           "经验",
         );
         const rows: [string, string][] = [
-          ["🔱 强化穿透", `+${specialStats.pierceBonus}`],
-          ["🕊️ 飞行", specialStats.infiniteFlight ? "无限" : "有限"],
+          [lbl("trident", "强化穿透"), `+${specialStats.pierceBonus}`],
+          [lbl("bird", "飞行"), specialStats.infiniteFlight ? "无限" : "有限"],
         ];
         specialEl.innerHTML = renderRows(rows);
         if (specialUpgradesTitle)
@@ -1241,10 +1257,10 @@ export class StatsPanelUI {
           UPGRADES.find((item) => item.n === n)?.t ?? 0;
         inCat.sort((x, y) => tierOf(x[0]) - tierOf(y[0]) || y[1] - x[1]);
         if (!inCat.length) continue;
-        const catIco = CAT_ICO[cat] || "";
+        const catIco = CAT_ICO[cat] ? renderTalentIcon(CAT_ICO[cat], "1.05em") : "";
         const catColor = CAT_COLOR[cat] || "#e8fbff";
         html += `<div class="talent-cat-group">`;
-        html += `<div class="talent-cat-header" style="color:${catColor}">${catIco} ${cat} (${inCat.length})</div>`;
+        html += `<div class="talent-cat-header" style="color:${catColor}">${catIco ? `${catIco} ` : ""}${esc(cat)} (${inCat.length})</div>`;
         html += `<div class="talent-cat-tags">`;
         for (const [n, lv] of inCat) {
           const u = UPGRADES.find((item) => item.n === n)!;
@@ -1256,7 +1272,7 @@ export class StatsPanelUI {
               : chainLayer
                 ? ` L${chainLayer}`
                 : "";
-          html += `<span class="talent-tag t${displayTier}" data-n="${n}">${u.ico} ${n}${suffix}</span>`;
+          html += `<span class="talent-tag t${displayTier}" data-n="${esc(n)}">${renderTalentIcon(u.ico, "1.05em")} ${esc(n)}${esc(suffix)}</span>`;
         }
         html += `</div></div>`;
       }
@@ -1317,12 +1333,12 @@ export class StatsPanelUI {
       tooltip.className = `talent-tooltip tt-t${displayTier}`;
       tooltip.innerHTML = `
         <div class="tt-header">
-          <span class="tt-ico">${u.ico}</span>
+          <span class="tt-ico">${renderTalentIcon(u.ico, "1em")}</span>
           <div class="tt-title-wrap">
-            <div class="tt-name t${displayTier}">${u.n}</div>
+            <div class="tt-name t${displayTier}">${esc(u.n)}</div>
             <div class="tt-sub">
-              <span class="tt-tier t${displayTier}">${TIERS[displayTier]}</span>
-              <span class="tt-cat" style="color:${catColor}">[${u.cat}${chainLayer ? ` · L${chainLayer}` : ""}]</span>
+              <span class="tt-tier t${displayTier}">${esc(TIERS[displayTier])}</span>
+              <span class="tt-cat" style="color:${catColor}">[${esc(u.cat)}${chainLayer ? ` · L${chainLayer}` : ""}]</span>
               ${showLevel ? `<span class="tt-lvl">Lv.${lv} / ${u.max}</span>` : ""}
             </div>
           </div>
@@ -1330,13 +1346,13 @@ export class StatsPanelUI {
         <div class="tt-divider"></div>
         <div class="tt-section">
           <div class="tt-label">天赋机制说明</div>
-          <div class="tt-desc">${desc}</div>
+          <div class="tt-desc">${replaceEmojisWithIcons(desc)}</div>
         </div>
         ${
           showLevel
             ? `<div class="tt-cur-box">
                  <div class="tt-label">当前等级生效效果 (Lv.${lv})</div>
-                 <div class="tt-cur-val">${curDesc}</div>
+                 <div class="tt-cur-val">${replaceEmojisWithIcons(curDesc)}</div>
                </div>`
             : ""
         }
@@ -1344,7 +1360,7 @@ export class StatsPanelUI {
           lv < u.max
             ? `<div class="tt-next-box">
                  <div class="tt-label">下级提升预览</div>
-                 <div class="tt-next-val">${u.pv(p)}</div>
+                 <div class="tt-next-val">${replaceEmojisWithIcons(u.pv(p))}</div>
                </div>`
             : ""
         }

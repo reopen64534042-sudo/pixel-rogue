@@ -3,6 +3,7 @@ import { JOYPAD, Joypad, knobOffset, type JoypadMode } from "../input/joystick";
 import { JoypadSettings } from "../input/joypadSettings";
 import { resolveTouchMode } from "../input/touchDevice";
 import { element } from "./dom";
+import { esc, renderIcon } from "./icons";
 
 /**
  * Issue #95：触控操作层（八向摇杆 + 冲刺键 + 摇杆模式设置）。
@@ -368,7 +369,7 @@ export class TouchControls {
     window.removeEventListener("resize", this.layout);
     window.removeEventListener("orientationchange", this.layout);
     document.getElementById("stage")?.classList.remove("touch-mode");
-    element("btn-pause").textContent = "⏸ 暂停 (P)";
+    element("btn-pause").innerHTML = `${renderIcon("pause", "1.05em")}${esc(" 暂停 (P)")}`;
     const hints = document.querySelector("#ov-start .keys");
     if (hints && this.hintsBackup !== null) hints.innerHTML = this.hintsBackup;
     this.core.clearTouchInput();

@@ -8,6 +8,15 @@
 
 ---
 
+## v191 · 2026-12-20 · WP-02 像素 UI 视觉底座（字体、色阶与图标库）
+
+- 【新增】引入开源可商用 OFL 字体 Fusion Pixel 12px（`public/assets/fonts/fusion-pixel-12px-proportional-zh_hans.otf.woff2`，v2026.11.10）及 `OFL-FusionPixel.txt`，在 `THIRD_PARTY_NOTICES.md` 登记并由 `src/main.ts` 启动预加载；覆盖简繁中日韩、俄文西里尔及德法西葡拉丁重音，消除中英/数字基线与粗细撕裂。
+- 【新增】新增 `src/styles/tokens.css`（由 `game.css` 首行引入），复用 `palette.ts` 全部 29 色并定义 L0–L3 暗色像素表面、高对比文字色阶及 `.px-mask` / `.px-panel` / `.px-card` / `.px-card-r0..r3` / `.px-keycap` / `.px-icon` / `.px-num` 通用样式类。
+- 【新增】新增 `src/ui/icons.ts`，严格使用 `PALETTE_HEX` 色板绘制 96 个 16×16 `crispEdges` 像素 SVG 图标并导出语义渲染与安全转义辅助函数（`renderIcon` / `renderTalentIcon` / `renderSourceIcon` / `replaceEmojisWithIcons`）。
+- 【调整】`base.css`、`rest-and-level.css`、`stats-panel.css` 与 `PixelPainter.ts` 统一改用 Fusion Pixel 12px 字体族与 `tabular-nums`，清除旧 `"Press Start 2P"` / `"Microsoft YaHei"` / `"Segoe UI Emoji"` / `Consolas` 覆盖。
+- 【清理】将 `index.html` 与 `src/ui/` 全量界面文件（含 `DomainStats.ts`、`TouchControls.ts`、`DevPanel.ts`）中的硬编码系统彩色 Emoji 全部替换为像素 SVG 图标；不修改 `src/game/data/talents/` 原始数据。
+- 【说明】本轮仅改造视觉底座，不改变任何战斗规则或数值平衡；`rest-and-level.css` 中 720p 下 `#bp-rest` 与 `#btn-pause` 约 9.3px 的预存重叠及 `#attr-title` 11.52px 字号留待 WP-04 界面重塑统一处理。
+
 ## v190 · 2026-12-20 · WP-01 UI/CSS 拆分与移除熔炼置换
 
 - 【清理】彻底删除已于 v60 关闭入口的「熔炼与置换」系统：移除 `SwapSystem.ts`、`#bp-swap` / `#bp-swapbtn`、`GameCore` / `TalentSystem` / `WaveSystem` / `types` 中的相关字段与命令（含 `"swap"` 状态、`legacyAvailTalents` 与 `cardsOfTier`）、对应 CSS 规则以及测试中的过时熔炼用例与 `meltRollFor` 辅助函数。

@@ -14,7 +14,7 @@
 - 领域保留三场合成，收拢中心锁定并跟随目标（范围内可攻击Boss→捕获目标→最近敌人），仅失效重选、无目标保留最后位置；捕获名单仍独立快照。W/M独立增强场/洞伤害，全域连斩去重，无量真实过载，形成后黑洞按实际位置向怪群巡游。V2四次强化已撤回。
 - codex/weaponCodex提供七武器归属与只读资料；升级/元素/反应从现有配置派生。CodexUI职业页合并武器资料和天赋、按武器分组；资料数量独立于v1天赋/敌人收藏进度。
 - TutorialSystem复用练习场提供领域八步教程，data/domainTutorial拥有步骤与观察状态；法杖/领域已看记录独立，教程不授领域经验、结束重置演示构筑。
-- src/ui/：DOM 显示及命令适配（GameUI 薄门面协调 StartMenuUI / RestAndLevelUI / StatsPanelUI / GameOverUI / SettingsUI / uiShared，另有 CodexUI / AudioSettingsUI / DomainStats / DevPanel / TouchControls / OrientationGate / dom）；src/services/：音频、战绩；src/styles/：样式（game.css 为按层叠顺序 @import 的入口，拆分为 base / start-menu / rest-and-level / stats-panel / settings / game-over，另有 codex.css / touch.css）。
+- src/ui/：DOM 显示及命令适配（GameUI 薄门面协调 StartMenuUI / RestAndLevelUI / StatsPanelUI / GameOverUI / SettingsUI / uiShared，另有 icons / CodexUI / AudioSettingsUI / DomainStats / DevPanel / TouchControls / OrientationGate / dom；icons.ts 维护复用 palette.ts 的 16×16 crispEdges SVG 像素图标库）；src/services/：音频、战绩；src/styles/：样式（game.css 首行 @import tokens.css，定义 Fusion Pixel 12px 字体、色阶与像素面板/键帽通用类，其后按层叠顺序引入 base / start-menu / rest-and-level / stats-panel / settings / game-over，另有 codex.css / touch.css）。
 - public/：随产物发布的字体、许可证与第三方说明。
 - tests/：规则、原版对照及 browser 冒烟；docs/migration.md：阶段记录。
 - legacy/：保护的原版与 M0 脚本快照；scripts/：历史迁移辅助工具，禁止在最终工程上直接重跑覆盖文件。

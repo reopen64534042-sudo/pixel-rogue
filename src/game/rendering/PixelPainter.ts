@@ -1,5 +1,8 @@
 import Phaser from "phaser";
 
+/** 与 src/styles/tokens.css 的 @font-face 及 --font-pixel 保持一致。 */
+export const PIXEL_FONT_FAMILY = '"Fusion Pixel 12px", monospace';
+
 interface AtlasSpritePose {
   readonly x: number;
   readonly y: number;
@@ -44,7 +47,7 @@ class TextLabelPool {
     let label = this.labels[index];
     if (!label) {
       label = this.scene.add.text(0, 0, "", {
-        fontFamily: '"Press Start 2P", monospace',
+        fontFamily: PIXEL_FONT_FAMILY,
         fontSize: 8,
         resolution: 1,
       });
@@ -91,7 +94,7 @@ export class PixelPainter {
   fillStyle = "#ffffff";
   strokeStyle = "#ffffff";
   globalAlpha = 1;
-  font = "8px monospace";
+  font = `8px ${PIXEL_FONT_FAMILY}`;
   textAlign: CanvasTextAlign = "left";
   /** 浮动文字的额外底部留白（中文非像素字体时防裁切）。 */
   textPaddingBottom = 0;

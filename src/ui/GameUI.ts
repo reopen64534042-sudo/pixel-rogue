@@ -5,6 +5,7 @@ import { keyLabel, loadKeyBindings } from "../game/data/keybindings";
 import { CodexUI } from "./CodexUI";
 import { element } from "./dom";
 import { GameOverUI } from "./GameOverUI";
+import { esc, renderIcon } from "./icons";
 import { RestAndLevelUI } from "./RestAndLevelUI";
 import { SettingsUI } from "./SettingsUI";
 import { StartMenuUI } from "./StartMenuUI";
@@ -120,8 +121,8 @@ export class GameUI {
    */
   syncKeyLabels(): void {
     // 复用 keyLabel()：与键位设置面板同一套格式化（空格 / Esc / 方向键 / 大写）
-    element("btn-pause").textContent =
-      `⏸ 暂停 (${keyLabel(this.core.keybinds.pause)})`;
+    element("btn-pause").innerHTML =
+      `${renderIcon("pause", "1.05em")} 暂停 (${esc(keyLabel(this.core.keybinds.pause))})`;
     this.statsPanel.syncKeyLabel();
     this.restAndLevel.syncKeyLabel();
   }

@@ -18,6 +18,7 @@ import {
   tutorialSeen,
 } from "../game/data/tutorialState";
 import { element } from "./dom";
+import { esc, replaceEmojisWithIcons } from "./icons";
 import { hide, show } from "./uiShared";
 
 const START_BUTTON_IDS = [
@@ -97,8 +98,8 @@ export class StartMenuUI {
     element("btn-changelog").onclick = () => {
       element("changelog-list").innerHTML = CHANGELOG.map(
         (e) =>
-          `<div class="cl-entry"><div class="cl-head">${e.version} · ${e.date} · ${e.title}</div><ul>${e.items
-            .map((it) => `<li>${it}</li>`)
+          `<div class="cl-entry"><div class="cl-head">${esc(e.version)} · ${esc(e.date)} · ${replaceEmojisWithIcons(e.title)}</div><ul>${e.items
+            .map((it) => `<li>${replaceEmojisWithIcons(it)}</li>`)
             .join("")}</ul></div>`,
       ).join("");
       show("ov-changelog");

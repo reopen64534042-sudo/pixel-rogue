@@ -1,34 +1,45 @@
 import type { WarriorStyle } from "../game/core/types";
 import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
 import { element } from "./dom";
+import { esc, renderSourceIcon } from "./icons";
 
 export const DMG_NAMES: Record<string, string> = {
-  bullet: "🏹魔弹",
-  laser: "🔆激光",
-  missileMain: "🚀主导弹与追击",
-  missileSwarm: "🛰️蜂群",
-  missileArc: "⚡电弧与共振",
-  missileBurn: "🔥导弹余烬",
-  orbit: "🗡️飞刃",
-  chain: "🌩️闪电",
-  meteor: "☄️陨星",
-  explode: "💣爆炸",
-  thorns: "🌵荆棘",
-  burn: "♨️灼烧",
-  shock: "💥反震",
-  reflect: "🌀飞刃反弹",
-  melee: "⚔️近战",
-  iai: "⚔️居合",
-  qi: "🗡️剑气",
-  fissure: "🌋裂地",
-  tri: "🌪️三段斩",
+  bullet: "魔弹",
+  laser: "激光",
+  missileMain: "主导弹与追击",
+  missileSwarm: "蜂群",
+  missileArc: "电弧与共振",
+  missileBurn: "导弹余烬",
+  orbit: "飞刃",
+  chain: "闪电",
+  meteor: "陨星",
+  explode: "爆炸",
+  thorns: "荆棘",
+  burn: "灼烧",
+  shock: "反震",
+  reflect: "飞刃反弹",
+  melee: "近战",
+  iai: "居合",
+  qi: "剑气",
+  fissure: "裂地",
+  tri: "三段斩",
   // S3 法师池：法阵爆裂与元素 DoT 的分项（types.DamageSource 的 cast/element）。
   // 缺这两项时报告按 DMG_NAMES 的键遍历，法师的主要伤害会整行消失。
-  cast: "🔮法阵",
-  element: "✹元素",
-  reaction: "☯反应",
-  domain: "✦坍缩领域",
+  cast: "法阵",
+  element: "元素",
+  reaction: "反应",
+  domain: "坍缩领域",
 };
+
+/** 渲染带像素图标的伤害来源 HTML 标签。 */
+export function renderDamageLabel(
+  sourceKey: string,
+  size: number | string = "1.1em",
+): string {
+  const name = esc(DMG_NAMES[sourceKey] ?? sourceKey);
+  const icon = renderSourceIcon(sourceKey, size);
+  return icon ? `${icon} ${name}` : name;
+}
 
 export const show = (id: string) => element(id).classList.remove("hidden");
 export const hide = (id: string) => element(id).classList.add("hidden");

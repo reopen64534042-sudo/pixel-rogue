@@ -10,7 +10,8 @@ import {
   displayTalentTier,
 } from "../game/data/talents";
 import { element } from "./dom";
-import { DMG_NAMES, hide, show } from "./uiShared";
+import { esc, renderIcon, renderTalentIcon } from "./icons";
+import { DMG_NAMES, hide, renderDamageLabel, show } from "./uiShared";
 
 /** 伤害来源 → 主要解锁它的卡；只用于死亡总结的说明，不反推精确伤害归因。 */
 const SOURCE_TALENT: Record<string, string> = {
@@ -187,7 +188,7 @@ export class GameOverUI {
       : "";
     element("over-highlights").innerHTML =
       `<div class="over-subtitle">本局亮点</div>` +
-      `<div class="over-hit"><span>最高一击</span><span>${num(summary.highestHit.amount)}</span><span>${DMG_NAMES[summary.highestHit.source] ?? summary.highestHit.source}</span></div>`;
+      `<div class="over-hit"><span>最高一击</span><span>${num(summary.highestHit.amount)}</span><span>${renderDamageLabel(summary.highestHit.source)}</span></div>`;
 
     const dmgEntries = Object.keys(DMG_NAMES)
       .map((key) => ({
@@ -201,9 +202,9 @@ export class GameOverUI {
       ? dmgEntries
           .map(
             (entry) =>
-              `<div class="over-dmg-row"><div class="over-dmg-head"><span>${DMG_NAMES[entry.key] ?? entry.key}</span><span>${num(entry.value)} <i>${pct(entry.value)}</i></span></div>` +
+              `<div class="over-dmg-row"><div class="over-dmg-head"><span>${renderDamageLabel(entry.key)}</span><span>${num(entry.value)} <i>${pct(entry.value)}</i></span></div>` +
               `<div class="over-dmg-track"><i style="width:${Math.max(2, Math.round((entry.value / maxDamage) * 100))}%"></i></div>` +
-              `<small>${SOURCE_TALENT[entry.key] ?? ""}</small></div>`,
+              `<small>${esc(SOURCE_TALENT[entry.key] ?? "")}</small></div>`,
           )
           .join("")
       : '<div class="over-empty">本局没有造成伤害</div>';
@@ -221,7 +222,7 @@ export class GameOverUI {
             const tier = displayTalentTier(u, UPGRADES);
             const chain = chainDisplayLayer(u, UPGRADES);
             const suffix = u.max > 1 ? ` Lv.${lv}` : chain ? ` L${chain}` : "";
-            return `<span class="over-talent t${tier}">${u.ico} ${u.n}${suffix}</span>`;
+            return `<span class="over-talent t${tier}">${renderTalentIcon(u.ico, "1.05em")} ${esc(u.n)}${esc(suffix)}</span>`;
           })
           .join("")
       : '<div class="over-empty">本局没有获得天赋</div>';
@@ -247,7 +248,7 @@ export class GameOverUI {
       if (!learned.length) continue;
       const learnedMax = Math.max(...learned.map((u) => u.layer ?? 0));
       chainItems.push(
-        `${group.slot} ${learnedMax}/${maxLayer}${learnedMax >= maxLayer ? " ✓" : ""}`,
+        `${esc(group.slot)} ${learnedMax}/${maxLayer}${learnedMax >= maxLayer ? ` ${renderIcon("check", "1em")}` : ""}`,
       );
     }
     element("over-chains").innerHTML = chainItems.length

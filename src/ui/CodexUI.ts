@@ -14,6 +14,7 @@ import { CODEX_WEAPONS, type CodexWeaponId } from "../game/codex/weaponCodex";
 import { TIERS, TIER_COLOR } from "../game/data/talents";
 import { spriteImageSrc } from "../game/rendering/assetRegistry";
 import { element } from "./dom";
+import { esc, renderTalentIcon, replaceEmojisWithIcons } from "./icons";
 
 const ALL = "全部" as const;
 const ENEMY = "敌人" as const;
@@ -107,7 +108,7 @@ function enemyStatsHtml(entry: CodexEntry): string {
 }
 
 /**
- * 条目图标：天赋用 emoji，敌人用贴图。
+ * 条目图标：天赋/武器用像素 SVG，敌人用贴图。
  * 贴图经 `assetRegistry.spriteImageSrc()` 取得 —— 换贴图（manifest 或像素矩阵）时这里零改动。
  */
 function iconHtml(entry: CodexEntry): string {
@@ -115,7 +116,7 @@ function iconHtml(entry: CodexEntry): string {
     const src = spriteImageSrc(entry.spr);
     if (src) return `<img class="cx-spr" src="${src}" alt="" />`;
   }
-  return `<span class="cx-ico">${entry.icon ?? "?"}</span>`;
+  return `<span class="cx-ico">${entry.icon ? renderTalentIcon(entry.icon, "1em") : "?"}</span>`;
 }
 
 /**
@@ -212,7 +213,7 @@ export class CodexUI {
     const entries = this.visibleEntries();
     const weapons = (Object.keys(CODEX_WEAPONS) as CodexWeaponId[]).map(id => {
       const weapon = CODEX_WEAPONS[id];
-      return this.sectionHtml(`${weapon.icon} ${weapon.group} · ${weapon.name}`, entries.filter(entry => entry.weapon === id));
+      return this.sectionHtml(`${renderTalentIcon(weapon.icon, "1.1em")} ${esc(weapon.group)} · ${esc(weapon.name)}`, entries.filter(entry => entry.weapon === id));
     }).join("");
     const shared = [...new Set(entries.filter(entry => entry.cat === "talent" && !entry.weapon).map(entry => entry.group ?? "通用"))]
       .map(group => this.sectionHtml(`${group} · 共通天赋`, entries.filter(entry => entry.cat === "talent" && !entry.weapon && (entry.group ?? "通用") === group))).join("");
@@ -297,9 +298,9 @@ export class CodexUI {
         ? `${entry.boss ? "首领" : "敌人"} · 累计击杀 ${codex.killCount(entry.id)}`
         : `${tierName(entry)} · ${entry.group ?? ""}${chainMeta(entry) ? ` · ${chainMeta(entry)}` : ""} · 历史最高 Lv.${codex.maxLevel(entry.id)}`;
     detail.innerHTML = `
-      <div class="cx-d-name" style="color:${accentColor(entry)}">${entry.icon ? `${entry.icon} ` : ""}${entry.name}</div>
-      <div class="cx-d-meta">${meta}</div>
-      <div class="cx-d-desc">${entry.desc}</div>
+      <div class="cx-d-name" style="color:${accentColor(entry)}">${entry.icon ? `${renderTalentIcon(entry.icon, "1.1em")} ` : ""}${esc(entry.name)}</div>
+      <div class="cx-d-meta">${esc(meta)}</div>
+      <div class="cx-d-desc">${replaceEmojisWithIcons(entry.desc)}</div>
       ${entry.cat === "enemy" ? enemyStatsHtml(entry) : ""}`;
   }
 

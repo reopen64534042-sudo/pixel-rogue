@@ -12,7 +12,13 @@ import {
   displayTalentTier,
 } from "../game/data/talents";
 import { element } from "./dom";
-import { DMG_NAMES, hide, lianShanDesc } from "./uiShared";
+import {
+  esc,
+  renderIcon,
+  renderTalentIcon,
+  replaceEmojisWithIcons,
+} from "./icons";
+import { DMG_NAMES, hide, lianShanDesc, renderDamageLabel } from "./uiShared";
 
 export class RestAndLevelUI {
   constructor(
@@ -48,7 +54,7 @@ export class RestAndLevelUI {
   syncKeyLabel(): void {
     const nextBtn = document.getElementById("bp-next");
     if (nextBtn)
-      nextBtn.textContent = `下一波 (${keyLabel(this.core.keybinds.nextWave)})`;
+      nextBtn.innerHTML = `${renderIcon("play", "1.05em")} 下一波 (${esc(keyLabel(this.core.keybinds.nextWave))})`;
   }
 
   /** v128：休整面板的「下一波」快捷键是否可用（按钮实际可见时才生效）。 */
@@ -116,14 +122,14 @@ export class RestAndLevelUI {
         : u.slot === "秘传"
           ? `<div class="chain">秘传${u.requires ? ` · 需 ${u.requires}` : ""}</div>`
           : "";
-      el.innerHTML = `${displayTier > 0 ? `<div class="tier">${TIERS[displayTier]}</div>` : ""}
-      <div class="cat" style="color:${CAT_COLOR[u.cat]}">${CAT_ICO[u.cat]} ${u.cat}</div>
-      <div class="ico">${u.ico}</div><div class="nm">${u.n}${u.mech && lv === 0 ? " ✦NEW" : ""}</div>
+      el.innerHTML = `${displayTier > 0 ? `<div class="tier">${esc(TIERS[displayTier])}</div>` : ""}
+      <div class="cat" style="color:${CAT_COLOR[u.cat]}">${renderTalentIcon(CAT_ICO[u.cat] ?? "", "1.1em")} ${esc(u.cat)}</div>
+      <div class="ico">${renderTalentIcon(u.ico, "1em")}</div><div class="nm">${esc(u.n)}${u.mech && lv === 0 ? ` ${renderIcon("star", "1em")}NEW` : ""}</div>
       ${chainInfo}
-      <div class="ds"><span class="ds-inner">${desc}</span></div>`;
+      <div class="ds"><span class="ds-inner">${replaceEmojisWithIcons(desc)}</span></div>`;
       if (!s.used && this.core.bpMode === "level") {
         // 每张卡独立刷新 1 次（阻止冒泡，避免误触发"选卡"）；宝箱不提供刷新。
-        // 用文字而非 🔄：Press Start 2P 不含 emoji，部分环境会渲染成方块。
+        // 用文字按钮：保持清晰易读，避免无语义符号。
         const rb = document.createElement("button");
         rb.className = "refr";
         rb.textContent = "刷新";
@@ -154,13 +160,13 @@ export class RestAndLevelUI {
     const pending = this.core.mageElementPickPending;
     const title = document.querySelector<HTMLElement>("#bp-level .bp-title");
     if (title)
-      title.textContent = box
-        ? `🎁 开启宝箱 · 剩余 ${this.core.boxPicks} 次强化 · 强化一项已学天赋`
+      title.innerHTML = box
+        ? `${renderIcon("gift", "1.1em")} 开启宝箱 · 剩余 ${this.core.boxPicks} 次强化 · 强化一项已学天赋`
         : pending === "grandmaster"
-          ? "👑 元素大法师觉醒 · 选择主元素"
+          ? `${renderIcon("crown", "1.1em")} 元素大法师觉醒 · 选择主元素`
           : pending
-            ? `🔮 法杖 Lv.${this.core.mageStaffLevel} · 选择第${pending === "first" ? "一" : pending === "second" ? "二" : "三"}元素`
-            : "⬆ 等级提升！选择一项天赋强化";
+            ? `${renderIcon("orb", "1.1em")} 法杖 Lv.${this.core.mageStaffLevel} · 选择第${pending === "first" ? "一" : pending === "second" ? "二" : "三"}元素`
+            : `${renderIcon("arrowUp", "1.1em")} 等级提升！选择一项天赋强化`;
     const hint = document.querySelector<HTMLElement>(
       "#bp-level .level-subhint",
     );
@@ -210,8 +216,8 @@ export class RestAndLevelUI {
     const g = this.core;
     const title = document.querySelector<HTMLElement>("#attr-title");
     if (title)
-      title.textContent =
-        `◆ 属性强化 · 升级点 ${g.attributePoints} · 本次可分配 ${g.attrPicks}`;
+      title.innerHTML =
+        `${renderIcon("diamond", "1.1em")} 属性强化 · 升级点 ${g.attributePoints} · 本次可分配 ${g.attrPicks}`;
     const hint = document.querySelector<HTMLElement>("#attr-hint");
     if (hint)
       hint.textContent =
@@ -284,8 +290,8 @@ export class RestAndLevelUI {
 
   showRestBar(): void {
     // v128：按钮文案跟随「下一波」键位（默认 F，可在设置中改）。
-    element("bp-next").textContent =
-      `下一波 (${keyLabel(this.core.keybinds.nextWave)})`;
+    element("bp-next").innerHTML =
+      `${renderIcon("play", "1.05em")} 下一波 (${esc(keyLabel(this.core.keybinds.nextWave))})`;
     const subSwap = element("bp-subswap");
     const grandmaster = mageIsGrandmaster(this.core);
     subSwap.classList.toggle("hidden", !grandmaster);
@@ -293,7 +299,7 @@ export class RestAndLevelUI {
       const names = this.core.mageSubOrder.map(
         (e) => MAGE_ELEMENTS[e].name,
       );
-      subSwap.textContent = `⇄ 副元素 ${names.join(" → ")}`;
+      subSwap.innerHTML = `${renderIcon("swap", "1.1em")} 副元素 ${esc(names.join(" → "))}`;
     }
     // 伤害统计: 合计突出 + 按占比降序
     const damage = this.core.waveDamage();
@@ -307,7 +313,7 @@ export class RestAndLevelUI {
     items.sort((a, b) => b.v - a.v);
     let html = `<span class="tot">合计 ${Math.round(total)}</span>`;
     for (const it of items)
-      html += `<span class="it">${DMG_NAMES[it.k]} <b>${Math.round(it.v)}</b> (${((it.v / total) * 100).toFixed(0)}%)</span>`;
+      html += `<span class="it">${renderDamageLabel(it.k)} <b>${Math.round(it.v)}</b> (${((it.v / total) * 100).toFixed(0)}%)</span>`;
     if (total >= 0.5 && this.core.prof === "mage" && this.core.mageWeapon === "arcane") {
       const detail = this.core.waveMageDamage();
       const direct = (

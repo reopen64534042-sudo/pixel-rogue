@@ -9,21 +9,23 @@ import { levelGrowthSteps, levelGrowthSummary } from '../game/data/levelGrowth';
 import { DOMAIN_VALUE_GAINS, ATTRIBUTE_CAPS } from '../game/data/attributeBalance';
 import { DOMAIN_TALENTS } from '../game/data/talents/domain';
 import { fmtHp } from '../game/data/constants';
+import { esc, renderIcon, renderTalentIcon, type IconId } from './icons';
 
 type Row=readonly [string,string|number];
-const icons:Readonly<Record<string,string>>={
-  '基础伤害':'⚔️','领域值':'🔮','领域效果倍率':'🌌','武器伤害倍率':'⚔️','全局增伤':'✴️','施法间隔':'⏱️','暴击率':'🎯','暴击伤害':'💥',
-  '领域牵引':'🧲','收拢牵引':'🌀','黑洞牵引':'🌑','黑洞巡游':'🧭','领域减速':'⌛','黑洞减速':'⌛',
-  '生命':'❤️','护甲':'🪨','通用减伤':'🛡️','闪避':'💨','引力护盾':'🛡️','护盾剩余':'⏳',
-  '生命回复':'💚','吸血属性':'🦷','爆发吸血效率':'🩸','单次吸血上限':'🩸','单次总回复上限':'💚','质量虹吸':'💠',
-  '当前移速':'👟','施法距离':'📏','范围倍率':'🌐','领域半径':'🌐','领域最长持续':'⏳','收拢时长':'⏱️',
-  '人物等级':'📈','当前波次':'🌊','场内领域':'🔮','当前阶段':'🔄','收拢锁定':'🎯','黑洞剩余':'⏳','坍缩锁剩余':'🔒','已用退款':'♻️',
-  '领域每跳伤害':'🔮','跳伤间隔':'⏱️','空间斩伤害':'⚔️','连斩间隔':'⏱️','无量空处':'♾️','信息灌注':'🧠','普通首段停滞':'💫','过载恢复间隔':'⏳',
-  '形成主爆发':'💥','附带真伤':'💠','生命压缩比例':'🌀','生命压缩上限':'📏','持续跳伤':'🔁','黑洞半径':'🌑','基础持续':'⏳','击杀续时':'🔁','黑洞斩击':'⚔️','护甲穿透':'🪓','结束爆发':'💥',
-  '数值说明':'📖','领域落点':'🎯','合成锁定':'🎯','领域重叠':'🔗','伤害分量':'⚔️','控制抗性':'🛡️','共享递减':'📉','吸血与虹吸':'💠',
-  '武器经验':'📘','升级生效':'⬆️','武器成长':'📈','下一级武器倍率':'⬆️','人物每级':'🌱','等级累计':'🌿','领域值强化':'🔮','脚下指示':'🔹',
+const icons:Readonly<Record<string,IconId>>={
+  '基础伤害':'sword','领域值':'orb','领域效果倍率':'galaxy','武器伤害倍率':'sword','全局增伤':'starburst','施法间隔':'clock','暴击率':'target','暴击伤害':'explosion',
+  '领域牵引':'magnet','收拢牵引':'swirl','黑洞牵引':'galaxy','黑洞巡游':'compass','领域减速':'hourglass','黑洞减速':'hourglass',
+  '生命':'heart','护甲':'armor','通用减伤':'shield','闪避':'dash','引力护盾':'shield','护盾剩余':'hourglass',
+  '生命回复':'heart','吸血属性':'fang','爆发吸血效率':'blood','单次吸血上限':'blood','单次总回复上限':'heart','质量虹吸':'gem',
+  '当前移速':'boot','施法距离':'ruler','范围倍率':'globe','领域半径':'globe','领域最长持续':'hourglass','收拢时长':'clock',
+  '人物等级':'chart','当前波次':'wave','场内领域':'orb','当前阶段':'refresh','收拢锁定':'target','黑洞剩余':'hourglass','坍缩锁剩余':'lock','已用退款':'recycle',
+  '领域每跳伤害':'orb','跳伤间隔':'clock','空间斩伤害':'sword','连斩间隔':'clock','无量空处':'galaxy','信息灌注':'orb','普通首段停滞':'dizzy','过载恢复间隔':'hourglass',
+  '形成主爆发':'explosion','附带真伤':'gem','生命压缩比例':'swirl','生命压缩上限':'ruler','持续跳伤':'repeat','黑洞半径':'galaxy','基础持续':'hourglass','击杀续时':'repeat','黑洞斩击':'sword','护甲穿透':'axe','结束爆发':'explosion',
+  '数值说明':'book','领域落点':'target','合成锁定':'target','领域重叠':'link','伤害分量':'sword','控制抗性':'shield','共享递减':'chart','吸血与虹吸':'gem',
+  '武器经验':'book','升级生效':'arrowUp','武器成长':'chart','下一级武器倍率':'arrowUp','人物每级':'sprout','等级累计':'leaf','领域值强化':'orb','脚下指示':'diamond',
 };
-const label=(name:string,icon=icons[name]??'✦')=>`<span class="stat-icon" aria-hidden="true">${icon}</span><span>${name}</span>`;
+const label=(name:string,icon:IconId=icons[name]??'star')=>`<span class="stat-icon" aria-hidden="true">${renderIcon(icon,'1.05em')}</span><span>${esc(name)}</span>`;
+const talentLabel=(name:string,ico:string)=>`<span class="stat-icon" aria-hidden="true">${renderTalentIcon(ico,'1.05em')}</span><span>${esc(name)}</span>`;
 const rows=(items:readonly Row[])=>items.map(([k,v])=>{
   const dim=v==='—'||v==='未学习'||v==='未解锁'||/^Lv\.\d+ 解锁$/.test(String(v));
   return `<div class="row${dim?' dim':''}"><span class="k">${label(k)}</span><span class="v">${v}</span></div>`;
@@ -104,7 +106,7 @@ export function buildDomainStats(c:GameCore) {
   const upgrades=DOMAIN_UPGRADES.filter(u=>d.upgrades.includes(u.id));
   const upTitle=document.getElementById('stat-special-upgrades-title');if (upTitle) upTitle.textContent=`当前升级（${upgrades.length}/${DOMAIN_UPGRADES.length}）`;
   const upList=document.getElementById('stat-special-upgrades-list');if (upList) upList.innerHTML=upgrades.length?
-    upgrades.map(u=>`<div class="special-upgrade"><span class="su-name">${label(u.name,'🔮')}</span><span class="su-desc">${u.desc}</span></div>`).join(''):`<div class="special-upgrade-empty">Lv.2–3 先获得基础升级；Lv.${DOMAIN_UNLOCK_LEVELS.slash} 斩击领域；Lv.${DOMAIN_UNLOCK_LEVELS.void} 无量空处；其余等级继续获得升级，满级全拿</div>`;
+    upgrades.map(u=>`<div class="special-upgrade"><span class="su-name">${label(u.name,'orb')}</span><span class="su-desc">${esc(u.desc)}</span></div>`).join(''):`<div class="special-upgrade-empty">Lv.2–3 先获得基础升级；Lv.${DOMAIN_UNLOCK_LEVELS.slash} 斩击领域；Lv.${DOMAIN_UNLOCK_LEVELS.void} 无量空处；其余等级继续获得升级，满级全拿</div>`;
   put('stat-special-rules-list',[
     ['数值说明','伤害显示减伤前数值，未计算暴击或目标条件增幅。普通领域显示下一次施放的数值；黑洞存在时显示当前黑洞，否则按捕获0个目标预览。'],
     ['领域落点',`瞄准施法范围内最近敌人，保留${DOMAIN.deploy}s部署提前量；落地后固定，吸入途中和中心都持续伤害。`],
@@ -128,5 +130,5 @@ export function buildDomainStats(c:GameCore) {
   const learned=DOMAIN_TALENTS.filter(u=>p.picks.includes(u.n));
   const talentTitle=document.getElementById('stat-talents-title');if (talentTitle) talentTitle.textContent=`已学领域天赋 · ${learned.length} 项`;
   const talents=document.getElementById('talent-list');if (talents) talents.innerHTML=learned.length?
-    learned.map(u=>`<div class="special-upgrade"><span class="su-name">${label(u.n,u.ico)}</span><span class="su-desc">${u.d}</span></div>`).join(''):'<div class="talent-empty">暂未习得领域天赋</div>';
+    learned.map(u=>`<div class="special-upgrade"><span class="su-name">${talentLabel(u.n,u.ico)}</span><span class="su-desc">${esc(u.d)}</span></div>`).join(''):'<div class="talent-empty">暂未习得领域天赋</div>';
 }
