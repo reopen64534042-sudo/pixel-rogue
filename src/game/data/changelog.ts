@@ -8,6 +8,20 @@ export interface ChangelogEntry {
 /** 更新日志（最新在前）。约定：功能 PR 合并时递增版本号，且每条按【加强】【削弱】【调整】【新增】【清理】【修复】【说明】分类开头。 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v195",
+    date: "2026-12-20",
+    title: "WP-06 三轨音频架构、领域 OGG 瘦身与音频设置升级",
+    items: [
+      "【调整】升级 src/services/AudioSettings.ts（保持 pixelrogue_audio 键名与 SaveBackend 坏档不覆写契约）：保留 masterVolume / sfxVolume / muted，新增 bgmVolume（默认 0.7）与 muteOnBlur（默认 true）；读取旧 v: 1 存档自动补齐默认值且不视为损坏，写入升级为 v: 2。",
+      "【新增】新增 src/game/data/audioCatalog.ts，集中定义 6 类场景 BGM 清单与全武器/战斗/拾取/UI 采样 SFX 清单及 resolveBgmScene()；未放入素材时 file: null 不发 fetch（零 404），后续登记即可即插即用。",
+      "【调整】升级 AudioService.ts 为 Master → BGM (bgmDuckGain → bgmGain) / SFX 三轨总线：支持音量平滑过渡、BGM 无缝循环、Crossfade、暂停/C 面板自动 Ducking（35%）、.ogg/.wav 兼容加载，以及基于独立 xorshift32（不扰动战斗 Math.random()）的节流、并发上限、±6% 音高随机与经验球 0.45s 连拾音阶递增。",
+      "【调整】GameScene.ts 接入 blur / focus / visibilitychange 驱动 setWindowFocused() 失焦自动静音与恢复，并只读观测状态同步 syncBgm(scene, ducked)（W21+ 切至 abyss）。",
+      "【调整】scripts/publish-domain-assets.mjs 改为通过 FFMPEG_PATH 环境变量调用 ffmpeg（libvorbis -q:a 5），将 public/assets/audio/domain/ 56 个领域音效转为 .ogg 并更新 domainAudio.ts；保留源目录原始 WAV，校验解码通过后移除发布目录旧 .wav，体积由 3,921,184 B 降至 544,870 B（-86.1%）。",
+      "【调整】升级音频设置面板（AudioSettingsUI.ts / index.html / settings.css），沿用 .px-panel / .px-card / .px-keycap 风格，新增「音乐音量（BGM）」滑条与「切出窗口自动静音」开关，保留静音 [M]、试听、恢复默认与 Esc 逐层返回；1280×720 下无溢出与滚动条。",
+      "【说明】未改动 src/game/core/ 战斗规则或 RNG；已通过 typecheck、build、git diff --check、56/56 .ogg Chrome 解码播放（零 404 与报错）、v: 1 存档兼容与坏档保护验证。外部 BGM/SFX 商用素材与物理失焦听感待后续补齐验收。",
+    ],
+  },
+  {
     version: "v194",
     date: "2026-12-20",
     title: "WP-05 战场可读性、打击感升级与画面/辅助设置",

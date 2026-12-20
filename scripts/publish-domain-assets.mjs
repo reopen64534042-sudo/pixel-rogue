@@ -1,14 +1,25 @@
 /** Publish approved art/audio files and generated read-only runtime indices. No downloads. */
-import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {readFileSync,writeFileSync,mkdirSync,statSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
 import {DOMAIN_GLYPHS,NUMBER_COLORS,NUMBER_STYLES} from '../assets/vfx/domain/domain-numbers.mjs';
 const root=new URL('../',import.meta.url),audio=new URL('assets/audio/domain/',root);
 const manifest=JSON.parse(readFileSync(new URL('audio-manifest.json',audio),'utf8'));
 const audioOut=new URL('public/assets/audio/domain/',root),fxOut=new URL('public/assets/vfx/domain/',root);
 mkdirSync(audioOut,{recursive:true});mkdirSync(fxOut,{recursive:true});
+const ffmpeg=process.env.FFMPEG_PATH||'ffmpeg';
 const audioIndex={};
+let totalSrcBytes=0,totalOutBytes=0;
 for(const cue of manifest.clips){
-  writeFileSync(new URL(cue.file,audioOut),readFileSync(new URL(cue.file,audio)));
-  audioIndex[cue.id]={file:`assets/audio/domain/${cue.file}`,duration:cue.duration,loop:cue.loop};
+  const srcPath=fileURLToPath(new URL(cue.file,audio));
+  const outFile=cue.file.replace(/\.wav$/i,'.ogg');
+  const outPath=fileURLToPath(new URL(outFile,audioOut));
+  execFileSync(ffmpeg,['-y','-loglevel','error','-i',srcPath,'-c:a','libvorbis','-q:a','5',outPath],{stdio:'inherit'});
+  const outSize=statSync(outPath).size;
+  if(outSize<=0) throw new Error(`Encoded OGG is empty: ${outFile}`);
+  totalSrcBytes+=statSync(srcPath).size;
+  totalOutBytes+=outSize;
+  audioIndex[cue.id]={file:`assets/audio/domain/${outFile}`,duration:cue.duration,loop:cue.loop};
 }
 for(const key of ['field','blackhole','impact'])
   writeFileSync(new URL(`${key}-128.png`,fxOut),readFileSync(new URL(`assets/vfx/domain/prototype/${key}-128.png`,root)));
@@ -25,4 +36,4 @@ writeFileSync(new URL('src/game/data/domainNumberArt.ts',root),header+
   `export const DOMAIN_GLYPHS = ${JSON.stringify(DOMAIN_GLYPHS,null,2)} as const;\n`+
   `export const DOMAIN_NUMBER_COLORS = ${JSON.stringify(NUMBER_COLORS,null,2)} as const;\n`+
   `export const DOMAIN_NUMBER_STYLES = ${JSON.stringify(NUMBER_STYLES,null,2)} as const;\n`);
-console.log(JSON.stringify({audioFiles:manifest.clips.length,vfxTextures:3,numberGlyphs:Object.keys(DOMAIN_GLYPHS).length}));
+console.log(JSON.stringify({audioFiles:manifest.clips.length,sourceBytes:totalSrcBytes,outputBytes:totalOutBytes,vfxTextures:3,numberGlyphs:Object.keys(DOMAIN_GLYPHS).length}));

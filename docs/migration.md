@@ -1,5 +1,15 @@
 # 迁移记录与验收基线
 
+## WP-06：三轨音频架构、领域 OGG 瘦身与音频设置升级（v195，2026-12-20）
+
+- 依据 `docs/steam-release-plan.md` §四、§六（WP-06），在独立分支 `feat/wp-06-audio-system`（基于 `feat/wp-05-readability-display@480cddf`）完成纯音频架构、发布格式与设置 UI 升级，未修改任何 `src/game/core/` 战斗规则或 RNG：
+  - **偏好存档兼容升级（`src/services/AudioSettings.ts`）**：保持 `pixelrogue_audio` 键名及 `SaveBackend` 坏档不覆写契约，保留 `masterVolume` / `sfxVolume` / `muted`，新增 `bgmVolume`（默认 `0.7`）与 `muteOnBlur`（默认 `true`）；读取旧 `v: 1` 存档自动补齐默认值且不置 `lastError`，写入格式为 `v: 2`。
+  - **三轨总线、BGM 控制器与清单（`src/game/data/audioCatalog.ts`、`src/services/AudioService.ts`、`src/game/scenes/GameScene.ts`）**：建立 `Master → BGM (bgmDuckGain → bgmGain) / SFX` 三轨 `GainNode` 平滑过渡；新增 `setWindowFocused()` 接入 `GameScene.ts` 的 `blur` / `focus` / `visibilitychange` 实现失焦自动静音与切回平滑恢复；新增 `syncBgm(scene, ducked)` 支持 `menu` / `combat` / `abyss`（W21+）/ `boss` / `rest` / `victory` 无缝循环、Crossfade 与暂停/C 面板自动 Ducking（35%）；`audioCatalog.ts` 集中管理 BGM/SFX 外部清单（未放入素材前 `file: null` 不发无效 `fetch`）；内建独立 `xorshift32`（零 `Math.random()` 干扰）实现高频事件冷却节流、并发声部上限、±6% 音高随机及经验球 `0.45s` 连拾五声音阶递增封顶复位（识别现有经验球 `beep` 签名路由，未修改 `ProgressionSystem.ts`）；领域音频加载支持 `.ogg` / `.wav` 互为回退。
+  - **56 个领域音效 WAV → OGG 瘦身（`scripts/publish-domain-assets.mjs`、`src/game/data/domainAudio.ts`、`public/assets/audio/domain/`）**：发布脚本改为读取 `process.env.FFMPEG_PATH || 'ffmpeg'`（无硬编码本机路径），以 `libvorbis -q:a 5` 转码发布并更新 `domainAudio.ts` 指向 `.ogg`；保留 `assets/audio/domain/` 全部原始 WAV（58 个 / `6,574,712 B`）；经 `ffmpeg -v error -f null -` 逐一确认 56 个 `.ogg` 可解码后移除发布目录旧 `.wav`。`public/assets/audio/domain/` 总体积由 `3,921,184 B` 降至 `544,870 B`（-86.1%）。
+  - **音频设置 UI 升级（`src/ui/AudioSettingsUI.ts`、`index.html`、`src/styles/settings.css`）**：沿用 `.px-panel` / `.px-card` / `.px-keycap` 风格，新增「音乐音量（BGM）」滑条（含百分比与方向键微调）与「切出窗口自动静音」开关，保留全部静音 `[M]`、试听音效、恢复默认与 Esc 逐层返回。
+- **验证证据**：`npm run typecheck`、`npm run build`、`git diff --check` 全绿（修复了 `applyBusVolumes` 默认参数字面量类型标注）；本机 Chrome（Playwright 预览服 `http://127.0.0.1:4173/`）实测 56/56 个 `assets/audio/domain/*.ogg` HTTP 200 且 `AudioContext.decodeAudioData` 解码正常（`field-deploy.ogg` 0.247s/2ch/48kHz 播放无报错）、零控制台 error/warning、零 404 及无效 `bgm/*` / `sfx/*` 请求；验证 BGM 滑条方向键 `70%→71%→70%`、失焦静音开关、写入 `v: 2`、Esc 逐层返回、`v: 1` 存档补齐默认及坏档不覆写；`1280×720` 下 `scrollHeight === clientHeight === 544px` 无滚动条。`src/`、`scripts/`、`index.html` 无硬编码本机 ffmpeg 路径。
+- **未验证/后续项**：外部 BGM 与全武器/战斗采样 SFX 清单当前均为 `file: null`（待人工置入商用授权素材）；切出系统窗口的物理听感静音尚未人工复核；`scripts/publish-domain-assets.mjs` 运行按 LF 写入 `domainNumberArt.ts`（`git diff --ignore-cr-at-eol` 确认零内容变更）。
+
 ## WP-05：战场可读性、打击感升级与画面/辅助设置（v194，2026-12-20）
 
 - 依据 `docs/steam-release-plan.md` §四、§六（WP-05）与 `docs/task-last-enemies-indicator.md`（分支 `feat/wp-05-readability-display`，基于 `ba469fe`），由 `/swarm` 三路独占文件并行实现并经只读核验与浏览器实机验收：

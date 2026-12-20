@@ -7,6 +7,7 @@ import { DomainCharacter, DOMAIN_CHARACTER, registerDomainCharacter } from '../r
 import { DomainNumbers, preloadDomainArt } from '../rendering/DomainRenderer';
 import type { BossPhase, Enemy, FloatingText } from '../core/types';
 import type { DomainWeaponState } from "../data/domain";
+import { resolveBgmScene } from "../data/audioCatalog";
 import { getDisplayPreferences } from "../../services/DisplaySettings";
 import { HITSTOP_EVENTS, Hitstop } from "../rendering/Hitstop";
 import { LaserV137Bridge } from "../rendering/vfx/laser/LaserV137Bridge";
@@ -248,19 +249,33 @@ export class GameScene extends Phaser.Scene {
       this.touch?.reset();
       this.clock.reset();
     };
+    const onBlur = () => {
+      clear();
+      this.core.audio.setWindowFocused(false);
+    };
+    const onFocus = () => {
+      if (!document.hidden) this.core.audio.setWindowFocused(true);
+    };
     const hidden = () => {
       clear();
-      if (!document.hidden) return;
-      // 切后台时取消恢复倒数并保持暂停，回来不会凭空开打
-      if (this.ui.cancelResumeCountdown()) return;
-      if (this.core.state === "play") this.core.togglePause();
+      if (document.hidden) {
+        this.core.audio.setWindowFocused(false);
+        // 切后台时取消恢复倒数并保持暂停，回来不会凭空开打
+        if (this.ui.cancelResumeCountdown()) return;
+        if (this.core.state === "play") this.core.togglePause();
+      } else {
+        this.core.audio.setWindowFocused(true);
+      }
     };
     this.input.keyboard?.on("keydown", down).on("keyup", up);
-    window.addEventListener("blur", clear);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", hidden);
+    this.core.audio.setWindowFocused(!document.hidden);
     this.events.once("shutdown", () => {
       this.input.keyboard?.off("keydown", down).off("keyup", up);
-      window.removeEventListener("blur", clear);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", hidden);
       this.touch?.dispose();
       this.orient?.dispose();
@@ -848,6 +863,14 @@ export class GameScene extends Phaser.Scene {
     const d=this.core.domain;
     this.core.audio.syncDomainAudio(this.core.state==='play' && !this.core.audio.muted,
       this.core.prof==='mage' && this.core.mageWeapon==='domain' ? d.blackHole?'blackhole-loop':d.remnant?'remnant-loop':null : null);
+    const bgmScene = resolveBgmScene({
+      state: this.core.state,
+      wavePhase: this.core.wavePhase,
+      waveN: this.core.waveN,
+      hasBoss: this.core.bossState !== null,
+    });
+    const bgmDucked = this.core.state === "pause" || this.core.state === "stats";
+    this.core.audio.syncBgm(bgmScene, bgmDucked);
     this.shooterCharacter.capture(this.core);
     this.mageCharacter.capture(this.core);
     this.mageVfx.capture(this.core);

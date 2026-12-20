@@ -8,6 +8,16 @@
 
 ---
 
+## v195 · 2026-12-20 · WP-06 三轨音频架构、领域 OGG 瘦身与音频设置升级
+
+- 【调整】升级 `src/services/AudioSettings.ts`（保持 `pixelrogue_audio` 键名与 `SaveBackend` 坏档不覆写契约）：保留 `masterVolume` / `sfxVolume` / `muted`，新增 `bgmVolume`（默认 `0.7`）与 `muteOnBlur`（窗口切后台自动静音，默认 `true`）；读取旧 `v: 1` 存档自动补齐默认值且不视为损坏，写入格式升级为 `v: 2`。
+- 【新增】新增 `src/game/data/audioCatalog.ts`，集中定义场景 BGM 清单（`menu` / `combat` / `abyss` / `boss` / `rest` / `victory`）与全武器/战斗/拾取/UI 采样 SFX 清单及只读场景路由 `resolveBgmScene()`；未置入外部音频前默认 `file: null` 不发任何 `fetch`（零控制台 404），后续放入 OGG/MP3/WAV 并在清单登记即可即插即用。
+- 【调整】升级 `src/services/AudioService.ts` 为 `Master → BGM (bgmDuckGain → bgmGain) / SFX` 三轨 `GainNode` 总线：音量修改与失焦静音平滑过渡；支持 BGM 无缝循环、切歌平滑 Crossfade 与暂停/打开 C 面板自动 Ducking（压低至 35%）；领域音频加载兼容 `.ogg` / `.wav` 互为回退；内建独立 `xorshift32`（不扰动战斗 `Math.random()`）实现高频音效冷却节流、并发声部上限、±6% 音高随机及经验球 `0.45s` 连拾五声音阶递增封顶复位。
+- 【调整】`src/game/scenes/GameScene.ts` 接入 `blur` / `focus` / `visibilitychange` 驱动 `setWindowFocused()` 失焦静音与切回恢复，并在渲染帧只读同步 `syncBgm(scene, ducked)`（W21+ 自动切至 `abyss`）。
+- 【调整】升级 `scripts/publish-domain-assets.mjs`（通过环境变量 `FFMPEG_PATH` 调用 `ffmpeg`，禁止硬编码本机路径），将发布到 `public/assets/audio/domain/` 的 56 个领域音效转为 `libvorbis -q:a 5` OGG 并更新 `src/game/data/domainAudio.ts` 指向 `.ogg`；保留 `assets/audio/domain/` 全部原始 WAV 不删，逐一校验 `.ogg` 可解码后移除 `public/assets/audio/domain/` 旧 `.wav`，总体积由 `3,921,184 B` 降至 `544,870 B`（-86.1%）。
+- 【调整】升级音频设置面板（`AudioSettingsUI.ts`、`index.html`、`settings.css`），延续 WP-04/WP-05 的 `.px-panel` / `.px-card` / `.px-keycap` 风格，新增「音乐音量（BGM）」滑条（含百分比与方向键微调）及「切出窗口自动静音」开关，保留静音 `[M]`、试听、恢复默认与 Esc 逐层返回；`1280×720` 下无滚动条与截断。
+- 【说明】本轮未改动 `src/game/core/` 任何战斗规则或 RNG；已通过 `npm run typecheck`、`npm run build`、`git diff --check`、56/56 `.ogg` 解码与 Chrome 真实播放校验（零 404 与控制台报错），以及 `v: 1` 存档兼容与坏档保护验证。外部 BGM/SFX 商用授权素材与失焦物理听感待后续补齐验收。
+
 ## v194 · 2026-12-20 · WP-05 战场可读性、打击感升级与画面/辅助设置
 
 - 【新增】新增 `src/services/DisplaySettings.ts`（经由 `SaveBackend` 持久化，键 `pixelrogue_display_v1`，`v: 1` 严格校验、坏档绝不覆写并记录 `lastError`），提供缩放模式（`"fit"` 默认 / `"integer"`）、震屏强度（`0 / 0.5 / 1`）、伤害数字过滤（`"all" / "important" / "off"`）、友方特效透明度（`0.3–1.0`）、敌方预警高对比与低血红边提示 6 项设置及实时订阅接口。
