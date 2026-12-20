@@ -20,6 +20,7 @@ import type {
   MageUpgradeId,
 } from "../game/data/elementalMage";
 import type { Talent } from "../game/core/types";
+import { esc, renderTalentIcon } from "./icons";
 
 /**
  * 开发者作弊面板（**仅 DEV 构建**）。
@@ -759,7 +760,9 @@ export class DevPanel {
               ";background:" +
               (lv > 0 ? "rgba(87,230,255,.10)" : "transparent"),
           );
-          row.appendChild(el("span", "flex:1", `${u.ico ? u.ico + " " : ""}${u.n}`));
+          const nameEl = el("span", "flex:1");
+          nameEl.innerHTML = `${u.ico ? `${renderTalentIcon(u.ico, "1.05em")} ` : ""}${esc(u.n)}`;
+          row.appendChild(nameEl);
           if (locked)
             row.appendChild(el("span", "color:#c8a06a", pre.hint));
           else if (chainLayer)

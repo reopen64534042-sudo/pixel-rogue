@@ -1,0 +1,259 @@
+/* ============================================================================
+ * Pixel Rogue Design Tokens & Pixel UI Primitives (WP-02)
+ *
+ * Reusable utility classes:
+ *   .px-mask      L0 modal backdrop mask (rgba(7, 8, 15, 0.92))
+ *   .px-panel     L1 main panel surface with stepped double border & corner dots
+ *   .px-card      L2 card / group block surface with hover/focus elevation
+ *   .px-card-r0   Common rarity accent stripe/border modifier
+ *   .px-card-r1   Uncommon rarity accent stripe/border modifier
+ *   .px-card-r2   Rare rarity accent stripe/border modifier
+ *   .px-card-r3   Legendary rarity accent stripe/border modifier
+ *   .px-keycap    L3 tactile 3D pixel keycap badge (e.g. [1], [F], [R], [C], [P])
+ *   .px-icon      Baseline/crisp helper for 16x16 inline pixel SVGs (icons.ts)
+ *   .px-num       Explicit tabular numeral helper
+ *
+ * Core hex values are reused from src/game/data/palette.ts.
+ * Font: Fusion Pixel 12px Proportional (zh_hans, v2026.11.10, SIL OFL-1.1).
+ * ============================================================================ */
+
+@font-face {
+  font-family: "Fusion Pixel 12px";
+  src: url("/assets/fonts/fusion-pixel-12px-proportional-zh_hans.otf.woff2")
+    format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* ---- Typography ---- */
+  --font-pixel: "Fusion Pixel 12px", monospace;
+  --font-num-features: "tnum" 1;
+
+  /* ---- Core Palette (synced with src/game/data/palette.ts) ---- */
+  --pal-ink0: #1a0a2a;
+  --pal-ink1: #22223a;
+  --pal-ink2: #3a1a0a;
+  --pal-white: #ffffff;
+  --pal-bone: #e8e8f0;
+  --pal-sand: #ffd9a0;
+  --pal-steel-light: #c5c7cf;
+  --pal-steel-mid: #8b8f9a;
+  --pal-steel-dark: #4a5062;
+  --pal-p-gold: #f4a940;
+  --pal-p-blue: #3d6de0;
+  --pal-p-blue-dk: #1e3a8a;
+  --pal-p-brown: #5a3a20;
+  --pal-slime-lite: #9dff9d;
+  --pal-slime-mid: #4dd44d;
+  --pal-slime-dark: #0a3d0a;
+  --pal-psi-purple: #b05cff;
+  --pal-psi-violet: #8a5cff;
+  --pal-psi-lime: #7dff5a;
+  --pal-fire-yellow: #ffe14a;
+  --pal-fire-orange: #ff8c3a;
+  --pal-fire-deep: #c2410c;
+  --pal-stone-red: #c05050;
+  --pal-stone-dark: #3a0d0d;
+  --pal-gold: #ffd24a;
+  --pal-ice-cyan: #57e6ff;
+  --pal-ice-deep: #1a9fd4;
+  --pal-danger: #ff5b5b;
+  --pal-hp-pink: #ff4d6d;
+
+  /* ---- 4-Step Dark Pixel Surface Scale ---- */
+  --px-bg-void: #07080f;
+  --px-surface-l0: rgba(7, 8, 15, 0.92);
+  --px-surface-l1: #121629;
+  --px-surface-l2: #181e36;
+  --px-surface-l2-hover: #1f2746;
+  --px-surface-l3: #222a4a;
+  --px-surface-l3-shadow: #0f1326;
+
+  /* ---- Borders & Pixel Ridges ---- */
+  --px-border-outer: #07080f;
+  --px-border-ridge: #2e3b66;
+  --px-border-card: #3d4a7a;
+  --px-border-keycap: #4d5f94;
+  --px-corner-dot: #667bb5;
+
+  /* ---- High-Contrast Text Scale (>= 4.5:1 on L1/L2 for primary/secondary) ---- */
+  --px-text-primary: #eef1fb;
+  --px-text-secondary: #a7b3d6;
+  --px-text-muted: #677399;
+
+  /* ---- Semantic Accents ---- */
+  --px-accent-gold: var(--pal-gold);
+  --px-accent-cyan: var(--pal-ice-cyan);
+  --px-accent-positive: #4dff88;
+  --px-accent-danger: var(--pal-danger);
+  --px-accent-crimson: var(--pal-hp-pink);
+  --px-accent-purple: var(--pal-psi-purple);
+  --px-accent-violet: var(--pal-psi-violet);
+  --px-accent-orange: var(--pal-fire-orange);
+
+  /* ---- Rarity Colors ---- */
+  --px-rarity-r0: var(--pal-bone);
+  --px-rarity-r0-border: #a7b3d6;
+  --px-rarity-r1: #4dff88;
+  --px-rarity-r1-border: #2f9e5f;
+  --px-rarity-r2: #c07bff;
+  --px-rarity-r2-border: #8a4fd4;
+  --px-rarity-r3: var(--pal-gold);
+  --px-rarity-r3-border: #c9a227;
+}
+
+/* ---- L0 Modal Backdrop Mask ---- */
+.px-mask {
+  background: var(--px-surface-l0);
+}
+
+/* ---- L1 Stepped Chamfered Pixel Panel ---- */
+.px-panel {
+  position: relative;
+  background-color: var(--px-surface-l1);
+  background-image:
+    linear-gradient(var(--px-corner-dot), var(--px-corner-dot)),
+    linear-gradient(var(--px-corner-dot), var(--px-corner-dot)),
+    linear-gradient(var(--px-corner-dot), var(--px-corner-dot)),
+    linear-gradient(var(--px-corner-dot), var(--px-corner-dot));
+  background-size: 2px 2px;
+  background-repeat: no-repeat;
+  background-position:
+    2px 2px,
+    calc(100% - 2px) 2px,
+    2px calc(100% - 2px),
+    calc(100% - 2px) calc(100% - 2px);
+  border: 2px solid var(--px-border-outer);
+  box-shadow:
+    inset 0 0 0 2px var(--px-border-ridge),
+    inset 0 2px 0 2px rgba(238, 241, 251, 0.06),
+    0 0 0 2px var(--px-border-outer),
+    0 6px 0 0 rgba(7, 8, 15, 0.72);
+  color: var(--px-text-primary);
+  font-family: var(--font-pixel);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: var(--font-num-features);
+}
+
+/* ---- L2 Elevated Pixel Card ---- */
+.px-card {
+  position: relative;
+  background-color: var(--px-surface-l2);
+  border: 2px solid var(--px-border-card);
+  box-shadow:
+    inset 0 1px 0 0 rgba(238, 241, 251, 0.1),
+    inset 0 -2px 0 0 rgba(7, 8, 15, 0.45),
+    0 0 0 2px var(--px-border-outer),
+    0 4px 0 0 rgba(7, 8, 15, 0.65);
+  color: var(--px-text-primary);
+  font-family: var(--font-pixel);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: var(--font-num-features);
+  transition:
+    transform 0.1s steps(2, end),
+    border-color 0.1s ease,
+    background-color 0.1s ease,
+    box-shadow 0.1s ease;
+}
+
+@media (hover: hover) {
+  .px-card:hover {
+    background-color: var(--px-surface-l2-hover);
+    border-color: var(--px-accent-gold);
+    transform: translateY(-2px);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 210, 74, 0.24),
+      inset 0 -2px 0 0 rgba(7, 8, 15, 0.45),
+      0 0 0 2px var(--px-border-outer),
+      0 6px 0 0 rgba(7, 8, 15, 0.72);
+  }
+}
+
+.px-card:focus-visible,
+.px-card.is-active {
+  outline: none;
+  background-color: var(--px-surface-l2-hover);
+  border-color: var(--px-accent-gold);
+  box-shadow:
+    inset 4px 0 0 0 var(--px-accent-gold),
+    inset 0 1px 0 0 rgba(255, 210, 74, 0.24),
+    0 0 0 2px var(--px-border-outer),
+    0 5px 0 0 rgba(7, 8, 15, 0.72);
+}
+
+.px-card-r0 {
+  border-color: var(--px-rarity-r0-border);
+  box-shadow:
+    inset 0 3px 0 0 var(--px-rarity-r0),
+    inset 0 -2px 0 0 rgba(7, 8, 15, 0.45),
+    0 0 0 2px var(--px-border-outer),
+    0 4px 0 0 rgba(7, 8, 15, 0.65);
+}
+
+.px-card-r1 {
+  border-color: var(--px-rarity-r1-border);
+  box-shadow:
+    inset 0 3px 0 0 var(--px-rarity-r1),
+    inset 0 -2px 0 0 rgba(7, 8, 15, 0.45),
+    0 0 0 2px var(--px-border-outer),
+    0 4px 0 0 rgba(7, 8, 15, 0.65);
+}
+
+.px-card-r2 {
+  border-color: var(--px-rarity-r2-border);
+  box-shadow:
+    inset 0 3px 0 0 var(--px-rarity-r2),
+    inset 0 -2px 0 0 rgba(7, 8, 15, 0.45),
+    0 0 0 2px var(--px-border-outer),
+    0 4px 0 0 rgba(7, 8, 15, 0.65);
+}
+
+.px-card-r3 {
+  border-color: var(--px-rarity-r3-border);
+  box-shadow:
+    inset 0 3px 0 0 var(--px-rarity-r3),
+    inset 0 -2px 0 0 rgba(7, 8, 15, 0.45),
+    0 0 0 2px var(--px-border-outer),
+    0 4px 0 0 rgba(7, 8, 15, 0.65);
+}
+
+/* ---- L3 3D Tactile Pixel Keycap ---- */
+.px-keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.65em;
+  padding: 0.24em 0.5em 0.2em;
+  background-color: var(--px-surface-l3);
+  color: var(--px-text-primary);
+  border: 1px solid var(--px-border-keycap);
+  box-shadow:
+    inset 0 1px 0 0 rgba(238, 241, 251, 0.18),
+    0 2px 0 0 var(--px-surface-l3-shadow),
+    0 3px 0 0 var(--px-border-outer);
+  font-family: var(--font-pixel);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: var(--font-num-features);
+  font-size: 0.85em;
+  line-height: 1;
+  white-space: nowrap;
+  vertical-align: middle;
+  transform: translateY(-1px);
+  user-select: none;
+}
+
+/* ---- Inline Pixel SVG Icon Helper (src/ui/icons.ts) ---- */
+.px-icon {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+  image-rendering: pixelated;
+}
+
+/* ---- Tabular Numerals Helper ---- */
+.px-num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: var(--font-num-features);
+}

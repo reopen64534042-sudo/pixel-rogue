@@ -14,7 +14,7 @@
 
 直接用本机浏览器打开 `assets/vfx/laser/preview.html`。此文件内嵌实际图集、元数据与转译后的真实播放器，无网络请求、服务、构建或 Python 要求。可使用 1× / 0.5× / 0.25×、播放 / 暂停、前进一帧、时间轴拖动和「停在收束中段」。画布为 480×270，CSS 放大使用最近邻。
 
-Vite 开发服务器也会提供 `/laser-vfx-preview/`；生产构建将相同预览复制到 `dist/laser-vfx-preview/index.html`。本包没有自动启动或遗留开发服务。
+Vite 开发服务器也会提供 `/laser-vfx-preview/`；生产构建通过 `vite.config.ts` 剥离该预览目录，不打入 `dist/`。本包没有自动启动或遗留开发服务。
 
 | 场景 | 覆盖内容 |
 | --- | --- |

@@ -44,7 +44,19 @@ export const DEFAULT_KEYBINDS: KeyBindings = {
   nextWave: "f",
 };
 
+import {
+  getSaveBackend,
+  saveErrorMessage,
+  type SyncSaveStore,
+} from "../../services/SaveBackend";
+
 export const KEY_STORE = "pixelrogue_keys";
+
+let keybindingsLastError: string | null = null;
+
+export function getKeyBindingsLastError(): string | null {
+  return keybindingsLastError;
+}
 
 const RESERVED = new Set([
   "escape",
@@ -101,27 +113,39 @@ export function findKeyConflict(
   return null;
 }
 
-export function loadKeyBindings(): KeyBindings {
+export function loadKeyBindings(
+  store: SyncSaveStore = getSaveBackend(),
+): KeyBindings {
   const defaults = { ...DEFAULT_KEYBINDS };
+  keybindingsLastError = null;
   try {
-    if (typeof localStorage === "undefined") return defaults;
-    const raw = localStorage.getItem(KEY_STORE);
+    const raw = store.getItem(KEY_STORE);
     if (!raw) return defaults;
-    const data = JSON.parse(raw) as {
-      v?: number;
-      bindings?: Partial<Record<KeyAction, string>>;
+    const value: unknown = JSON.parse(raw);
+    if (typeof value !== "object" || value === null || Array.isArray(value))
+      throw new Error("键位设置格式损坏，保留原数据");
+    const data = value as {
+      v?: unknown;
+      bindings?: unknown;
     };
-    if (data?.v !== 1 || !data.bindings) return defaults;
+    if (
+      data.v !== 1 ||
+      typeof data.bindings !== "object" ||
+      data.bindings === null ||
+      Array.isArray(data.bindings)
+    )
+      throw new Error("键位设置格式损坏，保留原数据");
+    const saved = data.bindings as Partial<Record<KeyAction, unknown>>;
     const loaded = { ...DEFAULT_KEYBINDS };
     for (const { action } of KEY_ACTIONS) {
-      const candidate = data.bindings[action];
+      const candidate = saved[action];
       if (typeof candidate !== "string") continue;
       const key = normalizeKey(candidate);
       if (isBindableKey(key)) loaded[action] = key;
     }
     // v128 新增「下一波」：旧存档没有该字段时默认 F；若 F 已被玩家
     // 绑给其他动作，自动换一个空闲键，避免整组回退丢掉自定义键位。
-    const savedNext = data.bindings.nextWave;
+    const savedNext = saved.nextWave;
     if (
       typeof savedNext !== "string" ||
       !isBindableKey(normalizeKey(savedNext))
@@ -140,21 +164,31 @@ export function loadKeyBindings(): KeyBindings {
     }
     const values = KEY_ACTIONS.map(({ action }) => loaded[action]);
     // 旧数据/手改数据可能出现重复键：整组回退，避免两个动作抢一个键。
-    if (new Set(values).size !== values.length) return defaults;
+    if (new Set(values).size !== values.length)
+      throw new Error("键位设置存在冲突，保留原数据");
     return loaded;
-  } catch {
+  } catch (error) {
+    keybindingsLastError = saveErrorMessage(error);
     return defaults;
   }
 }
 
-export function saveKeyBindings(bindings: KeyBindings): void {
+export function saveKeyBindings(
+  bindings: KeyBindings,
+  store: SyncSaveStore = getSaveBackend(),
+): boolean {
+  keybindingsLastError = null;
+  loadKeyBindings(store);
+  if (keybindingsLastError) return false;
   try {
-    if (typeof localStorage === "undefined") return;
-    localStorage.setItem(
+    store.setItem(
       KEY_STORE,
       JSON.stringify({ v: 1, bindings: { ...bindings } }),
     );
-  } catch {
+    return true;
+  } catch (error) {
     // 隐私模式/存储不可用：本次会话仍使用内存中的设置
+    keybindingsLastError = saveErrorMessage(error);
+    return false;
   }
 }

@@ -17,7 +17,12 @@ function fit() {
 fit();
 window.addEventListener("resize", fit);
 await document.fonts
-  .load('16px "Press Start 2P"')
+  .load('12px "Fusion Pixel 12px"')
+  .then((loaded) => {
+    if (loaded.length === 0) {
+      console.warn('像素字体 "Fusion Pixel 12px" 未匹配到 @font-face，使用系统后备字体');
+    }
+  })
   .catch((error) => console.warn("像素字体未加载，使用系统后备字体", error));
 const game = new Phaser.Game({
   type: Phaser.AUTO,

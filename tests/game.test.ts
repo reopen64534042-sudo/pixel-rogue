@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fresh, learn, talent, enemy, ticks, seeded, skipAttrs } from "./helpers";
-import { UPGRADES, RAMP, TIER_VAL } from "../src/game/data/talents";
+import { UPGRADES, RAMP } from "../src/game/data/talents";
 import { WORLD } from "../src/game/data/constants";
 import { FixedClock } from "../src/game/core/FixedClock";
 afterEach(() => vi.restoreAllMocks());
@@ -92,8 +92,6 @@ describe("game flow and state", () => {
     ticks(g, 2);
     expect(g.wavePhase).toBe("rest");
     expect(g.phase).toBe("report");
-    expect(g.openSwap()).toBe(true);
-    expect(g.phase).toBe("swap");
     g.player.barrierLv = 2;
     g.player.ndUsed = true;
     expect(g.startNextWave()).toBe(true);
@@ -121,7 +119,6 @@ describe("game flow and state", () => {
     g.gameOver();
     expect(g.storage.read()).toHaveLength(1);
     g.keys.d = true;
-    g.swSel.test = 2;
     g.slots = [{ u: talent("磨刃"), used: true }];
     g.startGame();
     expect(g.phase).toBe("play");
@@ -131,7 +128,6 @@ describe("game flow and state", () => {
     expect(g.enemies).toEqual([]);
     expect(g.keys).toEqual({});
     expect(g.slots).toEqual([]);
-    expect(g.swSel).toEqual({});
     expect(g.waveN).toBe(1);
     expect(g.time).toBe(0);
   });
@@ -314,102 +310,6 @@ describe("furnace economics and regressions", () => {
     expect(g.dmgBy.bullet).toBe(130);
     g.gameOver();
     expect(g.storage.read()[0].dmg.bullet).toBe(130);
-  });
-  it.each([1, 2, 3])(
-    "two tier %i-1 levels → one next tier, value conserved",
-    (target) => {
-      const g = fresh(),
-        u = UPGRADES.find((u) => u.t === target - 1 && !u.req)!;
-      learn(g, u.n, 2);
-      g.wavePhase = "rest";
-      g.openSwap();
-      expect(g.setSwapTarget(target)).toBe(true);
-      expect(g.selectMaterial(u.n)).toBe(true);
-      expect(g.selectedCount()).toBe(1);
-      g.selectMaterial(u.n);
-      expect(g.selectedCount()).toBe(2);
-      const before = g.player.picks.reduce(
-        (a, n) => a + TIER_VAL[talent(n).t],
-        0,
-      );
-      const output = g.melt();
-      expect(output?.t).toBe(target);
-      expect(g.player.picks).toHaveLength(1);
-      expect(g.player.upCounts[u.n]).toBeUndefined();
-      expect(TIER_VAL[output!.t]).toBe(before);
-      expect(g.melt()).toBe(null);
-    },
-  );
-  it("two distinct cards work; stale, wrong-tier and inflated material cannot destroy inventory", () => {
-    const g = fresh();
-    learn(g, "磨刃");
-    learn(g, "强化弹丸");
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(1);
-    g.selectMaterial("磨刃");
-    g.selectMaterial("强化弹丸");
-    const before = [...g.player.picks];
-    g.swSel = { 不存在: 2 };
-    expect(g.melt()).toBe(null);
-    expect(g.player.picks).toEqual(before);
-    g.swSel = { 磨刃: 2 };
-    expect(g.melt()).toBe(null);
-    expect(g.player.picks).toEqual(before);
-    g.swSel = { 磨刃: 1, 强化弹丸: 1 };
-    expect(g.melt()).not.toBe(null);
-    expect(g.player.picks).toHaveLength(1);
-  });
-  // 基线更新依据：Issue #74（用户实测置换界面无法选材）——两步式下不再预设目标档
-  it("two-step swap: target tier derived from first material, mixed tiers rejected", () => {
-    const g = fresh();
-    learn(g, "磨刃");
-    learn(g, "强化弹丸");
-    const rare = UPGRADES.find((u) => u.t === 1 && !u.req)!.n;
-    learn(g, rare, 2); // 两级才能作为 2 个等级的材料投入
-    g.wavePhase = "rest";
-    g.openSwap();
-    expect(g.swTarget).toBe(0);
-    expect(g.selectMaterial("磨刃")).toBe(true);
-    expect(g.swTarget).toBe(1); // 首选材料自动推导目标档
-    expect(g.selectedCount()).toBe(1);
-    expect(g.selectMaterial(rare)).toBe(false); // 稀有度不一致直接拒绝
-    expect(g.selectedCount()).toBe(1);
-    expect(g.selectMaterial("强化弹丸")).toBe(true);
-    expect(g.selectedCount()).toBe(2);
-    // 全部取消后目标档回退，允许改选其他档位
-    g.selectMaterial("磨刃");
-    g.selectMaterial("强化弹丸");
-    expect(g.selectedCount()).toBe(0);
-    expect(g.swTarget).toBe(0);
-    expect(g.selectMaterial(rare)).toBe(true);
-    expect(g.swTarget).toBe(2);
-    g.selectMaterial(rare);
-    vi.spyOn(Math, "random").mockReturnValue(0);
-    const output = g.melt();
-    expect(output?.t).toBe(2);
-    expect(g.player.upCounts[rare]).toBeUndefined();
-  });
-  it("recomputes removed damage and preserves current HP; selection cycles back to zero", () => {
-    const g = fresh();
-    learn(g, "强化弹丸", 2);
-    expect(g.player.boltDmgMul).toBeCloseTo(1.5625);
-    expect(g.player.damage).toBe(11);
-    g.player.hp = 40;
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(1);
-    g.selectMaterial("强化弹丸");
-    g.selectMaterial("强化弹丸");
-    g.selectMaterial("强化弹丸");
-    expect(g.selectedCount()).toBe(0);
-    g.selectMaterial("强化弹丸");
-    g.selectMaterial("强化弹丸");
-    vi.spyOn(Math, "random").mockReturnValue(0);
-    g.melt();
-    expect(g.player.boltDmgMul).toBe(1);
-    expect(g.player.damage).toBe(11);
-    expect(g.player.hp).toBe(40);
   });
   it("all 75 talents provide cur(p) returning current effective value descriptions", () => {
     const g = fresh();

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyOnAcquireEffect } from "../src/game/core/OnAcquireEffects";
-import { fresh, learn, meltRollFor, talent } from "./helpers";
+import { fresh, learn, talent } from "./helpers";
 
 /**
  * S4-C C3-A：生命上限权威迁移 + 获得时治疗分离 + 血包永久成长修复。
@@ -75,26 +75,6 @@ describe("S4-C C3-A · 契约 §7.2 验收（G-1～G-5 / G-23）", () => {
     g.recompute();
     expect(g.player.hp).toBe(1); // max(1, …) 下限语义随 D-C3-05 冻结（契约 §2）
     expect(g.player.maxhp).toBe(100);
-  });
-
-  it("G-4 熔炉移除两级生命天赋：maxHp 重建为 100、HP 夹紧、输出卡正常学习", () => {
-    const g = fresh();
-    learn(g, "生命之泉");
-    learn(g, "巨人血脉");
-    expect(g.player.maxhp).toBe(150);
-    expect(g.player.hp).toBe(150);
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(1);
-    g.selectMaterial("生命之泉");
-    g.selectMaterial("巨人血脉");
-    vi.spyOn(Math, "random").mockReturnValue(meltRollFor(g, 1, "狂怒")); // 按池位置反算，不写死索引
-    const output = g.melt();
-    expect(output?.n).toBe("狂怒");
-    expect(g.player.picks).toEqual(["狂怒"]);
-    expect(g.player.maxhp).toBe(100); // 生命来源随材料移除、无成长来源 → 权威重建
-    expect(g.player.hp).toBe(100); // max(1, min(150, 100))——上限降低夹紧
-    expect(g.player.damage).toBe(13.2); // 输出卡经 learnTalent（携带实例持久来源）
   });
 
   it("G-5 换波保留累计成长、新游戏清零（potionGrow 每波计数语义不变）", () => {
@@ -218,71 +198,6 @@ describe("S4-C C3-A · 旧行为对照与边界（任务书 §六.B）", () => {
     expect(g.potionGrow).toBe(10);
     expect(g.potionMaxHpGrow).toBe(20); // 跨波累计 20（>单波上限 10）
     expect(g.player.maxhp).toBe(120);
-  });
-
-  it("置换：生命卡与伤害卡混合熔炼（melt 经实例持久来源），输出卡获得一次效果", () => {
-    const g = fresh();
-    learn(g, "生命之泉"); // 120/120
-    learn(g, "磨刃"); // damage 12.1…，hp 不变
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(1);
-    g.selectMaterial("生命之泉");
-    g.selectMaterial("磨刃");
-    vi.spyOn(Math, "random").mockReturnValue(meltRollFor(g, 1, "狂怒")); // 按池位置反算，不写死索引
-    const output = g.melt();
-    expect(output?.n).toBe("狂怒");
-    expect(g.player.picks).toEqual(["狂怒"]);
-    expect(g.player.maxhp).toBe(100); // 生命材料移除、无成长 → 重建 100
-    expect(g.player.hp).toBe(100); // max(1, min(120, 100))
-    expect(g.player.damage).toBe(13.2); // 输出卡仅一次投影效果（melt→learnTalent）
-    g.recompute();
-    expect(g.player.damage).toBe(13.2); // 重算幂等，无二次叠加
-    expect(g.player.maxhp).toBe(100);
-  });
-
-  it("回归：永久成长 3 + 双生命卡 153 → 置换移除后 103、成长保留且输出卡仅学一次", () => {
-    const g = fresh();
-    growByConversions(g, 3); // 真实满血血包入口累计 potionMaxHpGrow=3
-    expect(g.potionMaxHpGrow).toBe(3);
-    expect(g.player.maxhp).toBe(103);
-    learn(g, "生命之泉"); // 123/123
-    learn(g, "巨人血脉"); // 153/153
-    expect(g.player.maxhp).toBe(153);
-    expect(g.player.hp).toBe(153);
-
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(1);
-    g.selectMaterial("生命之泉");
-    g.selectMaterial("巨人血脉");
-    vi.spyOn(Math, "random").mockReturnValue(meltRollFor(g, 1, "狂怒")); // 按池位置反算，不写死索引
-    const hpBeforeMelt = g.player.hp; // 153：recompute 的 hpBefore
-    const output = g.melt();
-
-    expect(output?.n).toBe("狂怒");
-    expect(g.player.picks).toEqual(["狂怒"]);
-    expect(g.player.upCounts["生命之泉"]).toBeUndefined();
-    expect(g.player.upCounts["巨人血脉"]).toBeUndefined();
-    expect(g.player.upCounts["狂怒"]).toBe(1); // 输出卡恰好学习一次
-    expect(g.player.picks.filter((n) => n === "狂怒")).toHaveLength(1);
-    expect(g.player.maxhp).toBe(103); // 100 + 持久成长 3，生命卡来源已移除
-    expect(g.player.hp).toBe(
-      Math.max(1, Math.min(hpBeforeMelt, g.player.maxhp)),
-    ); // D-C3-05 原公式：max(1, min(153, 103)) = 103
-    expect(g.player.hp).toBe(103);
-    expect(g.potionMaxHpGrow).toBe(3); // 置换不移除实例级持久来源
-    expect(g.player.damage).toBe(13.2); // 输出卡经 learnTalent 投影恰好一次
-
-    g.recompute();
-    g.recompute();
-    expect(g.player.maxhp).toBe(103); // 后续重算仍以持久来源重建
-    expect(g.potionMaxHpGrow).toBe(3);
-    learn(g, "磐石"); // 无关卡学习不丢成长、不重复治疗
-    expect(g.player.maxhp).toBe(103);
-    expect(g.player.hp).toBe(103);
-    expect(g.player.defense).toBe(15);
-    expect(g.player.upCounts["狂怒"]).toBe(1); // 无关卡学习不重复输出卡
   });
 
   it("C3-A 结构契约：两张生命卡 f 为空操作（直接调用后 Player 全字段 JSON 不变）", () => {

@@ -1,0 +1,889 @@
+import { isDomain } from "../game/core/DomainSystem";
+import type { GameCore } from "../game/core/GameCore";
+import { tutorialGemStep, tutorialTotalSteps } from "../game/core/TutorialSystem";
+import type {
+  MageWeapon,
+  ShooterWeapon,
+  WarriorStyle,
+} from "../game/core/types";
+import { CHANGELOG, CURRENT_VERSION } from "../game/data/changelog";
+import { DOMAIN, DOMAIN_UNLOCK_LEVELS } from "../game/data/domain";
+import { DOMAIN_TUTORIAL_STEPS as DS } from "../game/data/domainTutorial";
+import { keyLabel } from "../game/data/keybindings";
+import { LASER } from "../game/data/laser";
+import { MAGE_BALANCE } from "../game/data/mageBalance";
+import { MISSILE } from "../game/data/missile";
+import { statBase } from "../game/data/stats";
+import {
+  TUTORIAL_NEXT_KEY,
+  TUTORIAL_SKIP_KEY,
+  markTutorialSeen,
+  tutorialSeen,
+} from "../game/data/tutorialState";
+import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
+import { element } from "./dom";
+import { esc, renderIcon, replaceEmojisWithIcons, type IconId } from "./icons";
+import { hide, show } from "./uiShared";
+
+const START_BUTTON_IDS = [
+  "btn-start",
+  "btn-pick-shooter",
+  "btn-pick-mage",
+  "btn-pick-warrior",
+] as const;
+
+type PreviewKey =
+  | "shooter-charged"
+  | "shooter-laser"
+  | "shooter-missile"
+  | "mage-arcane"
+  | "mage-domain"
+  | "warrior-katana"
+  | "warrior-greatsword";
+
+type StatKey = "maxhp" | "speed" | "damage" | "defense";
+
+const PICK_OVERLAY_IDS = [
+  "ov-prof-pick",
+  "ov-tutorial-pick",
+  "ov-shooter-weapon",
+  "ov-mage-weapon",
+  "ov-warrior-style",
+] as const;
+
+const PREVIEW_FOOT_X = 24;
+const PREVIEW_FOOT_Y = 40;
+const PREVIEW_FRAME_MS = 100;
+
+const BUILD_BASE_STATS: Record<
+  PreviewKey,
+  { maxhp: number; speed: number; damage: number; defense: number }
+> = (() => {
+  const pick = (b: ReturnType<typeof statBase>) => ({
+    maxhp: b.maxhp,
+    speed: b.speed,
+    damage: b.damage,
+    defense: "defense" in b && typeof b.defense === "number" ? b.defense : 0,
+  });
+  return {
+    "shooter-charged": pick(statBase("shooter")),
+    "shooter-laser": pick(statBase("shooter")),
+    "shooter-missile": pick(statBase("shooter")),
+    "mage-arcane": pick(statBase("mage", "katana", "arcane")),
+    "mage-domain": pick(statBase("mage", "katana", "domain")),
+    "warrior-katana": pick(statBase("warrior", "katana")),
+    "warrior-greatsword": pick(statBase("warrior", "greatsword")),
+  };
+})();
+
+const STAT_MAX: Record<StatKey, number> = {
+  maxhp: Math.max(...Object.values(BUILD_BASE_STATS).map((s) => s.maxhp)),
+  speed: Math.max(...Object.values(BUILD_BASE_STATS).map((s) => s.speed)),
+  damage: Math.max(...Object.values(BUILD_BASE_STATS).map((s) => s.damage)),
+  defense: Math.max(...Object.values(BUILD_BASE_STATS).map((s) => s.defense)),
+};
+
+const STAT_META: readonly { key: StatKey; label: string; icon: IconId }[] = [
+  { key: "maxhp", label: "生命", icon: "heart" },
+  { key: "speed", label: "移速", icon: "boot" },
+  { key: "damage", label: "基础攻击", icon: "sword" },
+  { key: "defense", label: "护甲", icon: "armor" },
+];
+
+const WEAPON_ROW_INDEX: Record<ShooterWeapon, number> = {
+  charged: 0,
+  laser: 1,
+  missile: 2,
+};
+
+interface SpriteAssets {
+  katana?: HTMLImageElement;
+  greatsword?: HTMLImageElement;
+  shooterBody?: HTMLImageElement;
+  shooterWeapons?: HTMLImageElement;
+  mage?: HTMLImageElement;
+  domainBody?: HTMLImageElement;
+  domainSeal?: HTMLImageElement;
+}
+
+export class StartMenuUI {
+  private tutorialPickOpen = false;
+  private shooterPickMode: "start" | "tutorial" = "start";
+  private magePickMode: "start" | "tutorial" = "start";
+  private magePickOpen = false;
+  private warriorPickMode: "start" | "tutorial" = "start";
+  private tutorialHudEl: HTMLElement | null = null;
+  private tutorialSig = "";
+  private readonly sprites: SpriteAssets = {};
+  private spritesRequested = false;
+  private previewTimer: number | undefined;
+  private previewTime = 0;
+
+  constructor(
+    private readonly core: GameCore,
+    private readonly onOpenSettings: () => void,
+  ) {}
+
+  bind(): void {
+    // v99：主界面只保留「开始游戏」，职业在二级界面选择。
+    // 职业必须在 startGame 里先定，否则 openLevelPanel 会按上一个职业抽第一批卡。
+    element("btn-start").onclick = () => this.openProfessionPick();
+    element("btn-pick-shooter").onclick = () =>
+      this.startProfession("shooter");
+    element("btn-shooter-charged").onclick = () =>
+      this.chooseShooterWeapon("charged");
+    element("btn-shooter-laser").onclick = () =>
+      this.chooseShooterWeapon("laser");
+    element("btn-shooter-missile").onclick = () =>
+      this.chooseShooterWeapon("missile");
+    element("btn-shooter-weapon-back").onclick = () => {
+      hide("ov-shooter-weapon");
+      show(
+        this.shooterPickMode === "start" ? "ov-prof-pick" : "ov-tutorial-pick",
+      );
+      this.syncPreviewLoop();
+    };
+    element("btn-pick-mage").onclick = () => this.startProfession("mage");
+    element("btn-mage-arcane").onclick = () => this.chooseMageWeapon("arcane");
+    element("btn-mage-domain").onclick = () => this.chooseMageWeapon("domain");
+    element("btn-mage-weapon-back").onclick = () => this.closeMageWeapon();
+    element("btn-pick-warrior").onclick = () => this.openWarriorStyle("start");
+    element("btn-prof-pick-back").onclick = () => this.closeProfessionPick();
+    this.renderProfessionStats();
+    this.preloadPreviewSprites();
+    element("btn-warrior-katana").onclick = () =>
+      this.chooseWarriorStyle("katana");
+    element("btn-warrior-greatsword").onclick = () =>
+      this.chooseWarriorStyle("greatsword");
+    element("btn-warrior-style-back").onclick = () =>
+      this.backFromWarriorStyle();
+    // Issue #55：开始界面版本号 + 更新日志面板（仅展示正式版本名）
+    element("start-version").textContent = `Pixel Rogue · ${CURRENT_VERSION}`;
+    element("btn-tutorial").onclick = () => this.openTutorialPick();
+    element("btn-tutorial-shooter").onclick = () =>
+      this.startTutorialFor("shooter");
+    element("btn-tutorial-mage").onclick = () => this.startTutorialFor("mage");
+    element("btn-tutorial-warrior").onclick = () =>
+      this.openWarriorStyle("tutorial");
+    element("btn-tutorial-pick-back").onclick = () => this.closeTutorialPick();
+    element("btn-tutorial-skip").onclick = () => this.skipTutorial();
+    element("btn-tutorial-next").onclick = () => this.core.advanceTutorial();
+    element("btn-tutorial-stats").onclick = () => {
+      if (
+        this.core.tutorialMode &&
+        isDomain(this.core) &&
+        this.core.tutorialStep === DS.growth &&
+        this.core.state === "play"
+      )
+        this.core.toggleStats();
+    };
+    element("btn-tutorial-start").onclick = () => this.finishTutorialRun();
+    element("btn-changelog").onclick = () => {
+      element("changelog-list").innerHTML = CHANGELOG.map(
+        (e) =>
+          `<div class="px-card cl-entry"><div class="cl-head">${esc(e.version)} · ${esc(e.date)} · ${replaceEmojisWithIcons(e.title)}</div><ul>${e.items
+            .map((it) => `<li>${replaceEmojisWithIcons(it)}</li>`)
+            .join("")}</ul></div>`,
+      ).join("");
+      show("ov-changelog");
+    };
+    element("btn-changelog-close").onclick = () => hide("ov-changelog");
+    element("btn-start-settings").onclick = () => this.onOpenSettings();
+    this.enableStartButtons();
+  }
+
+  dispose(): void {
+    this.stopPreviewLoop();
+  }
+
+  enableStartButtons(): void {
+    for (const id of START_BUTTON_IDS) {
+      const button = element(id) as HTMLButtonElement;
+      button.disabled = false;
+      button.removeAttribute("aria-busy");
+    }
+  }
+
+  hideOverlays(includeChangelog = false): void {
+    const ids: string[] = [...PICK_OVERLAY_IDS];
+    if (includeChangelog) ids.unshift("ov-changelog");
+    ids.forEach(hide);
+    this.stopPreviewLoop();
+  }
+
+  showStart(): void {
+    show("ov-start");
+    this.enableStartButtons();
+    this.stopPreviewLoop();
+  }
+
+  hideStart(): void {
+    hide("ov-start");
+  }
+
+  resetState(): void {
+    this.tutorialPickOpen = false;
+    this.magePickOpen = false;
+    this.tutorialHudEl?.classList.add("hidden");
+    this.tutorialSig = "";
+    this.stopPreviewLoop();
+  }
+
+  isOverlayOpen(): boolean {
+    return this.tutorialPickOpen || this.magePickOpen;
+  }
+
+  dismissOverlay(): boolean {
+    if (this.magePickOpen) {
+      this.closeMageWeapon();
+      return true;
+    }
+    if (this.tutorialPickOpen) {
+      this.closeTutorialPick();
+      return true;
+    }
+    return false;
+  }
+
+  /** v99：主界面「开始游戏」进入二级职业选择。 */
+  private openProfessionPick(): void {
+    if (this.core.state !== "start") return;
+    hide("ov-start");
+    show("ov-prof-pick");
+    this.syncPreviewLoop();
+  }
+
+  private closeProfessionPick(): void {
+    hide("ov-prof-pick");
+    show("ov-start");
+    this.syncPreviewLoop();
+  }
+
+  /** 预加载 7 套正式角色素材（总计约 72 KB），仅用于选人卡像素预览。 */
+  private preloadPreviewSprites(): void {
+    if (this.spritesRequested) return;
+    this.spritesRequested = true;
+    const base = import.meta.env.BASE_URL;
+    const list: readonly [keyof SpriteAssets, string][] = [
+      ["katana", `${base}assets/characters/katana-ronin-64x64.png`],
+      ["greatsword", `${base}assets/characters/greatsword-mercenary-96x96.png`],
+      ["shooterBody", `${base}assets/characters/shooter-scout-body-64x64.png`],
+      ["shooterWeapons", `${base}assets/characters/shooter-scout-weapons-32x24.png`],
+      ["mage", `${base}assets/characters/mage-witch-64x64.png`],
+      ["domainBody", `${base}assets/characters/domain-warden-64x64.png`],
+      ["domainSeal", `${base}assets/characters/domain-seal-8x10.png`],
+    ];
+    for (const [key, url] of list) {
+      const img = new Image();
+      img.onload = () => {
+        this.sprites[key] = img;
+        this.renderVisiblePreviews();
+      };
+      img.onerror = () => {
+        if (import.meta.env.DEV) {
+          console.warn(`[start-menu] 角色预览素材加载失败: ${url}`);
+        }
+      };
+      img.src = url;
+    }
+  }
+
+  private hasVisiblePickOverlay(): boolean {
+    return PICK_OVERLAY_IDS.some((id) => {
+      const el = document.getElementById(id);
+      return !!el && !el.classList.contains("hidden");
+    });
+  }
+
+  private syncPreviewLoop(): void {
+    if (this.hasVisiblePickOverlay()) {
+      this.renderVisiblePreviews();
+      if (this.previewTimer === undefined) {
+        this.previewTimer = window.setInterval(() => {
+          if (!this.hasVisiblePickOverlay()) {
+            this.stopPreviewLoop();
+            return;
+          }
+          this.previewTime += PREVIEW_FRAME_MS / 1000;
+          this.renderVisiblePreviews();
+        }, PREVIEW_FRAME_MS);
+      }
+    } else {
+      this.stopPreviewLoop();
+    }
+  }
+
+  private stopPreviewLoop(): void {
+    if (this.previewTimer !== undefined) {
+      window.clearInterval(this.previewTimer);
+      this.previewTimer = undefined;
+    }
+  }
+
+  private renderVisiblePreviews(): void {
+    const idleFrame = Math.floor(this.previewTime * 3) % 4;
+    for (const id of PICK_OVERLAY_IDS) {
+      const overlay = document.getElementById(id);
+      if (!overlay || overlay.classList.contains("hidden")) continue;
+      overlay
+        .querySelectorAll<HTMLCanvasElement>("canvas[data-preview]")
+        .forEach((canvas) => {
+          const key = canvas.dataset.preview as PreviewKey | undefined;
+          if (key) this.drawPreviewFrame(canvas, key, idleFrame);
+        });
+    }
+  }
+
+  private drawPreviewFrame(
+    canvas: HTMLCanvasElement,
+    key: PreviewKey,
+    idleFrame: number,
+  ): void {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = false;
+
+    // 统一脚底地面阴影（像素整数矩形，与各职业锚点对齐）
+    ctx.fillStyle = "rgba(7, 8, 15, 0.6)";
+    ctx.fillRect(PREVIEW_FOOT_X - 8, PREVIEW_FOOT_Y - 1, 16, 3);
+    ctx.fillRect(PREVIEW_FOOT_X - 6, PREVIEW_FOOT_Y - 2, 12, 1);
+
+    if (key === "warrior-katana") {
+      const img = this.sprites.katana;
+      if (!img) return;
+      ctx.drawImage(
+        img,
+        idleFrame * 64,
+        0,
+        64,
+        64,
+        PREVIEW_FOOT_X - 32,
+        PREVIEW_FOOT_Y - 59,
+        64,
+        64,
+      );
+      return;
+    }
+
+    if (key === "warrior-greatsword") {
+      const img = this.sprites.greatsword;
+      if (!img) return;
+      ctx.drawImage(
+        img,
+        idleFrame * 96,
+        0,
+        96,
+        96,
+        PREVIEW_FOOT_X - 48,
+        PREVIEW_FOOT_Y - 83,
+        96,
+        96,
+      );
+      return;
+    }
+
+    if (key === "mage-arcane") {
+      const img = this.sprites.mage;
+      if (!img) return;
+      ctx.drawImage(
+        img,
+        idleFrame * 64,
+        0,
+        64,
+        64,
+        PREVIEW_FOOT_X - 32,
+        PREVIEW_FOOT_Y - 59,
+        64,
+        64,
+      );
+      return;
+    }
+
+    if (key === "mage-domain") {
+      const body = this.sprites.domainBody;
+      const seal = this.sprites.domainSeal;
+      const drawSeal = (i: number) => {
+        if (!seal) return;
+        const angle = this.previewTime * 1.2 + (i * Math.PI * 2) / 3;
+        const cx = Math.round(PREVIEW_FOOT_X + Math.cos(angle) * 12);
+        const cy = Math.round(PREVIEW_FOOT_Y - 18 + Math.sin(angle) * 6);
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(Math.sin(angle) * 0.25);
+        ctx.drawImage(seal, -4, -5, 8, 10);
+        ctx.restore();
+      };
+      for (let i = 0; i < 3; i++) {
+        if (Math.sin(this.previewTime * 1.2 + (i * Math.PI * 2) / 3) < 0) {
+          drawSeal(i);
+        }
+      }
+      if (body) {
+        ctx.drawImage(
+          body,
+          idleFrame * 64,
+          0,
+          64,
+          64,
+          PREVIEW_FOOT_X - 32,
+          PREVIEW_FOOT_Y - 59,
+          64,
+          64,
+        );
+      }
+      for (let i = 0; i < 3; i++) {
+        if (Math.sin(this.previewTime * 1.2 + (i * Math.PI * 2) / 3) >= 0) {
+          drawSeal(i);
+        }
+      }
+      return;
+    }
+
+    // 射手三武器：身体层 + 独立瞄准武器层（偏移严格对齐 ShooterCharacter.ts）
+    const weapon: ShooterWeapon =
+      key === "shooter-laser"
+        ? "laser"
+        : key === "shooter-missile"
+          ? "missile"
+          : "charged";
+    const body = this.sprites.shooterBody;
+    const weapons = this.sprites.shooterWeapons;
+    if (body) {
+      ctx.drawImage(
+        body,
+        idleFrame * 64,
+        0,
+        64,
+        64,
+        PREVIEW_FOOT_X - 32,
+        PREVIEW_FOOT_Y - 59,
+        64,
+        64,
+      );
+    }
+    if (weapons) {
+      ctx.drawImage(
+        weapons,
+        0,
+        WEAPON_ROW_INDEX[weapon] * 24,
+        32,
+        24,
+        PREVIEW_FOOT_X - 17,
+        PREVIEW_FOOT_Y - 20,
+        32,
+        24,
+      );
+    }
+  }
+
+  /** 职业卡与武器卡属性全部源自 statBase 与武器配置，数值调整后自动同步。 */
+  private renderProfessionStats(): void {
+    const domainUnlocks = document.getElementById("domain-weapon-unlocks");
+    if (domainUnlocks) {
+      domainUnlocks.textContent = `武器Lv.${DOMAIN_UNLOCK_LEVELS.slash}解锁空间斩，Lv.${DOMAIN_UNLOCK_LEVELS.void}解锁无量空处；领域值独立强化伤害、控制与辅助效果。`;
+    }
+
+    // 1. 一级职业选择页（射手 / 法师 / 战士）
+    document
+      .querySelectorAll<HTMLElement>("[data-prof-stats]")
+      .forEach((container) => {
+        const prof = container.dataset.profStats as "shooter" | "mage" | "warrior" | undefined;
+        if (!prof) return;
+        const primary =
+          prof === "warrior"
+            ? BUILD_BASE_STATS["warrior-katana"]
+            : prof === "mage"
+              ? BUILD_BASE_STATS["mage-arcane"]
+              : BUILD_BASE_STATS["shooter-charged"];
+        const secondary =
+          prof === "warrior"
+            ? BUILD_BASE_STATS["warrior-greatsword"]
+            : prof === "mage"
+              ? BUILD_BASE_STATS["mage-domain"]
+              : null;
+
+        container.innerHTML = STAT_META.map(({ key, label, icon }) => {
+          const a = primary[key];
+          const b = secondary ? secondary[key] : a;
+          const text =
+            secondary && a !== b
+              ? `${a} / ${b}`
+              : key === "defense" && !a
+                ? "—"
+                : String(a);
+          const extra =
+            prof === "warrior" && key === "damage" ? " <i>太刀 / 大剑</i>" : "";
+          const peak = Math.max(a, b);
+          const pct =
+            STAT_MAX[key] > 0
+              ? Math.max(0, Math.min(100, Math.round((peak / STAT_MAX[key]) * 100)))
+              : 0;
+          return (
+            `<span class="prof-stat-block">` +
+            `<span class="prof-stat"><span class="prof-stat-lbl">${renderIcon(icon, "1.05em")} ${esc(label)}</span><b><span data-prof="${prof}" data-stat="${key}">${esc(text)}</span>${extra}</b></span>` +
+            `<span class="prof-bar"><i data-bar-prof="${prof}" data-bar-stat="${key}" data-empty="${pct === 0 ? "1" : "0"}" style="width:${pct}%"></i></span>` +
+            `</span>`
+          );
+        }).join("");
+      });
+
+    // 2. 二级武器/流派选择页：四维进度条 + 真实配置摘要标签
+    document
+      .querySelectorAll<HTMLElement>("[data-build-stats]")
+      .forEach((container) => {
+        const buildKey = container.dataset.buildStats as PreviewKey | undefined;
+        if (!buildKey || !(buildKey in BUILD_BASE_STATS)) return;
+        const stats = BUILD_BASE_STATS[buildKey];
+        container.innerHTML = STAT_META.map(({ key, label, icon }) => {
+          const val = stats[key];
+          const text = key === "defense" && !val ? "—" : String(val);
+          const pct =
+            STAT_MAX[key] > 0
+              ? Math.max(0, Math.min(100, Math.round((val / STAT_MAX[key]) * 100)))
+              : 0;
+          return (
+            `<span class="prof-stat-block">` +
+            `<span class="prof-stat"><span class="prof-stat-lbl">${renderIcon(icon, "1.05em")} ${esc(label)}</span><b>${esc(text)}</b></span>` +
+            `<span class="prof-bar"><i data-empty="${pct === 0 ? "1" : "0"}" style="width:${pct}%"></i></span>` +
+            `</span>`
+          );
+        }).join("");
+      });
+
+    const shooterBase = statBase("shooter");
+    const weaponMetaMap: Record<PreviewKey, string> = {
+      "shooter-charged": `射程 ${shooterBase.attackRange} · 攻速 ${shooterBase.fireRate}/s`,
+      "shooter-laser": `射程 ${shooterBase.attackRange} · 照射 ${LASER.duration}s / 回充 ${LASER.recharge}s`,
+      "shooter-missile": `装填 ${MISSILE.reload}s · 爆径 ${MISSILE.mainRadius}`,
+      "mage-arcane": `射程 ${MAGE_BALANCE.castRange} · 法阵半径 ${MAGE_BALANCE.circleRadius}`,
+      "mage-domain": `射程 ${MAGE_BALANCE.castRange} · 领域值 ${DOMAIN.valueBase}–${DOMAIN.valueCap}`,
+      "warrior-katana": `射程 ${WARRIOR_BALANCE.styles.katana.range} · 攻速 ${WARRIOR_BALANCE.styles.katana.fireRate}/s`,
+      "warrior-greatsword": `射程 ${WARRIOR_BALANCE.styles.greatsword.range} · 攻速 ${WARRIOR_BALANCE.styles.greatsword.fireRate}/s`,
+    };
+    document
+      .querySelectorAll<HTMLElement>("[data-weapon-meta]")
+      .forEach((el) => {
+        const key = el.dataset.weaponMeta as PreviewKey | undefined;
+        if (key && key in weaponMetaMap) {
+          el.textContent = weaponMetaMap[key];
+        }
+      });
+  }
+
+  /** 首次选职业自动进入教程；已看过的职业直接正式开局。 */
+  private startProfession(
+    prof: "shooter" | "mage" | "warrior",
+    warriorStyle?: WarriorStyle,
+    shooterWeapon?: ShooterWeapon,
+    mageWeapon?: MageWeapon,
+  ): void {
+    if (prof === "mage" && !mageWeapon) {
+      this.openMageWeapon("start");
+      return;
+    }
+    if (prof === "shooter" && !shooterWeapon) {
+      this.openShooterWeapon("start");
+      return;
+    }
+    if (prof === "warrior" && !warriorStyle) {
+      this.openWarriorStyle("start");
+      return;
+    }
+    if (tutorialSeen(prof, mageWeapon))
+      this.core.startGame(prof, warriorStyle, shooterWeapon, mageWeapon);
+    else this.core.startTutorial(prof, warriorStyle, shooterWeapon, mageWeapon);
+  }
+
+  private openMageWeapon(mode: "start" | "tutorial"): void {
+    this.magePickMode = mode;
+    this.magePickOpen = true;
+    hide(mode === "start" ? "ov-prof-pick" : "ov-tutorial-pick");
+    show("ov-mage-weapon");
+    this.syncPreviewLoop();
+  }
+
+  private closeMageWeapon(): void {
+    this.magePickOpen = false;
+    hide("ov-mage-weapon");
+    show(this.magePickMode === "start" ? "ov-prof-pick" : "ov-tutorial-pick");
+    this.syncPreviewLoop();
+  }
+
+  private chooseMageWeapon(weapon: MageWeapon): void {
+    this.magePickOpen = false;
+    hide("ov-mage-weapon");
+    this.syncPreviewLoop();
+    if (this.magePickMode === "tutorial")
+      this.startTutorialFor("mage", undefined, undefined, weapon);
+    else this.startProfession("mage", undefined, undefined, weapon);
+  }
+
+  private openShooterWeapon(mode: "start" | "tutorial"): void {
+    this.shooterPickMode = mode;
+    hide(mode === "start" ? "ov-prof-pick" : "ov-tutorial-pick");
+    show("ov-shooter-weapon");
+    this.syncPreviewLoop();
+  }
+
+  private chooseShooterWeapon(weapon: ShooterWeapon): void {
+    hide("ov-shooter-weapon");
+    this.syncPreviewLoop();
+    if (this.shooterPickMode === "tutorial")
+      this.startTutorialFor("shooter", undefined, weapon);
+    else this.startProfession("shooter", undefined, weapon);
+  }
+
+  private openWarriorStyle(mode: "start" | "tutorial"): void {
+    this.warriorPickMode = mode;
+    hide(mode === "start" ? "ov-prof-pick" : "ov-tutorial-pick");
+    show("ov-warrior-style");
+    this.syncPreviewLoop();
+  }
+
+  private closeWarriorStyle(): void {
+    hide("ov-warrior-style");
+  }
+
+  /** 流派返回：回到打开它的上一层，而不是透出两层按钮。 */
+  private backFromWarriorStyle(): void {
+    this.closeWarriorStyle();
+    show(
+      this.warriorPickMode === "start" ? "ov-prof-pick" : "ov-tutorial-pick",
+    );
+    this.syncPreviewLoop();
+  }
+
+  private chooseWarriorStyle(style: WarriorStyle): void {
+    this.closeWarriorStyle();
+    hide("ov-tutorial-pick");
+    this.tutorialPickOpen = false;
+    this.syncPreviewLoop();
+    if (this.warriorPickMode === "tutorial")
+      this.startTutorialFor("warrior", style);
+    else this.startProfession("warrior", style);
+  }
+
+  /** 开始界面的教程入口：选择要练习的职业，可重看。 */
+  private openTutorialPick(): void {
+    if (this.core.state !== "start") return;
+    this.tutorialPickOpen = true;
+    show("ov-tutorial-pick");
+    this.syncPreviewLoop();
+  }
+
+  private closeTutorialPick(): void {
+    this.tutorialPickOpen = false;
+    hide("ov-tutorial-pick");
+    this.syncPreviewLoop();
+  }
+
+  private startTutorialFor(
+    prof: "shooter" | "mage" | "warrior",
+    warriorStyle?: WarriorStyle,
+    shooterWeapon?: ShooterWeapon,
+    mageWeapon?: MageWeapon,
+  ): void {
+    if (prof === "mage" && !mageWeapon) {
+      this.openMageWeapon("tutorial");
+      return;
+    }
+    if (prof === "shooter" && !shooterWeapon) {
+      this.openShooterWeapon("tutorial");
+      return;
+    }
+    this.closeTutorialPick();
+    this.core.startTutorial(prof, warriorStyle, shooterWeapon, mageWeapon);
+  }
+
+  /** 教程内跳过 / 完成后开始正式战斗；两者都记该职业已看。 */
+  private skipTutorial(): void {
+    this.completeTutorial();
+  }
+
+  private finishTutorialRun(): void {
+    this.completeTutorial();
+  }
+
+  /** 教程快捷键：F 下一步 / 完成后开始正式战斗，X 跳过；返回 true 表示已消费该按键。 */
+  handleTutorialKey(key: string): boolean {
+    if (!this.core.tutorialMode || this.core.state !== "play") return false;
+    const prof = this.core.tutorialProf ?? this.core.prof;
+    const total = tutorialTotalSteps(prof, this.core.mageWeapon);
+    const kb = this.core.keybinds;
+    if (
+      [kb.up, kb.down, kb.left, kb.right, kb.dash, kb.pause, kb.stats].includes(
+        key,
+      )
+    )
+      return false;
+    // 教程已完成、等待「开始正式战斗」：F 直接正式开局。
+    if (this.core.tutorialStep >= total) {
+      if (key === TUTORIAL_NEXT_KEY) {
+        this.finishTutorialRun();
+        return true;
+      }
+      return false;
+    }
+    if (key === TUTORIAL_NEXT_KEY) {
+      if (!this.core.tutorialStepReady) return false;
+      return this.core.advanceTutorial();
+    }
+    if (key === TUTORIAL_SKIP_KEY) {
+      this.skipTutorial();
+      return true;
+    }
+    return false;
+  }
+
+  private completeTutorial(): void {
+    if (!this.core.tutorialMode) return;
+    const prof = this.core.tutorialProf ?? this.core.prof;
+    if (prof !== "common") markTutorialSeen(prof, this.core.mageWeapon);
+    this.tutorialSig = "";
+    this.core.finishTutorial();
+  }
+
+  /** 每帧同步练习场顶部的教程 HUD（不挡操作）。 */
+  syncTutorial(): void {
+    const hud =
+      this.tutorialHudEl ??
+      (this.tutorialHudEl = document.getElementById("tutorial-hud"));
+    if (!hud) return;
+    if (!this.core.tutorialMode) {
+      if (!hud.classList.contains("hidden")) hud.classList.add("hidden");
+      this.tutorialSig = "";
+      return;
+    }
+    const prof = this.core.tutorialProf ?? this.core.prof;
+    const step = this.core.tutorialStep;
+    const total = tutorialTotalSteps(prof, this.core.mageWeapon);
+    const kb = this.core.keybinds;
+    const sig = `${prof}:${this.core.mageWeapon}:${step}:${this.core.tutorialStepReady ? 1 : 0}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.stats}`;
+    if (sig === this.tutorialSig) return;
+    this.tutorialSig = sig;
+    hud.classList.remove("hidden");
+    const content = this.tutorialContent(prof, step);
+    const course = isDomain(this.core) ? "领域师教程" : "新手教程";
+    element("tutorial-step").textContent =
+      step >= total
+        ? course
+        : `${course} · ${step + 1} / ${total}${this.core.tutorialStepReady ? " · 已达成" : ""}`;
+    element("tutorial-title").textContent = content.title;
+    element("tutorial-body").textContent = content.body;
+    element("btn-tutorial-next").classList.toggle(
+      "hidden",
+      !(this.core.tutorialStepReady && step < total),
+    );
+    element("btn-tutorial-stats").classList.toggle(
+      "hidden",
+      !(isDomain(this.core) && step === DS.growth),
+    );
+    element("btn-tutorial-skip").classList.toggle("hidden", step >= total);
+    element("btn-tutorial-start").classList.toggle("hidden", step < total);
+  }
+
+  private tutorialContent(
+    prof: string,
+    step: number,
+  ): { title: string; body: string } {
+    const kb = this.core.keybinds;
+    if (step === 0)
+      return {
+        title: "移动",
+        body: `用 ${keyLabel(kb.up)} / ${keyLabel(kb.left)} / ${keyLabel(kb.down)} / ${keyLabel(kb.right)} 移动（方向键始终可用）。`,
+      };
+    if (step === 1)
+      return {
+        title: "冲刺",
+        body: `按 ${keyLabel(kb.dash)} 冲刺。冲刺期间短暂无敌，被围住时用来脱身。`,
+      };
+    if (isDomain(this.core)) {
+      if (step === DS.field)
+        return {
+          title: "领域 · 持续吸入与伤害",
+          body: "靠近木桩，领域会自动落在最近目标附近。观察至少三次持续伤害：吸入途中和中心都会受伤，紫色血条闪动表示实际命中。",
+        };
+      if (step === DS.collapse)
+        return {
+          title: "三域收拢 · 黑洞命中",
+          body: "等三片领域向目标收拢，观察黑洞形成爆发命中木桩。正式对局中，每次形成爆发实际命中才得 1 点武器经验；空落和后续伤害不计。本练习不授经验。",
+        };
+      if (step === DS.slash)
+        return {
+          title: `空间斩 · 临时演示 Lv.${DOMAIN_UNLOCK_LEVELS.slash}`,
+          body: `已临时解锁空间斩。靠近木桩，观察领域内每个目标身上反复出现刀光；实际连续命中五轮后可继续。正式对局从武器 Lv.${DOMAIN_UNLOCK_LEVELS.slash} 解锁。`,
+        };
+      if (step === DS.void)
+        return {
+          title: `无量空处 · 临时演示 Lv.${DOMAIN_UNLOCK_LEVELS.void}`,
+          body: "观察深空领域展开：信息灌满后，木桩会出现青白停滞标记，行动与牵引暂停，恢复后继续吸入。精英停滞更短，Boss 免疫硬控。",
+        };
+      if (step === DS.growth)
+        return {
+          title: "领域值与两种成长",
+          body: `按 ${keyLabel(kb.stats)} 或点“查看属性”，再关闭面板继续。领域值从 100 起，上限 200，独立增强伤害、牵引与控制。脚下从上到下是冲刺、领域数量、武器经验；人物经验来自经验球。`,
+        };
+      if (step === DS.gems)
+        return {
+          title: "人物经验 · 拾取经验球",
+          body: "走近地上的经验球。正式对局中它提升人物等级和属性点；黑洞命中积累的是另一条武器经验。领域师每升人物等级，基础伤害 +0.4、领域值 +0.5。",
+        };
+      return {
+        title: "领域师教程完成",
+        body: "三域收拢、黑洞命中、空间斩与无量已练习完毕。点击开始正式战斗，将以领域武器 Lv.1 开局；教程的临时升级和练习数据不会带入。",
+      };
+    }
+    if (step === 2)
+      return {
+        title: "自动攻击",
+        body: "靠近敌人就会自动出手，不需要按键。",
+      };
+    if (step === 3) {
+      if (prof === "mage")
+        return {
+          title: "元素法阵",
+          body: "法阵会自动落在最近的可见敌人身上，移动也可以正常施法；试着让一次法阵命中至少 2 个木桩。",
+        };
+      if (prof === "warrior")
+        return {
+          title: "贴身挥砍",
+          body: "贴近敌人自动挥砍，扇形内所有敌人一起受伤；离得越近越容易打满。试着一次命中至少 2 个木桩。",
+        };
+      if (this.core.shooterWeapon === "missile")
+        return {
+          title: "重型制导导弹",
+          body: "导弹自动制导并范围爆破，可以边移动边发射。每第 3 轮按已学天赋加入蜂群与离子；成长按主弹有效命中计算。试着保持远距，完成 3 轮主弹有效命中；教程不获得武器经验。",
+        };
+      if (this.core.shooterWeapon === "laser")
+        return {
+          title: "连续切割束",
+          body: "激光自动锁定目标，可以边移动边照射；横向走位把敌人串成一线。每轮照射后短暂回充，主光束有效照射让武器成长。试着保持远距，照射木桩累计 2 秒。",
+        };
+      return {
+        title: "强化弹",
+        body: "保持距离输出。默认每 4 发自动变成强化弹；命中会填充角色下方的强化弹经验条，升级解锁新形态。快速装填 / 超载装填提升穿透与穿透伤害，不改变发射节奏。试着打出 3 发强化弹。",
+      };
+    }
+    if (prof === "warrior" && step === 4) {
+      return this.core.warriorStyle === "katana"
+        ? {
+            title: "流",
+            body: "你的核心是「流」：连续命中叠层，提升居合伤害；练习场先给 L1，试着叠满 5 层。",
+          }
+        : {
+            title: "重斩",
+            body: "大剑自带重斩：每第 3 次挥砍重击，范围 +50%。破甲→剑气→裂地会依次强化它；试着打出一次重斩。",
+          };
+    }
+    if (step === tutorialGemStep(prof, this.core.mageWeapon))
+      return {
+        title: "经验球",
+        body: "地上有一颗经验球，走过去即可拾取。正式战斗中清完怪也会掉落，升级和波末会给你属性 / 天赋选择。",
+      };
+    return {
+      title: "教程完成",
+      body: "准备好了，按 F 或点击按钮开始正式战斗。",
+    };
+  }
+}

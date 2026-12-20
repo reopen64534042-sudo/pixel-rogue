@@ -1,0 +1,266 @@
+/* v147 死亡总结（WP-04 像素层级与高对比度升级） */
+#ov-over {
+  justify-content: center;
+  padding: 1.6vmin;
+}
+.over-summary {
+  width: min(96%, 1120px);
+  max-height: 92vh;
+  overflow-y: auto;
+  text-align: left;
+  padding: 2.2vmin 2.4vmin;
+}
+.over-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1.2vmin 2vmin;
+  border-bottom: 2px solid var(--px-border-ridge);
+  padding-bottom: 1.1vmin;
+  margin-bottom: 1.4vmin;
+}
+.over-head-main {
+  min-width: 0;
+}
+.over-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.8vmin;
+  color: var(--px-accent-danger);
+  font-size: 3.1vmin;
+  letter-spacing: 0.16vmin;
+  text-shadow: 0.3vmin 0.3vmin 0 #5b1a2a;
+}
+.over-meta,
+.over-class {
+  color: var(--px-text-secondary);
+  font-size: 1.3vmin;
+  line-height: 1.65;
+}
+.over-class {
+  color: var(--px-accent-cyan);
+  text-align: right;
+  padding: 0.4vmin 0.9vmin;
+  background: var(--px-surface-l2);
+  border: 1px solid var(--px-border-ridge);
+}
+.over-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.3vmin;
+}
+.over-card {
+  min-width: 0;
+  padding: 1.25vmin 1.35vmin;
+}
+/* 结算卡片为静态阅读容器，禁用悬停上浮避免数字抖动 */
+@media (hover: hover) {
+  .over-card.px-card:hover {
+    background-color: var(--px-surface-l2);
+    border-color: var(--px-border-card);
+    transform: none;
+    box-shadow:
+      inset 0 1px 0 0 rgba(238, 241, 251, 0.1),
+      inset 0 -2px 0 0 rgba(7, 8, 15, 0.45),
+      0 0 0 2px var(--px-border-outer),
+      0 4px 0 0 rgba(7, 8, 15, 0.65);
+  }
+}
+.over-card-title {
+  display: flex;
+  align-items: center;
+  gap: 0.6vmin;
+  color: var(--px-accent-gold);
+  font-size: 1.4vmin;
+  letter-spacing: 0.1vmin;
+  border-bottom: 1px solid var(--px-border-ridge);
+  padding-bottom: 0.6vmin;
+  margin-bottom: 0.9vmin;
+}
+.over-cause-main {
+  color: var(--px-accent-danger);
+  font-size: 1.6vmin;
+  line-height: 1.55;
+  overflow-wrap: break-word;
+}
+.over-cause-detail {
+  color: var(--px-text-primary);
+  font-size: 1.25vmin;
+  line-height: 1.75;
+  margin-top: 0.45vmin;
+}
+.over-cause-detail b {
+  color: var(--px-accent-gold);
+  font-weight: 400;
+}
+.over-subtitle {
+  color: var(--px-text-secondary);
+  font-size: 1.15vmin;
+  letter-spacing: 0.08vmin;
+  margin: 1vmin 0 0.5vmin;
+}
+.over-recent,
+.over-highlights {
+  font-size: 1.15vmin;
+  color: var(--px-text-secondary);
+}
+.over-hit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4vmin 1.1vmin;
+  font-size: 1.18vmin;
+  line-height: 1.7;
+  color: var(--px-text-primary);
+  min-width: 0;
+}
+.over-hit span:first-child {
+  color: var(--px-text-secondary);
+  min-width: 4.6vmin;
+}
+.over-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 0.6vmin 1.1vmin;
+}
+.over-metric {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4vmin 0.8vmin;
+  min-width: 0;
+  padding: 0.45vmin 0.7vmin;
+  background: var(--px-surface-l1);
+  border: 1px solid var(--px-border-ridge);
+  font-size: 1.2vmin;
+  color: var(--px-text-secondary);
+}
+.over-metric-k {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45vmin;
+  min-width: 0;
+}
+.over-metric b {
+  color: var(--px-text-primary);
+  font-weight: 400;
+}
+.over-dmg-row {
+  margin-bottom: 0.75vmin;
+  font-size: 1.18vmin;
+  color: var(--px-text-primary);
+  min-width: 0;
+}
+.over-dmg-head {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.3vmin 0.8vmin;
+  min-width: 0;
+}
+.over-dmg-head i {
+  color: var(--px-text-secondary);
+  font-style: normal;
+  margin-left: 0.5vmin;
+}
+.over-dmg-track {
+  height: 8px;
+  background: #0c0f1d;
+  border: 1px solid var(--px-border-ridge);
+  margin-top: 0.32vmin;
+  overflow: hidden;
+}
+.over-dmg-track i {
+  display: block;
+  height: 100%;
+  background: var(--px-accent-cyan);
+}
+.over-dmg-track-taken i {
+  background: var(--px-accent-crimson);
+}
+.over-dmg-row small {
+  display: block;
+  color: var(--px-text-secondary);
+  font-size: 1.08vmin;
+  margin-top: 0.2vmin;
+}
+.over-talent-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55vmin;
+}
+.over-talent {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35vmin;
+  border: 1px solid var(--px-border-card);
+  background: var(--px-surface-l1);
+  color: var(--px-text-primary);
+  padding: 0.4vmin 0.7vmin;
+  font-size: 1.15vmin;
+  line-height: 1.35;
+}
+.over-talent.t1 {
+  border-color: var(--px-rarity-r1-border);
+  color: var(--px-rarity-r1);
+}
+.over-talent.t2 {
+  border-color: var(--px-rarity-r2-border);
+  color: var(--px-rarity-r2);
+}
+.over-talent.t3 {
+  border-color: var(--px-rarity-r3-border);
+  color: var(--px-rarity-r3);
+}
+.over-chain-list {
+  color: var(--px-text-primary);
+  font-size: 1.18vmin;
+  line-height: 1.7;
+  margin-bottom: 0.6vmin;
+}
+.over-empty {
+  color: var(--px-text-muted);
+  font-size: 1.18vmin;
+  padding: 0.4vmin 0;
+}
+.over-warning {
+  color: var(--px-accent-danger);
+  font-size: 1.12vmin;
+  margin-top: 0.6vmin;
+}
+.over-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.2vmin;
+  justify-items: stretch;
+  margin-top: 1.4vmin;
+}
+.over-actions .btn {
+  width: 100%;
+  min-width: 0;
+  font-size: 1.75vmin;
+  padding: 1.2vmin 2vmin;
+}
+@media (max-width: 720px), (max-height: 440px) {
+  .over-summary {
+    width: 98%;
+    max-height: 94vh;
+    padding: 1.3vmin;
+  }
+  .over-grid {
+    grid-template-columns: 1fr;
+  }
+  .over-actions {
+    grid-template-columns: 1fr;
+  }
+  .over-title {
+    font-size: 2.6vmin;
+  }
+  .over-head {
+    align-items: flex-start;
+  }
+  .over-class {
+    text-align: left;
+  }
+}

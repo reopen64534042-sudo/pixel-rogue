@@ -1,6 +1,5 @@
 import { BOSS, isBossWave } from "../data/boss";
 import { clearBossTransient, spawnBoss } from "./BossSystem";
-import { UPGRADES } from "../data/talents";
 import { clearMissileTransient } from "./MissileSystem";
 import { clearDomainTransient } from './DomainSystem';
 import { eliteSpeciesForSlot, waveTheme } from "../data/enemies";
@@ -27,9 +26,6 @@ export function startNextWave(this: GameCore) {
   )
     return false;
   this.bpMode = null;
-  this.swapOpen = false;
-  this.swTarget = 0;
-  this.swSel = {};
   clearBossTransient(this);
   this.enemyVisualEvents = [];
   this.waveN++;
@@ -65,7 +61,6 @@ export function startNextWave(this: GameCore) {
   this.player.ndUsed = false; // 不屈战魂: 每波重置
   this.warriorBloodDebtStacks = 0;
   this.warriorBloodDebtT = 0;
-  this.swapUsedThisRest = false;
   const difficulty = resolveDifficulty(
     this.prof,
     this.waveN,
@@ -86,15 +81,6 @@ export function startNextWave(this: GameCore) {
   return true;
 }
 
-export function cardsOfTier(this: GameCore, t: number) {
-  let v = 0;
-  for (const [n, lv] of Object.entries(this.player.upCounts)) {
-    const u = UPGRADES.find((u) => u.n === n);
-    if (u && u.t === t) v += lv;
-  }
-  return v;
-}
-
 export function enterRest(this: GameCore) {
   // 图鉴同步：放在两个早退之前，保证升级 / 宝箱面板还没走完时，本次进度也已记录。
   // 击杀记录只在消费成功后才清空；存储损坏时保留原数据，待下次同步重试。
@@ -102,7 +88,6 @@ export function enterRest(this: GameCore) {
   this.codex.syncTalents(this.player.upCounts);
   this.wavePhase = "rest";
   this.bpMode = "rest";
-  this.swapUsedThisRest = false;
   // S2 修订（用户反馈）：天赋改在**精英波的前一波结束**时发放。
   // 精英波是 4/8/12/16/20/24/28，所以在 3/7/11/15/19/23/27 波末给，
   // 让玩家**带着新天赋去打精英**（原实现是打死精英才给，奖励落在苦战之后）。

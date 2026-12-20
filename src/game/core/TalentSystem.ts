@@ -1,7 +1,7 @@
 import { hash01 } from "../data/constants";
 import { DOMAIN_TALENT_AUDIO } from '../data/domainAudio';
 import { statBase } from "../data/stats";
-import { LEGACY_UPGRADES, RAMP, UPGRADES } from "../data/talents";
+import { RAMP, UPGRADES } from "../data/talents";
 import type { GameCore } from "./GameCore";
 import { chooseMageElement, mageElementPickSlots } from "./MageProgressionSystem";
 import { applyOnAcquireEffect } from "./OnAcquireEffects";
@@ -32,23 +32,6 @@ export function pickTier(this: GameCore, w: number[]) {
 
 export function availTalents(this: GameCore, t: number) {
   return UPGRADES.filter((u) => this.canOffer(u) && u.t === t);
-}
-
-/**
- * 熔炉专用候选池（历史兼容）。
- *
- * v165 旧表已全部删除，本池为空；熔炉入口（`SWAP_ENTRY_ENABLED`）自 v60 关闭，
- * 保留函数只为既有 SwapSystem / melt 调用链与测试编译，不再提供可产出的旧卡。
- */
-export function legacyAvailTalents(this: GameCore, t: number) {
-  return LEGACY_UPGRADES.filter(
-    (u) =>
-      // v165 后 LEGACY_UPGRADES 为空；保留过滤逻辑供未来池复用
-      !u.hidden &&
-      (this.player.upCounts[u.n] || 0) < u.max &&
-      (!u.req || u.req(this.player)) &&
-      u.t === t,
-  );
 }
 
 export function canOffer(this: GameCore, u: Talent) {

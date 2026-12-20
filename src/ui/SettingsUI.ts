@@ -1,0 +1,231 @@
+import type { GameCore } from "../game/core/GameCore";
+import {
+  DEFAULT_KEYBINDS,
+  KEY_ACTIONS,
+  findKeyConflict,
+  isBindableKey,
+  keyLabel,
+  normalizeKey,
+  saveKeyBindings,
+  type KeyAction,
+} from "../game/data/keybindings";
+import { AudioSettingsUI } from "./AudioSettingsUI";
+import { element, trapTabFocus } from "./dom";
+import { hide, show } from "./uiShared";
+
+export class SettingsUI {
+  /** 设置菜单 / 键位子窗口 / 改键捕获态（v79，v81 拆子窗口） */
+  private settingsOpen = false;
+  private readonly audioSettings: AudioSettingsUI;
+  private settingsOrigin: HTMLElement | null = null;
+  private keybindsOpen = false;
+  private captureAction: KeyAction | null = null;
+  private settingsHint = "";
+
+  constructor(
+    private readonly core: GameCore,
+    private readonly onKeybindsChanged: () => void,
+  ) {
+    this.audioSettings = new AudioSettingsUI(core.audio);
+  }
+
+  get isOpen(): boolean {
+    return this.settingsOpen;
+  }
+
+  get isKeybindsOpen(): boolean {
+    return this.keybindsOpen;
+  }
+
+  bind(): void {
+    element("btn-pause-settings").onclick = () => this.open();
+    element("btn-settings-audio").onclick = () => this.audioSettings.open();
+    element("btn-settings-keys").onclick = () => this.openKeybinds();
+    element("btn-keyreset").onclick = () => {
+      this.core.keybinds = { ...DEFAULT_KEYBINDS };
+      saveKeyBindings(this.core.keybinds);
+      this.captureAction = null;
+      this.settingsHint = "已恢复默认键位";
+      this.renderKeybindings();
+      this.onKeybindsChanged();
+    };
+    element("btn-keybinds-back").onclick = () => this.closeKeybinds();
+    element("btn-settings-close").onclick = () => this.close();
+  }
+
+  /** 开始界面与暂停界面共用设置菜单；具体设置项走子窗口。 */
+  open(): void {
+    if (this.core.state !== "pause" && this.core.state !== "start") return;
+    this.settingsOrigin =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.settingsOpen = true;
+    this.keybindsOpen = false;
+    this.captureAction = null;
+    hide("ov-keybinds");
+    show("ov-settings");
+    element("btn-settings-audio").focus();
+  }
+
+  close(): void {
+    this.audioSettings.close();
+    hide("ov-input");
+    this.settingsOpen = false;
+    this.keybindsOpen = false;
+    this.captureAction = null;
+    hide("ov-keybinds");
+    hide("ov-settings");
+    this.settingsOrigin?.focus();
+    this.settingsOrigin = null;
+  }
+
+  resetState(): void {
+    this.audioSettings.close();
+    hide("ov-input");
+    this.hideOverlays();
+    this.settingsOpen = false;
+    this.keybindsOpen = false;
+    this.captureAction = null;
+  }
+
+  hideOverlays(): void {
+    hide("ov-settings");
+    hide("ov-keybinds");
+  }
+
+  dismissAudio(): boolean {
+    if (!this.audioSettings.isOpen) return false;
+    this.audioSettings.close(true);
+    return true;
+  }
+
+  dismissWindow(): boolean {
+    if (this.keybindsOpen) {
+      this.closeKeybinds();
+      return true;
+    }
+    if (this.settingsOpen) {
+      this.close();
+      return true;
+    }
+    return false;
+  }
+
+  dispose(): void {
+    this.audioSettings.dispose();
+  }
+
+  /**
+   * 设置面板/改键捕获的按键入口（GameScene 在游戏按键处理前调用）。
+   * 返回 true 表示本事件已被设置面板消费，游戏不再处理。
+   */
+  handleKey(event: KeyboardEvent): boolean {
+    if (this.audioSettings.handleKey(event)) return true;
+    if (this.settingsOpen && !element("ov-input").classList.contains("hidden")) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        hide("ov-input");
+        element("btn-settings-input").focus();
+      }
+      trapTabFocus(event, element("ov-input"));
+      return true;
+    }
+    if (!this.settingsOpen && !this.keybindsOpen && !this.captureAction)
+      return false;
+    if (this.captureAction) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return true;
+      if (event.key === "Escape") {
+        this.captureAction = null;
+        this.settingsHint = "已取消";
+        this.renderKeybindings();
+        return true;
+      }
+      const key = normalizeKey(event.key);
+      if (!isBindableKey(key)) {
+        this.settingsHint = "这个键被保留，请换一个";
+        this.renderKeybindings();
+        return true;
+      }
+      const conflict = findKeyConflict(
+        this.core.keybinds,
+        key,
+        this.captureAction,
+      );
+      if (conflict) {
+        const name =
+          KEY_ACTIONS.find((item) => item.action === conflict)?.label ??
+          conflict;
+        this.settingsHint = `已被「${name}」使用`;
+        this.renderKeybindings();
+        return true;
+      }
+      this.core.keybinds = {
+        ...this.core.keybinds,
+        [this.captureAction]: key,
+      };
+      saveKeyBindings(this.core.keybinds);
+      this.captureAction = null;
+      this.settingsHint = "已保存 · 方向键与 Esc 始终可用";
+      this.renderKeybindings();
+      this.onKeybindsChanged();
+      return true;
+    }
+    // 设置/键位子窗口打开但未捕获：吞掉所有游戏键；Esc 逐层返回。
+    trapTabFocus(event, element(this.keybindsOpen ? "ov-keybinds" : "ov-settings"));
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (this.keybindsOpen) this.closeKeybinds();
+      else this.close();
+    }
+    return true;
+  }
+
+  /** 设置子窗口：键位。 */
+  private openKeybinds(): void {
+    if (!this.settingsOpen) return;
+    this.keybindsOpen = true;
+    this.captureAction = null;
+    this.settingsHint = "点击按键后按下新键 · Esc 取消 · 方向键与 Esc 始终可用";
+    this.renderKeybindings();
+    show("ov-keybinds");
+    element("keybind-list").querySelector("button")?.focus();
+  }
+
+  private closeKeybinds(): void {
+    this.keybindsOpen = false;
+    this.captureAction = null;
+    hide("ov-keybinds");
+    element("btn-settings-keys").focus();
+  }
+
+  /** 重建设置列表；捕获中的动作显示「按下新键...」。 */
+  private renderKeybindings(): void {
+    const box = element("keybind-list");
+    box.innerHTML = "";
+    for (const { action, label } of KEY_ACTIONS) {
+      const row = document.createElement("div");
+      row.className = "keybind-row";
+      const name = document.createElement("span");
+      name.className = "keybind-name";
+      name.textContent = label;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className =
+        "keybind-btn" + (this.captureAction === action ? " capturing" : "");
+      btn.textContent =
+        this.captureAction === action
+          ? "按下新键..."
+          : keyLabel(this.core.keybinds[action]);
+      btn.onclick = () => {
+        this.captureAction = action;
+        this.settingsHint = "按下新键 · Esc 取消";
+        this.renderKeybindings();
+      };
+      row.appendChild(name);
+      row.appendChild(btn);
+      box.appendChild(row);
+    }
+    element("keybind-hint").textContent = this.settingsHint;
+  }
+}

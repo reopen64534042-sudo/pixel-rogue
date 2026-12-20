@@ -1,5 +1,56 @@
 # 迁移记录与验收基线
 
+## WP-04：五大核心 UI 像素化重塑（v193，2026-12-20）
+
+- 依据 `docs/steam-release-plan.md` §1 与 §6 WP-04（分支 `feat/wp-04-pixel-ui-redesign`，基于 `117609e`，代码提交 `00158d3`），由 `/swarm` 四路独占文件并行实现并经三轮只读核验与浏览器实机验收：
+  - **外壳、开始/选人/结算与模态隔离（`index.html`、`GameUI.ts`、`StartMenuUI.ts`、`GameOverUI.ts`、`base.css`、`start-menu.css`、`game-over.css`、`GameScene.ts`）**：`index.html` 从 `101,219 B` 瘦身至 `28,865 B`（-71.5%），21 处内联 `<svg>` 全部替换为 `<span data-icon>` 占位并由 `GameUI.hydrateIcons()` 幂等水合；移除「试玩版」字样，选择卡接入复用 `public/assets/characters/` 7 套真实素材的 `48×44` `pixelated` `<canvas>` 预览与真实配置四维属性条；`MutationObserver` 同步 `#stage.modal-open` 隐藏底层非暂停浮层（含 `ov-start` 防止 `#btn-pause` 穿透），桌面端 `#btn-pause` 悬停/聚焦显形避免与右上 Canvas `[P]` 重复；`GameScene.ts` 补齐 `attr` 态 `R` 键调用 `core.refreshAttr()`。
+  - **属性强化、天赋三选一与波次休整结算（`RestAndLevelUI.ts`、`rest-and-level.css`）**：`#bp-attr` 收紧至 `max-height: 43%`（实测 `top=401.47px` 低于 `1280×720` 下画面中心 `360px`），呈现稀有度彩带、`[1]-[4]` 键帽、`32×32` 像素图标、大号增量、基于 `clonePlayer + attributeStatSources + applyTalentStatProjection` 的真实 `当前 → 选后` 对照条与底部 `刷新 [R]` / `查看属性 [C]`；`#bp-level` 补链层级进度点并移除 `.ds` `max-height: 82px` 截断；`#bp-rest` 重构为 3 枚紧凑战果徽章（0 承伤高亮「无伤」）、降序横向伤害柱状占比条、基于真实 `WaveSystem`/`BOSS`/`ELITE_AFFIX_FROM` 的下一波情报栏与 `开始下一波 [F]`；修复 `.hidden` 被 `display: inline-flex` 覆盖导致 `#bp-boxskip` / `#bp-subswap` 误显及属性卡重复 `上限` 文案。
+  - **C 面板 RPG 档案化（`StatsPanelUI.ts`、`DomainStats.ts`、`stats-panel.css`）**：顶部新增 `#stats-hero-banner`（包围盒居中 `48×48` 像素小像、`Lv/W`、武器经验条、4 项大字 KPI 卡）；左栏拆为高对比 `.px-card` 分组块、可折叠 0 值次级项、清除宽斜杠 `／`、长值行整行排布消除拆字与孤字，并收紧内边距确保「生存」与「续航」卡完整露出于首屏折叠线上方；右栏重构为紧凑武器卡（移除全部 5 个特殊武器分支与顶栏重复的武器进度条）+ 默认首屏可见的已学天赋像素图标徽章网格与固定详情槽；`open()` / 关闭按钮与顶栏键帽动态同步 `core.keybinds.stats`；`#ov-stats` 遮罩升至 `rgba(7, 8, 15, 0.97)` 并为 `.stats-topbar` 补实底 `var(--px-surface-l1)`。
+  - **局内顶部 Canvas HUD（`draw.ts` 仅改 `ctx.screen()` 第 1651 行之后）**：左上紧凑 `Lv.X` 徽章 + 带 `WeakMap<GameCore, HudHpTrailState>` 延迟扣血白条与整数血量的描边像素血条；中上按 `measureText` 自适应宽度的波次胶囊与清场细条（Boss 波让位不重叠）；右上像素骷髅击杀数与 `[P]` 键帽；限定 `if (this.state === "play")` 绘制（涵盖 `play/levelup/report`，排除 `start/stats/pause/over`）杜绝透出模态层。
+- **验证与返工闭环**：首轮实机验收检出 7 项缺陷（法师武器页返回按钮裁切、`#bp-boxskip`/`#bp-subswap` 覆盖 `.hidden` 误显、`#bp-attr` 遮挡中央角色、重复 `上限` 与 `连闪` 截断、领域/射手右栏徽章底边截断、左栏拆字与角色小像偏小偏下、`#btn-pause` 开始页穿透与重复）及用户追加的 `#ov-stats` 2 处细节（HUD 透字、重复武器进度条与左栏间距）均已完成修复并经复验；`npm run typecheck`、`npm run build`、`git diff --check` 全绿；`01-start-menu` 取自生产 `vite preview`，其余 `1280×720` 截图取自 DEV `--mode e2e` 受控状态。按 2026-10-29 验证标准未运行 Vitest / Playwright。
+- **留痕与待后续跟进**：
+  - `index.html` 最终 `28,865 B`（高于早期 `15–20 KB` 粗估），系保留完整模态 DOM 骨架与 13 张带 `<canvas>` 预览舞台的选择卡，重复内联 `<svg>` 已清零。
+  - 导弹武器因含 8 项参数（4×2 网格）且 `.weapon-card` 限高 `36%`，`当前升级`（默认折叠）仍位于 `#stat-weapon` 内部滚动折线以下（实测 `weaponScrollOverflow: 181px`），后续如需首屏直视可将其提到参数表上方。
+  - `draw.ts` 中 `ctx.screen()` 之前只读段仍保留旧 `"Press Start 2P"` / `16px` 世界文字（不在 WP-04 改写边界内）；自然长局手玩与实际德/俄译文极限宽度待后续批次验证。
+
+## WP-03：统一存档抽象层、战绩 v2 与生产构建剥离预览页（v192，2026-12-20）
+
+- 依据 `docs/steam-release-plan.md` 第零、五、六节 WP-03（在 `feat/wp-02-pixel-ui-foundation` 分支继续推进，基于 `c20aa6b`）：
+  - **统一存档抽象层 `SaveBackend`**：新建 `src/services/SaveBackend.ts`（`SyncSaveStore` / `SaveBackend` 同步与异步兼容契约、`createLocalStorageBackend()`、`saveErrorMessage()`、以及预留给 WP-14 Electron 文件 / Steam Cloud 的单一注册入口 `registerSaveBackend()` / `getSaveBackend()` / `resetSaveBackend()`）。
+  - **收口 5 个存储模块**（保持原有键名不变，统一「损坏/不兼容数据绝不覆盖、记录 `lastError`」契约）：`StorageService`（`pixelrogue_records`）、`CodexStore`（`pixelrogue_codex`，补 `!Array.isArray` 校验）、`AudioSettings`（`pixelrogue_audio`，补构造注入、`!Array.isArray` 校验与写前 `read()` 保护）、`keybindings`（`pixelrogue_keys`，新增 `getKeyBindingsLastError()`，保留 v128 `nextWave` 回退，写前检查冲突/损坏返回 `false`）、`tutorialState`（`pixelrogue_tutorial_v1`，导出 `TUTORIAL_KEY` 与 `getTutorialStateLastError()`，校验 `seen` 为布尔映射，写前保护损坏数据返回 `false`）。
+  - **战绩结构 v2（向下兼容 v1）**：`src/services/StorageService.ts` 导出 `RUN_RECORD_VERSION = 2` 与 `RunRecordWeapon`，在保留必填 `d/t/k/lv/w/up/dmg` 前提下新增可选字段 `v?: 2`、`prof`、`weapon`、`difficulty`、`victory`、`totalDamage`、`eliteKills`、`bossKills` 并做严格类型/枚举校验（拒绝未知版本与数组）；旧 v1 记录原样返回不改写。`GameCore.gameOver()` 写入完整 v2 字段（`difficulty: 0`、`victory: false`，`common` 省略 `weapon`）。
+  - **剥离生产预览页**：`vite.config.ts` 新增仅生产构建生效的 `stripDevPreviewDirs()` 插件（`apply: "build"`，`closeBundle`），相对路径越界校验后从 `dist/` 移除 `boss-preview`、`laser-vfx-preview`、`missile-vfx-preview`，不改动 `public/*-preview/`、`scripts/build-*-preview.mjs` 与 `npm run dev`；同步修正 `docs/laser-vfx-assets.md` 过期说明。
+- **验证**：`npm run typecheck` 通过（exit 0）；`npm run build` 通过（exit 0）；`git diff --check` 通过；核实 `dist/` 仅含 `assets`、`index.html`、`PHASER-LICENSE.md`、`THIRD_PARTY_NOTICES.md`，三个 preview 目录均不存在，而 `public/` 下三目录完整保留。按 2026-10-29 验证标准未运行 Vitest / Playwright。
+- **留痕与待后续跟进**：
+  - `src/input/joypadSettings.ts`（`pixelrogue_joypad`）未列入本次 5 模块收口清单，可后续一并接入 `SaveBackend`。
+  - 旧字体 `public/assets/fonts/press-start-2p.ttf`（115,280 B）、`public/assets/fonts/OFL.txt` 与 `public/THIRD_PARTY_NOTICES.md` 第 5 行目前仍保留（WP-02 有意暂留）：离线脚本 `assets/characters/domain/export-animation-preview.py:13` 仍直接引用该字体文件，`BossRenderer.ts` / `BossVfx.ts` / `draw.ts` 仍残留无 `@font-face` 的 `"Press Start 2P", monospace` 字符串，`README.md:506` 仍提及 `assets/fonts/OFL.txt`。待确认迁出/替换脚本字体后一并清理。
+  - 若 WP-14 注入纯异步后端，需在构造 `GameCore` / `AudioService` / `GameUI` 前完成快照预热，以适配现有同步读写入口。
+
+## WP-02：像素 UI 视觉底座改造（v191，2026-12-20）
+
+- 依据 `docs/steam-release-plan.md` §1 与 §6 WP-02（分支 `feat/wp-02-pixel-ui-foundation`，基于 WP-01 `8d53e9c`），由 `/swarm` 三角色并行完成并验收：
+  - **全语种像素字体与 Tokens**：安装官方 OFL 字体 `public/assets/fonts/fusion-pixel-12px-proportional-zh_hans.otf.woff2`（694,824 B，v2026.11.10）及 `OFL-FusionPixel.txt`，于 `public/THIRD_PARTY_NOTICES.md` 登记（保留原 `press-start-2p.ttf` / `OFL.txt`）；`src/main.ts` 预加载 `12px "Fusion Pixel 12px"`（失败仅告警不阻塞）。新建 `src/styles/tokens.css` 并于 `game.css` 首行引入，复用 `palette.ts` 29 色、建立 L0–L3 表面层级、高对比文字色（`#eef1fb` / `#a7b3d6` / `#677399`）及 `.px-mask` / `.px-panel` / `.px-card` / `.px-card-r0..r3` / `.px-keycap` / `.px-icon` / `.px-num`；`base.css`、`rest-and-level.css`、`stats-panel.css` 及 `PixelPainter.ts` 统一字体族并开启 `tabular-nums`，清除所有旧 `"Press Start 2P"` / `"Microsoft YaHei"` / `"Segoe UI Emoji"` / `Consolas` CSS 覆盖。
+  - **16×16 像素 SVG 图标与 Emoji 清理**：新建 `src/ui/icons.ts`（96 个 16×16 `shape-rendering="crispEdges"` 图标，水平行程合并+缓存，100% 配色源自 `PALETTE_HEX`，零 `any`），提供 `renderIcon` / `iconForEmoji` / `replaceEmojisWithIcons`（纯文本 `esc()` 转义防 XSS）/ `renderTalentIcon` / `renderSourceIcon` / `renderStatIcon`。替换 `index.html`、`uiShared.ts`、`StartMenuUI.ts`、`RestAndLevelUI.ts`、`StatsPanelUI.ts`、`GameOverUI.ts`、`GameUI.ts`、`CodexUI.ts`、`DomainStats.ts`、`TouchControls.ts`（修复 dispose 覆盖 `#btn-pause` 图标）、`DevPanel.ts` 中全部硬编码系统彩色 Emoji；**不修改** `src/game/data/talents/` 及任何战斗规则。
+- **字库覆盖核验**（`fontTools`）：38,213 码点，ASCII 95/95、俄文西里尔 67/67、韩文音节 11,172/11,172、日文假名及采样汉字 100%、简繁 UI 采样 100%、德法西葡拉丁重音 74/75（仅缺 `€`），全仓 UI 中文字符无缺失。
+- **验证**：`npm run typecheck` 通过（exit 0）；`npm run build` 通过（exit 0，1.51s，`dist/assets/fonts/` 字体路径解析正确）；`git diff --check` 通过；静态扫描 `index.html` 与 `src/ui/`（除 `icons.ts` 映射表外）零 Emoji 残留。1280×720 系统 Chrome 预览与 E2E 实查 5 张画面（开始页、职业选择页、属性强化卡、波次结算、C 面板）：零控制台报错、零失败请求、字体 HTTP 200 加载、`nonCrisp: 0`、`emojiMatches: []`。
+- **未阻塞/待后续跟进**：
+  - 波次结算验收截图因测试脚本未写入 `core.waveDamage()` 底层状态显示为空态；`renderDamageLabel` 已静态核对。
+  - 预存布局问题（留待 WP-04）：720p 下 `rest-and-level.css:334-340` 的 `#bp-rest` 右沿与 `#btn-pause` 左沿约重叠 9.3px；`#attr-title` 计算字号为 `11.52px`（略低于 12px 原生像素尺寸）。
+  - `draw.ts`、`BossRenderer.ts`、`BossVfx.ts` 中传给 `PixelPainter` 的旧 `"Press Start 2P"` 字面量已在渲染时被 `PIXEL_FONT_FAMILY` 覆盖，后续可顺手清理。
+
+## WP-01：拆分 GameUI/CSS 并彻底移除熔炼与置换（v190，2026-12-20）
+
+- 依据 `docs/steam-release-plan.md` 第零、一、六节 WP-01（代码提交 `9d60265`，分支 `refactor/wp-01-ui-split-remove-swap`）：
+  - **彻底删除熔炼与置换**：删除 `src/game/core/SwapSystem.ts`；移除 `GameCore`（`openSwap` / `setSwapTarget` / `selectedCount` / `selectMaterial` / `melt`、`swapUsedThisRest` / `swapOpen` / `swTarget` / `swSel`、`legacyAvailTalents` / `cardsOfTier` 绑定）、`TalentSystem.legacyAvailTalents`、`WaveSystem.cardsOfTier` 与重置语句、`types.GameState` 的 `"swap"`；删除 `index.html` 的 `#bp-swap` / `#bp-swapbtn` 及 CSS 中 317 行熔炉/置换规则。
+  - **无损拆分前端文件**：`src/ui/GameUI.ts`（2811 行 → 379 行薄门面）拆出 `uiShared.ts`、`StartMenuUI.ts`、`RestAndLevelUI.ts`、`StatsPanelUI.ts`、`GameOverUI.ts`、`SettingsUI.ts`（`StatsPanelUI.ts` 保留全部六武器详情，WP-04 可进一步细分）；`src/styles/game.css`（2209 行 → 6 行 `@import` 入口）按原层叠顺序拆出 `base.css`、`start-menu.css`、`rest-and-level.css`、`stats-panel.css`、`settings.css`、`game-over.css`（保留 1892 行 + 删除 317 行 = 2209 行）。
+  - **刻意保留**：法师大法师副元素交换（`#bp-subswap` / `swapMageSubOrder`）、元素反应 `melt`（融化）、`TouchControls` 使用的 `.key`、历史对照 `tests/browser/original.spec.ts` / `tests/parity.test.ts` 与 `src/game/data/talents/legacy.ts`（`LEGACY_UPGRADES`）。
+- **测试断言清理留痕**（因 `tsconfig.json` 包含 `tests/`，按策划案决策 5 同步移除已失效的熔炼测试引用）：
+  - 删除 `tests/helpers.ts` 的 `meltRollFor`。
+  - 清理 `tests/game.test.ts`、`tests/panel-commands.test.ts`、`tests/s4c-c3-baseline.test.ts`、`tests/s4c-c3a-life.test.ts`、`tests/s4c-c3b-shield.test.ts`、`tests/s4c-c3c-runtime.test.ts`、`tests/s4c-damage-talent-sources.test.ts`、`tests/s4c-multiplicative-talent-sources.test.ts`、`tests/s4c-talent-stat-sources.test.ts` 中仅面向熔炼/置换 API 的用例与断言（保留 `recompute`、`learnTalent` 零随机、换波重置等非熔炼断言）。
+  - 清理 `tests/browser/game.spec.ts` 中 `#bp-swap` / `#bp-swapbtn` / `#sw-*` 的交互断言。
+  - `tests/s4c-c3c-runtime.test.ts` 与 `tests/s4c-recompute-audit.test.ts` 保留历史注释说明，待 WP-16 全量测试清债批次统一整理。
+- **验证**：`npm run typecheck` 通过、`npm run build` 通过（155 modules，1.50s）。按 2026-10-29 验证标准未运行 Vitest / Playwright 与浏览器实机视觉验收；`AGENTS.md`、`CHANGELOG.md`、`src/game/data/changelog.ts` 与 `docs/talent-pool-design-rules.md` 已同步。
+
 ## 元素使 P2b：三形态与主球连线（v187，2026-11-02）
 
 - 处理 #281（P2b）：火「陨火天降」延迟陨火 + 2 灼烧 + 燃烧地面；冰「极寒新星」3 落点 + 2 凝冰 + 减速场；雷「雷暴」5 目标雷伤 + 雷印。

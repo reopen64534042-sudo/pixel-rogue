@@ -7,7 +7,11 @@ import { clearDomainTransient, devSetDomainLevel } from './DomainSystem';
 import { clearMissileTransient, devSetMissileLevel, missileDash } from "./MissileSystem";
 import { devSetLaserLevel, laserDash } from "./LaserSystem";
 import { AudioService } from "../../services/AudioService";
-import { StorageService } from "../../services/StorageService";
+import {
+  RUN_RECORD_VERSION,
+  StorageService,
+  type RunRecordWeapon,
+} from "../../services/StorageService";
 import { CodexStore, type CodexStorage } from "../codex/CodexStore";
 import { CodexSystem } from "../codex/CodexSystem";
 import { WORLD } from "../data/constants";
@@ -67,18 +71,10 @@ import {
 } from "./TutorialSystem";
 import { update } from "./Simulation";
 import {
-  melt,
-  openSwap,
-  selectedCount,
-  selectMaterial,
-  setSwapTarget,
-} from "./SwapSystem";
-import {
   availTalents,
   canOffer,
   chooseSlot,
   learnTalent,
-  legacyAvailTalents,
   openBoxPanel,
   openLevelPanel,
   pickTier,
@@ -128,7 +124,7 @@ import type {
   MageWeapon,
 } from "./types";
 import { silentView } from "./types";
-import { cardsOfTier, enterRest, startNextWave, waveQuota } from "./WaveSystem";
+import { enterRest, startNextWave, waveQuota } from "./WaveSystem";
 function emptyMageDamage() {
   return {
     body: 0,
@@ -702,11 +698,7 @@ export class GameCore {
     return result;
   }
   bpMode: Panel = null;
-  swapUsedThisRest = false;
-  swapOpen = false;
   slots: Slot[] = [];
-  swTarget = 0;
-  swSel: Record<string, number> = {};
   keys: Record<string, boolean> = {};
   /** 键位设置（v79）：GameUI 启动时从 localStorage 载入；resetGame 不重置。 */
   keybinds: KeyBindings = { ...DEFAULT_KEYBINDS };
@@ -759,7 +751,6 @@ export class GameCore {
   tierWeights = tierWeights.bind(this);
   pickTier = pickTier.bind(this);
   availTalents = availTalents.bind(this);
-  legacyAvailTalents = legacyAvailTalents.bind(this);
   canOffer = canOffer.bind(this);
   recompute = recompute.bind(this);
   rollPicks = rollPicks.bind(this);
@@ -774,11 +765,6 @@ export class GameCore {
   chooseAttr = chooseAttr.bind(this);
   refreshSlot = refreshSlot.bind(this);
   chooseSlot = chooseSlot.bind(this);
-  openSwap = openSwap.bind(this);
-  setSwapTarget = setSwapTarget.bind(this);
-  selectedCount = selectedCount.bind(this);
-  selectMaterial = selectMaterial.bind(this);
-  melt = melt.bind(this);
   spawnEnemy = spawnEnemy.bind(this);
   nearestEnemy = nearestEnemy.bind(this);
   hurtEnemy = hurtEnemy.bind(this);
@@ -825,7 +811,6 @@ export class GameCore {
   update = update.bind(this);
   waveQuota = waveQuota.bind(this);
   startNextWave = startNextWave.bind(this);
-  cardsOfTier = cardsOfTier.bind(this);
   enterRest = enterRest.bind(this);
   resetGame(
     prof: Profession = "shooter",
@@ -1042,10 +1027,6 @@ export class GameCore {
     this.mageDmgBy = emptyMageDamage();
     this.beginWaveReport();
     this.bpMode = null;
-    this.swapUsedThisRest = false;
-    this.swapOpen = false;
-    this.swTarget = 0;
-    this.swSel = {};
     this.slots = [];
     this.keys = {};
     this.moveX = 0;
@@ -1159,14 +1140,14 @@ export class GameCore {
   get phase(): GameState {
     if (this.state !== "play") return this.state;
     if (this.bpMode === "level") return "levelup";
-    if (this.wavePhase === "rest") return this.swapOpen ? "swap" : "report";
+    if (this.wavePhase === "rest") return "report";
     return "play";
   }
   step(dt: number) {
     // 每个固定步换新数组，渲染层按引用去重，不会重播上一帧事件。
     this.mageVisualEvents = [];
     // #136：开局天赋未选定时冻结整个模拟——选完天赋才开始游戏。
-    // 局中升级/报告/熔炉面板的「非暂停」语义不变（v14 设计）。
+    // 局中升级/报告面板的「非暂停」语义不变（v14 设计）。
     if (
       this.state === "play" &&
       !(this.startTalentPending && this.bpMode === "level")
@@ -1332,7 +1313,16 @@ export class GameCore {
         value,
       })),
     };
+    const weapon: RunRecordWeapon | undefined =
+      this.prof === "shooter"
+        ? this.shooterWeapon
+        : this.prof === "mage"
+          ? this.mageWeapon
+          : this.prof === "warrior"
+            ? this.warriorStyle
+            : undefined;
     this.storage.append({
+      v: RUN_RECORD_VERSION,
       d: Date.now(),
       t: Math.round(this.time),
       k: this.kills,
@@ -1340,6 +1330,13 @@ export class GameCore {
       w: this.waveN,
       up: { ...p.upCounts },
       dmg: { ...this.dmgBy },
+      prof: this.prof,
+      ...(weapon !== undefined ? { weapon } : {}),
+      difficulty: 0,
+      victory: false,
+      totalDamage,
+      eliteKills: this.runEliteKills,
+      bossKills: this.runBossKills,
     });
     // 局末同步图鉴：与战绩写入同一收口，放在 append 之后避免影响其行为。
     if (this.codex.syncEnemies(this.killLog)) this.killLog = {};

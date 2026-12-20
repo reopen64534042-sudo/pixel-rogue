@@ -216,6 +216,16 @@ export class GameScene extends Phaser.Scene {
         ["1", "2", "3", "4"].includes(key)
       )
         this.core.chooseAttr(Number(key) - 1);
+      if (
+        this.core.state === "play" &&
+        this.core.bpMode === "attr" &&
+        key === "r" &&
+        !this.ui.hasOverlay()
+      ) {
+        event.preventDefault();
+        this.core.refreshAttr();
+        return;
+      }
       if (this.core.state === "over" && key === "r")
         this.core.startGame(this.core.prof, this.core.warriorStyle, this.core.shooterWeapon, this.core.mageWeapon);
     };

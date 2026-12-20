@@ -55,62 +55,6 @@ describe("S4-C C3-B · 契约 §7.2 验收（G-6～G-9）", () => {
     expect(g.player.shieldMax).toBe(2);
   });
 
-  it("G-7 置换移除一级使容量下降：shield 夹紧至新上限（3→2）；恰好 1 次随机", () => {
-    const g = fresh();
-    learn(g, "能量护盾", 3); // 3/3 满盾
-    learn(g, "屠戮之欲"); // 第二份同档（t2）材料——melt 必须两份同档
-    expect(g.player.shieldMax).toBe(3);
-    expect(g.player.shield).toBe(3);
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(3); // 材料档 t2 → 输出 t3
-    g.selectMaterial("能量护盾"); // 移除 1 级（3 级中取 1 份）
-    g.selectMaterial("屠戮之欲");
-    const rand = vi.spyOn(Math, "random").mockReturnValue(0.4); // t3 池 [星辰坠落, 击杀狂热] idx 0
-    const output = g.melt();
-    expect(output?.n).toBe("星辰坠落"); // 真实池内固定输出
-    expect(g.player.picks).toEqual(["能量护盾", "能量护盾", "星辰坠落"]);
-    expect(g.player.upCounts["能量护盾"]).toBe(2);
-    expect(g.player.upCounts["屠戮之欲"]).toBeUndefined();
-    expect(g.player.shieldMax).toBe(2); // 权威重建：剩余 2 级
-    expect(g.player.shield).toBe(2); // D-C3-02 夹紧：min(3, 2)
-    expect(rand).toHaveBeenCalledTimes(1); // 池抽取恰好 1 次（RNG 纪律不变）
-  });
-
-  it("G-7 变体 部分消耗后降容量：shield=1 不凭空回满至新上限 2", () => {
-    const g = fresh();
-    learn(g, "能量护盾", 3);
-    learn(g, "屠戮之欲");
-    g.player.shield = 1; // 已消耗 2 层
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(3);
-    g.selectMaterial("能量护盾");
-    g.selectMaterial("屠戮之欲");
-    vi.spyOn(Math, "random").mockReturnValue(0.4);
-    g.melt();
-    expect(g.player.shieldMax).toBe(2);
-    expect(g.player.shield).toBe(1); // 保留现值：不重放、也不借夹紧回满
-  });
-
-  it("G-8 置换输出卡 = 能量护盾：赠层在置换路径正常（recompute 后 learnTalent）", () => {
-    const g = fresh();
-    learn(g, "狂怒");
-    learn(g, "战意沸腾");
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(2);
-    g.selectMaterial("狂怒");
-    g.selectMaterial("战意沸腾");
-    vi.spyOn(Math, "random").mockReturnValue(0.4); // t2 池 idx 3 = 能量护盾（B13 同款）
-    const output = g.melt();
-    expect(output?.n).toBe("能量护盾");
-    expect(g.player.picks).toEqual(["能量护盾"]);
-    expect(g.player.upCounts["能量护盾"]).toBe(1);
-    expect(g.player.shieldMax).toBe(1); // 权威投影（C3-B 来源表）
-    expect(g.player.shield).toBe(1); // OnAcquire 赠层（learnTalent 一次 → 一层）
-  });
-
   it("G-9 满盾升级赠层；已消耗态升级仍无条件 +1 且不刷新恢复 CD（旧 f 语义保持）", () => {
     const g = fresh();
     learn(g, "能量护盾"); // 1/1 满盾
@@ -221,25 +165,12 @@ describe("S4-C C3-B · 获得路径边界与交错回归", () => {
     expect(g.player.shieldCd).toBe(3.3);
   });
 
-  it("随机抽卡与置换的 RNG 消耗数量不变：learnTalent 零次、melt 恰好 1 次", () => {
+  it("learnTalent 消耗零随机数", () => {
     const g = fresh();
     const rand = vi.spyOn(Math, "random");
     learn(g, "能量护盾");
     learn(g, "能量护盾");
     expect(rand).toHaveBeenCalledTimes(0); // 学习路径零 RNG（现状即如此）
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(3); // 材料档 t2（能量护盾×2 份）→ 输出 t3
-    g.selectMaterial("能量护盾");
-    g.selectMaterial("能量护盾");
-    rand.mockClear();
-    rand.mockReturnValue(0.4); // t3 池 [星辰坠落, 击杀狂热] idx 0
-    const output = g.melt();
-    expect(output?.n).toBe("星辰坠落");
-    expect(rand).toHaveBeenCalledTimes(1); // 池抽取恰好 1 次
-    expect(g.player.upCounts["能量护盾"]).toBeUndefined(); // 两级全部移除
-    expect(g.player.shieldMax).toBe(0); // 无来源 → 权威回落 base
-    expect(g.player.shield).toBe(0); // 上限降为 0 → 夹紧
   });
 
   it("旧版获得路径独立对照：学习路径与旧 f 语义逐位一致（1~3 级）", () => {

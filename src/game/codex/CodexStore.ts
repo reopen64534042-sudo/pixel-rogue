@@ -1,3 +1,9 @@
+import {
+  getSaveBackend,
+  saveErrorMessage,
+  type SyncSaveStore,
+} from "../../services/SaveBackend";
+
 export const CODEX_KEY = "pixelrogue_codex";
 
 export interface CodexTalentState {
@@ -60,7 +66,7 @@ function isEnemyState(value: unknown): value is CodexEnemyState {
 }
 
 function isSave(value: unknown): value is CodexSaveV1 {
-  if (typeof value !== "object" || value === null) return false;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
   return (
     v.v === 1 && isUnitMap(v.talents, isTalentState) && isUnitMap(v.enemies, isEnemyState)
@@ -76,29 +82,22 @@ function isSave(value: unknown): value is CodexSaveV1 {
 export class CodexStore {
   lastError: string | null = null;
 
-  constructor(private readonly store?: CodexStorage) {}
+  constructor(private readonly store?: SyncSaveStore) {}
 
-  /** 纯 node 测试环境下没有 localStorage，降级为「存储不可用」而不是抛错。 */
-  private get storage(): CodexStorage | null {
-    if (this.store) return this.store;
-    return typeof globalThis.localStorage === "undefined" ? null : globalThis.localStorage;
+  private get storage(): SyncSaveStore {
+    return this.store ?? getSaveBackend();
   }
 
   read(): CodexSaveV1 {
     this.lastError = null;
-    const storage = this.storage;
-    if (!storage) {
-      this.lastError = "存储不可用";
-      return emptyCodex();
-    }
     try {
-      const raw = storage.getItem(CODEX_KEY);
+      const raw = this.storage.getItem(CODEX_KEY);
       if (!raw) return emptyCodex();
       const value: unknown = JSON.parse(raw);
       if (!isSave(value)) throw new Error("图鉴存档格式损坏，保留原数据");
       return { v: 1, talents: { ...value.talents }, enemies: { ...value.enemies } };
     } catch (error) {
-      this.lastError = error instanceof Error ? error.message : String(error);
+      this.lastError = saveErrorMessage(error);
       return emptyCodex();
     }
   }
@@ -114,23 +113,18 @@ export class CodexStore {
     try {
       mutate(state);
     } catch (error) {
-      this.lastError = error instanceof Error ? error.message : String(error);
+      this.lastError = saveErrorMessage(error);
       return false;
     }
     return this.write(state);
   }
 
   private write(state: CodexSaveV1): boolean {
-    const storage = this.storage;
-    if (!storage) {
-      this.lastError = "存储不可用";
-      return false;
-    }
     try {
-      storage.setItem(CODEX_KEY, JSON.stringify(state));
+      this.storage.setItem(CODEX_KEY, JSON.stringify(state));
       return true;
     } catch (error) {
-      this.lastError = error instanceof Error ? error.message : String(error);
+      this.lastError = saveErrorMessage(error);
       return false;
     }
   }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveStats, type StatModifier } from "../src/game/core/StatModel";
-import { enemy, fresh, learn, meltRollFor, ticks } from "./helpers";
+import { enemy, fresh, learn, ticks } from "./helpers";
 
 /**
  * S4-C C3-0 混合天赋旧行为基线（契约冻结前置审计）。
@@ -219,47 +219,7 @@ describe("S4-C C3-0 · 冲刺解锁/充能（旧行为基线）", () => {
   });
 });
 
-describe("S4-C C3-0 · 置换与换波入口（旧行为基线）", () => {
-  it("B12 置换删除生命材料：recompute 重建 maxhp=100（无来源）+ hp 夹紧；输出卡伤害投影正常；恰好 1 次 Math.random", () => {
-    const g = fresh();
-    learn(g, "生命之泉");
-    learn(g, "巨人血脉");
-    expect(g.player.maxhp).toBe(150);
-    expect(g.player.hp).toBe(150);
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(1);
-    g.selectMaterial("生命之泉");
-    g.selectMaterial("巨人血脉");
-    vi.spyOn(Math, "random").mockReturnValue(meltRollFor(g, 1, "狂怒")); // 按池位置反算，不写死索引
-    const rand = vi.spyOn(Math, "random");
-    const output = g.melt();
-    expect(output?.n).toBe("狂怒");
-    expect(g.player.picks).toEqual(["狂怒"]);
-    expect(g.player.maxhp).toBe(100); // 血包同源缺陷：生命卡来源随材料删除，无持久来源兜底
-    expect(g.player.hp).toBe(100); // min(hpBefore=150, 100)（R-5 夹紧语义）
-    expect(g.player.damage).toBe(13.2); // 输出卡经 learnTalent → C2-A 投影 11×1.2
-    expect(rand).toHaveBeenCalledTimes(1); // melt 的 RNG 纪律：池抽取恰好 1 次
-  });
-
-  it("B13 置换输出卡 = 能量护盾：一次性效果（赠盾）在置换路径正常生效", () => {
-    const g = fresh();
-    learn(g, "狂怒");
-    learn(g, "战意沸腾");
-    g.wavePhase = "rest";
-    g.openSwap();
-    g.setSwapTarget(2);
-    g.selectMaterial("狂怒");
-    g.selectMaterial("战意沸腾");
-    vi.spyOn(Math, "random").mockReturnValue(meltRollFor(g, 2, "能量护盾")); // 按池位置反算，不写死索引
-    const output = g.melt();
-    expect(output?.n).toBe("能量护盾");
-    expect(g.player.picks).toEqual(["能量护盾"]);
-    expect(g.player.shieldMax).toBe(1);
-    expect(g.player.shield).toBe(1); // f 的获得时赠层在 learnTalent 输出路径生效
-    expect(g.player.damage).toBe(11); // 伤害材料全部移除 → 投影回落基础值
-  });
-
+describe("S4-C C3-0 · 换波入口（旧行为基线）", () => {
   it("B14 换波重置：potionGrow=0、tempShield=barrierLv 重建（非累加）、ndUsed=false", () => {
     const g = fresh();
     learn(g, "壁垒", 2);

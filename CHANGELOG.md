@@ -8,6 +8,39 @@
 
 ---
 
+## v193 · 2026-12-20 · WP-04 五大核心 UI 像素化重塑
+
+- 【调整】外壳与开始/选人/结算页：`index.html` 体积由 `101,219 B` 瘦身至 `28,865 B`（-71.5%），21 处内联 `<svg>` 改为 `<span data-icon>` 占位并由 `GameUI.hydrateIcons()` 启动水合；移除开始界面「试玩版」字样，升级 `.px-panel` / `.px-card` / `.px-keycap` 视觉层次，职业/武器/流派/教程选择卡接入 `48×44` 像素人物预览画布（复用 `public/assets/characters/`）与真实配置四维属性条；`GameOverUI` 接入像素图标并补全射手武器标签。
+- 【修复】模态遮罩串扰与快捷键：全屏模态层统一启用高不透明度遮罩并由 `GameUI` 的 `MutationObserver` 维护 `#stage.modal-open` 自动隐匿底层非暂停浮层（含 `ov-start` 避免开始页 `#btn-pause` 淡出穿透）；桌面端 `#btn-pause` 仅悬停/聚焦显形避免与右上 Canvas `[P]` 重复；`GameScene` 补齐属性强化态 `R` 键刷新（仅 `state === "play" && bpMode === "attr" && !ui.hasOverlay()` 生效，不与死亡态 `R` 重开冲突）。
+- 【调整】属性强化、天赋三选一与波次休整结算：`#bp-attr` 下沉收紧（`max-height: 43%`）避免遮挡中央角色，重塑为稀有度彩带 + 分类标签 + `[1]-[4]` 键帽 + `32×32` 像素图标 + 大号增量 + 真实投影 `当前 → 选后` 对照条 + 最多 2 行短注 + 底部 `刷新 [R]` / `查看属性 [C]`；`#bp-level` 补链层级进度点并解除文案高度截断；`#bp-rest` 重构为 3 枚战果徽章（0 承伤高亮「无伤」）、横向伤害柱状占比条、基于真实规则的下一波情报栏（精英/首领波红金警告）与 `开始下一波 [F]`。
+- 【修复】修复 `rest-and-level.css` 中 `display: inline-flex` 覆盖 `.hidden` 导致非宝箱态误显 `#bp-boxskip`、非大法师误显 `#bp-subswap` 的问题，并去除属性卡重复的 `上限` 文案。
+- 【调整】C 面板（`#ov-stats`）RPG 档案化：顶部新增英雄摘要横幅（包围盒居中 `48×48` 像素角色小像 + `Lv/W` + 武器进度条 + 4 项大字 KPI 卡）；左栏拆为高对比 `.px-card` 分组块、可折叠 0 值次级项、清除宽斜杠 `／` 并消除标签拆字与底部硬截断，收紧内边距确保「生存」与「续航」卡首屏完整露出；右栏重构为紧凑武器机制卡（移除与顶栏重复的武器进度条）与默认首屏可见的已学天赋像素图标徽章网格 + 固定详情槽；`open()` / 关闭按钮与顶栏键帽动态同步自定义 `keybinds.stats`。
+- 【调整】局内顶部 Canvas HUD（`draw.ts` 仅改 `ctx.screen()` 之后）：左上角改为紧凑 `Lv.X` 徽章 + 带延迟扣血白条与整数血量的描边像素血条；中上为按 `measureText` 自适应宽度的波次胶囊与清场细条（Boss 波让位不重叠）；右上为像素骷髅击杀数与 `[P]` 键帽；仅在 `state === "play"` 绘制并配合 `#ov-stats` `0.97` 遮罩与顶栏实底，根治全屏模态层透出顶部 HUD。
+- 【说明】本轮严格未改动任何战斗公式、掉落、怪物数值或 `draw.ts` 中 `ctx.screen()` 之前代码；`index.html` 高于早期 `15–20 KB` 粗估系保留完整模态骨架与 13 张预览舞台卡，导弹武器 `#stat-weapon` 中折叠的 `当前升级` 标题仍位于该卡内部滚动折线以下（详记 `docs/migration.md`）。
+
+## v192 · 2026-12-20 · WP-03 统一存档抽象层、战绩 v2 与剥离生产预览页
+
+- 【新增】新增统一存档后端抽象层 `src/services/SaveBackend.ts`（同步/异步兼容接口、Web 默认 `localStorage` 适配器及 `registerSaveBackend()` 单一注册入口），为后续 WP-14 Electron 本地文件 / Steam Cloud 预留接入点。
+- 【调整】将 5 个既有存储模块（`StorageService` / `CodexStore` / `keybindings` / `AudioSettings` / `tutorialState`）收口至 `SaveBackend`，保留全部既有键名与「损坏或不兼容数据绝不覆盖、记录 `lastError`」容错契约；`keybindings` 与 `tutorialState` 新增 `getKeyBindingsLastError()` / `getTutorialStateLastError()`。
+- 【调整】扩展 `RunRecord` 至 v2（保留必填 `d/t/k/lv/w/up/dmg`，新增可选 `v?: 2`、`prof`、`weapon`、`difficulty`、`victory`、`totalDamage`、`eliteKills`、`bossKills`），`GameCore.gameOver()` 写入完整新字段（当前死亡固定 `victory: false`、`difficulty: 0`）；旧 v1 无 `v` 字段记录原样读取、不报错、不强行改写。
+- 【调整】`vite.config.ts` 新增仅在生产构建生效的 `stripDevPreviewDirs()` 插件（`closeBundle`），确保 `dist/` 不再包含 `boss-preview`、`laser-vfx-preview`、`missile-vfx-preview`，同时保留 `public/*-preview/`、`scripts/build-*-preview.mjs` 与 `npm run dev` 预览不变。
+- 【说明】本轮未改变任何战斗数值或 UI 布局；`joypadSettings.ts`（`pixelrogue_joypad`）未列入本次收口清单，`press-start-2p.ttf` 因仍被 `assets/characters/domain/export-animation-preview.py` 引用暂留未删（详记 `docs/migration.md`）。
+
+## v191 · 2026-12-20 · WP-02 像素 UI 视觉底座（字体、色阶与图标库）
+
+- 【新增】引入开源可商用 OFL 字体 Fusion Pixel 12px（`public/assets/fonts/fusion-pixel-12px-proportional-zh_hans.otf.woff2`，v2026.11.10）及 `OFL-FusionPixel.txt`，在 `THIRD_PARTY_NOTICES.md` 登记并由 `src/main.ts` 启动预加载；覆盖简繁中日韩、俄文西里尔及德法西葡拉丁重音，消除中英/数字基线与粗细撕裂。
+- 【新增】新增 `src/styles/tokens.css`（由 `game.css` 首行引入），复用 `palette.ts` 全部 29 色并定义 L0–L3 暗色像素表面、高对比文字色阶及 `.px-mask` / `.px-panel` / `.px-card` / `.px-card-r0..r3` / `.px-keycap` / `.px-icon` / `.px-num` 通用样式类。
+- 【新增】新增 `src/ui/icons.ts`，严格使用 `PALETTE_HEX` 色板绘制 96 个 16×16 `crispEdges` 像素 SVG 图标并导出语义渲染与安全转义辅助函数（`renderIcon` / `renderTalentIcon` / `renderSourceIcon` / `replaceEmojisWithIcons`）。
+- 【调整】`base.css`、`rest-and-level.css`、`stats-panel.css` 与 `PixelPainter.ts` 统一改用 Fusion Pixel 12px 字体族与 `tabular-nums`，清除旧 `"Press Start 2P"` / `"Microsoft YaHei"` / `"Segoe UI Emoji"` / `Consolas` 覆盖。
+- 【清理】将 `index.html` 与 `src/ui/` 全量界面文件（含 `DomainStats.ts`、`TouchControls.ts`、`DevPanel.ts`）中的硬编码系统彩色 Emoji 全部替换为像素 SVG 图标；不修改 `src/game/data/talents/` 原始数据。
+- 【说明】本轮仅改造视觉底座，不改变任何战斗规则或数值平衡；`rest-and-level.css` 中 720p 下 `#bp-rest` 与 `#btn-pause` 约 9.3px 的预存重叠及 `#attr-title` 11.52px 字号留待 WP-04 界面重塑统一处理。
+
+## v190 · 2026-12-20 · WP-01 UI/CSS 拆分与移除熔炼置换
+
+- 【清理】彻底删除已于 v60 关闭入口的「熔炼与置换」系统：移除 `SwapSystem.ts`、`#bp-swap` / `#bp-swapbtn`、`GameCore` / `TalentSystem` / `WaveSystem` / `types` 中的相关字段与命令（含 `"swap"` 状态、`legacyAvailTalents` 与 `cardsOfTier`）、对应 CSS 规则以及测试中的过时熔炼用例与 `meltRollFor` 辅助函数。
+- 【调整】将 `src/ui/GameUI.ts`（2811 行）无损拆分为 `uiShared` / `StartMenuUI` / `RestAndLevelUI` / `StatsPanelUI` / `GameOverUI` / `SettingsUI`，`GameUI.ts` 收敛为对外接口不变的薄门面（379 行）；将 `src/styles/game.css`（2209 行）按原层叠顺序拆分为 `base` / `start-menu` / `rest-and-level` / `stats-panel` / `settings` / `game-over` 六个分文件，`game.css` 作为 `@import` 入口。
+- 【说明】保留法师大法师副元素交换（`#bp-subswap` / `swapMageSubOrder`）、元素反应「融化」（`melt`）及面向旧版 HTML 的 `original.spec.ts` / `parity.test.ts` 与 `LEGACY_UPGRADES`；本轮不改变任何战斗规则或界面运行行为。
+
 ## v189 · 2026-12-19 · 精英践踏击退平滑化
 
 - 【修复】岩石巨兽精英「践踏」命中不再把玩家单帧推开 80px（受击瞬间的"传送感"）：改为约 0.15 秒的短促衰减击退，总位移保持不变；贴身时击退方向改用施法瞬间锁定的角度，不再因亚像素偏移显得随机。不改变 0.7 秒前摇、80px 判定半径、6 秒冷却与伤害结算。

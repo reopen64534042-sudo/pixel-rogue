@@ -6,7 +6,7 @@
 ## 实际结构
 - src/main.ts：入口、缩放和 Phaser 配置。
 - src/game/scenes/GameScene.ts：唯一场景及其输入/更新/清理生命周期。
-- src/game/core/：GameCore 状态与命令，Simulation 按原顺序调度规则；Player/Combat/Attack/Projectile/Enemy/Wave/Progression/Talent/Swap/Effects 各有实际职责，BossSystem 管理三首巨兽的入场、三阶段、预警招式、危险区与随从（data/boss.ts 配置；每 10 波替代普通/精英）；LaserSystem 管理射手激光照射/回充、焦点与时间预算；MissileSystem 管理导弹装填/制导/扫掠，MissileCombat 经统一管线结算爆破/电弧/余烬。Mage/MageProgression/Element（元素法师 v2：法杖等级 1–12、每 4 次成功施法轮盘、Lv1/3/6 元素、A/B 套装、六反应与棱镜/分影/终章；ElementMath 为纯计算层）随职业池接入，Damage/CombatSystem 构成 Combat Foundation 统一伤害管线（S1 纯计算 + S2 全路径接入），CombatStats 为实体属性适配层（S3-A 接线 + S3-B 方案甲数值），StatModel / StatKeyedMap 已用于玩家属性投影与敌人生成的运行时解析，StatSheets 仍为只读 shadow 对照工具，FixedClock 固定步长。
+- src/game/core/：GameCore 状态与命令，Simulation 按原顺序调度规则；Player/Combat/Attack/Projectile/Enemy/Wave/Progression/Talent/Effects 各有实际职责，BossSystem 管理三首巨兽的入场、三阶段、预警招式、危险区与随从（data/boss.ts 配置；每 10 波替代普通/精英）；LaserSystem 管理射手激光照射/回充、焦点与时间预算；MissileSystem 管理导弹装填/制导/扫掠，MissileCombat 经统一管线结算爆破/电弧/余烬。Mage/MageProgression/Element（元素法师 v2：法杖等级 1–12、每 4 次成功施法轮盘、Lv1/3/6 元素、A/B 套装、六反应与棱镜/分影/终章；ElementMath 为纯计算层）随职业池接入，Damage/CombatSystem 构成 Combat Foundation 统一伤害管线（S1 纯计算 + S2 全路径接入），CombatStats 为实体属性适配层（S3-A 接线 + S3-B 方案甲数值），StatModel / StatKeyedMap 已用于玩家属性投影与敌人生成的运行时解析，StatSheets 仍为只读 shadow 对照工具，FixedClock 固定步长。
 - src/game/data/：常量、初始属性、射手/法师/战士职业池与通用卡（talents/ 分文件；旧表已于 v165 删除）、元素法师 v2 规则（elementalMage.ts）、首领配置（boss.ts）、敌人配置及伤害类型注册与战斗基准。
 - src/game/rendering/：像素纹理、Phaser绘制和对象复用；MonsterAnimation采样17套204帧，MonsterVfx使用MonsterFxRecipes，只读真实enemyVisualEvents及AI阶段。BossAnimation/BossArt/BossVfx/BossGeneratedVfx继续使用原版Boss八姿态和技能图集。动态预览见docs/monster-animation-and-vfx.md。vfx/laser桥接器与播放器由Scene按固定步采集；MissileRenderer只读飞行和引爆，复用PixelPainter深度与对象池。
 - src/game/rendering/characters/：职业人物表现；KatanaCharacter / GreatswordCharacter / ShooterCharacter / MageCharacter 由 Scene 只读模拟状态取帧，射手身体与独立瞄准的武器分层、折光剪影复用同套素材，法师接入魔女人物本体；MageVfx 按 Core 的只读 mageVisualEvents 绘制法阵/状态/棱镜/反应爆发，缺失素材回退原程序化表现，不修改战斗状态。
@@ -14,8 +14,8 @@
 - 领域保留三场合成，收拢中心锁定并跟随目标（范围内可攻击Boss→捕获目标→最近敌人），仅失效重选、无目标保留最后位置；捕获名单仍独立快照。W/M独立增强场/洞伤害，全域连斩去重，无量真实过载，形成后黑洞按实际位置向怪群巡游。V2四次强化已撤回。
 - codex/weaponCodex提供七武器归属与只读资料；升级/元素/反应从现有配置派生。CodexUI职业页合并武器资料和天赋、按武器分组；资料数量独立于v1天赋/敌人收藏进度。
 - TutorialSystem复用练习场提供领域八步教程，data/domainTutorial拥有步骤与观察状态；法杖/领域已看记录独立，教程不授领域经验、结束重置演示构筑。
-- src/ui/：DOM 显示及命令适配；src/services/：音频、战绩；src/styles/：样式。
-- public/：随产物发布的字体、许可证与第三方说明。
+- src/ui/：DOM 显示及命令适配（GameUI 薄门面协调 StartMenuUI / RestAndLevelUI / StatsPanelUI / GameOverUI / SettingsUI / uiShared，另有 icons / CodexUI / AudioSettingsUI / DomainStats / DevPanel / TouchControls / OrientationGate / dom；icons.ts 维护复用 palette.ts 的 16×16 crispEdges SVG 像素图标库）；src/services/：统一存档后端 SaveBackend（Web 默认 localStorage，预留 registerSaveBackend 给 WP-14）、音频（AudioService / AudioSettings）与战绩（StorageService）；src/styles/：样式（game.css 首行 @import tokens.css，定义 Fusion Pixel 12px 字体、色阶与像素面板/键帽通用类，其后按层叠顺序引入 base / start-menu / rest-and-level / stats-panel / settings / game-over，另有 codex.css / touch.css）。
+- public/：随产物发布的字体、许可证与第三方说明（boss-preview / laser-vfx-preview / missile-vfx-preview 仅用于 npm run dev，生产构建由 vite.config.ts 剥离）。
 - tests/：规则、原版对照及 browser 冒烟；docs/migration.md：阶段记录。
 - legacy/：保护的原版与 M0 脚本快照；scripts/：历史迁移辅助工具，禁止在最终工程上直接重跑覆盖文件。
 
@@ -30,12 +30,12 @@
 
 ## 游戏系统规范
 - 数据配置与运行状态、数值与表现分离；规则输入、输出和状态变化明确。
-- Core 不依赖 DOM/Phaser；UI 通过 chooseSlot/refreshSlot/openSwap/setSwapTarget/selectMaterial/melt/startNextWave 等命令修改状态，不直接改内部字段。
+- Core 不依赖 DOM/Phaser；UI 通过 chooseSlot/refreshSlot/startNextWave 等命令修改状态，不直接改内部字段。
 - 每个 GameCore 实例拥有一局状态，不增加全局可变状态；模块 type-only 引用避免运行时循环。
 - Scene 管理相机、键盘、固定 60 Hz 更新及监听清理；禁止重复 RAF/输入监听。暂停和属性冻结整个模拟，升级/报告仍非暂停。
-- 状态覆盖 start/play/levelup/stats/pause/report/swap/over：底部面板与模式并行，以 core.phase 读取。波次 fight→collect→rest；收球和升级未完成不能开下一波；熔炉入口自 v60 关闭（实现保留）。
+- 状态覆盖 start/play/levelup/stats/pause/report/over：底部面板与模式并行，以 core.phase 读取。波次 fight→collect→rest；收球和升级未完成不能开下一波；熔炉与置换系统已于 v190（WP-01）彻底删除。
 - 天赋/敌人配置集中，不暗改概率、上限、速度、伤害、碰撞、世界范围。原版缺陷的修复必须独立记录复现/期望/差异。
-- 战绩键 pixelrogue_records 与旧数组格式兼容；当前是 v1 战绩，不是局内存档。将来调整须提供版本兼容读取，不能覆盖损坏或未知数据。
+- 战绩键 pixelrogue_records 与旧 v1 数组格式兼容；当前写入 v2 战绩（可选扩展 v/prof/weapon/difficulty/victory/totalDamage/eliteKills/bossKills），不是局内存档。5 个持久化模块（StorageService/CodexStore/keybindings/AudioSettings/tutorialState）已收口至 SaveBackend，均遵循损坏或不兼容数据绝不覆盖并记录 lastError。
 - e2e 开发控制接口只允许 import.meta.env.DEV && MODE==='e2e'，生产不得暴露。
 
 ## 开发与验证命令
@@ -75,7 +75,7 @@
 **验证标准（2026-10-29 用户裁定，覆盖本节及「验收」中与此冲突的旧要求）**：改动以**编译通过、无报错**（`npm run typecheck` + `npm run build`）为交付线；**默认不运行 Vitest / Playwright，不主动新增/扩展测试或补写基线**，用户点名才做。若改动会使既有测试断言过期，在提交信息与 docs/migration.md 中留痕说明，留待用户授权的测试批次统一处理。
 
 ## 验收
-核心不可回归：480×270视野、1392×1040世界、18条敌人图鉴（13种普通/特殊怪 + 子体 + 3种精英 + 三首巨兽首领）。非Boss波精英：4/8波各1只岩石巨兽，12–19波增加眼魔为2只，21波起增加祭司为3只；第8波起带词缀。完整自动攻击/伤害/掉落/经验、职业池与通用卡刷新（旧表已于v165删除）、清场→收球→选卡→报告→下一波、死亡和完整重置、最近50战绩兼容。非首领波配额min(150,20+(n-1)×10)，每10波为首领波（配额1、不刷普通怪/精英，详见docs/boss-three-headed-beast.md）；第5波起普通敌人双只生成、精英单独生成；初始经验6、阈值ceil(×1.13)。熔炉入口自v60关闭（core实现与单元测试保留，不再作为可玩验收项）；整局伤害与本波报告分开。
+核心不可回归：480×270视野、1392×1040世界、18条敌人图鉴（13种普通/特殊怪 + 子体 + 3种精英 + 三首巨兽首领）。非Boss波精英：4/8波各1只岩石巨兽，12–19波增加眼魔为2只，21波起增加祭司为3只；第8波起带词缀。完整自动攻击/伤害/掉落/经验、职业池与通用卡刷新（旧表已于v165删除）、清场→收球→选卡→报告→下一波、死亡和完整重置、最近50战绩兼容。非首领波配额min(150,20+(n-1)×10)，每10波为首领波（配额1、不刷普通怪/精英，详见docs/boss-three-headed-beast.md）；第5波起普通敌人双只生成、精英单独生成；初始经验6、阈值ceil(×1.13)。熔炉与置换系统已于v190（WP-01）彻底删除；整局伤害与本波报告分开。
 规则改动运行相关 Vitest、类型检查和构建；场景/UI 改动再做浏览器检查及截图，区分受控状态验证、自然生产试玩、截图视觉证据和未验证项。构建成功不能代替玩法验证。
 
 ## Git 与文件安全
