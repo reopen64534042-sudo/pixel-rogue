@@ -1001,7 +1001,7 @@ export class RestAndLevelUI {
     shards.classList.toggle("hidden", g.tutorialMode || (!paid && !pending));
     shards.classList.toggle("is-error", pending > 0);
     const hint = g.waveN === SHARD_MILESTONES[0].wave && !g.runTech.pure && !g.runTech.enabled.length
-      ? " · 本局结束后可在主菜单「星渊科技树」配置机关，下局生效" : "";
+      ? " · 主菜单「星渊科技树」可配置机关，仅新局生效" : "";
     const reward = pending ? `残片 ${pending} 待补发`
       : paid ? `本波已领 ${shardReward(g.waveN, g.fateTax)} 枚残片${hint}` : "";
     shards.innerHTML = reward ? `${renderIcon("shard")} <span>${esc(reward)}</span>` : "";

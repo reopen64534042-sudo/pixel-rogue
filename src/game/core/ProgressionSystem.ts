@@ -1,5 +1,6 @@
 import { CHEST_HEAL, OVERFLOW_REWARD_XP, potionHealAmount } from "../data/constants";
-import { levelGrowthFor, levelGrowthSummary } from "../data/levelGrowth";
+import { levelGrowthFor } from "../data/levelGrowth";
+import { showLevelGain, showReward } from "./ProgressNotices";
 import { currentHealingEfficiency } from "./CombatSystem";
 import type { GameCore } from "./GameCore";
 import { tutorialGemStep } from "./TutorialSystem";
@@ -25,21 +26,7 @@ export function grantPlayerXp(core: GameCore, amount: number) {
       p.maxhp,
       p.hp + (levelGrowthFor(core.prof, core.mageWeapon)?.maxHp ?? 0) * gained,
     );
-    core.addText(
-      p.x,
-      p.y - 20,
-      `升级 · 属性点 +${gained * 2}`,
-      "#ffd24a",
-    );
-    core.addText(
-      p.x,
-      p.y - 34,
-      `等级成长 · ${levelGrowthSummary(core.prof, gained, core.mageWeapon)}`,
-      "#57e6ff",
-      false,
-      false,
-      true,
-    );
+    showLevelGain(core, gained);
   }
 }
 
@@ -133,21 +120,11 @@ export function updateProgression(this: GameCore, dt: number) {
       if (b.kind === "token") {
         const granted = this.grantAttrPicks(1);
         if (b.source === "obelisk") this.obeliskReward = granted > 0 ? "choice" : "overflow";
-        if (granted > 0)
-          this.addText(
-            p.x,
-            p.y - 14,
-            "成长徽记 · 属性额度 +1",
-            "#57e6ff",
-          );
-        else {
+        if (granted > 0) {
+          showReward(this, "成长徽记 · 选择额度 +1", "#57e6ff");
+        } else {
           grantOverflowReward(this);
-          this.addText(
-            p.x,
-            p.y - 14,
-            `额度已满 · 经验 +${OVERFLOW_REWARD_XP} · 血包`,
-            "#9aa3c7",
-          );
+          showReward(this, `额度已满 · 经验 +${OVERFLOW_REWARD_XP} · 血包`, "#9aa3c7");
         }
       } else {
         const healed = Math.round(
@@ -160,20 +137,10 @@ export function updateProgression(this: GameCore, dt: number) {
         const healText = healed > 0 ? ` · 生命 +${healed}` : "";
         if (this.attrQualityBoosts < 2) {
           this.attrQualityBoosts++;
-          this.addText(
-            p.x,
-            p.y - 14,
-            `普通宝箱 · 品质祝福 +1${healText}`,
-            "#ffd24a",
-          );
+          showReward(this, `普通宝箱 · 品质祝福 +1${healText}`);
         } else {
           grantOverflowReward(this);
-          this.addText(
-            p.x,
-            p.y - 14,
-            `祝福已满 · 经验 +${OVERFLOW_REWARD_XP} · 血包${healText}`,
-            "#9aa3c7",
-          );
+          showReward(this, `祝福已满 · 经验 +${OVERFLOW_REWARD_XP} · 血包${healText}`, "#9aa3c7");
         }
       }
       this.audio.beep(1046, 0.1, "triangle", 0.05, 200);

@@ -743,7 +743,7 @@ export function addText(
   if (!small) {
     for (let i = 0; i < 4; i++) {
       const clash = this.texts.some(
-        (t) => Math.abs(t.x - x) < 18 && Math.abs(t.y - ny) < 8,
+        (t) => !t.progressNotice && Math.abs(t.x - x) < 18 && Math.abs(t.y - ny) < 8,
       );
       if (!clash) break;
       ny -= 9;

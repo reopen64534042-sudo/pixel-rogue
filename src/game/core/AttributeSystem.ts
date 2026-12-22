@@ -3,6 +3,7 @@ import { statBase } from "../data/stats";
 import { TIERS } from "../data/talents";
 import type { MageWeapon, Player, Profession, ShooterWeapon, WarriorStyle } from "./types";
 import type { GameCore } from "./GameCore";
+import { showReward } from "./ProgressNotices";
 import type { AttributePoint } from "./AttributeSources";
 import type { ModifierStage, StatId } from "./StatModel";
 
@@ -421,7 +422,7 @@ export function chooseAttr(this: GameCore, index: number) {
   const { choice, blessed, qualityDelta } = resolveAttrChoice(this, offered);
   if (blessed) {
     this.attrQualityBoosts--;
-    this.addText(this.player.x, this.player.y - 16, "宝箱祝福!", "#ffd24a");
+    showReward(this, "已用宝箱祝福");
   }
   this.qualityScore += qualityDelta;
   // 选「生命」时保持选择前的血量百分比：只加上限会让非满血玩家越选越虚。

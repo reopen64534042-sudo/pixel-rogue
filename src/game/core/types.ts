@@ -697,6 +697,11 @@ export interface Particle extends Point {
 export interface FloatingText extends Point {
   /** 机关说明使用原生像素字号，不套用伤害数字样式。 */
   arenaNotice?: boolean;
+  /** 只合并尚未消失的同波提示，不参与升级、奖励或断点结算。 */
+  progressNotice?:
+    | { kind: "level"; levels: number }
+    | { kind: "growth" }
+    | { kind: "reward"; label: string; count: number };
   s: string;
   c: string;
   life: number;

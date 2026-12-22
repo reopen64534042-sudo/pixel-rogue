@@ -1514,6 +1514,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   // 避免文字过期后槽位整体前移导致的每帧纹理重建。
   ctx.textAlign = "center";
   const slotState = floatingTextSlots(this);
+  const progress: ProgressLabel[] = [];
   const activeTexts = new Set(this.texts);
   for (const [text, slots] of slotState.slots) {
     if (!activeTexts.has(text)) {
@@ -1552,7 +1553,9 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     ctx.globalAlpha = Math.min(1, t.life * 3);
     const x = Math.round(t.x);
     const y = Math.round(t.y);
-    if (t.arenaNotice) {
+    if (t.progressNotice) {
+      progress.push({ text: t, slots, width: measureHudText(t.s, HUD_FONT_SIZE) });
+    } else if (t.arenaNotice) {
       // 首次提示跟随方尖碑，避开角色脚下。碑身靠近屏幕边缘时仍须读得完整。
       const halfWidth = Math.ceil(measureHudText(t.s, 12) / 2) + 4;
       const tx = Math.round(clamp(x - this.cam.x, halfWidth, W - halfWidth) + this.cam.x);
@@ -1707,6 +1710,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   // 仅在非全屏模态的局内状态（state === "play"，涵盖 phase 的 play/levelup/report）绘制顶部 HUD 与 Boss 血条，
   // 排除 start / stats / pause / over，避免全屏遮罩边缘透出 Canvas HUD 文字。
   if (this.state === "play") {
+    if (progress.length) drawProgressNotices(this, ctx, progress);
     drawOffscreenIndicators(this, ctx);
     drawTopHud(this, ctx);
     drawBossHud(this, ctx);
@@ -1725,6 +1729,56 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     ctx.fillRect(W - 2, 0, 2, H);
     ctx.globalAlpha = 1;
   }
+}
+
+interface ProgressLabel {
+  text: FloatingText;
+  slots: number[];
+  width: number;
+}
+
+/** 清场可能同时收球、开箱和发天赋。升级明细单独一行，其余短提示在留白足够时并排。 */
+function drawProgressNotices(core: GameCore, ctx: PixelPainter, labels: ProgressLabel[]) {
+  const gap = 18, pitch = 15;
+  // 先列升级和成长，再排奖励。拾取与升级交替发生也能把短提示排到同一行。
+  labels.sort((a, b) => Number(a.text.progressNotice?.kind === "reward") - Number(b.text.progressNotice?.kind === "reward"));
+  const rows: { items: ProgressLabel[]; width: number }[] = [];
+  for (const label of labels) {
+    const row = rows.at(-1);
+    if (row && label.text.progressNotice?.kind === "reward" &&
+        row.items[0].text.progressNotice?.kind === "reward" && row.width + gap + label.width <= W - 16) {
+      row.items.push(label);
+      row.width += gap + label.width;
+    } else {
+      rows.push({ items: [label], width: label.width });
+    }
+  }
+  const left = core.player.x - core.cam.x;
+  const playerY = core.player.y - core.cam.y;
+  const fight = core.wavePhase === "fight";
+  const top = core.bossState && fight ? 72 : 41;
+  const block = (rows.length - 1) * pitch;
+  // 战斗时避开角色附近与首领血条。贴近世界上沿时换到下方，收球、选卡时留出下半屏。
+  let y = fight
+    ? (playerY - 36 >= top + block ? top : H - 26 - block)
+    : Math.round(Math.max(top, Math.min(playerY, H / 2) - 44 - block));
+  ctx.font = HUD_FONT;
+  ctx.textPaddingBottom = 3;
+  for (const row of rows) {
+    let x = clamp(left - row.width / 2, 8, W - 8 - row.width);
+    for (const { text, width, slots } of row.items) {
+      const center = Math.round(x + width / 2);
+      ctx.globalAlpha = Math.min(1, text.life * 3);
+      ctx.fillStyle = "#07080f";
+      ctx.fillTextSlot(slots[0], text.s, center + 1, y + 1);
+      ctx.fillStyle = text.c;
+      ctx.fillTextSlot(slots[1], text.s, center, y);
+      x += width + gap;
+    }
+    y += pitch;
+  }
+  ctx.textPaddingBottom = 0;
+  ctx.globalAlpha = 1;
 }
 
 /** 根据 DisplayPreferences.damageNumbers 过滤飘字；系统/波次/升级/状态提示始终保留。 */
@@ -2078,20 +2132,6 @@ function measureHudText(text: string, fontSize: number): number {
   return measured > 0 ? measured : estimateHudTextWidth(text, fontSize);
 }
 
-function formatHudHp(hp: number, maxhp: number): string {
-  const validMax = Number.isFinite(maxhp) && maxhp > 0 ? maxhp : 1;
-  const safeMax = Math.max(1, Math.round(validMax));
-  const clamped = Number.isFinite(hp) ? Math.max(0, Math.min(validMax, hp)) : 0;
-  const safeHp =
-    clamped <= 0
-      ? 0
-      : clamped >= validMax - 1e-6
-        ? safeMax
-        : Math.min(safeMax, Math.ceil(clamped));
-  // 复用已有 fmtHp 导出（避免改动顶部 import 行）：整数上限时恒输出紧凑整数 "X/Y"。
-  return fmtHp(safeHp, safeMax);
-}
-
 function hudKeyLabel(key: string): string {
   const k = key.toLowerCase();
   if (k === " ") return "空格";
@@ -2262,7 +2302,7 @@ function drawTopHud(core: GameCore, ctx: PixelPainter) {
   const centerW = Math.max(66, centerPadX * 2 + centerContentW);
   const centerX = Math.round((W - centerW) / 2);
 
-  // 3. 左上角：紧凑 Lv.X 徽章 + 描边血条胶囊（含延迟扣血白条 + 整数血量）
+  // 3. 左上角：等级徽章、延迟扣血与生命值。小数上限的精度与属性页一致。
   const lvText = "Lv." + Math.max(1, Math.floor(core.player.lvl));
   const lvTextW = measureHudText(lvText, HUD_FONT_SIZE);
   const lvPadX = 4;
@@ -2288,7 +2328,7 @@ function drawTopHud(core: GameCore, ctx: PixelPainter) {
   const criticalHp = hpRatio < CRITICAL_HP_RATIO;
   const pulseOn = criticalHp && Math.floor(Math.max(0, core.time) * 4) % 2 === 0;
 
-  const hpText = formatHudHp(curHp, maxHp);
+  const hpText = fmtHp(curHp, maxHp);
   const hpTextW = measureHudText(hpText, HUD_FONT_SIZE);
   const hpX = lvX + lvW + HUD_GAP;
   const hpPadL = 4;

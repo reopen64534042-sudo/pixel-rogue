@@ -11,6 +11,7 @@ import {
   resolveDifficulty,
 } from "../data/difficulty";
 import { attrPicksPerWave } from "./AttributeSystem";
+import { showReward } from "./ProgressNotices";
 import type { GameCore } from "./GameCore";
 export function waveQuota(this: GameCore, n: number) {
   return isBossWave(n) ? 1 : Math.min(150, 20 + (n - 1) * 10);
@@ -51,6 +52,7 @@ export function startNextWave(this: GameCore) {
   this.bpMode = null;
   clearBossTransient(this);
   this.enemyVisualEvents = [];
+  this.texts = this.texts.filter(t => !t.progressNotice);
   this.arena.clearOnRest(this);
   this.waveN++;
   const theme = waveTheme(this.waveN);
@@ -137,7 +139,7 @@ export function enterRest(this: GameCore) {
   if (isTalentWave(this.waveN) && !this.waveTalentGiven) {
     this.waveTalentGiven = true;
     this.pendingLevels++;
-    this.addText(this.player.x, this.player.y - 26, "天赋选择 +1", "#ffd24a");
+    showReward(this, "天赋选择 +1");
   }
   // S2：宝箱改为「属性选择次数」。
   // 天赋已是一次性获得（max=1），原来的「宝箱强化已学天赋」没有对象可强化，
@@ -148,12 +150,7 @@ export function enterRest(this: GameCore) {
     // #134：宝箱也走统一入口，受单波额度约束（基础 + 宝箱合计 ≤ 3）
     const granted = this.grantAttrPicks(this.boxPicks);
     const lost = this.boxPicks - granted;
-    this.addText(
-      this.player.x,
-      this.player.y - 20,
-      lost > 0 ? `宝箱 +${granted} 次属性（本波已满）` : `宝箱 +${granted} 次属性`,
-      "#ffd24a",
-    );
+    showReward(this, lost > 0 ? `宝箱 +${granted} 次属性（本波已满）` : `宝箱 +${granted} 次属性`);
     this.boxPicks = 0;
   }
   // v139：精英波（4/8/12/16/20/24/28）额外给 1 次属性消费额度，
@@ -164,12 +161,7 @@ export function enterRest(this: GameCore) {
   ) {
     this.attrMilestoneWave = this.waveN;
     this.attrPicks += 1;
-    this.addText(
-      this.player.x,
-      this.player.y - 24,
-      `${isBossWave(this.waveN) ? "首领波" : "精英波"} · 属性额度 +1`,
-      "#ffd24a",
-    );
+    showReward(this, `${isBossWave(this.waveN) ? "首领波" : "精英波"} · 选择额度 +1`);
   }
   this.advanceRestChoices();
 }

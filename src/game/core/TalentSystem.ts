@@ -5,6 +5,7 @@ import { RAMP, UPGRADES, talentMatchesBuild } from "../data/talents";
 import type { GameCore } from "./GameCore";
 import { chooseMageElement, mageElementPickSlots } from "./MageProgressionSystem";
 import { applyOnAcquireEffect } from "./OnAcquireEffects";
+import { showReward } from "./ProgressNotices";
 import {
   captureRuntimeState,
   effectiveCaps,
@@ -206,12 +207,7 @@ export function openLevelPanel(this: GameCore) {
     this.attributePoints += points;
     this.bpMode = null;
     this.slots = [];
-    this.addText(
-      this.player.x,
-      this.player.y - 22,
-      `天赋已尽 · 属性点 +${points}`,
-      "#ffd24a",
-    );
+    showReward(this, `天赋已尽 · 属性点 +${points}`);
     if (this.wavePhase === "rest") this.advanceRestChoices();
     else if (this.boxPicks > 0) this.openBoxPanel();
     else this.view.level();
