@@ -8,6 +8,14 @@ export interface ChangelogEntry {
 /** 更新日志（最新在前）。约定：功能 PR 合并时递增版本号，且每条按【加强】【削弱】【调整】【新增】【清理】【修复】【说明】分类开头。 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v228",
+    date: "2026-12-23",
+    title: "短屏科技树的分支切换",
+    items: [
+      "【修复】标题换行时，科技树按剩余高度显示分支列表。长分支名和状态可分行，切到最后一项时能看全选中的按钮。",
+    ],
+  },
+  {
     version: "v227",
     date: "2026-12-22",
     title: "方尖碑与普通徽记的拾取提示",

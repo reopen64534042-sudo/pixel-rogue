@@ -2,7 +2,7 @@
 
 > **初始基线**：`main@3109a9e`（v189）+ 实机 UI 截图评审
 >
-> **状态**：P2 的 WP-09 已完成开发（v212–216），v217 起根据隔离试玩打磨，待玩家验收。A1 秘境方尖碑可解锁，其他 16 个节点仅预览。未进入 WP-10。
+> **状态**：P2 的 WP-09 已完成开发（v212–216），v217–228 已根据隔离试玩打磨，待玩家验收。A1 秘境方尖碑可解锁，其他 16 个节点仅预览。未进入 WP-10。
 >
 > **目标**：先推出高完成度 **Steam 免费 Demo**（冲新品节与愿望单），最终面向 Steam 商业正式版（30 波标准通关 + 无尽模式）
 >
@@ -10,7 +10,7 @@
 
 ---
 
-## 📍 当前开发进度与跨 AI 交接清单（2026-12-22 快照）
+## 📍 当前开发进度与跨 AI 交接清单（2026-12-23 快照）
 
 ### 1. Git 分支与工作区精确现状（接手前必读）
 - **主分支 `main`**：当前位于 `ba469fe`（已通过 PR #286 合入 `WP-01` ~ `WP-04`，v190–v193）。
@@ -23,7 +23,7 @@
   - v198 休整选择修复见 `1d16aac`。v199 七武器构筑和练习提示见 `9656c18`。v200 波末结算和武器续玩见 `14b827d`。该分支的体验打磨止于 v211（`bc51a58`）。
   - 当前分支 `codex/wp-09-arena-tech` 已从 `bc51a58` 创建。用户授权分阶段开发 WP-09 并检查后本地提交。未授权推送、开 PR、合并或其他分支操作。
 
-### 2. 截至 2026-12-22 已验证通过的命令基线
+### 2. 截至 2026-12-23 已验证通过的命令基线
 - `node scripts/audit-combat-contracts.mjs`：**PASS**（`attackProfiles: 72`、`classifiedCalls: 38`、`hpSubtractionSites: 2`、`monsterConfigs: 17`、`enemyCodexEntries: 18`、`configsWithoutCodex: []`、`errors: []`）
 - `npm run typecheck`：**PASS**（0 errors）
 - `npm run build`：**PASS**（171 modules，`dist/` 正常产出，预览目录已按 `vite.config.ts` 剥离）
@@ -73,7 +73,8 @@
 - v224（`a9ef961`）合并连续升级提示，按实际获得的级数显示属性点和成长，分行显示同批奖励。生命上限带小数时血条与属性页保持一致。W3 提示说明主菜单配置只影响新局。
 - v225（`571a8df`）根据 W10 的霜环与领域特效重叠画面，在首领栏标注两次预警的顺序，内圈边缘增加向内的白色箭头。转阶段取消落点时同步撤去，不改变战斗判定。
 - v226（`7e4e2d5`）属性点用尽时，战报显示保留的选择额度，方尖碑本波实收另列。满额补偿明确限制的是本波新增额度。未改发放、消耗或跨波保留规则。
-- v227 成长徽记拾取时区分普通掉落和方尖碑来源。两种同时回收也能看清哪一枚获得选择额度，哪一枚获得满额补偿。
+- v227（`8e0d74e`）成长徽记拾取时区分普通掉落和方尖碑来源。两种同时回收也能看清哪一枚获得选择额度，哪一枚获得满额补偿。
+- v228 短屏科技树按标题下方实际高度滚动分支，长分支名和状态可以分行。隔离页面用十种语言的部分临时标签核对布局，游戏内仍为中文。
 
 **本轮实玩观察重点**
 
@@ -81,6 +82,7 @@
 - 补充生产版原速键盘操作。v223 以空白浏览器上下文从 W1 至 W3 连续无伤，回主菜单用 20 枚残片解锁 A1，续玩旧 W3 未启用机关。新局 W1 入圈，蓄能 76% 时暂停，恢复后获选择额度 +1，实选两次属性。另两局分别在 W4 和 W8 阵亡。脚本按截图选走位、按可见界面选卡，无开发桥、加速或预填存档。
 - 原速从空档出发的两局最远都到 W10。v224 死于双重霜环（7:27、596 击杀），v225 死于三轮雷罚（7:05、608 击杀）。两局均保留 W3 的 20 枚。另从自然获得的 W3 断点用全键盘走完返回主菜单、解锁、开关、续玩和确认新冒险。
 - 生产版 v224 断点接力。将第一局的 W9 休整复制到隔离窗口，调整走位后重打 W10，默认画面一次清场，另一次在雷霆阶段阵亡。从清场的 W10 休整连续打完 W11–31。W30 通关计时 30:03、3,823 击杀。无尽 W31 清场后累计 4,001 击杀、86 次属性选择，四次奖励合计 200 枚，战绩仍为一条标准胜利。以上成绩包含读档复战。
+- 生产版 v227 继续同一局的 W31 休整，W32 主动停止走位以核对无尽阵亡结算。31:47 被缚电水母持续放电击杀，累计 4,156 击杀。原战绩更新为 W32 并保留 W30 认证。回主菜单、刷新、再开新局后仍是 200 枚残片、一条战绩，已结束的冒险没有重新出现。
 - v226 原速用已解锁 A1 的隔离档开始新冒险，连续清完 W1–7。W2 绕开方尖碑，W3 蓄至约一半主动离圈，约 1.5 秒后折返补满。W1、W3、W4 各多选一次，W5–7 未激活仍可清场。v227 另开新局，W1 两枚普通徽记先给额度，方尖碑改给 8 经验与血包。实收与战报、断点一致。
 
 1. 清完 W3 后能否找到余额和解锁入口。无需为了试机关放弃这一局。若中途回主菜单，解锁后选择「继续冒险」仍按原配置，选择「开始新游戏」会替换单槽断点。
@@ -334,7 +336,7 @@ Phase 4 测试清债与 Demo 发售: 修复全量测试 · 7 武器平衡压测 
 | **P1** | **WP-06** | ✅ 已本地提交（v195，`6a7cf19`） | **音频三轨框架升级**（Master/BGM/SFX 总线、Crossfade、暂停 Ducking、失焦静音、经验球音阶 + 56 领域 WAV→OGG -86.1%）；**⚠️ 商用 BGM/SFX 素材待人工提供** | P0 | `/spec-workflow` | `Helium (High)` | `src/services/AudioService.ts`、`AudioSettings.ts`、`public/assets/audio/` |
 | **P2** | **WP-07** | ✅ v196 与 WP-08 一并本地提交 | **30 波通关 + 无尽模式 + A+C 透明平衡架构**（删 5% 品质 DR 与射手黑箱、W21–30 深渊规则、`HP_DAMAGE_CAP_MUL` 2→1、Tier 0–5 + 命运税 `+35%` 常量） | P0 | `/spec-workflow`（`pixel-rogue-combat`） | `Helium (XHigh)` | `src/game/data/difficulty.ts`、`WaveSystem.ts`、`CombatSystem.ts`、`GameCore.ts` |
 | **P2** | **WP-08** | ✅ v197 已整合，v198–211 打磨，待玩家反馈 | **波次休整断点续玩**（`RunSaveService.ts` / `pixelrogue_active_run_v1` + 主界面「继续冒险」+ 休整自动存档徽章 + `tests/run-save.test.ts`） | P0 | `/spec-workflow` | `Helium (XHigh)` | `src/services/RunSaveService.ts`、`GameCore.ts`、`StartMenuUI.ts` |
-| **P2** | **WP-09** | ✅ v212–216 开发完成，v217 起代玩打磨，待玩家验收 | **战场交互底座 `ArenaObjectSystem` + 局外科技树框架**（零白值科技树 UI、自由开关/纯净模式、局外残片结算、统一机关生命周期与边缘指示器接入） | P0 | `/spec-workflow`（核心扩展契约，须走 `pixel-rogue-combat`） | `Helium (XHigh)` 或 `Orchestrator (Neon)` | `src/game/meta/`、`src/game/core/ArenaObjectSystem.ts`、`src/game/rendering/ArenaObjectRenderer.ts` |
+| **P2** | **WP-09** | ✅ v212–216 开发完成，v217–228 代玩打磨，待玩家验收 | **战场交互底座 `ArenaObjectSystem` + 局外科技树框架**（零白值科技树 UI、自由开关/纯净模式、局外残片结算、统一机关生命周期与边缘指示器接入） | P0 | `/spec-workflow`（核心扩展契约，须走 `pixel-rogue-combat`） | `Helium (XHigh)` 或 `Orchestrator (Neon)` | `src/game/meta/`、`src/game/core/ArenaObjectSystem.ts`、`src/game/rendering/ArenaObjectRenderer.ts` |
 | **P2** | **WP-10** | ⏳ 待 `WP-09` 玩家验收后启动 | **12 个战场交互机关 + 5 个策略辅翼节点落地**（A 方尖碑系 / B 晶簇连锁系 / C 星门与风道系 / D 盗贼、信标与空投系 + S Banish/Lock/余韵转化/奇物/情报） | P0/P1 | `/swarm`（按 A/B/C/D/S 5 组独立文件并发） | 协调者 `Helium (XHigh)` + Worker `Helium (High)` | `src/game/core/arena/`、`src/game/data/arenaObjects.ts` |
 | **P2** | **WP-11** | ⏳ 待开始 | **生涯战绩面板 + 成就系统（25–40 成就与局内弹窗）+ 元素使 P3 棱镜桥接与卡池补强** | P1 | `/spec-workflow` → `/swarm` | `Helium (High)` | `src/game/meta/achievements.ts`、`src/ui/`、`src/game/core/Mage*.ts` |
 | **P3** | **WP-12** | ⏳ 待开始 | **完整手柄支持 + DOM 全菜单焦点导航 + 动态键位图标（键鼠/Xbox/PS/Steam Deck）**（顺手把 `joypadSettings` 收口至 `SaveBackend`） | P0 | `/spec-workflow` → `/swarm` | `Helium (High)` | `src/input/`、`src/ui/` |
