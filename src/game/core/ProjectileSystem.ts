@@ -255,6 +255,7 @@ export function updateProjectiles(this: GameCore, dt: number) {
       const hit = this.damagePlayer(b.dmg, {
         ...(b.attackProfile ?? HA.projectile),
         cause: "projectile",
+        firedBy: b.firedBy,
         attackerStats: b.stats,
       });
       if (hit.killed) return true;

@@ -362,12 +362,14 @@ export function updateEnemies(this: GameCore, dt: number) {
             emitEnemyVisual(this, e, "nova", e, ELITE_NOVA.radius);
             const hit =
               Math.hypot(p.x - e.x, p.y - e.y) < ELITE_NOVA.radius;
-            if (hit)
-              this.damagePlayer(enemyAttackDamage(e.dmg, aura.dmg, ELITE_NOVA.damageMul), {
+            if (hit && p.hurtCd <= 0 && p.dashT <= 0) {
+              const result = this.damagePlayer(enemyAttackDamage(e.dmg, aura.dmg, ELITE_NOVA.damageMul), {
                 ...HA.eliteNova,
                 src: e,
                 cause: "explosion",
               });
+              if (result.killed) return true;
+            }
             for (let i = 0; i < 18; i++) {
               const na = (i / 18) * Math.PI * 2;
               this.parts.push({
@@ -445,6 +447,7 @@ export function updateEnemies(this: GameCore, dt: number) {
         e.shootCd = 2.0 * paraActionMul(e);
         this.ebullets.push({
           attackProfile: HA.projectile,
+          firedBy: { type: e.type, elite: e.elite },
           x: e.x,
           y: e.y,
           vx: Math.cos(a) * 95,
@@ -478,13 +481,15 @@ export function updateEnemies(this: GameCore, dt: number) {
             p.dashT <= 0 &&
             this.warriorLeapInvulnT <= 0 &&
             this.warriorLeapState?.triStage3 !== true
-          )
-            this.damagePlayer(enemyAttackDamage(e.dmg, aura.dmg), {
+          ) {
+            const result = this.damagePlayer(enemyAttackDamage(e.dmg, aura.dmg), {
               ...HA.bomber,
               src: e,
               cause: "explosion",
               attackerStats: getEnemyCombatStats(e),
             });
+            if (result.killed) return true;
+          }
           for (let j = 0; j < 12; j++) {
             const an = Math.random() * Math.PI * 2;
             this.parts.push({

@@ -1025,21 +1025,22 @@ export class RestAndLevelUI {
 
     // 中部：横向可视化伤害柱状占比条
     const damage = g.waveDamage();
+    const reportValue = (n: number) => n > 0 && n < 1 ? "＜1" : String(Math.round(n));
     const total = Object.values(damage).reduce((a, b) => a + (b ?? 0), 0);
     const totalBadge = document.getElementById("rest-total-dmg");
     if (totalBadge) {
-      totalBadge.textContent = `总伤害 ${Math.round(total)}`;
+      totalBadge.textContent = `本波 ${reportValue(total)}（含溢出）`;
     }
     const items = Object.keys(DMG_NAMES)
       .map((k) => ({
         k,
         v: damage[k as keyof typeof damage] || 0,
       }))
-      .filter((x) => x.v > 0.5);
+      .filter((x) => x.v > 0);
     items.sort((a, b) => b.v - a.v);
 
     let html = "";
-    if (total < 0.5 || items.length === 0) {
+    if (total <= 0 || items.length === 0) {
       html = '<div class="dmg-empty">本波没有造成伤害</div>';
     } else {
       html += '<div class="dmg-bars">';
@@ -1052,7 +1053,7 @@ export class RestAndLevelUI {
           `<div class="dmg-bar-row">` +
           `<div class="dmg-src">${renderSourceIcon(it.k, 16)}<span class="dmg-name">${esc(name)}</span></div>` +
           `<div class="dmg-track" aria-hidden="true"><div class="dmg-fill" style="width:${clampPct(pct).toFixed(1)}%;background-color:${color}"></div></div>` +
-          `<div class="dmg-val">${Math.round(it.v)}</div>` +
+          `<div class="dmg-val">${reportValue(it.v)}</div>` +
           `<div class="dmg-pct">${pctText}</div>` +
           `</div>`;
       }
@@ -1064,20 +1065,20 @@ export class RestAndLevelUI {
             ["本体", detail.body],
             ["折射", detail.refract],
           ] as [string, number][]
-        ).filter(([, v]) => v > 0.5);
+        ).filter(([, v]) => v > 0);
         const reactions = Object.entries(detail.reaction)
-          .filter(([, value]) => value > 0.5)
+          .filter(([, value]) => value > 0)
           .map(
             ([id, value]) =>
-              `${esc(MAGE_REACTIONS[id as keyof typeof MAGE_REACTIONS].name)} <b>${Math.round(value)}</b>`,
+              `${esc(MAGE_REACTIONS[id as keyof typeof MAGE_REACTIONS].name)} <b>${reportValue(value)}</b>`,
           );
         if (direct.length || reactions.length) {
           html += '<div class="mage-sub-row">';
           if (direct.length) {
-            html += `<span class="mage-sub-chip">法阵 ${direct.map(([n, v]) => `${esc(n)} <b>${Math.round(v)}</b>`).join(" · ")}</span>`;
+            html += `<span class="mage-sub-chip">法阵扣血 ${direct.map(([n, v]) => `${esc(n)} <b>${reportValue(v)}</b>`).join(" · ")}</span>`;
           }
           if (reactions.length) {
-            html += `<span class="mage-sub-chip">反应 ${reactions.join(" · ")}</span>`;
+            html += `<span class="mage-sub-chip">反应扣血 ${reactions.join(" · ")}</span>`;
           }
           html += "</div>";
         }

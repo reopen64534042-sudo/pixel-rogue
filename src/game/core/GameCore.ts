@@ -710,6 +710,9 @@ export class GameCore {
   waveResult: ActiveRunSnapshot["stats"]["waveResult"];
 
   beginWaveReport() {
+    // DEV 工具可保留构筑并回跳波次。未来波的受击不能写入更早的断点。
+    if (import.meta.env.DEV && this.runRecentHits.some((hit) => (hit.wave ?? 0) > this.waveN))
+      this.runRecentHits = this.runRecentHits.filter((hit) => (hit.wave ?? 0) <= this.waveN);
     this.waveStartTotals = { time: this.time, kills: this.kills, damageTaken: this.runDamageTaken };
     this.waveResult = undefined;
     this.mageDelayedBlasts = [];
@@ -1599,6 +1602,7 @@ export class GameCore {
         mageWaveStartDmgBy: cloneMageDamage(this.mageWaveStartDmgBy),
         runDamageTaken: this.runDamageTaken,
         runDamageTakenByCause: { ...this.runDamageTakenByCause },
+        runRecentHits: this.runRecentHits.map((hit) => ({ ...hit })),
         runHighestHit: { ...this.runHighestHit },
         runEliteKills: this.runEliteKills,
         runBossKills: this.runBossKills,
@@ -1756,6 +1760,7 @@ export class GameCore {
     this.mageWaveStartDmgBy = cloneMageDamage(snap.stats.mageWaveStartDmgBy);
     this.runDamageTaken = snap.stats.runDamageTaken;
     this.runDamageTakenByCause = { ...snap.stats.runDamageTakenByCause };
+    this.runRecentHits = (snap.stats.runRecentHits ?? []).map((hit) => ({ ...hit }));
     this.runHighestHit = { ...snap.stats.runHighestHit };
     this.runEliteKills = snap.stats.runEliteKills;
     this.runBossKills = snap.stats.runBossKills;

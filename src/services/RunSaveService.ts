@@ -14,6 +14,7 @@ import {
 import type {
   DamageCause,
   DamageSource,
+  DamageTakenEvent,
   DamageTotals,
   MageWeapon,
   Panel,
@@ -23,6 +24,14 @@ import type {
   Talent,
   WarriorStyle,
 } from "../game/core/types";
+import {
+  BOSS_ATTACK_PROFILES,
+  ENEMY_ATTACK_PROFILES,
+  HOSTILE_ATTACK_PROFILES,
+} from "../game/data/attackProfiles";
+import { RECENT_HIT_LIMIT } from "../game/data/constants";
+import { DAMAGE_TYPES } from "../game/data/damageTypes";
+import { ETYPES } from "../game/data/enemies";
 import {
   MAX_DIFFICULTY_TIER,
   STANDARD_VICTORY_WAVE,
@@ -201,6 +210,7 @@ export interface ActiveRunSnapshot {
     mageWaveStartDmgBy: SavedMageDamage;
     runDamageTaken: number;
     runDamageTakenByCause: Record<DamageCause, number>;
+    runRecentHits?: DamageTakenEvent[];
     runHighestHit: { amount: number; source: DamageSource };
     runEliteKills: number;
     runBossKills: number;
@@ -326,6 +336,11 @@ const REQUIRED_DAMAGE_SOURCES = (Object.keys(DAMAGE_SOURCE_MAP) as DamageSource[
   (key): key is Exclude<DamageSource, "domain"> => key !== "domain",
 );
 const DAMAGE_CAUSE_KEYS = Object.keys(VALID_DAMAGE_CAUSES) as DamageCause[];
+const INCOMING_SKILL_IDS = new Set<string>([
+  ...Object.values(ENEMY_ATTACK_PROFILES),
+  ...Object.values(HOSTILE_ATTACK_PROFILES),
+  ...Object.values(BOSS_ATTACK_PROFILES),
+].map((profile) => profile.skillId));
 const MAGE_ELEMENT_SET: ReadonlySet<string> = new Set(MAGE_ELEMENT_ORDER);
 const MAGE_REACTION_KEYS = Object.keys(MAGE_REACTIONS) as MageReactionId[];
 const MAGE_REACTION_SET: ReadonlySet<string> = new Set(MAGE_REACTION_KEYS);
@@ -427,6 +442,28 @@ function isValidDamageByCause(value: unknown): value is Record<DamageCause, numb
   if (!isPlainObject(value)) return false;
   for (const cause of DAMAGE_CAUSE_KEYS) {
     if (!isNonNegNumber(value[cause])) return false;
+  }
+  return true;
+}
+
+function isValidRecentHits(value: unknown, time: number, wave: number): value is DamageTakenEvent[] {
+  if (!Array.isArray(value) || value.length > RECENT_HIT_LIMIT) return false;
+  let previousTime = 0;
+  for (const hit of value) {
+    if (!isPlainObject(hit) || !isNonNegNumber(hit.t) || hit.t < previousTime || hit.t > time) return false;
+    previousTime = hit.t;
+    if (hit.wave !== undefined && !isIntInRange(hit.wave, 1, wave)) return false;
+    if (!isNonNegNumber(hit.amount) || !isPosNumber(hit.hpBefore)) return false;
+    if (!hasKey(VALID_DAMAGE_CAUSES, hit.cause)) return false;
+    if (typeof hit.type !== "string" || !Object.hasOwn(DAMAGE_TYPES, hit.type)) return false;
+    if (hit.form !== "melee" && hit.form !== "ranged" && hit.form !== "other") return false;
+    if (hit.sourceType !== undefined &&
+        (typeof hit.sourceType !== "string" || !Object.hasOwn(ETYPES, hit.sourceType))) return false;
+    if (hit.sourceElite !== undefined && typeof hit.sourceElite !== "boolean") return false;
+    if (hit.skillId !== undefined &&
+        (typeof hit.skillId !== "string" || !INCOMING_SKILL_IDS.has(hit.skillId))) return false;
+    if (hit.viaSummon !== undefined &&
+        (typeof hit.viaSummon !== "boolean" || hit.skillId !== BOSS_ATTACK_PROFILES.chain.skillId)) return false;
   }
   return true;
 }
@@ -674,6 +711,8 @@ export function isActiveRunSnapshot(value: unknown): value is ActiveRunSnapshot 
   if (!isValidMageDamage(stats.mageWaveStartDmgBy)) return false;
   if (!isNonNegNumber(stats.runDamageTaken)) return false;
   if (!isValidDamageByCause(stats.runDamageTakenByCause)) return false;
+  if (stats.runRecentHits !== undefined &&
+      (!isIntInRange(value.waveN, 1) || !isValidRecentHits(stats.runRecentHits, value.time, value.waveN))) return false;
   if (!isPlainObject(stats.runHighestHit)) return false;
   if (!isNonNegNumber(stats.runHighestHit.amount) || !hasKey(DAMAGE_SOURCE_MAP, stats.runHighestHit.source)) {
     return false;

@@ -13,6 +13,7 @@ import {
   BOX_DROP_RATE,
   ELITE_BOX_DROP_RATE,
   ELITE_XP_STEP,
+  RECENT_HIT_LIMIT,
   WORLD,
   clamp,
   hash01,
@@ -887,20 +888,24 @@ export function damagePlayer(
   // 死亡总结：只记录实际掉血；护盾/闪避/无敌在上方已提前返回。
   const cause: DamageCause =
     opts.cause ?? (opts.melee ? "contact" : "unknown");
+  const source = opts.src ?? opts.firedBy;
   const hitEvent: DamageTakenEvent = {
     t: this.time,
+    wave: this.waveN,
+    skillId: opts.skillId,
+    ...(opts.viaSummon ? { viaSummon: true } : {}),
     amount: dmg,
     hpBefore,
     cause,
-    sourceType: opts.src?.type,
-    sourceElite: opts.src?.elite === true,
+    sourceType: source?.type,
+    sourceElite: source?.elite === true,
     type: opts.type ?? "physical",
     form: opts.form ?? "other",
   };
   this.runDamageTaken += dmg;
   this.runDamageTakenByCause[cause] += dmg;
   this.runRecentHits.push(hitEvent);
-  if (this.runRecentHits.length > 5) this.runRecentHits.shift();
+  if (this.runRecentHits.length > RECENT_HIT_LIMIT) this.runRecentHits.shift();
   // 血偿：实际掉血后叠层并刷新 3 秒窗口。
   if (
     this.prof === "warrior" &&

@@ -39,6 +39,9 @@ export type DamageCause =
   | "unknown";
 export interface DamageTakenEvent {
   t: number;
+  wave?: number;
+  skillId?: string;
+  viaSummon?: boolean;
   amount: number;
   hpBefore: number;
   cause: DamageCause;
@@ -641,6 +644,8 @@ export interface Missile extends Point {
 
 export interface EnemyBullet extends Point {
   attackProfile?: Readonly<AttackProfile>;
+  /** 命中时射手可能已死亡，仅供战报识别，不参与反伤或攻击快照解析。 */
+  firedBy?: Readonly<Pick<Enemy, "type" | "elite">>;
   vx: number;
   vy: number;
   dmg: number;
@@ -829,6 +834,10 @@ export interface PlayerHitOptions {
   kind?: "hit" | "dot";
   melee?: boolean;
   src?: Enemy;
+  /** 远程弹幕只携带发射者身份，不建立对存活实体的依赖。 */
+  firedBy?: EnemyBullet["firedBy"];
+  /** 贯雷锁链通过随从跳跃命中。 */
+  viaSummon?: boolean;
   /** 死亡总结用的受击来源分类；缺省按 melee/unknown 推断。 */
   cause?: DamageCause;
   /** Combat Foundation S2（§5）：伤害属性，缺省 physical（接触=physical/melee、弹幕=physical/ranged、自爆=fire/other） */

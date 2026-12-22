@@ -156,12 +156,12 @@ export function bossLineContains(origin: Point, angle: number, point: Point, len
 }
 
 /** 所有 Boss 伤害先通过同一受击门禁，再委托现有 damagePlayer。 */
-function hitPlayer(core: GameCore, s: BossState, damage: number, attack: BossAttackId): boolean {
+function hitPlayer(core: GameCore, s: BossState, damage: number, attack: BossAttackId, viaSummon = false): boolean {
   const p = core.player;
   if (core.state !== "play" || core.bossState !== s || s.enemy.dead || s.action === "transition" || p.hurtCd > 0 || p.dashT > 0) return false;
   const profile = BOSS_ATTACK_PROFILES[attack];
   const hit = core.damagePlayer(damage, {
-    ...profile, src: s.enemy,
+    ...profile, src: s.enemy, viaSummon,
     melee: profile.form === "melee",
     cause: "explosion", kind: "hit",
   });
@@ -254,7 +254,7 @@ function resolveAttack(core: GameCore, s: BossState): void {
         Math.hypot(o.x - p.x, o.y - p.y) <= BOSS.chain.jumpRange);
       if (relay) {
         points = [{ x: relay.x, y: relay.y }, { x: p.x, y: p.y }];
-        hitPlayer(core, s, bossAttackDamage(e.dmg, "chainJump"), "chain");
+        hitPlayer(core, s, bossAttackDamage(e.dmg, "chainJump"), "chain", true);
       }
     }
     impact(core, s, "chain", e, BOSS.chain.length, 0, points);
