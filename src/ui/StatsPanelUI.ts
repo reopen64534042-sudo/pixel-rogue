@@ -198,6 +198,15 @@ export class StatsPanelUI {
     this.syncCloseButton();
     this.buildStats();
     show("ov-stats");
+    const body = element("ov-stats").querySelector<HTMLElement>(".stats-container");
+    if (body) {
+      body.scrollTop = 0;
+      for (const panel of this.scrollTargets) panel.scrollTop = 0;
+      // 短屏共用一个滚动区，桌面版从属性明细开始键盘阅读。
+      const shared = body.scrollHeight > body.clientHeight + 2;
+      body.tabIndex = shared ? 0 : -1;
+      (shared ? body : element("stat-grid")).focus({ preventScroll: true });
+    }
     this.updateAllScrollHints();
   }
 
@@ -244,19 +253,24 @@ export class StatsPanelUI {
     const statClose = document.getElementById("btn-statclose");
     const fromPause = this.core.statsFrom === "pause";
     const keyText = keyLabel(this.core.keybinds.stats);
+    const touch = element("stage").classList.contains("touch-mode");
+    const back = this.core.tutorialMode ? "返回练习"
+      : this.core.wavePhase === "rest" ? "返回休整" : "返回战斗";
     if (statClose) {
       if (fromPause) {
         statClose.textContent = "返 回";
+      } else if (touch) {
+        statClose.textContent = back;
       } else {
         statClose.innerHTML =
-          `返回战斗 <span class="px-keycap">${esc(keyText)}</span>`;
+          `${back} <span class="px-keycap">${esc(keyText)}</span>`;
       }
     }
     if (this.keyBadgeEl) {
       if (fromPause) {
         this.keyBadgeEl.hidden = true;
       } else {
-        this.keyBadgeEl.hidden = false;
+        this.keyBadgeEl.hidden = touch;
         this.keyBadgeEl.innerHTML =
           `<span class="stats-key-hint">开关</span><span class="px-keycap">${esc(keyText)}</span>`;
       }
@@ -298,7 +312,9 @@ export class StatsPanelUI {
       banner.id = "stats-hero-banner";
       banner.className = "px-panel stats-hero";
       banner.setAttribute("aria-label", "角色总览");
-      overlay.insertBefore(banner, containerEl);
+      containerEl.setAttribute("role", "region");
+      containerEl.setAttribute("aria-label", "角色总览、属性与天赋");
+      containerEl.prepend(banner);
       this.heroBannerEl = banner;
     }
 
@@ -306,6 +322,8 @@ export class StatsPanelUI {
     const leftCol = document.getElementById("stat-grid");
     if (leftCol && leftCol.parentElement) {
       this.leftPaneEl = this.wrapScrollPane(leftCol, "stats-pane-left");
+      leftCol.tabIndex = 0;
+      leftCol.setAttribute("aria-label", "属性明细");
       leftCol.classList.toggle("fold-dim", this.foldDim);
 
       const toolbar = document.createElement("div");
@@ -417,6 +435,7 @@ export class StatsPanelUI {
         upgradesEl?.addEventListener("toggle", () =>
           this.updateAllScrollHints(),
         );
+        weaponEl.tabIndex = 0;
         this.registerScrollTarget(weaponEl);
       }
 
@@ -453,6 +472,8 @@ export class StatsPanelUI {
           slot.id = "talent-detail-slot";
           slot.className = "talent-detail-slot";
           slot.setAttribute("aria-live", "polite");
+          slot.setAttribute("aria-label", "天赋效果");
+          slot.tabIndex = 0;
           talentSection.appendChild(slot);
           this.detailSlotEl = slot;
         }
@@ -2028,6 +2049,7 @@ export class StatsPanelUI {
     const displayTier = displayTalentTier(u, UPGRADES);
     const showLevel = u.max > 1;
 
+    slot.scrollTop = 0;
     slot.className = `talent-detail-slot tt-t${displayTier}`;
     slot.innerHTML = `
       <div class="td-header">
@@ -2139,22 +2161,24 @@ export class StatsPanelUI {
       );
     }
 
+    const pinBadge = (badge: HTMLElement) => {
+      if (!badge.dataset.n) return;
+      this.selectedTalent = badge.dataset.n;
+      setActiveBadge(badge);
+      this.renderTalentDetail(badge.dataset.n);
+      // 短屏共用滚动区，点击列表前排的天赋后也要能看到下方说明。
+      slot.scrollIntoView({ block: "nearest" });
+    };
     tl.onclick = (e) => {
-      const sp = tagOf(e.target);
-      if (!sp?.dataset.n) return;
-      this.selectedTalent = sp.dataset.n;
-      setActiveBadge(sp);
-      this.renderTalentDetail(sp.dataset.n);
+      const badge = tagOf(e.target);
+      if (badge) pinBadge(badge);
     };
 
     tl.onkeydown = (e) => {
-      const sp = tagOf(e.target);
-      if (!sp?.dataset.n) return;
-      if (e.key === "Enter" || e.key === " ") {
+      const badge = tagOf(e.target);
+      if (badge && (e.key === "Enter" || e.key === " ")) {
         e.preventDefault();
-        this.selectedTalent = sp.dataset.n;
-        setActiveBadge(sp);
-        this.renderTalentDetail(sp.dataset.n);
+        pinBadge(badge);
       }
     };
 
