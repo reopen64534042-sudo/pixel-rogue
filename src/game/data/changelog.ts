@@ -8,6 +8,14 @@ export interface ChangelogEntry {
 /** 更新日志（最新在前）。约定：功能 PR 合并时递增版本号，且每条按【加强】【削弱】【调整】【新增】【清理】【修复】【说明】分类开头。 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v227",
+    date: "2026-12-22",
+    title: "方尖碑与普通徽记的拾取提示",
+    items: [
+      "【调整】方尖碑和普通成长徽记同时拾取时，分别显示哪一枚增加了选择额度、哪一枚换成了经验和血包。主动拾取和清场回收都会标明来源。",
+    ],
+  },
+  {
     version: "v226",
     date: "2026-12-22",
     title: "休整时的剩余选择额度",

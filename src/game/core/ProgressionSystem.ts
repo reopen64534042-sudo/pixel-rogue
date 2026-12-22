@@ -119,12 +119,15 @@ export function updateProgression(this: GameCore, dt: number) {
       // 4.63000000000001 这类值并被原样拼进飘字（用户反馈「宝箱弹出一串小数」）。
       if (b.kind === "token") {
         const granted = this.grantAttrPicks(1);
-        if (b.source === "obelisk") this.obeliskReward = granted > 0 ? "choice" : "overflow";
+        // 同批回收时两种徽记可能各得不同奖励，按来源分开合并飘字。
+        const fromObelisk = b.source === "obelisk";
+        const source = fromObelisk ? "方尖碑" : "成长徽记";
+        if (fromObelisk) this.obeliskReward = granted > 0 ? "choice" : "overflow";
         if (granted > 0) {
-          showReward(this, "成长徽记 · 选择额度 +1", "#57e6ff");
+          showReward(this, `${source} · 选择额度 +1`, "#57e6ff");
         } else {
           grantOverflowReward(this);
-          showReward(this, `本波新增额度已满 · 经验 +${OVERFLOW_REWARD_XP} · 血包`, "#9aa3c7");
+          showReward(this, `${source} · 本波新增额度已满 · 经验 +${OVERFLOW_REWARD_XP} · 血包`, "#9aa3c7");
         }
       } else {
         const healed = Math.round(
