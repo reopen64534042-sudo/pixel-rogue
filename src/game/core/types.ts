@@ -61,6 +61,11 @@ export interface RunSummary {
   highestHit: { amount: number; source: DamageSource };
   eliteKills: number;
   bossKills: number;
+  /** WP-07：标准通关与难度契约快照（可选以兼容旧夹具）。 */
+  victory?: boolean;
+  endless?: boolean;
+  difficulty?: number;
+  fateTax?: boolean;
   talents: string[];
   upCounts: Record<string, number>;
   attributePicks: ReadonlyArray<{ stat: string; key?: string; value: number }>;
@@ -849,6 +854,10 @@ export interface GameView {
   attr(): void;
   rest(): void;
   over(): void;
+  /** WP-07：从 W30 胜利结算无缝进入无尽模式休整。 */
+  endless?(): void;
+  /** WP-08：从休整断点存档恢复本局（收起菜单与覆盖层，不触发开局选天赋）。 */
+  resumed?(): void;
 }
 export const silentView: GameView = {
   reset() {},

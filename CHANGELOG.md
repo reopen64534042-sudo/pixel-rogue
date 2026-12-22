@@ -8,6 +8,24 @@
 
 ---
 
+## v197 · 2026-12-22 · WP-08 波次休整断点续玩
+
+- 【新增】每波休整时自动存档，支持全部 7 把武器。主菜单可从最近一次成功保存的休整点继续，已抽出的卡片和已用的刷新次数会保留。
+- 【新增】暂停时可查看退出后从哪里继续。首次休整前退出需从头开始，战斗中途退出需重打本波。已有进度时，开始新游戏需要再次确认。
+- 【修复】从主菜单进入的练习结束后返回主菜单，保留已有冒险。无法读取的断点会提示异常，自动保存和清理都会保留原数据。
+- 【修复】第 30 波通关后，成功保存的断点可回到胜利结算，继续选择无尽模式。休整报告在清场收球完成时就记下本波用时、击杀和承伤。
+- 【调整】开启命运税后，属性卡会标明税负变化。悬停或用键盘聚焦可预览下一波敌人受到的强化。当前版本暂不发放残片。
+
+## v196 · 2026-12-21 · WP-07 30 波标准通关、无尽模式与 A+C 透明平衡架构
+
+- 【清理】重构 `src/game/data/difficulty.ts`：彻底删除默认启用的 5%「隐蔽属性品质 DR」与 `prof === "shooter"` 职业双标黑箱；移除 `difficultyProfile()`，`resolveDifficulty(wave, qualityScore, { tier, fateTax })` 全职业 7 武器统一透明生效。
+- 【调整】落地**方案 A（W21–W30 深渊狂潮世界规则，W31+ 封顶维持）**：全职业统一渐进获得深渊韧性 `0→15%`、生命 `0→+25%`（W20+ 首领保留独立翻倍曲线）、攻击 `0→+25%`、护甲 `0→+10`、经验补偿 `0→+15%` 与明示「深渊腐化」治疗/吸血效率衰减 `100%→70%`；通过统一 helper `CombatSystem.currentHealingEfficiency()` 接入全武器吸血、生命回复、血瓶/宝箱及战士回血（不改面板原始属性，不影响一次性 `maxHp` 同步）。
+- 【削弱】复核并对齐 `src/game/data/specialShot.ts` 中 `HP_DAMAGE_CAP_MUL`（`2 → 1`）至领域 `DOMAIN_DAMAGE.currentHpCap = 1`，防止怪物加血后百分比生命伤害失控膨胀，并同步升级说明文案。
+- 【新增】落地**方案 C（显性难度阶梯 T0–T5 + 可选「命运税」挑战词条）**：`DIFFICULTY_TIERS` 逐层明示敌人强化、精英压力（T2+ 词缀提前至 W4）、固有韧性（T3–T5 为 4%–12%）与深渊腐化加深（最高至 W30 治疗效率 50%）；未勾选 `fateTax` 时品质偏离零惩罚，勾选后正向偏离透明转化为敌人强化并预留 `+35%` 残片契约回报常量（WP-09 消费）。
+- 【新增】完成 **30 波标准通关 + 无尽模式（W31+）闭环**：新增 `STANDARD_VICTORY_WAVE = 30`、`victory` / `endlessMode` 状态、`triggerVictory()` / `continueEndless()` 与 `AudioService.victoryCue()`；复用 `#ov-over` 扩展金色胜利结算卡与 `victory` BGM 场景，提供「继续无尽模式 (W31+)」「再来一局 [R]」「返回主界面」。无尽阵亡通过 `StorageService.replaceByTimestamp()` 原地更新该局 v2 战绩，保留 `victory: true` 与真实 `difficulty` tier；`resetGame()` 默认完整清理难度/无尽/胜利瞬态。
+- 【新增】开局与局内透明展示：在职业选择页加入紧凑像素风 T0–T5 难度选择器与「命运税」开关，武器选择页回显当前契约，`R` 键/再来一局沿用当前选择；强化 `RestAndLevelUI` W21 深渊开启 / W30 终极首领战预告与 `StatsPanelUI` 顶栏/续航/规则区展示，标准局 W1–20 不再出现「减伤 1%」负反馈徽章。
+- 【说明】已通过 `node scripts/audit-combat-contracts.mjs`（`errors: []`）、`npm run typecheck`、`npm run build` 与 `git diff --check`；按 2026-10-29 标准未运行 Vitest / Playwright，旧签名/数值测试基线影响已留痕于 `docs/migration.md`。自然试玩与胜利/无尽界面实机截图待后续验收。
+
 ## v195 · 2026-12-20 · WP-06 三轨音频架构、领域 OGG 瘦身与音频设置升级
 
 - 【调整】升级 `src/services/AudioSettings.ts`（保持 `pixelrogue_audio` 键名与 `SaveBackend` 坏档不覆写契约）：保留 `masterVolume` / `sfxVolume` / `muted`，新增 `bgmVolume`（默认 `0.7`）与 `muteOnBlur`（窗口切后台自动静音，默认 `true`）；读取旧 `v: 1` 存档自动补齐默认值且不视为损坏，写入格式升级为 `v: 2`。

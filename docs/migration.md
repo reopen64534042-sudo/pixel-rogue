@@ -4673,3 +4673,70 @@ dmg = Math.ceil(e.hp - 1);
   - Boss 三首巨兽的践踏本就无击退（`hitPlayer` 无 knock 参数），不在本次范围。
 - 测试影响评估：parity 严格对照仅波次 1/3（slime/bat 全中性；brute 精英波 4 起出现，践踏路径不在对照内），上游 v8 无 stomp/knock 代码；本次改动无既有断言过期，未改任何测试基线。`node scripts/audit-combat-contracts.mjs` 无错误，`docs/combat-coverage.md` 无需刷新（damagePlayer 调用的 type/form/skillId 未变）。
 - 验证：便携 Node 22.22.2 下 `npm run typecheck`、`npm run build` 通过（保留既有 Vite 大 chunk 提示）；combat 契约审计通过。未运行 Vitest / Playwright（按 2026-10-29 验证标准）；未做实机试玩，击退手感（0.15s 时长、贴身方向回退）需自然玩法验收，必要时在 #246 回帖调整数值。
+
+## WP-07 30 波标准通关 + 无尽模式 + A+C 透明平衡架构（v196，2026-12-21）
+
+- 分支：`feat/wp-07-victory-balance`（自 `feat/wp-06-audio-system@6a7cf19` 切出；保留工作区既有未提交改动 `src/game/data/domainNumberArt.ts` 与未跟踪文档 `docs/steam-release-plan.md`）。`openspec/` 未初始化，按 `spec-workflow` 路线 A 复用用户需求与 `docs/steam-release-plan.md` WP-07 作为 Brief，单 Agent 实施。
+- 战斗契约核对（`pixel-rogue-combat`）：
+  1. **来源与解析**：移除 `src/game/data/difficulty.ts` 中默认启用的 5% 隐蔽属性品质 DR 与 `prof === "shooter"` 职业双标黑箱；`resolveDifficulty(wave, qualityScore, { tier, fateTax })` 全职业 7 武器统一。`EnemySystem` / `EnemyStatSources` 新增 `eliteHpMul`、`speedMul` 与按阶层覆盖的 `eliteAffixFrom`；W20+ 首领继续绕过 `hpMul`，保持 `BOSS_HP_GROWTH` 独立翻倍。
+  2. **方案 A（深渊狂潮 W21–W30，W31+ 封顶维持）**：`ABYSS_RULES` 线性斜坡（`ramp(wave, 20, 30)`）：基础韧性 `0→15%`（取代原射手专属 32% DR）、生命 `0→+25%`、攻击 `0→+25%`、护甲 `0→+10`、经验补偿 `0→+15%`、深渊腐化（`healingDecay`）`0→30%`（治疗/吸血效率 `1.0→0.70`）。
+  3. **方案 C（Tier 0–5 + 命运税）**：`DIFFICULTY_TIERS` 定义 T0 标准 ~ T5 绝境（攻血甲速、精英生命与词缀起始波次 T2+ 提前至 W4、固有韧性 T3–T5 为 4%/8%/12%、深渊腐化加深至最低 50% 效率）。`fateTax === false` 时 `qualityScore` 完全不生效；勾选后正向偏离按 `FATE_TAX_RULES` 转化为透明的 DR（≤12%）/ HP（≤+35%）/ ATK（≤+20%），预留 `FATE_TAX_REWARD_BONUS = 0.35`（供 WP-09 局外残片消费）。
+  4. **百分比伤害上限对齐**：复核 `src/game/data/specialShot.ts` 的 `HP_DAMAGE_CAP_MUL`（原 `2`）与 `src/game/data/combatBalance.ts` 的 `DOMAIN_DAMAGE.currentHpCap`（`1`），将 `HP_DAMAGE_CAP_MUL` 调整为 `1` 并同步 `SPECIAL_UPGRADES` 两条说明文案（动态插值）；双升级叠加仍上限 `2×` 强化弹伤害，公式零内联。
+  5. **治疗/吸血效率衰减接线（不改 `p.lifesteal` / `p.regen` 原值、零 RNG 变更）**：`CombatSystem.currentHealingEfficiency(core)` 复用 `resolveHealingEfficiency(wave, difficultyTier)`；已接入 `CombatSystem.hurtEnemy` 吸血、`PlayerSystem` 生命回复、`ProgressionSystem` 血瓶与宝箱回血、`LaserSystem`（含 `healBudget` 每秒上限）、`MissileCombat`（含 `budget` 每秒上限）、`DomainSystem`（主爆发吸血 / 质量虹吸 / `domainHealingCap`）、`AttackSystem` 刃轮与 `WarriorSystem` 流/连斩回血。升级 `maxHp` 同步、`AttributeSystem` 选生命保比例及 `OnAcquireEffects` 一次性获得效果不属于持续续航，明确不衰减。
+  6. **30 波通关与无尽闭环**：`WaveSystem.enterRest()` 在同步图鉴后、W30 且 `!endlessMode && !victory` 时调用 `GameCore.triggerVictory()`；胜利界面复用 `#ov-over` 扩展 `.is-victory` 金色通关态与 `victoryCue()` / `victory` BGM 场景，提供「继续无尽模式 (W31+)」「再来一局 [R]」「返回主界面」。点击无尽后经 `continueEndless()` → `view.endless()` → `enterRest()` 平滑进入 W30 休整/W31；无尽阵亡保留 `victory: true` 并通过 `StorageService.replaceByTimestamp()` 原地更新该局 v2 战绩（真实 `difficulty` + 最终波次），避免重复记录。`GameCore.resetGame()` 默认清理 `difficultyTier / fateTax / victory / endlessMode / qualityScore / runRecordTimestamp`；`startGame()` / `R` 键 / `再来一局` 默认沿用当前难度与命运税选择。
+  7. **开局与局内透明展示**：`#ov-prof-pick` 新增紧凑难度阶层 T0–T5 与命运税开关，`[data-diff-badge]` 在武器选择页只读回显；波次开场飘字与 `RestAndLevelUI` 预告强化 W21 深渊开启与 W30 终极首领战并随阶层显示 `带词缀`；`StatsPanelUI` 英雄顶栏、续航区与局内信息区透明展示阶层、命运税、深渊韧性与腐化/治疗效率，标准局 W1–20 不再出现「减伤 1%」负反馈徽章。
+- 验证：
+  - `node scripts/audit-combat-contracts.mjs` 通过（`attackProfiles: 71`, `classifiedCalls: 38`, `hpSubtractionSites: 2`, `monsterConfigs: 17`, `enemyCodexEntries: 18`, `configsWithoutCodex: []`, `errors: []`）。受击调用点 `type/form/skillId` 与扣血位置未变，`docs/combat-coverage.md` 无需刷新。
+  - `npm run typecheck` 通过。
+  - `npm run build` 通过（162 modules，保留既有 >500 kB chunk 提醒）。
+  - `git diff --check` 通过（exit 0；`difficulty.ts` / `AudioService.ts` / `domainNumberArt.ts` 有 Git LF→CRLF 提示）。
+- 测试基线影响：
+  - `resolveDifficulty` 签名由 `(prof, wave, qualityScore)` 改为 `(wave, qualityScore, { tier, fateTax })`；移除 `difficultyProfile` 与射手专属 32% / 5% 品质 DR。
+  - `HP_DAMAGE_CAP_MUL` 由 `2` 改为 `1`；W21+ 全职业应用深渊韧性、攻血甲与治疗/吸血衰减。
+  - `WaveSystem.enterRest()` 在 W30 默认触发胜利结算而非直接进 W31；`RunRecord` v2 写入真实 `difficulty` 与 `victory`。
+  - 按 2026-10-29 验证标准未运行 Vitest / Playwright、未新增或修改测试基线；上述旧签名/旧数值断言留待用户授权的测试批次统一处理。未进行实机自然试玩、W30 通关→无尽切换视觉截图验收与 7 武器数值压测；暂未提交或推送。
+- 后续用户授权 Playwright / 浏览器核验与修复（2026-12-21）：
+  - **修复 1（新手教程吞难度选择）**：`TutorialSystem.startTutorial()` 原先无参调用 `resetGame(...)` 会把首次游玩玩家已选的 `difficultyTier / fateTax` 重置为 `0 / false`；现改为在 `startTutorial()` 与 `finishTutorial()` 显式透传 `this.difficultyTier, this.fateTax`（全仓共 3 处 `resetGame` 调用点均已核对）。
+  - **修复 2（`#btn-endless.hidden` 特异性）**：`base.css` 的 `.btn { display: inline-flex }` 压过了通用 `.hidden`，导致普通/无尽阵亡结算时「继续无尽模式」按钮仍然可见；已在 `src/styles/game-over.css` 补 `#btn-endless.hidden { display: none !important; }`（与 `#bp-next.hidden` 同模式）。
+  - **Playwright（Chrome headless，1280×720，`http://127.0.0.1:5173` `e2e` 模式）**：脚本 `verify-wp07.mjs` 全项断言通过且零 console error/warning：职业页 `T2 苦难 + 命运税 +35%` 无滚动溢出（`407/407`, `1076/1076`）、武器页徽章回显、首次教程跳过后保留 `T2/fateTax`、W21 深渊开启预告（`韧性 4% / 腐化 4%`）、W30 终极首领预告（`韧性 17% / 腐化 38% / 标准通关战`）、`enterRest()` 触发 W30 金色胜利结算（三按钮可见、记录 `v:2, w:30, difficulty:2, victory:true`）、点击「继续无尽模式」进入 W30 休整/W31 预告（`attrPicks=1`、`endlessMode=true`）、模拟 W34 无尽阵亡（`#btn-endless` 隐藏、显示 `已通关 W30 · 无尽第 34 波`、战绩条数保持 `1` 且原地更新为 `w:34, victory:true, difficulty:2`）、`R` 键重开保留 `T2/fateTax` 且清理 `victory/endlessMode/qualityScore`、`resetGame()` 无参彻底归零；并已逐张目视复核 6 张截图。
+  - **未验证项**：完整 30 波自然战斗流程、7 武器 W21–30 实战平衡与治疗衰减体感，以及 Vitest 单元测试批次仍待后续安排。
+
+### 2026-12-22 · WP-08 断点续玩现状核验与 Steam 蓝图跨 AI 交接快照
+
+- 交接总文档：详见 [`docs/steam-release-plan.md`](steam-release-plan.md) 顶部「当前开发进度与跨 AI 交接清单（2026-12-22 快照）」与第六、七节。
+- 当前分支与工作区状态：
+  - `main` 位于 `ba469fe`（PR #286 已合入 `WP-01` ~ `WP-04`，v190–v193）；`WP-05`（v194，`480cddf`）与 `WP-06`（v195，`6a7cf19`）已在本地提交、暂未合入 `main`。
+  - 当前工作分支为 `feat/wp-08-run-checkpoint`（HEAD 位于 `6a7cf19`），工作区同时包含**未提交的 `WP-07`（v196）与 `WP-08`（断点续玩）全部改动**，以及 3 个未跟踪文件（`docs/steam-release-plan.md`、`src/services/RunSaveService.ts`、`tests/run-save.test.ts`）。
+- `WP-08` 已落地实现范围：
+  - 新增 `src/services/RunSaveService.ts`（`pixelrogue_active_run_v1`，`v: 1`，经由 `SaveBackend` 持久化）。读写校验失败时保留原数据并记录 `lastError`，自动清理的例外见下文。快照包含 7 把武器的成长进度和休整面板待选内容。
+  - `GameCore` / `WaveSystem` / `AttributeSystem` / `TalentSystem` 接入 `buildActiveRunSnapshot()` / `saveRunCheckpoint()` / `resumeSavedRun()` / `clearSavedRun()`。
+  - `StartMenuUI` 接入 `#btn-continue`（「继续冒险」信息徽章 + 有存档时点「开始新游戏」二次确认防误删）；`RestAndLevelUI` 接入 `#rest-autosave-badge`（「已自动存档」/「存档失败」提示）。
+  - 新增 `tests/run-save.test.ts` 覆盖读写时的坏档保护、存储失败回退、7 把武器的摘要格式化与其中 6 把的断点往返。
+- 2026-12-22 前次交接记录的验证结果：
+  - `node scripts/audit-combat-contracts.mjs` 通过（`attackProfiles: 71`, `classifiedCalls: 38`, `hpSubtractionSites: 2`, `monsterConfigs: 17`, `enemyCodexEntries: 18`, `configsWithoutCodex: []`, `errors: []`）。
+  - `npm run typecheck` 通过。
+  - `npm run build` 通过（163 modules）。
+  - `git diff --check` 通过（exit 0）。
+  - `npx vitest run tests/run-save.test.ts` 通过（**7/7 passed**）。
+
+### 2026-12-22 · WP-08 策划交接与 v197 文档草案
+
+- 本轮按用户要求仅更新文档。`CHANGELOG.md` 顶部已写 v197 草案，`src/game/data/changelog.ts` 仍为 v196。未提交、推送、切换分支或启动 WP-09。
+- 从源码核对的玩家体验，尚未实机验收：
+  - 正式新局在首次休整成功保存前没有本局断点。战斗中途退出，再次进入时从最近一次成功保存的休整点继续，需要重打中断的那一波。教程不写入断点。
+  - 休整时选卡、刷新会更新快照。续玩应恢复当前候选、已用刷新次数和待选队列，避免重抽或重复发放获得时效果。第 30 波通关后选择无尽，在第 30 波休整时保存无尽状态。
+  - 有有效断点时，主菜单提供「继续冒险」。点击「开始新游戏」后需在 4 秒内再次点击才能进入选人页，正式开局时才清理旧断点。
+- **待处理的旧档丢失风险**：损坏或版本不兼容时，`getSummary()` 返回空，主菜单跳过覆盖确认。`GameCore.clearSavedRun()` 直接调用 `RunSaveService.clear()`，开新局、阵亡、胜利后返回主菜单都可能移除原档。建议验收标准为无法读取时保留原文并明确提示，正常有效断点仍按本局生命周期清理。本轮未改代码，未用真实存档复现。
+- 本轮复核通过 `node scripts/audit-combat-contracts.mjs`（71 个声明、38 个受击调用、2 处扣血、零错误）、`npm run typecheck`、`npm run build`（163 个模块，保留既有大于 500 kB 的分块提醒）和 `git diff --check`。
+- 前次 7/7 指用例数。按测试源码，摘要包含 7 把武器，独立存取往返覆盖其中 6 把，太刀仅验证了摘要及开新局清档。本轮未运行 Vitest、Playwright 或自然试玩。仍待核验首波休整提示、刷新续玩、待选卡保留和新局确认。
+
+### 2026-12-22 · WP-08 v197 断点保护与选卡体验打磨
+
+用户随后授权分工打磨，实际游玩由用户负责。三个专项分别核对存档、休整和首局流程，主会话统一修改工作区。已同步两份 v197 日志。下面是代码行为和验收预期，未做实机验收。
+
+- **主菜单与暂停**。此前读档失败时自动清档仍可能删除原数据。现在 `clearSavedRun` 经 `clearIfValid` 先读取并校验，无档跳过，损坏或不兼容时保留数据并显示提示。仍保留显式 `clear` API，当前没有自助修复入口。暂停页提示首次存档时机、已保存的休整波次或异常风险。
+- **教程**。此前手动练习跳过或完成会直接开启新局并清掉旧断点。主菜单练习现回主菜单，首次选人触发的引导仍按原职业、难度与命运税进入正式局。修复教程隐藏按钮被通用按钮样式覆盖的问题。
+- **战报**。此前界面重新初始化会丢失基准，选卡等待也会计入本波用时。现在 `beginWaveReport` 记录开波基准，`enterRest` 首次调用 `finishWaveReport` 固定用时、击杀、承伤。v1 断点可选字段 `stats.waveResult` 持久化这三项，旧档缺字段时明确展示累计值。整局时钟、伤害统计和刷新规则不变。
+- **通关**。此前 W30 已写战绩但退出结算页后可能恢复到 W29。现在通关后保存 `victory && !endlessMode` 及战绩时间戳，恢复时直接重建胜利页，跳过重复记账。选择无尽才处理 W30 休整奖励，选择结算返回则清理有效断点。若写入失败会给出提示，战绩和断点依然是两个独立存储键。
+- **命运税**。`resolveAttrChoice` 供预览和选取共用，含祝福与领域值上限。开启挑战才显示税负变化，按下一波、实际品质偏离与 `resolveDifficulty` 预览生命、攻击和减伤，W20 起首领生命遵循 `BOSS_HP_GROWTH`。未调整掉率、伤害或敌人成长。此前选人及结算的「+35%」提示暂时撤下，保留 WP-09 奖励常量。依赖旧提示、手动教程自动开局或 W30 回退行为的断言需在授权测试批次复核。
+- **交付检查**。战斗静态审计通过（71 个声明、38 个调用、2 处扣血、17 份配置、18 条图鉴，零错误）。`npm run typecheck`、`npm run build`（163 个模块，保留大分块提醒）、`git diff --check` 通过。未新增或运行 Vitest / Playwright，未切换分支、提交或推送。

@@ -36,6 +36,10 @@
   letter-spacing: 0.14vmin;
   margin: 0;
 }
+#run-notice {
+  color: var(--px-accent-gold);
+  line-height: 1.5;
+}
 .start-version-row {
   display: flex;
   justify-content: center;
@@ -47,12 +51,86 @@
   padding: 0.38em 0.9em 0.32em;
 }
 /* 主入口 CTA */
+.btn.start-continue {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65vmin;
+  width: min(100%, 420px);
+  min-width: 0;
+  padding: 1.35vmin 2.4vmin 1.2vmin;
+}
+.btn.start-continue.hidden {
+  display: none !important;
+}
+.continue-main {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7vmin;
+  font-size: 2.2vmin;
+  letter-spacing: 0.16vmin;
+  line-height: 1.15;
+}
+.continue-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45vmin 0.6vmin;
+  min-width: 0;
+}
+.continue-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18em 0.55em 0.14em;
+  font-size: 1.12vmin;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  color: var(--px-text-primary);
+  background: rgba(7, 8, 15, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  white-space: nowrap;
+}
+.continue-chip.is-wave {
+  color: var(--px-accent-gold);
+  border-color: rgba(255, 210, 74, 0.55);
+}
+.continue-chip.is-tier {
+  color: var(--px-accent-cyan);
+  border-color: rgba(87, 230, 255, 0.5);
+}
+.continue-chip.is-endless {
+  color: #dfc0ff;
+  border-color: rgba(176, 92, 255, 0.6);
+}
+.continue-chip.is-tax {
+  color: #ffb478;
+  border-color: rgba(255, 140, 58, 0.65);
+}
 .btn.start-main {
   width: min(100%, 340px);
   min-width: 0;
   font-size: 2.35vmin;
   padding: 1.55vmin 4vmin;
   letter-spacing: 0.22vmin;
+}
+.btn.start-main.start-secondary {
+  width: min(100%, 340px);
+  font-size: 1.65vmin;
+  padding: 1.05vmin 2.4vmin;
+  letter-spacing: 0.12vmin;
+  color: var(--px-text-primary);
+}
+.btn.start-main.armed {
+  width: min(100%, 420px);
+  font-size: 1.45vmin;
+  letter-spacing: 0.04vmin;
+  border-color: var(--px-accent-crimson);
+  color: var(--px-accent-crimson);
+  background: #2a1424;
+  transform: none;
 }
 .start-actions {
   display: flex;
@@ -120,6 +198,105 @@
   display: flex;
   justify-content: center;
   width: 100%;
+}
+/* WP-07：紧凑难度阶层 + 命运税选择器 */
+.difficulty-picker {
+  width: 100%;
+  max-width: 960px;
+  padding: 0.75vmin 1.2vmin;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5vmin;
+  text-align: left;
+}
+.difficulty-picker.px-card:hover {
+  transform: none;
+}
+.diff-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5vmin 1vmin;
+}
+.diff-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45vmin;
+  font-size: 1.22vmin;
+  color: var(--px-accent-gold);
+}
+.diff-tiers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45vmin;
+  min-width: 0;
+}
+.diff-tier-btn {
+  font-size: 1.12vmin;
+  padding: 0.35vmin 0.8vmin;
+  min-width: 0;
+  color: var(--px-text-secondary);
+  background: var(--px-surface-l1);
+  border: 1px solid var(--px-border-ridge);
+}
+.diff-tier-btn.is-active {
+  color: var(--px-accent-gold);
+  border-color: var(--px-accent-gold);
+  background: rgba(255, 210, 74, 0.14);
+}
+.diff-fate-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45vmin;
+  font-size: 1.12vmin;
+  color: var(--px-text-primary);
+  cursor: pointer;
+  padding: 0.3vmin 0.65vmin;
+  border: 1px solid var(--px-border-ridge);
+  background: var(--px-surface-l1);
+}
+.diff-fate-toggle.is-active {
+  color: #ffb478;
+  border-color: rgba(255, 140, 58, 0.8);
+  background: rgba(255, 140, 58, 0.14);
+}
+.diff-fate-toggle input {
+  accent-color: #ff8c3a;
+  margin: 0;
+  cursor: pointer;
+}
+.diff-rules-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35vmin 1vmin;
+  font-size: 1.08vmin;
+  color: var(--px-text-secondary);
+  line-height: 1.35;
+}
+.diff-rule-item {
+  color: var(--px-text-secondary);
+}
+.diff-rule-item.is-tax {
+  color: #ffb478;
+}
+.pick-diff-badge {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.4vmin;
+  margin-top: 0.2vmin;
+  padding: 0.22vmin 0.7vmin;
+  font-size: 1.1vmin;
+  color: var(--px-accent-cyan);
+  background: var(--px-surface-l1);
+  border: 1px solid var(--px-border-ridge);
+}
+.pick-diff-badge.is-tax {
+  color: #ffb478;
+  border-color: rgba(255, 140, 58, 0.65);
 }
 .pick-back-btn {
   font-size: 1.4vmin;
@@ -423,6 +600,9 @@
 #tutorial-hud .btn {
   font-size: 1.2vmin;
   padding: 0.45vmin 1vmin;
+}
+#tutorial-hud .btn.hidden {
+  display: none;
 }
 
 @media (max-width: 720px), (max-height: 460px) {

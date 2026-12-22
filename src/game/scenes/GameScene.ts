@@ -238,7 +238,14 @@ export class GameScene extends Phaser.Scene {
         return;
       }
       if (this.core.state === "over" && key === "r")
-        this.core.startGame(this.core.prof, this.core.warriorStyle, this.core.shooterWeapon, this.core.mageWeapon);
+        this.core.startGame(
+          this.core.prof,
+          this.core.warriorStyle,
+          this.core.shooterWeapon,
+          this.core.mageWeapon,
+          this.core.difficultyTier,
+          this.core.fateTax,
+        );
     };
     const up = (event: KeyboardEvent) => {
       this.core.keys[event.key.toLowerCase()] = false;
@@ -868,6 +875,7 @@ export class GameScene extends Phaser.Scene {
       wavePhase: this.core.wavePhase,
       waveN: this.core.waveN,
       hasBoss: this.core.bossState !== null,
+      victory: this.core.victory && !this.core.endlessMode,
     });
     const bgmDucked = this.core.state === "pause" || this.core.state === "stats";
     this.core.audio.syncBgm(bgmScene, bgmDucked);

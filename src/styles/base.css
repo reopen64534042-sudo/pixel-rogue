@@ -339,6 +339,11 @@ p {
   width: 100%;
   overflow-wrap: break-word;
 }
+#pause-checkpoint {
+  font-size: 1.55vmin;
+  line-height: 1.5;
+  margin: 0;
+}
 .pause-actions {
   display: flex;
   flex-direction: column;

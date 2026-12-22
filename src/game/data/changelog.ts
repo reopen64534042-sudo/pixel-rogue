@@ -8,6 +8,32 @@ export interface ChangelogEntry {
 /** 更新日志（最新在前）。约定：功能 PR 合并时递增版本号，且每条按【加强】【削弱】【调整】【新增】【清理】【修复】【说明】分类开头。 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v197",
+    date: "2026-12-22",
+    title: "WP-08 波次休整断点续玩",
+    items: [
+      "【新增】每波休整时自动存档，支持全部 7 把武器。主菜单可从最近一次成功保存的休整点继续，已抽出的卡片和已用的刷新次数会保留。",
+      "【新增】暂停时可查看退出后从哪里继续。首次休整前退出需从头开始，战斗中途退出需重打本波。已有进度时，开始新游戏需要再次确认。",
+      "【修复】从主菜单进入的练习结束后返回主菜单，保留已有冒险。无法读取的断点会提示异常，自动保存和清理都会保留原数据。",
+      "【修复】第 30 波通关后，成功保存的断点可回到胜利结算，继续选择无尽模式。休整报告在清场收球完成时就记下本波用时、击杀和承伤。",
+      "【调整】开启命运税后，属性卡会标明税负变化。悬停或用键盘聚焦可预览下一波敌人受到的强化。当前版本暂不发放残片。",
+    ],
+  },
+  {
+    version: "v196",
+    date: "2026-12-21",
+    title: "WP-07 30 波标准通关、无尽模式与 A+C 透明平衡架构",
+    items: [
+      "【清理】重构 src/game/data/difficulty.ts：彻底删除默认启用的 5%「隐蔽属性品质 DR」与 prof === \"shooter\" 职业双标黑箱；移除 difficultyProfile()，resolveDifficulty(wave, qualityScore, { tier, fateTax }) 全职业 7 武器统一透明生效。",
+      "【调整】落地主规则方案 A（W21–W30 深渊狂潮，W31+ 封顶维持）：全职业统一获得深渊韧性 0→15%、生命 0→+25%（W20+ 首领保留独立翻倍曲线）、攻击 0→+25%、护甲 0→+10、经验补偿 0→+15% 与明示「深渊腐化」治疗/吸血效率 100%→70%，统一经 currentHealingEfficiency() 接入各持续回复与武器吸血路径。",
+      "【削弱】对齐 src/game/data/specialShot.ts 的 HP_DAMAGE_CAP_MUL（2 → 1）至领域 DOMAIN_DAMAGE.currentHpCap = 1，并同步升级说明文案。",
+      "【新增】落地主规则方案 C（T0–T5 显性难度阶梯 + 可选「命运税」契约）：明示敌人强化、精英词缀提前（T2+ 为 W4）、固有韧性（T3–T5）与深渊腐化加深；未勾选命运税时品质偏离零惩罚，勾选后正向偏离透明转化为敌人强化并标记 +35% 残片契约。",
+      "【新增】完成 30 波标准通关与无尽模式（W31+）闭环：STANDARD_VICTORY_WAVE = 30、victory / endlessMode 状态、triggerVictory() / continueEndless() 与 victoryCue()；复用 #ov-over 扩展金色胜利结算卡与 victory BGM 场景，无尽阵亡经 replaceByTimestamp() 原地保留 victory: true 与真实 difficulty tier，resetGame() 完整清理瞬态。",
+      "【新增】职业选择页新增紧凑难度阶层 T0–T5 与命运税开关，武器页回显契约，R 键与再来一局沿用当前选择；强化 W21 深渊开启 / W30 终极首领战预告及 C 面板顶栏/续航/规则透明展示，标准局 W1–20 不再出现「减伤 1%」徽章。",
+      "【说明】通过 audit-combat-contracts.mjs（errors: []）、typecheck、build 与 git diff --check；按 2026-10-29 标准未运行 Vitest / Playwright，测试基线影响见 docs/migration.md。",
+    ],
+  },
+  {
     version: "v195",
     date: "2026-12-20",
     title: "WP-06 三轨音频架构、领域 OGG 瘦身与音频设置升级",

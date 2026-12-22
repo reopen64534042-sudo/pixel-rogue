@@ -59,7 +59,7 @@ export class GameUI {
   constructor(public core: GameCore) {
     this.codex = new CodexUI(core);
     this.settings = new SettingsUI(core, () => this.syncKeyLabels());
-    this.startMenu = new StartMenuUI(core, () => this.settings.open());
+    this.startMenu = new StartMenuUI(core, () => this.settings.open(), () => this.returnToStart());
     this.restAndLevel = new RestAndLevelUI(core, () => this.hasOverlay());
     this.statsPanel = new StatsPanelUI(core);
     this.gameOver = new GameOverUI(core, () => this.returnToStart());
@@ -86,6 +86,19 @@ export class GameUI {
         // "level"，而此刻还是 null，于是直接返回、面板永远不出现。
         if (this.core.pendingLevels > 0) this.core.openLevelPanel();
       },
+      resumed: () => {
+        this.settings.resetState();
+        this.startMenu.hideStart();
+        this.gameOver.hide();
+        hide("ov-pause");
+        this.statsPanel.hide();
+        this.startMenu.hideOverlays();
+        this.startMenu.resetState();
+        this.clearResumeCountdown();
+        this.restAndLevel.hideAll();
+        if (this.lowHpEl) this.lowHpEl.style.opacity = "0";
+        this.syncModalState();
+      },
       paused: (p) => {
         if (p) {
           this.renderPause();
@@ -110,6 +123,11 @@ export class GameUI {
         this.clearResumeCountdown();
         this.restAndLevel.hideAll();
         this.gameOver.open();
+        this.syncModalState();
+      },
+      endless: () => {
+        this.clearResumeCountdown();
+        this.gameOver.hide();
         this.syncModalState();
       },
     };
@@ -420,6 +438,20 @@ export class GameUI {
     element("pause-stats").textContent =
       `第 ${core.waveN} 波 · ${fmtTime(core.time)} · Lv.${core.player.lvl} ｜ 击杀 ${core.kills} · 天赋 ${talentCount}`;
     element("pause-version").textContent = `Pixel Rogue · ${CURRENT_VERSION}`;
+    const notice = element("pause-checkpoint");
+    const saved = core.hasSavedCheckpoint ? core.runSave.getSummary() : null;
+    notice.classList.toggle("accent", !core.tutorialMode && !saved);
+    if (core.tutorialMode) {
+      notice.textContent = "离开练习场不会改动冒险存档。";
+    } else if (core.lastRunSaveError || (core.hasSavedCheckpoint && !saved)) {
+      notice.textContent = "存档异常，返回主菜单可能丢失未保存的进度。";
+    } else if (!saved) {
+      notice.textContent = "首次休整时自动保存。现在返回需从头开始。";
+    } else {
+      notice.textContent = core.wavePhase === "rest"
+        ? `已保存至第 ${saved.waveN} 波休整，返回后可继续。`
+        : `已保存至第 ${saved.waveN} 波休整。现在返回需重打本波。`;
+    }
   }
 
   /**
@@ -429,6 +461,8 @@ export class GameUI {
    * 职业重建一次再被覆盖。
    */
   private returnToStart(): void {
+    const leavingVictory =
+      this.core.state === "over" && this.core.victory && !this.core.endlessMode;
     this.disarmRestart();
     this.clearResumeCountdown();
     this.codex.close();
@@ -436,8 +470,14 @@ export class GameUI {
     this.core.resetMissileWeapon();
     this.core.clearDomainTransient();
     this.core.clearBossEncounter();
+    if (leavingVictory) this.core.clearSavedRun();
     this.core.state = "start";
-    this.core.view.reset();
+    if (this.core.tutorialMode) {
+      const g = this.core;
+      g.resetGame(g.prof, g.warriorStyle, g.shooterWeapon, g.mageWeapon, g.difficultyTier, g.fateTax);
+    } else {
+      this.core.view.reset();
+    }
     if (this.settings.isOpen) this.settings.close();
     hide("ov-pause");
     this.gameOver.hide();

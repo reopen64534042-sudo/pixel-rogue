@@ -37,7 +37,14 @@ export function startTutorial(
   shooterWeapon: ShooterWeapon = "charged",
   mageWeapon: MageWeapon = "arcane",
 ) {
-  this.resetGame(prof, warriorStyle, shooterWeapon, mageWeapon);
+  this.resetGame(
+    prof,
+    warriorStyle,
+    shooterWeapon,
+    mageWeapon,
+    this.difficultyTier,
+    this.fateTax,
+  );
   this.tutorialMode = true;
   this.tutorialStep = 0;
   this.tutorialStepReady = false;
@@ -258,5 +265,12 @@ export function advanceTutorial(this: GameCore) {
 export function finishTutorial(this: GameCore) {
   if (!this.tutorialMode) return;
   const prof = this.tutorialProf ?? this.prof;
-  this.startGame(prof, this.warriorStyle, this.shooterWeapon, this.mageWeapon);
+  this.startGame(
+    prof,
+    this.warriorStyle,
+    this.shooterWeapon,
+    this.mageWeapon,
+    this.difficultyTier,
+    this.fateTax,
+  );
 }

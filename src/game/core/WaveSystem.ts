@@ -4,7 +4,11 @@ import { clearMissileTransient } from "./MissileSystem";
 import { clearDomainTransient } from './DomainSystem';
 import { eliteSpeciesForSlot, waveTheme } from "../data/enemies";
 import { shieldRebuildSeconds } from "../data/warriorBalance";
-import { resolveDifficulty } from "../data/difficulty";
+import {
+  ABYSS_START_WAVE,
+  STANDARD_VICTORY_WAVE,
+  resolveDifficulty,
+} from "../data/difficulty";
 import { attrPicksPerWave } from "./AttributeSystem";
 import type { GameCore } from "./GameCore";
 export function waveQuota(this: GameCore, n: number) {
@@ -61,19 +65,37 @@ export function startNextWave(this: GameCore) {
   this.player.ndUsed = false; // 不屈战魂: 每波重置
   this.warriorBloodDebtStacks = 0;
   this.warriorBloodDebtT = 0;
-  const difficulty = resolveDifficulty(
-    this.prof,
-    this.waveN,
-    this.qualityScore,
-  );
-  const difficultyText =
-    difficulty.totalDr > 0.001
-      ? ` · 难度减伤 ${Math.round(difficulty.totalDr * 100)}%`
-      : "";
+  const difficulty = resolveDifficulty(this.waveN, this.qualityScore, {
+    tier: this.difficultyTier,
+    fateTax: this.fateTax,
+  });
+  const difficultyParts: string[] = [];
+  if (difficulty.tier > 0 || difficulty.fateTax) {
+    difficultyParts.push(`T${difficulty.tier}${difficulty.fateTax ? "·命运税" : ""}`);
+  }
+  if (this.waveN === ABYSS_START_WAVE) {
+    difficultyParts.push(
+      `深渊狂潮开启 韧性${Math.round(difficulty.abyssDr * 100)}% 腐化${Math.round(difficulty.healingDecay * 100)}%`,
+    );
+  } else if (difficulty.inAbyss) {
+    difficultyParts.push(
+      `深渊 韧${Math.round(difficulty.totalDr * 100)}% 腐${Math.round(difficulty.healingDecay * 100)}%`,
+    );
+  } else if (difficulty.qualityDr > 0.001) {
+    difficultyParts.push(`契约韧性${Math.round(difficulty.totalDr * 100)}%`);
+  }
+  const difficultyText = difficultyParts.length
+    ? ` · ${difficultyParts.join(" · ")}`
+    : "";
+  const waveTitle = isBossWave(this.waveN)
+    ? this.waveN === STANDARD_VICTORY_WAVE && !this.endlessMode
+      ? `终极首领 · ${BOSS.name}`
+      : `首领 · ${BOSS.name}`
+    : theme.name;
   this.addText(
     this.player.x,
     this.player.y - 18,
-    `WAVE ${this.waveN} · ${isBossWave(this.waveN) ? `首领 · ${BOSS.name}` : theme.name}${difficultyText}`,
+    `WAVE ${this.waveN} · ${waveTitle}${difficultyText}`,
     "#ff5b5b",
     true,
   );
@@ -82,10 +104,19 @@ export function startNextWave(this: GameCore) {
 }
 
 export function enterRest(this: GameCore) {
+  this.finishWaveReport();
   // 图鉴同步：放在两个早退之前，保证升级 / 宝箱面板还没走完时，本次进度也已记录。
   // 击杀记录只在消费成功后才清空；存储损坏时保留原数据，待下次同步重试。
   if (this.codex.syncEnemies(this.killLog)) this.killLog = {};
   this.codex.syncTalents(this.player.upCounts);
+  if (
+    this.waveN >= STANDARD_VICTORY_WAVE &&
+    !this.endlessMode &&
+    !this.victory
+  ) {
+    this.triggerVictory();
+    return;
+  }
   this.wavePhase = "rest";
   this.bpMode = "rest";
   // S2 修订（用户反馈）：天赋改在**精英波的前一波结束**时发放。
@@ -136,6 +167,7 @@ export function enterRest(this: GameCore) {
   if (this.attributePoints > 0 && this.attrPicks > 0) {
     this.bpMode = null;
     this.openAttrPanel();
+    this.saveRunCheckpoint();
     return;
   }
   // 元素法师：法杖 Lv1/4/7 的元素选择优先于普通三选一；
@@ -143,18 +175,22 @@ export function enterRest(this: GameCore) {
   if (this.mageElementPickPending) {
     this.bpMode = null;
     this.openLevelPanel();
+    this.saveRunCheckpoint();
     return;
   }
   if (this.pendingLevels > 0) {
     this.bpMode = null;
     this.openLevelPanel();
+    this.saveRunCheckpoint();
     return;
   }
   if (this.boxPicks > 0) {
     this.bpMode = null;
     this.openBoxPanel();
+    this.saveRunCheckpoint();
     return;
   }
+  this.saveRunCheckpoint();
   this.showRestBar();
 }
 

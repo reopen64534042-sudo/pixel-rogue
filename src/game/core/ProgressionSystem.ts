@@ -1,5 +1,6 @@
 import { CHEST_HEAL, potionHealAmount } from "../data/constants";
 import { levelGrowthFor, levelGrowthSummary } from "../data/levelGrowth";
+import { currentHealingEfficiency } from "./CombatSystem";
 import type { GameCore } from "./GameCore";
 import { tutorialGemStep } from "./TutorialSystem";
 
@@ -83,7 +84,8 @@ export function updateProgression(this: GameCore, dt: number) {
     }
     if (dx * dx + dy * dy < 36) {
       const before = p.hp;
-      p.hp = Math.min(p.maxhp, p.hp + potionHealAmount(this.waveN));
+      const healEff = currentHealingEfficiency(this);
+      p.hp = Math.min(p.maxhp, p.hp + potionHealAmount(this.waveN) * healEff);
       const healed = Math.round(p.hp - before);
       if (healed > 0) {
         this.addText(p.x, p.y - 10, "+" + healed, "#4dff88");
@@ -130,7 +132,10 @@ export function updateProgression(this: GameCore, dt: number) {
         }
       } else {
         const healed = Math.round(
-          Math.min(CHEST_HEAL, Math.max(0, p.maxhp - p.hp)),
+          Math.min(
+            CHEST_HEAL * currentHealingEfficiency(this),
+            Math.max(0, p.maxhp - p.hp),
+          ),
         );
         if (healed > 0) p.hp = Math.min(p.maxhp, p.hp + healed);
         const healText = healed > 0 ? ` · 生命 +${healed}` : "";

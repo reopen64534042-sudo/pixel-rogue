@@ -342,6 +342,20 @@ export function boostAttrChoice(choice: AttrChoice): AttrChoice {
   return { ...choice, rarity, value, text: textOf(choice.def, value) };
 }
 
+/** 预览和实际选取共用。只计算本次选择，不消耗祝福或改变玩家。 */
+export function resolveAttrChoice(core: GameCore, offered: AttrChoice) {
+  const blessed = core.attrQualityBoosts > 0 && offered.rarity < 3;
+  let choice = blessed ? boostAttrChoice(offered) : offered;
+  if (choice.def.stat === "domainValue") {
+    const value = Math.min(choice.value, ATTRIBUTE_CAPS.domainValue - (core.player.domainValue ?? 100));
+    choice = { ...choice, value, text: textOf(choice.def, value) };
+  }
+  const qualityDelta = choice.def.group === "utility"
+    ? 0
+    : RARITY_MUL[choice.rarity] - expectedRarity(core.player.lvl);
+  return { choice, blessed, qualityDelta };
+}
+
 /** 稀有度显示名（与天赋共用四档命名，便于玩家把两套系统对起来） */
 export function rarityLabel(rarity: number): string {
   return TIERS[rarity];
@@ -393,6 +407,7 @@ export function refreshAttr(this: GameCore) {
     return false;
   this.attrChoices = rollAttrChoices(this.player, this.prof, this.warriorStyle, this.shooterWeapon, this.mageWeapon);
   this.attrRefreshUsed = true;
+  if (this.wavePhase === "rest") this.saveRunCheckpoint();
   this.view.attr();
   return true;
 }
@@ -400,22 +415,14 @@ export function refreshAttr(this: GameCore) {
 export function chooseAttr(this: GameCore, index: number) {
   this.ensurePlay();
   if (this.state !== "play" || this.bpMode !== "attr") return false;
-  let choice = this.attrChoices[index];
-  if (!choice) return false;
-  if (this.attrQualityBoosts > 0 && choice.rarity < 3) {
-    choice = boostAttrChoice(choice);
+  const offered = this.attrChoices[index];
+  if (!offered) return false;
+  const { choice, blessed, qualityDelta } = resolveAttrChoice(this, offered);
+  if (blessed) {
     this.attrQualityBoosts--;
     this.addText(this.player.x, this.player.y - 16, "宝箱祝福!", "#ffd24a");
   }
-  // 动态难度：只把战斗属性计入品质偏离；功能属性不提高难度。
-  if (choice.def.stat==='domainValue') {
-    const value=Math.min(choice.value,ATTRIBUTE_CAPS.domainValue-(this.player.domainValue??100));
-    choice={...choice,value,text:textOf(choice.def,value)};
-  }
-  const qualityWeight = choice.def.group === "utility" ? 0 : 1;
-  this.qualityScore +=
-    qualityWeight *
-    (RARITY_MUL[choice.rarity] - expectedRarity(this.player.lvl));
+  this.qualityScore += qualityDelta;
   // 选「生命」时保持选择前的血量百分比：只加上限会让非满血玩家越选越虚。
   const hpBefore = this.player.hp;
   const maxBefore = this.player.maxhp;
@@ -433,15 +440,27 @@ export function chooseAttr(this: GameCore, index: number) {
       ),
     );
   }
-  if (this.attrPicks > 0 && this.attributePoints > 0) {
+  const moreAttr = this.attrPicks > 0 && this.attributePoints > 0;
+  if (moreAttr) {
     // 还有额度与升级点：就地换一组新的，刷新额度重置
     this.attrChoices = rollAttrChoices(this.player, this.prof, this.warriorStyle, this.shooterWeapon, this.mageWeapon);
     this.attrRefreshUsed = false;
-  } else {
-    this.attrChoices = [];
-    this.bpMode = null;
+    if (this.wavePhase === "rest") this.saveRunCheckpoint();
+    this.view.attr();
+    return true;
   }
+  this.attrChoices = [];
+  const nextQueued =
+    !!this.mageElementPickPending || this.pendingLevels > 0 || this.boxPicks > 0;
+  if (this.wavePhase === "rest" && !nextQueued) {
+    this.bpMode = "rest";
+    this.saveRunCheckpoint();
+    this.view.attr();
+    return true;
+  }
+  this.bpMode = null;
   this.view.attr();
+  if (this.wavePhase === "rest") this.saveRunCheckpoint();
   return true;
 }
 

@@ -236,11 +236,71 @@
   justify-items: stretch;
   margin-top: 1.4vmin;
 }
+.over-summary.is-victory {
+  border-color: var(--px-accent-gold);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 210, 74, 0.25),
+    0 0 0 2px var(--px-border-outer),
+    0 0 28px rgba(255, 210, 74, 0.16);
+}
+.over-summary.is-victory .over-title {
+  color: var(--px-accent-gold);
+  text-shadow: 0.3vmin 0.3vmin 0 #5b4209;
+}
+.over-summary.is-victory .over-cause-main {
+  color: var(--px-accent-gold);
+}
+.over-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5vmin;
+  margin-top: 0.45vmin;
+}
+.over-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35vmin;
+  padding: 0.25vmin 0.7vmin;
+  font-size: 1.12vmin;
+  color: var(--px-text-primary);
+  background: var(--px-surface-l1);
+  border: 1px solid var(--px-border-ridge);
+}
+.over-badge.is-gold {
+  color: var(--px-accent-gold);
+  border-color: rgba(255, 210, 74, 0.7);
+  background: rgba(255, 210, 74, 0.12);
+}
+.over-badge.is-tax {
+  color: #ffb478;
+  border-color: rgba(255, 140, 58, 0.75);
+  background: rgba(255, 140, 58, 0.14);
+}
+.over-badge.is-tier {
+  color: var(--px-accent-cyan);
+  border-color: rgba(87, 230, 255, 0.55);
+}
+.over-actions.has-endless {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.btn.btn-victory {
+  background: linear-gradient(180deg, #ffd24a 0%, #c99214 100%);
+  border-color: #ffe88a;
+  color: #161105;
+  text-shadow: none;
+}
+.btn.btn-victory:hover {
+  filter: brightness(1.08);
+}
+#btn-endless.hidden {
+  display: none !important;
+}
 .over-actions .btn {
   width: 100%;
   min-width: 0;
-  font-size: 1.75vmin;
-  padding: 1.2vmin 2vmin;
+  font-size: 1.65vmin;
+  padding: 1.15vmin 1.6vmin;
 }
 @media (max-width: 720px), (max-height: 440px) {
   .over-summary {
@@ -251,8 +311,12 @@
   .over-grid {
     grid-template-columns: 1fr;
   }
-  .over-actions {
+  .over-actions,
+  .over-actions.has-endless {
     grid-template-columns: 1fr;
+  }
+  .over-badges {
+    justify-content: flex-start;
   }
   .over-title {
     font-size: 2.6vmin;

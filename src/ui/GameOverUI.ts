@@ -5,6 +5,11 @@ import { CURRENT_VERSION } from "../game/data/changelog";
 import { fmtTime } from "../game/data/constants";
 import { DAMAGE_TYPES } from "../game/data/damageTypes";
 import {
+  STANDARD_VICTORY_WAVE,
+  difficultyTierConfig,
+  normalizeDifficultyTier,
+} from "../game/data/difficulty";
+import {
   UPGRADES,
   chainDisplayLayer,
   displayTalentTier,
@@ -73,13 +78,18 @@ export class GameOverUI {
   ) {}
 
   bind(): void {
-    // 重开保留当前职业（S3：玩家不该被强制退回射手）
+    element("btn-endless").onclick = () => {
+      this.core.continueEndless();
+    };
+    // 重开保留当前职业与难度/命运税契约选择
     element("btn-retry").onclick = () =>
       this.core.startGame(
         this.core.prof,
         this.core.warriorStyle,
         this.core.shooterWeapon,
         this.core.mageWeapon,
+        this.core.difficultyTier,
+        this.core.fateTax,
       );
     element("btn-over-home").onclick = () => this.onHome();
   }
@@ -127,12 +137,62 @@ export class GameOverUI {
             : core.shooterWeapon === "missile"
               ? "射手 · 导弹"
               : "射手 · 强化弹";
-    element("over-meta").textContent =
-      `第 ${summary.wave} 波 · ${fmtTime(summary.time)} · Lv.${summary.level}`;
-    element("over-class").textContent = `${profLabel} · ${CURRENT_VERSION}`;
+    const isVictoryScreen = summary.victory === true && summary.endless !== true;
+    const isEndlessDeath = summary.victory === true && summary.endless === true;
+    const tierCfg = difficultyTierConfig(
+      normalizeDifficultyTier(summary.difficulty ?? core.difficultyTier),
+    );
+    const fateTax = summary.fateTax ?? core.fateTax;
+    const summaryEl = element("over-summary");
+    summaryEl.classList.toggle("is-victory", isVictoryScreen);
+    summaryEl.classList.toggle("is-endless-clear", isEndlessDeath);
+    element("btn-endless").classList.toggle("hidden", !isVictoryScreen);
+    element("btn-over-home").innerHTML =
+      `${renderIcon("reply", "1em")} ${isVictoryScreen ? "结算并返回主菜单" : "返回主界面"}`;
+    element("over-actions").classList.toggle("has-endless", isVictoryScreen);
+    element("over-title").innerHTML = isVictoryScreen
+      ? `${renderIcon("crown", "1.05em")} 标准通关！`
+      : isEndlessDeath
+        ? `${renderIcon("skull", "1.05em")} 无尽止步`
+        : `${renderIcon("skull", "1.05em")} 本局结束`;
+    element("over-cause-title").innerHTML = isVictoryScreen
+      ? `${renderIcon("crown", "1em")} 通关认证`
+      : `${renderIcon("warning", "1em")} 死亡原因`;
+
+    const badges: string[] = [
+      `<span class="over-badge is-tier">${renderIcon("shield", "1em")} ${esc(tierCfg.shortLabel)}</span>`,
+    ];
+    if (fateTax) {
+      badges.push(
+        `<span class="over-badge is-tax">${renderIcon("diamond", "1em")} 命运税挑战</span>`,
+      );
+    }
+    if (isVictoryScreen || isEndlessDeath) {
+      badges.push(
+        `<span class="over-badge is-gold">${renderIcon("crown", "1em")} W${STANDARD_VICTORY_WAVE} 通关认证</span>`,
+      );
+    }
+
+    element("over-meta").textContent = isVictoryScreen
+      ? `第 ${summary.wave} 波通关 · ${fmtTime(summary.time)} · Lv.${summary.level}`
+      : isEndlessDeath
+        ? `已通关 W${STANDARD_VICTORY_WAVE} · 无尽第 ${summary.wave} 波 · ${fmtTime(summary.time)} · Lv.${summary.level}`
+        : `第 ${summary.wave} 波 · ${fmtTime(summary.time)} · Lv.${summary.level}`;
+    element("over-class").innerHTML =
+      `<div>${esc(`${profLabel} · ${CURRENT_VERSION}`)}</div>` +
+      `<div class="over-badges">${badges.join("")}</div>`;
 
     const cause = summary.death;
-    if (cause) {
+    if (isVictoryScreen) {
+      element("over-cause").innerHTML =
+        `<div class="over-cause-main">已击败终极首领，完成 ${STANDARD_VICTORY_WAVE} 波标准试炼！</div>` +
+        `<div class="over-cause-detail">难度阶层：<b>${esc(tierCfg.shortLabel)}</b>（${esc(tierCfg.summary)}）` +
+        (fateTax
+          ? `<br>已完成 <b>命运税挑战</b>。`
+          : "") +
+        (core.lastRunSaveError ? "<br>通关断点保存失败，请在离开前选择是否继续无尽。" : "") +
+        `<br>可继续挑战无尽模式（W${STANDARD_VICTORY_WAVE + 1}+），后续阵亡仍保留本次 W${STANDARD_VICTORY_WAVE} 通关认证。</div>`;
+    } else if (cause) {
       const overkill = Math.max(0, cause.amount - cause.hpBefore);
       const typeLabel = esc(DAMAGE_TYPES[cause.type]?.label ?? "未知");
       const formLabel =
@@ -142,7 +202,11 @@ export class GameOverUI {
         `<div class="over-cause-detail">最后一击 <b>${num(cause.amount)}</b> 伤害` +
         ` · ${typeLabel} · ${formLabel}` +
         (overkill > 0.5 ? ` · 溢出 ${num(overkill)}` : "") +
-        `<br>当时生命 ${num(cause.hpBefore)}</div>`;
+        `<br>当时生命 ${num(cause.hpBefore)}` +
+        (isEndlessDeath
+          ? `<br>本次已保留 <b>W${STANDARD_VICTORY_WAVE} 标准通关</b> 认证`
+          : "") +
+        `</div>`;
     } else {
       element("over-cause").innerHTML =
         '<div class="over-cause-main">未记录到最后一击</div>';

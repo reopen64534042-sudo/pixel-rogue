@@ -201,6 +201,16 @@
   border-color: #a8562b;
   background: #291814;
 }
+.hero-pill.is-abyss {
+  color: #d6a4ff;
+  border-color: #8f4ce0;
+  background: #211234;
+}
+.hero-pill.is-endless {
+  color: var(--px-accent-gold);
+  border-color: rgba(255, 210, 74, 0.65);
+  background: #241b0c;
+}
 
 /* ---- Hero Weapon Progress ---- */
 .stats-hero-prog {

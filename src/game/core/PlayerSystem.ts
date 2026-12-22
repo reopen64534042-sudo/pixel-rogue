@@ -15,6 +15,7 @@ import {
   warriorIaiCap,
   warriorIaiStep,
 } from "./WarriorSystem";
+import { currentHealingEfficiency } from "./CombatSystem";
 import type { GameCore } from "./GameCore";
 
 /**
@@ -298,7 +299,11 @@ export function updatePlayer(this: GameCore, dt: number) {
   p.x = clamp(p.x, 24, WORLD.w - 24);
   p.y = clamp(p.y, 24, WORLD.h - 24);
   p.hurtCd -= dt;
-  if (p.regen) p.hp = Math.min(p.maxhp, p.hp + p.regen * dt);
+  if (p.regen)
+    p.hp = Math.min(
+      p.maxhp,
+      p.hp + p.regen * dt * currentHealingEfficiency(this),
+    );
   // 护盾回复
   if (p.shieldMax && p.shield < p.shieldMax) {
     p.shieldCd -= dt;

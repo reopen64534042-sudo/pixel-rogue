@@ -4,6 +4,7 @@ import { DOMAIN_UPGRADE_AUDIO, type DomainSoundId } from '../data/domainAudio';
 import { DOMAIN_DAMAGE } from '../data/combatBalance';
 import { PLAYER_ATTACK_PROFILES as PA } from '../data/attackProfiles';
 import { WORLD, clamp } from '../data/constants';
+import { currentHealingEfficiency } from './CombatSystem';
 import { getPlayerCombatStats } from './CombatStats';
 import { bossInvulnerable } from './BossSystem';
 import { domainBlackHoleMultiplier, domainCurrentHpDamage, domainDamage, domainTickDamage, domainFieldDamage, domainFieldPower, domainWeaponMultiplier, domainAttackPower,
@@ -295,9 +296,10 @@ function birth(c:GameCore) {
     bossHit ||=!!e.boss && result.effectiveHpLoss>0;
     critical ||=result.isCritical;echo(c,h,result.killed);
   }
-  const steal=domainPrimaryHealing(primaryLoss,c.player.lifesteal,c.player.maxhp);
-  const siphon=count && domainHas(s,'质量虹吸')?domainSiphonHealing(s,count,c.player.maxhp):0;
-  const heal=Math.min(domainHealingCap(c.player.maxhp),steal+siphon,c.player.maxhp-c.player.hp);
+  const healEff=currentHealingEfficiency(c);
+  const steal=domainPrimaryHealing(primaryLoss,c.player.lifesteal,c.player.maxhp)*healEff;
+  const siphon=count && domainHas(s,'质量虹吸')?domainSiphonHealing(s,count,c.player.maxhp)*healEff:0;
+  const heal=Math.min(domainHealingCap(c.player.maxhp)*healEff,steal+siphon,c.player.maxhp-c.player.hp);
   if (heal>0) {c.player.hp+=heal;if (siphon) {effect(c,'siphon',c.player,20,.4);domainSound(c,'mass-siphon');}}
   effect(c,'birth',h,s.holeR,.45);c.shake=Math.min(6,c.shake+3);
   announceVoid(c,h,s,s.holeR);

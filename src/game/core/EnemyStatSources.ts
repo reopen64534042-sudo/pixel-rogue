@@ -83,10 +83,14 @@ export interface EnemySpawnContext {
   readonly speedJitter: number;
   /** 首领后期生命使用独立成长，普通敌人不传此标记。 */
   readonly boss?: boolean;
-  /** 动态难度：生命最终倍率（省略 = 1） */
+  /** 透明难度：生命最终倍率（省略 = 1） */
   readonly hpMul?: number;
-  /** 动态难度：攻击最终倍率（省略 = 1） */
+  /** 透明难度：精英额外生命倍率（省略 = 1，仅对精英生效） */
+  readonly eliteHpMul?: number;
+  /** 透明难度：攻击最终倍率（省略 = 1） */
   readonly attackMul?: number;
+  /** 透明难度：移速最终倍率（省略 = 1） */
+  readonly speedMul?: number;
 }
 
 export interface EnemySpawnStats {
@@ -120,9 +124,11 @@ export function resolveEnemySpawnStats(
       { sourceId: "elite", stat: "maxHp", stage: "final", value: ctx.elite ? 5 : 1 },
       { sourceId: "wave", stat: "attack", stage: "final", value: dmgScale },
       { sourceId: "elite", stat: "attack", stage: "final", value: ctx.elite ? 1.6 : 1 },
-      // W20+ Boss 实际 HP 必须逐次翻倍，不能再叠加射手额外生命倍率。
+      // W20+ Boss 实际 HP 必须逐次翻倍，不能再叠加额外生命倍率。
       { sourceId: "difficulty", stat: "maxHp", stage: "final", value: bossHpStep === null ? ctx.hpMul ?? 1 : 1 },
+      { sourceId: "difficulty-elite", stat: "maxHp", stage: "final", value: ctx.elite ? ctx.eliteHpMul ?? 1 : 1 },
       { sourceId: "difficulty", stat: "attack", stage: "final", value: ctx.attackMul ?? 1 },
+      { sourceId: "difficulty", stat: "moveSpeed", stage: "final", value: ctx.speedMul ?? 1 },
       { sourceId: "elite", stat: "moveSpeed", stage: "final", value: ctx.elite ? 0.8 : 1 },
       { sourceId: "jitter", stat: "moveSpeed", stage: "final", value: ctx.speedJitter },
     ],

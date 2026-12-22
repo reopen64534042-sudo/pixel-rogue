@@ -4,6 +4,7 @@ import {
 } from "../data/warriorBalance";
 import { WORLD, clamp } from "../data/constants";
 import { KNOCK, KNOCK_DAMP } from "../data/knockback";
+import { currentHealingEfficiency } from "./CombatSystem";
 import type { GameCore } from "./GameCore";
 import type { Enemy, Point } from "./types";
 import type { MeleeSwingOptions } from "./MeleeSystem";
@@ -736,7 +737,10 @@ function resolveWarriorSwing(
           0,
           this.warriorFlowStacks - WB.flow.iaiConsumeStacks,
         );
-        p.hp = Math.min(p.maxhp, p.hp + p.maxhp * WB.flow.iaiConsumeHeal);
+        p.hp = Math.min(
+          p.maxhp,
+          p.hp + p.maxhp * WB.flow.iaiConsumeHeal * currentHealingEfficiency(this),
+        );
         this.warriorFlowT = flowDuration(this);
       }
       if (flowOwned(this)) {
@@ -783,7 +787,7 @@ function resolveWarriorSwing(
     this.warriorChainCount < WB.lianZhanMaxChain &&
     Math.random() < WB.lianZhanChance
   ) {
-    const heal = p.maxhp * WB.lianZhanHeal;
+    const heal = p.maxhp * WB.lianZhanHeal * currentHealingEfficiency(this);
     p.hp = Math.min(p.maxhp, p.hp + heal);
     this.warriorChainCount++;
     resetCd = true;

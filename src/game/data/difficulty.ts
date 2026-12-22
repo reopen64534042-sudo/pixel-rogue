@@ -1,132 +1,355 @@
-import type { Profession } from "../core/types";
-
 /**
- * 动态难度档案（2026-10-30 用户确认）。
+ * A + C 透明平衡架构（WP-07）。
  *
- * 只对射手启用；法师 / 战士先保持 neutral（所有乘区 1、无额外护甲/攻击/DR），
- * 等各自参考 build 标定后再填。射手档案分两层：
- * - 20 波后的固定曲线：DR 到 25 波拉满，HP / 护甲 / 攻击到 30 波拉满；
- * - 永久品质威胁：每次属性选择高于同级期望品质的偏离累计，映射为额外 DR，
- *   上限 5%。低于期望不产生反向减免。
+ * 彻底移除旧版默认的 5%「隐蔽属性品质 DR」与 `prof === "shooter"` 职业双标黑箱；
+ * 全职业 7 把武器共用同一套明示规则：
+ * - 方案 A（深渊阶段世界规则，W21–W30 及无尽 W31+）：
+ *   第 21 波起进入「深渊狂潮」，怪物按温和线性斜坡获得基础深渊韧性与攻血甲成长，
+ *   并施加明示的「深渊腐化（healingEfficiency）」，温和衰减治疗与吸血效率（1.0 → 0.70）。
+ * - 方案 C（显性难度阶梯 Tier 0–5 + 可选挑战词条「命运税」）：
+ *   玩家可在开局主动选择 Tier 0（标准）~ Tier 5（绝境）并可选勾选「命运税」。
+ *   未勾选命运税时，qualityScore 偏离完全不生效；勾选后正向品质偏离透明转化为敌人强化，
+ *   结算标示专属契约徽章与残片回报加成常量（WP-09 消费）。
  *
- * DR 在伤害管线最后统一乘一次，连 true / 百分比生命伤害也一起压；
- * 它不是抗性，而是独立的难度层。
+ * DR 在伤害管线最后统一乘算一次（含 true / 百分比生命伤害与 DoT），与护甲/抗性/tough 正交。
  */
-export interface DifficultyProfile {
-  readonly enabled: boolean;
-  /** 开始生效的波次（含） */
-  readonly lateFrom: number;
-  /** DR 拉满的波次 */
-  readonly drFullWave: number;
-  /** HP / 护甲 / 攻击拉满的波次 */
-  readonly statFullWave: number;
-  readonly drMax: number;
-  readonly hpMax: number;
-  readonly armorMax: number;
-  readonly attackMax: number;
-  /** 品质威胁的 DR 上限 */
-  readonly qualityDrMax: number;
-  /** 每 1 点品质偏离（稀有度倍率差值）对应的 DR */
-  readonly qualityDrPerPoint: number;
-  /** 经验补偿上限（相对击杀经验） */
-  readonly xpMax: number;
+
+export const STANDARD_VICTORY_WAVE = 30;
+export const ABYSS_START_WAVE = 21;
+export const ABYSS_FULL_WAVE = 30;
+export const MIN_HEALING_EFFICIENCY = 0.4;
+/** 命运税契约的局外残片回报加成（供 WP-09 消费，本轮仅展示徽章与透明规则）。 */
+export const FATE_TAX_REWARD_BONUS = 0.35;
+
+export type DifficultyTier = 0 | 1 | 2 | 3 | 4 | 5;
+export const MAX_DIFFICULTY_TIER: DifficultyTier = 5;
+
+/** 方案 A：W21–W30 全职业统一的深渊狂潮世界规则（W31+ 封顶维持）。 */
+export const ABYSS_RULES = Object.freeze({
+  startWave: ABYSS_START_WAVE,
+  fullWave: ABYSS_FULL_WAVE,
+  /** 基础深渊韧性上限（15% DR，取代原仅针对射手的隐蔽 32% DR）。 */
+  drMax: 0.15,
+  /** 敌人生命额外成长上限（+25%，W20+ 首领按 BOSS_HP_GROWTH 独立翻倍）。 */
+  hpMax: 0.25,
+  /** 敌人攻击额外成长上限（+25%）。 */
+  attackMax: 0.25,
+  /** 敌人护甲 flat 追加上限（+10）。 */
+  armorMax: 10,
+  /** 深渊腐化：治疗/吸血效率最大衰减比例（0.30 → 70% 效率）。 */
+  healingDecayMax: 0.3,
+  /** 击杀经验补偿上限（+15%）。 */
+  xpMax: 0.15,
+});
+
+/** 方案 C：可选挑战词条「命运税」规则（仅在勾选 fateTax 时生效）。 */
+export const FATE_TAX_RULES = Object.freeze({
+  /** 每 1 点正向品质偏离对应的 DR / HP / 攻击加成。 */
+  drPerPoint: 0.01,
+  drMax: 0.12,
+  hpPerPoint: 0.03,
+  hpMax: 0.35,
+  attackPerPoint: 0.015,
+  attackMax: 0.2,
+  rewardBonus: FATE_TAX_REWARD_BONUS,
+});
+
+export interface DifficultyTierConfig {
+  readonly tier: DifficultyTier;
+  readonly name: string;
+  readonly shortLabel: string;
+  /** 敌人生命额外比例（叠加在深渊规则之外）。 */
+  readonly hpBonus: number;
+  /** 精英额外生命比例（乘算）。 */
+  readonly eliteHpBonus: number;
+  /** 敌人攻击额外比例。 */
+  readonly attackBonus: number;
+  /** 敌人移速额外比例。 */
+  readonly speedBonus: number;
+  /** 敌人额外护甲（flat）。 */
+  readonly armorAdd: number;
+  /** 阶层固有韧性 DR（Tier 0–2 为 0）。 */
+  readonly drBonus: number;
+  /** 深渊腐化加深比例（随深渊进度生效）。 */
+  readonly abyssHealingDecayBonus: number;
+  /** 精英词缀生效起始波次（默认 8；Tier 2+ 提前至 4）。 */
+  readonly eliteAffixFrom: number;
+  /** 击杀经验奖励加成。 */
+  readonly xpBonus: number;
+  /** 面向玩家的清晰摘要文本。 */
+  readonly summary: string;
+  /** 规则条目列表（用于选择界面与 C 面板透明展示）。 */
+  readonly rules: readonly string[];
 }
 
-const NEUTRAL: DifficultyProfile = {
-  enabled: false,
-  lateFrom: 20,
-  drFullWave: 25,
-  statFullWave: 30,
-  drMax: 0,
-  hpMax: 0,
-  armorMax: 0,
-  attackMax: 0,
-  qualityDrMax: 0,
-  qualityDrPerPoint: 0,
-  xpMax: 0,
-};
+export const DIFFICULTY_TIERS: readonly DifficultyTierConfig[] = [
+  {
+    tier: 0,
+    name: "标准",
+    shortLabel: "T0 标准",
+    hpBonus: 0,
+    eliteHpBonus: 0,
+    attackBonus: 0,
+    speedBonus: 0,
+    armorAdd: 0,
+    drBonus: 0,
+    abyssHealingDecayBonus: 0,
+    eliteAffixFrom: 8,
+    xpBonus: 0,
+    summary: "标准规则；W21 起开启深渊狂潮",
+    rules: [
+      "W1–20 无额外惩罚",
+      "W21–30 深渊狂潮：韧性 0→15%，腐化 0→30%",
+      "W8 起精英附带词缀",
+    ],
+  },
+  {
+    tier: 1,
+    name: "进阶",
+    shortLabel: "T1 进阶",
+    hpBonus: 0.12,
+    eliteHpBonus: 0.05,
+    attackBonus: 0.08,
+    speedBonus: 0.03,
+    armorAdd: 4,
+    drBonus: 0,
+    abyssHealingDecayBonus: 0.04,
+    eliteAffixFrom: 8,
+    xpBonus: 0.05,
+    summary: "敌人小幅强化，深渊腐化加深 4%",
+    rules: [
+      "敌人生命 +12% · 攻击 +8% · 护甲 +4 · 移速 +3%",
+      "精英生命额外 +5%",
+      "W30 深渊治疗效率降至 66%",
+    ],
+  },
+  {
+    tier: 2,
+    name: "苦难",
+    shortLabel: "T2 苦难",
+    hpBonus: 0.25,
+    eliteHpBonus: 0.1,
+    attackBonus: 0.16,
+    speedBonus: 0.06,
+    armorAdd: 8,
+    drBonus: 0,
+    abyssHealingDecayBonus: 0.08,
+    eliteAffixFrom: 4,
+    xpBonus: 0.1,
+    summary: "精英词缀提前至 W4，敌潮全面增强",
+    rules: [
+      "敌人生命 +25% · 攻击 +16% · 护甲 +8 · 移速 +6%",
+      "W4 起精英附带词缀，精英生命额外 +10%",
+      "W30 深渊治疗效率降至 62%",
+    ],
+  },
+  {
+    tier: 3,
+    name: "噩梦",
+    shortLabel: "T3 噩梦",
+    hpBonus: 0.4,
+    eliteHpBonus: 0.15,
+    attackBonus: 0.25,
+    speedBonus: 0.09,
+    armorAdd: 12,
+    drBonus: 0.04,
+    abyssHealingDecayBonus: 0.12,
+    eliteAffixFrom: 4,
+    xpBonus: 0.15,
+    summary: "敌人获得 4% 韧性，高压走位试炼",
+    rules: [
+      "敌人生命 +40% · 攻击 +25% · 护甲 +12 · 移速 +9%",
+      "固有韧性 4%，W4 起精英词缀（生命 +15%）",
+      "W30 深渊治疗效率降至 58%",
+    ],
+  },
+  {
+    tier: 4,
+    name: "炼狱",
+    shortLabel: "T4 炼狱",
+    hpBonus: 0.55,
+    eliteHpBonus: 0.2,
+    attackBonus: 0.35,
+    speedBonus: 0.12,
+    armorAdd: 16,
+    drBonus: 0.08,
+    abyssHealingDecayBonus: 0.16,
+    eliteAffixFrom: 4,
+    xpBonus: 0.2,
+    summary: "全面高压，深渊治疗效率降至 54%",
+    rules: [
+      "敌人生命 +55% · 攻击 +35% · 护甲 +16 · 移速 +12%",
+      "固有韧性 8%，W4 起精英词缀（生命 +20%）",
+      "W30 深渊治疗效率降至 54%",
+    ],
+  },
+  {
+    tier: 5,
+    name: "绝境",
+    shortLabel: "T5 绝境",
+    hpBonus: 0.75,
+    eliteHpBonus: 0.3,
+    attackBonus: 0.48,
+    speedBonus: 0.16,
+    armorAdd: 22,
+    drBonus: 0.12,
+    abyssHealingDecayBonus: 0.2,
+    eliteAffixFrom: 4,
+    xpBonus: 0.25,
+    summary: "极限试炼，深渊治疗效率降至 50%",
+    rules: [
+      "敌人生命 +75% · 攻击 +48% · 护甲 +22 · 移速 +16%",
+      "固有韧性 12%，W4 起精英词缀（生命 +30%）",
+      "W30 深渊治疗效率降至 50%",
+    ],
+  },
+];
 
-/** 射手 B 方案：W25 DR 32%，W30 HP +35% / 护甲 +14 / 攻击 +50%。 */
-const SHOOTER: DifficultyProfile = {
-  enabled: true,
-  lateFrom: 20,
-  drFullWave: 25,
-  statFullWave: 30,
-  drMax: 0.32,
-  hpMax: 0.35,
-  armorMax: 14,
-  attackMax: 0.5,
-  qualityDrMax: 0.05,
-  qualityDrPerPoint: 0.00725,
-  xpMax: 0.15,
-};
+export interface DifficultyOptions {
+  readonly tier?: DifficultyTier;
+  readonly fateTax?: boolean;
+}
 
 export interface DifficultyState {
-  /** 敌人生命最终倍率 */
+  readonly tier: DifficultyTier;
+  readonly tierName: string;
+  readonly fateTax: boolean;
+  /** 是否处于深渊狂潮阶段（W21+）。 */
+  readonly inAbyss: boolean;
+  /** 深渊阶段进度（W20 及以前为 0，W30+ 封顶为 1）。 */
+  readonly abyssProgress: number;
+  /** 敌人生命最终倍率（不含首领独立翻倍曲线）。 */
   readonly hpMul: number;
-  /** 敌人攻击最终倍率 */
+  /** 精英额外生命倍率（乘算）。 */
+  readonly eliteHpMul: number;
+  /** 敌人攻击最终倍率。 */
   readonly attackMul: number;
-  /** 敌人护甲 flat 追加 */
+  /** 敌人移速最终倍率。 */
+  readonly speedMul: number;
+  /** 敌人护甲 flat 追加。 */
   readonly armorAdd: number;
-  /** 固定曲线 DR（不含品质） */
-  readonly baseDr: number;
-  /** 品质威胁 DR */
+  /** 精英词缀生效起始波次。 */
+  readonly eliteAffixFrom: number;
+  /** 深渊韧性 DR（W21–30 渐进）。 */
+  readonly abyssDr: number;
+  /** 难度阶层固有 DR。 */
+  readonly tierDr: number;
+  /** 命运税正向品质偏离转换的 DR；未勾选命运税恒为 0。 */
   readonly qualityDr: number;
-  /** 两者乘法叠加后的总 DR */
+  /** 非命运税固定 DR（abyssDr + tierDr 乘法合成）。 */
+  readonly baseDr: number;
+  /** 三项乘法叠加后的总 DR。 */
   readonly totalDr: number;
-  /** 最终伤害乘区：1 - totalDr */
+  /** 最终伤害乘区：1 - totalDr。 */
   readonly damageTakenMul: number;
-  /** 击杀经验倍率 */
+  /** 有效治疗与吸血效率（1.0 → 0.70，高难最低 0.50）。 */
+  readonly healingEfficiency: number;
+  /** 深渊腐化比例：1 - healingEfficiency。 */
+  readonly healingDecay: number;
+  /** 击杀经验倍率。 */
   readonly xpMul: number;
+  /** 命运税正向品质偏离（未启用时恒为 0）。 */
+  readonly fateTaxPositiveQuality: number;
+  /** 命运税附加生命比例。 */
+  readonly fateTaxHpBonus: number;
+  /** 命运税附加攻击比例。 */
+  readonly fateTaxAttackBonus: number;
 }
 
-const NEUTRAL_STATE: DifficultyState = {
-  hpMul: 1,
-  attackMul: 1,
-  armorAdd: 0,
-  baseDr: 0,
-  qualityDr: 0,
-  totalDr: 0,
-  damageTakenMul: 1,
-  xpMul: 1,
-};
-
-function ramp(value: number, from: number, full: number) {
+function ramp(value: number, from: number, full: number): number {
   if (full <= from) return value >= full ? 1 : 0;
   return Math.max(0, Math.min(1, (value - from) / (full - from)));
 }
 
-export function difficultyProfile(prof: Profession): DifficultyProfile {
-  return prof === "shooter" ? SHOOTER : NEUTRAL;
+export function normalizeDifficultyTier(value: number): DifficultyTier {
+  if (!Number.isFinite(value)) return 0;
+  const clamped = Math.max(0, Math.min(MAX_DIFFICULTY_TIER, Math.round(value)));
+  return clamped as DifficultyTier;
+}
+
+export function difficultyTierConfig(tier: DifficultyTier): DifficultyTierConfig {
+  return DIFFICULTY_TIERS[normalizeDifficultyTier(tier)];
 }
 
 /**
- * 解析当前波次的难度。`qualityScore` 是本局累计的品质偏离（可负）；
- * 只有正偏离会转化为 DR。
+ * 纯函数：计算当前波次与难度阶层下的有效治疗/吸血效率（1.0 → 0.70，高难最低 0.50）。
+ * 供 CombatSystem / PlayerSystem / ProgressionSystem / 武器吸血路径统一调用。
+ */
+export function resolveHealingEfficiency(
+  wave: number,
+  tier: DifficultyTier = 0,
+): number {
+  const cfg = difficultyTierConfig(tier);
+  const abyssProgress = ramp(wave, ABYSS_RULES.startWave - 1, ABYSS_RULES.fullWave);
+  if (abyssProgress <= 0) return 1;
+  const decay = (ABYSS_RULES.healingDecayMax + cfg.abyssHealingDecayBonus) * abyssProgress;
+  return Math.max(MIN_HEALING_EFFICIENCY, Math.min(1, 1 - decay));
+}
+
+/**
+ * 解析当前波次的透明难度状态。全职业统一，无职业双标分支。
+ * 仅当 `options.fateTax === true` 时，`qualityScore` 的正偏离才会转化为敌人强化。
  */
 export function resolveDifficulty(
-  prof: Profession,
   wave: number,
   qualityScore: number,
+  options: DifficultyOptions = {},
 ): DifficultyState {
-  const p = difficultyProfile(prof);
-  if (!p.enabled) return NEUTRAL_STATE;
-  const drRamp = ramp(wave, p.lateFrom, p.drFullWave);
-  const statRamp = ramp(wave, p.lateFrom, p.statFullWave);
-  const baseDr = p.drMax * drRamp;
-  const qualityDr = Math.min(
-    p.qualityDrMax,
-    Math.max(0, qualityScore) * p.qualityDrPerPoint,
-  );
-  const totalDr = 1 - (1 - baseDr) * (1 - qualityDr);
+  const tier = normalizeDifficultyTier(options.tier ?? 0);
+  const cfg = DIFFICULTY_TIERS[tier];
+  const fateTax = options.fateTax === true;
+  const inAbyss = wave >= ABYSS_RULES.startWave;
+  const abyssProgress = ramp(wave, ABYSS_RULES.startWave - 1, ABYSS_RULES.fullWave);
+
+  const positiveQuality = fateTax ? Math.max(0, qualityScore) : 0;
+  const fateTaxDr = fateTax
+    ? Math.min(FATE_TAX_RULES.drMax, positiveQuality * FATE_TAX_RULES.drPerPoint)
+    : 0;
+  const fateTaxHpBonus = fateTax
+    ? Math.min(FATE_TAX_RULES.hpMax, positiveQuality * FATE_TAX_RULES.hpPerPoint)
+    : 0;
+  const fateTaxAttackBonus = fateTax
+    ? Math.min(
+        FATE_TAX_RULES.attackMax,
+        positiveQuality * FATE_TAX_RULES.attackPerPoint,
+      )
+    : 0;
+
+  const abyssDr = ABYSS_RULES.drMax * abyssProgress;
+  const tierDr = cfg.drBonus;
+  const baseDr = 1 - (1 - abyssDr) * (1 - tierDr);
+  const totalDr = 1 - (1 - baseDr) * (1 - fateTaxDr);
+  const healingEfficiency = resolveHealingEfficiency(wave, tier);
+
   return {
-    hpMul: 1 + p.hpMax * statRamp,
-    attackMul: 1 + p.attackMax * statRamp,
-    armorAdd: p.armorMax * statRamp,
+    tier,
+    tierName: cfg.name,
+    fateTax,
+    inAbyss,
+    abyssProgress,
+    hpMul:
+      (1 + ABYSS_RULES.hpMax * abyssProgress) *
+      (1 + cfg.hpBonus) *
+      (1 + fateTaxHpBonus),
+    eliteHpMul: 1 + cfg.eliteHpBonus,
+    attackMul:
+      (1 + ABYSS_RULES.attackMax * abyssProgress) *
+      (1 + cfg.attackBonus) *
+      (1 + fateTaxAttackBonus),
+    speedMul: 1 + cfg.speedBonus,
+    armorAdd: ABYSS_RULES.armorMax * abyssProgress + cfg.armorAdd,
+    eliteAffixFrom: cfg.eliteAffixFrom,
+    abyssDr,
+    tierDr,
+    qualityDr: fateTaxDr,
     baseDr,
-    qualityDr,
     totalDr,
     damageTakenMul: 1 - totalDr,
-    xpMul: 1 + p.xpMax * statRamp,
+    healingEfficiency,
+    healingDecay: 1 - healingEfficiency,
+    xpMul: (1 + ABYSS_RULES.xpMax * abyssProgress) * (1 + cfg.xpBonus),
+    fateTaxPositiveQuality: positiveQuality,
+    fateTaxHpBonus,
+    fateTaxAttackBonus,
   };
 }

@@ -9,6 +9,7 @@ import {
   PIERCE_FLOOR_OVERLOAD,
   getSpecialLevelStats,
 } from "../data/specialShot";
+import { currentHealingEfficiency } from "./CombatSystem";
 import { getPlayerCombatStats } from "./CombatStats";
 import {
   fireSpecialLaser,
@@ -212,7 +213,7 @@ export function updateAttacks(this: GameCore, dt: number) {
           if (warriorBlades && (p.upCounts["刃轮"] || 0) > 0)
             p.hp = Math.min(
               p.maxhp,
-              p.hp + p.maxhp * cfg.healPct,
+              p.hp + p.maxhp * cfg.healPct * currentHealingEfficiency(this),
             );
         }
       }

@@ -1,9 +1,9 @@
 import { ENEMY_ENTRIES, ENEMY_ID_PREFIX } from "../game/codex/codexData";
 import { attributeStatSources } from "../game/core/AttributeSources";
 import {
-  boostAttrChoice,
   groupLabel,
   rarityLabel,
+  resolveAttrChoice,
   toAttributePoint,
   type AttrChoice,
   type AttrGroup,
@@ -15,11 +15,15 @@ import { applyTalentStatProjection } from "../game/core/TalentStatSources";
 import { eliteQuotaForWave } from "../game/core/WaveSystem";
 import type { Player, Talent } from "../game/core/types";
 import { ATTRIBUTE_CAPS, lifestealCap } from "../game/data/attributeBalance";
-import { BOSS, isBossWave } from "../game/data/boss";
+import { BOSS, BOSS_HP_GROWTH, isBossWave } from "../game/data/boss";
 import { fmtTime } from "../game/data/constants";
+import {
+  ABYSS_START_WAVE,
+  STANDARD_VICTORY_WAVE,
+  resolveDifficulty,
+} from "../game/data/difficulty";
 import { MAGE_ELEMENTS, MAGE_REACTIONS } from "../game/data/elementalMage";
 import {
-  ELITE_AFFIX_FROM,
   eliteSpeciesForSlot,
   waveTheme,
 } from "../game/data/enemies";
@@ -121,22 +125,6 @@ const SVG_SPLIT_RE = /(<svg\b[\s\S]*?<\/svg>)/gi;
 const NUM_HIGHLIGHT_RE =
   /(?:&[a-zA-Z0-9#]+;)|(?<![A-Za-z_])([+\-−×]?\d+(?:\.\d+)?(?:\s*(?:%|px|秒|次|层|发|把|道|格|段|只|点|倍))?)/g;
 
-interface WaveBaseline {
-  wave: number;
-  time: number;
-  kills: number;
-  damageTaken: number;
-}
-
-interface RestBadgeSnapshot {
-  wave: number;
-  runTime: number;
-  elapsed: number;
-  kills: number;
-  damageTaken: number;
-  isCumulative: boolean;
-}
-
 interface AttrPreview {
   before: number;
   after: number;
@@ -151,6 +139,7 @@ interface AttrPreview {
   derivedMitBefore: number | null;
   derivedMitAfter: number | null;
   blessed: AttrChoice | null;
+  qualityDelta: number;
 }
 
 function clampPct(value: number): number {
@@ -268,11 +257,7 @@ function resolveStatCap(core: GameCore, stat: StatId): number | null {
 }
 
 function computeAttrPreview(core: GameCore, choice: AttrChoice): AttrPreview {
-  const blessed =
-    core.attrQualityBoosts > 0 && choice.rarity < 3
-      ? boostAttrChoice(choice)
-      : null;
-  const effective = blessed ?? choice;
+  const { choice: effective, blessed, qualityDelta } = resolveAttrChoice(core, choice);
   const simBefore = clonePlayerForPreview(core.player);
   const simAfter = clonePlayerForPreview(core.player);
   const attrsBefore = attributeStatSources(core.attributePicks);
@@ -339,7 +324,25 @@ function computeAttrPreview(core: GameCore, choice: AttrChoice): AttrPreview {
     derivedNote,
     derivedMitBefore,
     derivedMitAfter,
-    blessed,
+    blessed: blessed ? effective : null,
+    qualityDelta,
+  };
+}
+
+/** 只列命运税本身的倍率。W20 起首领生命走独立成长。 */
+function nextWaveTax(core: GameCore, qualityDelta: number) {
+  const wave = core.waveN + 1;
+  const diff = resolveDifficulty(wave, core.qualityScore + qualityDelta, {
+    tier: core.difficultyTier, fateTax: core.fateTax,
+  });
+  const pct = (n: number) => `${Number((n * 100).toFixed(2))}%`;
+  const boss = isBossWave(wave) && wave >= BOSS_HP_GROWTH.fromWave;
+  const hp = boss ? "首领生命不变" : `敌方生命 +${pct(diff.fateTaxHpBonus)}`;
+  return {
+    text: `${hp} · 攻击 +${pct(diff.fateTaxAttackBonus)} · 减伤 ${pct(diff.qualityDr)}`,
+    hp: boss ? 0 : diff.fateTaxHpBonus,
+    attack: diff.fateTaxAttackBonus,
+    dr: diff.qualityDr,
   };
 }
 
@@ -468,9 +471,6 @@ function ensureStatsButton(
 }
 
 export class RestAndLevelUI {
-  private waveBaseline: WaveBaseline | null = null;
-  private lastRestSnapshot: RestBadgeSnapshot | null = null;
-
   constructor(
     private readonly core: GameCore,
     private readonly hasOverlay: () => boolean,
@@ -483,10 +483,15 @@ export class RestAndLevelUI {
     };
     element("bp-boxskip").onclick = () => {
       this.core.drainBoxPicks();
-      this.core.bpMode = null;
       this.core.slots = [];
-      if (this.core.wavePhase === "rest") this.showRestBar();
-      else this.openLevelPanel();
+      if (this.core.wavePhase === "rest") {
+        this.core.bpMode = "rest";
+        this.core.saveRunCheckpoint();
+        this.showRestBar();
+      } else {
+        this.core.bpMode = null;
+        this.openLevelPanel();
+      }
     };
     element("bp-next").onclick = () => {
       this.nextWave();
@@ -500,8 +505,6 @@ export class RestAndLevelUI {
 
   hideAll(): void {
     ["bp-level", "bp-attr", "bp-rest", "bottom-bar"].forEach(hide);
-    this.waveBaseline = null;
-    this.lastRestSnapshot = null;
   }
 
   syncKeyLabel(): void {
@@ -534,13 +537,6 @@ export class RestAndLevelUI {
   /** 与「下一波」按钮完全同一条路径；返回是否真的进入了下一波。 */
   nextWave(): boolean {
     if (!this.core.startNextWave()) return false;
-    this.waveBaseline = {
-      wave: this.core.waveN,
-      time: this.core.time,
-      kills: this.core.kills,
-      damageTaken: this.core.runDamageTaken,
-    };
-    this.lastRestSnapshot = null;
     element("bottom-bar").classList.add("hidden");
     element("bp-rest").classList.add("hidden");
     return true;
@@ -638,7 +634,6 @@ export class RestAndLevelUI {
       return;
     }
     this.ensureStructure();
-    this.trackWaveStartIfFresh();
     element("bp-boxskip").classList.toggle("hidden", mode !== "box");
     const box = mode === "box";
     const pending = this.core.mageElementPickPending;
@@ -720,7 +715,6 @@ export class RestAndLevelUI {
       return;
     }
     this.ensureStructure();
-    this.trackWaveStartIfFresh();
     const g = this.core;
     const title = document.querySelector<HTMLElement>("#attr-title");
     if (title) {
@@ -736,6 +730,9 @@ export class RestAndLevelUI {
         list.push(
           `<span class="bp-pill is-gold">${renderIcon("sparkle", "0.95em")} 祝福 ×${g.attrQualityBoosts}</span>`,
         );
+      }
+      if (g.fateTax) {
+        list.push('<span id="attr-tax" class="bp-pill is-gold"></span>');
       }
       pills.innerHTML = list.join("");
     }
@@ -755,6 +752,11 @@ export class RestAndLevelUI {
   drawAttrCards(): void {
     const box = element("attr-cards");
     box.innerHTML = "";
+    const tax = this.core.fateTax ? document.getElementById("attr-tax") : null;
+    const currentTax = tax ? nextWaveTax(this.core, 0) : null;
+    const taxLabel = `W${this.core.waveN + 1} 命运税`;
+    const currentText = currentTax ? `${taxLabel} · 当前 · ${currentTax.text}` : "";
+    if (tax) tax.textContent = currentText;
     this.core.attrChoices.forEach((c, i) => {
       const preview = computeAttrPreview(this.core, c);
       const grp = GROUP_STYLE[c.def.group];
@@ -764,6 +766,22 @@ export class RestAndLevelUI {
       el.className = `card px-card px-card-r${c.rarity} attr-card`;
       el.tabIndex = 0;
       el.setAttribute("role", "button");
+      let taxTag = "";
+      let taxDetail = "";
+      if (tax && currentTax) {
+        const after = nextWaveTax(this.core, preview.qualityDelta);
+        const same = currentTax.hp === after.hp && currentTax.attack === after.attack && currentTax.dr === after.dr;
+        const change = same ? "same" : preview.qualityDelta > 0 ? "up" : "down";
+        const label = change === "same" ? "税不变" : change === "up" ? "增税" : "减税";
+        taxTag = `<span class="attr-tax-change is-${change}">${label}</span>`;
+        taxDetail = `，${label}，选后${taxLabel} · ${after.text}`;
+        const showTax = () => { tax.textContent = `${taxLabel} · 选 ${i + 1} 后 · ${after.text}`; };
+        const resetTax = () => { tax.textContent = currentText; };
+        el.onmouseenter = showTax;
+        el.onfocus = showTax;
+        el.onmouseleave = resetTax;
+        el.onblur = resetTax;
+      }
       const capMsg =
         preview.capState === "at" || preview.capState === "already"
           ? `，上限 ${preview.capText}`
@@ -777,7 +795,7 @@ export class RestAndLevelUI {
         "";
       el.setAttribute(
         "aria-label",
-        `第 ${i + 1} 项：${c.label} ${c.text}，${rarityLabel(c.rarity)}，当前 ${preview.beforeText} 到 ${preview.afterText}${capMsg}${noteText ? "，" + noteText : ""}`,
+        `第 ${i + 1} 项：${c.label} ${preview.blessed?.text ?? c.text}，${rarityLabel(effectiveRarity)}，当前 ${preview.beforeText} 到 ${preview.afterText}${capMsg}${noteText ? "，" + noteText : ""}${taxDetail}`,
       );
       el.onkeydown = (event) => {
         if (event.target === el && ["Enter", " "].includes(event.key)) {
@@ -834,6 +852,7 @@ export class RestAndLevelUI {
         `<div class="attr-head">` +
         `<span class="ico-frame attr-ico-32">${renderIcon(iconId, 32)}</span>` +
         `<div class="nm attr-name">${esc(c.label)}</div>` +
+        taxTag +
         `</div>` +
         `<div class="attr-delta-row">` +
         `<span class="attr-delta r${c.rarity}">${esc(c.text)}</span>` +
@@ -883,10 +902,34 @@ export class RestAndLevelUI {
       const iconId: IconId = isBossWave(g.waveN) ? "crown" : "check";
       title.innerHTML = `${renderIcon(iconId, "1.1em")} <span>第 ${g.waveN} 波 · 清场完成</span>`;
     }
-    const stats = this.resolveRestStats();
+    const saveBadge = document.getElementById("rest-autosave-badge");
+    if (saveBadge) {
+      if (g.tutorialMode) {
+        saveBadge.classList.add("hidden");
+        saveBadge.classList.remove("is-error");
+        saveBadge.textContent = "";
+        saveBadge.removeAttribute("title");
+      } else if (g.lastRunSaveError) {
+        saveBadge.classList.remove("hidden");
+        saveBadge.classList.add("is-error");
+        saveBadge.innerHTML = `${renderIcon("warning", "0.95em")} <span>存档失败</span>`;
+        saveBadge.title = "本次进度未保存。请检查原存档是否兼容、存储空间与权限是否可用。";
+      } else if (g.hasSavedCheckpoint) {
+        saveBadge.classList.remove("hidden");
+        saveBadge.classList.remove("is-error");
+        saveBadge.innerHTML = `${renderIcon("check", "0.95em")} <span>已自动存档</span>`;
+        saveBadge.title = "退出后可在主界面点击「继续冒险」从当前休整点续玩";
+      } else {
+        saveBadge.classList.add("hidden");
+        saveBadge.classList.remove("is-error");
+        saveBadge.textContent = "";
+        saveBadge.removeAttribute("title");
+      }
+    }
     const badges = document.getElementById("rest-badges");
     if (badges) {
-      const suffix = stats.isCumulative ? "（累计）" : "";
+      const stats = g.waveResult ?? { elapsed: g.time, kills: g.kills, damageTaken: g.runDamageTaken };
+      const suffix = g.waveResult ? "" : "（累计）";
       const isNoHit = stats.damageTaken <= 0;
       const dmgBadge = isNoHit
         ? `<div class="rest-badge is-flawless">${renderIcon("shieldBadge", "1.05em")} <span class="badge-k">承伤${suffix}</span> <strong class="badge-v">无伤</strong></div>`
@@ -980,6 +1023,13 @@ export class RestAndLevelUI {
     const intel = document.getElementById("rest-intel");
     if (!intel) return;
     const boss = isBossWave(nextWave);
+    const isFinalBoss =
+      boss && nextWave === STANDARD_VICTORY_WAVE && !this.core.endlessMode;
+    const isAbyssStart = nextWave === ABYSS_START_WAVE;
+    const nextDiff = resolveDifficulty(nextWave, this.core.qualityScore, {
+      tier: this.core.difficultyTier,
+      fateTax: this.core.fateTax,
+    });
     const eliteCount = eliteQuotaForWave(nextWave);
     const nextQuota = this.core.waveQuota(nextWave);
     const theme = waveTheme(nextWave);
@@ -989,17 +1039,40 @@ export class RestAndLevelUI {
         : null;
 
     intel.classList.toggle("is-boss", boss);
-    intel.classList.toggle("is-elite", !boss && eliteCount > 0);
+    intel.classList.toggle("is-abyss", !boss && isAbyssStart);
+    intel.classList.toggle("is-elite", !boss && !isAbyssStart && eliteCount > 0);
 
     const chips: string[] = [];
+    if (nextDiff.tier > 0 || nextDiff.fateTax) {
+      chips.push(
+        `<span class="intel-chip${nextDiff.fateTax ? " is-gold" : ""}">T${nextDiff.tier}${nextDiff.fateTax ? "·命运税" : ""}</span>`,
+      );
+    }
+    if (isAbyssStart) {
+      chips.push('<span class="intel-chip is-abyss">深渊狂潮开启</span>');
+    }
+    if (nextDiff.inAbyss) {
+      chips.push(
+        `<span class="intel-chip is-abyss">韧性 ${Math.round(nextDiff.totalDr * 100)}%</span>`,
+      );
+      chips.push(
+        `<span class="intel-chip is-abyss">腐化 ${Math.round(nextDiff.healingDecay * 100)}%</span>`,
+      );
+    }
     if (boss) {
+      if (isFinalBoss) {
+        chips.push('<span class="intel-chip is-gold">标准通关战</span>');
+      }
       chips.push('<span class="intel-chip is-gold">配额 1</span>');
       chips.push('<span class="intel-chip is-danger">三阶段首领</span>');
       chips.push(
         `<span class="intel-chip">必掉 ${BOSS.reward.chests} 宝箱 · ${BOSS.reward.potions} 血包</span>`,
       );
+      const bossHeading = isFinalBoss
+        ? `下一波：W${nextWave} 终极首领 · ${BOSS.name}`
+        : `下一波：W${nextWave} 首领 · ${BOSS.name}`;
       intel.innerHTML =
-        `<div class="intel-main">${renderIcon("warning", "1.05em")}${renderIcon("crown", "1.05em")} <span>下一波：W${nextWave} 首领 · ${esc(BOSS.name)}</span></div>` +
+        `<div class="intel-main">${renderIcon("warning", "1.05em")}${renderIcon("crown", "1.05em")} <span>${esc(bossHeading)}</span></div>` +
         `<div class="intel-chips">${chips.join("")}</div>`;
       return;
     }
@@ -1025,7 +1098,7 @@ export class RestAndLevelUI {
       chips.unshift(
         `<span class="intel-chip is-danger">${esc(elites.join(" / "))}</span>`,
       );
-      if (nextWave >= ELITE_AFFIX_FROM) {
+      if (nextWave >= nextDiff.eliteAffixFrom) {
         chips.push('<span class="intel-chip is-danger">带词缀</span>');
       }
       intel.innerHTML =
@@ -1035,60 +1108,8 @@ export class RestAndLevelUI {
     }
 
     intel.innerHTML =
-      `<div class="intel-main">${renderIcon("compass", "1.05em")} <span>下一波：W${nextWave} ${esc(theme.name)}</span></div>` +
+      `<div class="intel-main">${renderIcon(isAbyssStart ? "tornado" : "compass", "1.05em")} <span>下一波：W${nextWave} ${esc(theme.name)}${isAbyssStart ? " · 深渊狂潮" : ""}</span></div>` +
       `<div class="intel-chips">${chips.join("")}</div>`;
-  }
-
-  private trackWaveStartIfFresh(): void {
-    if (this.core.waveN === 1 && this.waveBaseline === null) {
-      this.waveBaseline = {
-        wave: 1,
-        time: 0,
-        kills: 0,
-        damageTaken: 0,
-      };
-    }
-  }
-
-  private resolveRestStats(): RestBadgeSnapshot {
-    const g = this.core;
-    if (
-      this.lastRestSnapshot &&
-      this.lastRestSnapshot.wave === g.waveN &&
-      g.time >= this.lastRestSnapshot.runTime
-    ) {
-      return this.lastRestSnapshot;
-    }
-    let baseline = this.waveBaseline;
-    if (!baseline || baseline.wave > g.waveN || g.time < baseline.time) {
-      baseline =
-        g.waveN === 1
-          ? { wave: 1, time: 0, kills: 0, damageTaken: 0 }
-          : null;
-      this.waveBaseline = baseline;
-    }
-    let snapshot: RestBadgeSnapshot;
-    if (baseline && baseline.wave === g.waveN) {
-      snapshot = {
-        wave: g.waveN,
-        runTime: g.time,
-        elapsed: Math.max(0, g.time - baseline.time),
-        kills: Math.max(0, g.kills - baseline.kills),
-        damageTaken: Math.max(0, g.runDamageTaken - baseline.damageTaken),
-        isCumulative: false,
-      };
-    } else {
-      snapshot = {
-        wave: g.waveN,
-        runTime: g.time,
-        elapsed: Math.max(0, g.time),
-        kills: Math.max(0, g.kills),
-        damageTaken: Math.max(0, g.runDamageTaken),
-        isCumulative: true,
-      };
-    }
-    this.lastRestSnapshot = snapshot;
-    return snapshot;
   }
 
   private syncRefreshButton(): void {

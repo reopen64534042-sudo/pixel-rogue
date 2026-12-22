@@ -81,8 +81,8 @@ export const PARTIAL_TRUE_FRACTION = 0.3;
 export const CURRENT_HP_DAMAGE_FRACTION = 0.05;
 /** 最大生命伤害：目标最大生命的比例 */
 export const MAX_HP_DAMAGE_FRACTION = 0.02;
-/** 当前/最大生命附加伤害的上限：强化弹当前伤害的倍数 */
-export const HP_DAMAGE_CAP_MUL = 2;
+/** 当前/最大生命附加伤害的上限：强化弹当前伤害的倍数（WP-07 对齐领域 currentHpCap = 1） */
+export const HP_DAMAGE_CAP_MUL = 1;
 /** 完全追踪：转向速率（弧度/秒）与索敌半径 */
 export const HOMING_TURN_RATE = 6;
 export const HOMING_RANGE = 280;
@@ -147,14 +147,14 @@ export const SPECIAL_UPGRADES: readonly SpecialUpgrade[] = [
   {
     id: "currentHpDamage",
     name: "当前生命伤害",
-    desc: "强化弹额外造成目标当前生命 5% 的物理伤害，最多不超过强化弹伤害的 2 倍",
+    desc: `强化弹额外造成目标当前生命 5% 的物理伤害，最多不超过强化弹伤害的 ${HP_DAMAGE_CAP_MUL} 倍`,
     weight: 2,
     minPick: 2,
   },
   {
     id: "maxHpDamage",
     name: "最大生命伤害",
-    desc: "强化弹额外造成目标最大生命 2% 的物理伤害，最多不超过强化弹伤害的 2 倍",
+    desc: `强化弹额外造成目标最大生命 2% 的物理伤害，最多不超过强化弹伤害的 ${HP_DAMAGE_CAP_MUL} 倍`,
     weight: 2,
     minPick: 2,
   },

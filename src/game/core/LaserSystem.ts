@@ -7,6 +7,7 @@ import {
   laserAuxDps, laserDps, laserEscapeDamage, laserExposureDamage,
   laserFocusMultiplier, laserLaneDamage, laserPierceMultiplier, laserPierceRetention, laserPulseDamage,
 } from "./DamageMath";
+import { currentHealingEfficiency } from "./CombatSystem";
 import type { GameCore } from "./GameCore";
 import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
 import type { CombatStatsSnapshot, Enemy } from "./types";
@@ -137,9 +138,9 @@ function settleExposure(core: GameCore) {
       });
     if (!result) continue;
     recordDamage(core, e, result.effectiveHpLoss, result.isCritical);
-    // 实际 HP 损失决定吸血；整把武器共享 2% 最大生命/秒预算，多目标不能突破。
+    // 实际 HP 损失决定吸血；整把武器共享 2% 最大生命/秒预算（随深渊腐化衰减），多目标不能突破。
     const heal = Math.min(l.healBudget, Math.max(0, p.maxhp - p.hp),
-      result.effectiveHpLoss * p.lifesteal * 0.3);
+      result.effectiveHpLoss * p.lifesteal * 0.3 * currentHealingEfficiency(core));
     p.hp = Math.min(p.maxhp, p.hp + heal);
     l.healBudget -= heal;
     healed += heal;
@@ -287,7 +288,7 @@ export function updateLaser(this: GameCore, dt: number) {
   l.contacts = [];
   l.escapeCd = Math.max(0, l.escapeCd - dt);
   l.heals = l.heals.filter(entry => this.time - entry.at < 1);
-  l.healBudget = Math.max(0, p.maxhp * LB.lifeStealHpPerSecond -
+  l.healBudget = Math.max(0, p.maxhp * LB.lifeStealHpPerSecond * currentHealingEfficiency(this) -
     l.heals.reduce((sum, entry) => sum + entry.amount, 0));
   const auxiliary = l.aux.map(line => ({ line, dt: Math.min(dt, line.t) }));
   for (const line of l.aux) line.t -= dt;

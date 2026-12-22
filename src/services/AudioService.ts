@@ -608,6 +608,18 @@ export class AudioService {
     }
   }
 
+  victoryCue() {
+    if (this.playSfx("run.victory")) return;
+    this.playTone(523, 0.14, "triangle", 0.08, 0);
+    if (this.audible && typeof window !== "undefined") {
+      this.cues.push(
+        setTimeout(() => this.playTone(659, 0.14, "triangle", 0.08, 0), 120),
+        setTimeout(() => this.playTone(784, 0.16, "triangle", 0.08, 0), 240),
+        setTimeout(() => this.playTone(1047, 0.36, "triangle", 0.09, 0), 360),
+      );
+    }
+  }
+
   /** Rising pentatonic scale within a 0.45s rolling combo window; capped and resets after timeout. */
   playXpGemPickup(): void {
     if (!this.audible || typeof window === "undefined") return;

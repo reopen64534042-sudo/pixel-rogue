@@ -50,7 +50,10 @@
   <!-- 休整结算面板 (独立组件，专注波次结算与伤害统计) -->
   <div id="bp-rest" class="rest-panel hidden">
     <div class="rest-header">
-      <div class="rest-title"><span data-icon="skull" data-icon-size="1.1em"></span> 敌潮清空 · 波次结算</div>
+      <div class="rest-title-group">
+        <div class="rest-title"><span data-icon="skull" data-icon-size="1.1em"></span> 敌潮清空 · 波次结算</div>
+        <span id="rest-autosave-badge" class="rest-autosave-chip hidden" role="status"></span>
+      </div>
     </div>
     <div class="rest-body">
       <div class="rest-report-wrap">
@@ -76,7 +79,11 @@
       <div class="start-version-row">
         <span class="version px-keycap" id="start-version">Pixel Rogue</span>
       </div>
-      <!-- v99：主界面只保留一个主入口，职业选择移到二级界面。 -->
+      <button class="btn btn-primary start-continue hidden" id="btn-continue" type="button">
+        <span class="continue-main"><span data-icon="play" data-icon-size="1em"></span> <span>继续冒险</span></span>
+        <span class="continue-meta" id="continue-meta"></span>
+      </button>
+      <p id="run-notice" class="start-tagline accent" role="status" hidden></p>
       <button class="btn btn-primary start-main" id="btn-start" disabled aria-busy="true">
         <span data-icon="play" data-icon-size="1em"></span> 开 始 游 戏
       </button>
@@ -127,6 +134,7 @@
           <span class="prof-stats" data-prof-stats="warrior"></span>
         </button>
       </div>
+      <div id="difficulty-picker" class="px-card difficulty-picker" aria-label="难度阶层与命运税契约"></div>
       <div class="pick-footer">
         <button class="btn pick-back-btn" id="btn-prof-pick-back" type="button"><span data-icon="reply" data-icon-size="1em"></span> 返回</button>
       </div>
@@ -138,7 +146,7 @@
     <div class="px-panel pick-panel">
       <div class="pick-head">
         <h2>新手教程</h2>
-        <p class="settings-hint">选择要练习的职业；练习场里可以随时跳过。</p>
+        <p class="settings-hint">随时可以结束练习并返回主菜单，已有冒险进度会保留。</p>
       </div>
       <div class="prof-select">
         <button class="btn px-card prof-btn prof-card prof-card-compact" data-accent="shooter" id="btn-tutorial-shooter" type="button">
@@ -178,6 +186,7 @@
       <div class="pick-head">
         <h2>选择射手武器</h2>
         <p class="settings-hint">武器决定攻击形式、武器升级与专属天赋；重开本局会保留选择。</p>
+        <div class="pick-diff-badge" data-diff-badge></div>
       </div>
       <div class="prof-select">
         <button class="btn px-card prof-btn prof-card" data-accent="charged" id="btn-shooter-charged" type="button">
@@ -224,6 +233,7 @@
       <div class="pick-head">
         <h2>选择法师武器</h2>
         <p class="settings-hint">选择决定独立的武器成长与天赋池；首次选择进入对应教程，重开本局保留武器。</p>
+        <div class="pick-diff-badge" data-diff-badge></div>
       </div>
       <div class="prof-select">
         <button class="btn px-card prof-btn prof-card" data-accent="arcane" id="btn-mage-arcane" type="button">
@@ -263,6 +273,7 @@
       <div class="pick-head">
         <h2>选择战士流派</h2>
         <p class="settings-hint">流派决定核心链与基础形态；另一流派的卡不会进入本局池。</p>
+        <div class="pick-diff-badge" data-diff-badge></div>
       </div>
       <div class="prof-select">
         <button class="btn px-card prof-btn prof-card" data-accent="katana" id="btn-warrior-katana" type="button">
@@ -375,6 +386,7 @@
     <div class="px-panel pause-panel">
       <h2><span data-icon="pause" data-icon-size="1em"></span> 已暂停</h2>
       <p id="pause-stats" class="pause-stats"></p>
+      <p id="pause-checkpoint" role="status"></p>
       <div class="pause-actions">
         <button class="btn btn-primary" id="btn-resume" type="button"><span data-icon="play" data-icon-size="1em"></span> 继续战斗</button>
         <button class="btn" id="btn-pause-stats" type="button"><span data-icon="chart" data-icon-size="1em"></span> 角色属性</button>
@@ -572,19 +584,19 @@
     <button class="btn" id="btn-input-close">返 回</button>
   </div>
 
-  <!-- 结算：v147 死亡总结 -->
+  <!-- 结算：v147 死亡总结 + WP-07 30波胜利与无尽结算 -->
   <div id="ov-over" class="overlay px-mask hidden">
-    <div class="px-panel over-summary">
+    <div id="over-summary" class="px-panel over-summary">
       <div class="over-head">
         <div class="over-head-main">
-          <h1 class="over-title"><span data-icon="skull" data-icon-size="1.05em"></span> 本局结束</h1>
+          <h1 id="over-title" class="over-title"><span data-icon="skull" data-icon-size="1.05em"></span> 本局结束</h1>
           <div id="over-meta" class="over-meta"></div>
         </div>
         <div id="over-class" class="over-class"></div>
       </div>
       <div class="over-grid">
         <section class="px-card over-card over-cause-card">
-          <div class="over-card-title"><span data-icon="warning" data-icon-size="1em"></span> 死亡原因</div>
+          <div id="over-cause-title" class="over-card-title"><span data-icon="warning" data-icon-size="1em"></span> 死亡原因</div>
           <div id="over-cause" class="over-cause"></div>
           <div id="over-recent" class="over-recent"></div>
         </section>
@@ -604,7 +616,8 @@
           <div id="over-talents" class="over-talent-grid"></div>
         </section>
       </div>
-      <div class="over-actions">
+      <div id="over-actions" class="over-actions">
+        <button class="btn btn-victory hidden" id="btn-endless" type="button"><span data-icon="crown" data-icon-size="1em"></span> 继续无尽模式 (W31+)</button>
         <button class="btn btn-primary" id="btn-retry" type="button"><span data-icon="play" data-icon-size="1em"></span> 再来一局 <span class="px-keycap">R</span></button>
         <button class="btn" id="btn-over-home" type="button"><span data-icon="reply" data-icon-size="1em"></span> 返回主界面</button>
       </div>

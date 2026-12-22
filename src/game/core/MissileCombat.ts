@@ -3,6 +3,7 @@ import type { GuidedMissile, MissileVolley } from "../data/missile";
 import { MISSILE_DAMAGE as MD } from "../data/combatBalance";
 import { missileArcDamage, missileBlastDamage, missileBurnDps, missileDecodeDamage,
   missileDotAmount, missileGroundPower, missileHealing, missileResonanceDamage } from "./DamageMath";
+import { currentHealingEfficiency } from "./CombatSystem";
 import type { GameCore } from "./GameCore";
 import type { AttackProfile, CombatStatsSnapshot, DamageSource, Enemy, Point } from "./types";
 import { PLAYER_ATTACK_PROFILES as PA, withDamageType } from "../data/attackProfiles";
@@ -38,9 +39,10 @@ function gainXp(core: GameCore, volley: MissileVolley) {
 
 function heal(core: GameCore, loss: number, volley: MissileVolley) {
   const s = core.missile, p = core.player;
+  const healEff = currentHealingEfficiency(core);
   s.heals = s.heals.filter(h => core.time - h.at < 1);
-  const budget = Math.max(0, p.maxhp * M.healHpPerSecond - s.heals.reduce((n, h) => n + h.amount, 0));
-  const amount = Math.min(budget, Math.max(0, p.maxhp - p.hp), missileHealing(loss, volley.lifesteal));
+  const budget = Math.max(0, p.maxhp * M.healHpPerSecond * healEff - s.heals.reduce((n, h) => n + h.amount, 0));
+  const amount = Math.min(budget, Math.max(0, p.maxhp - p.hp), missileHealing(loss, volley.lifesteal) * healEff);
   if (amount > 0) { p.hp += amount; s.heals.push({ at: core.time, amount }); }
 }
 

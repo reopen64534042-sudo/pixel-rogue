@@ -236,6 +236,7 @@ export function refreshSlot(this: GameCore, index: number) {
     slot.u.n,
   ]);
   if (next) slot.u = next;
+  if (this.wavePhase === "rest") this.saveRunCheckpoint();
   this.view.level();
   this.audio.beep(500, 0.06, "square", 0.04, 150);
   return true;
@@ -293,7 +294,25 @@ export function chooseSlot(this: GameCore, index: number) {
       this.bpMode = null;
       this.slots = [];
     }
+    const enteringRest =
+      this.wavePhase === "rest" &&
+      this.bpMode === null &&
+      !this.mageElementPickPending &&
+      this.pendingLevels <= 0 &&
+      this.boxPicks <= 0;
+    if (enteringRest) {
+      this.bpMode = "rest";
+      this.saveRunCheckpoint();
+      this.view.level();
+      return true;
+    }
+    if (this.wavePhase === "rest" && this.bpMode === "box") {
+      this.saveRunCheckpoint();
+      this.view.level();
+      return true;
+    }
     this.view.level();
+    if (this.wavePhase === "rest") this.saveRunCheckpoint();
     return true;
   }
 
@@ -305,9 +324,19 @@ export function chooseSlot(this: GameCore, index: number) {
     this.bpMode = null;
     this.slots = [];
     // 一波内连升时，选完当前元素后还有排队的下一次元素选择。
-    if (this.mageElementPickPending || this.pendingLevels > 0)
+    if (this.mageElementPickPending || this.pendingLevels > 0) {
       this.openLevelPanel();
-    else this.view.level();
+      if (this.wavePhase === "rest") this.saveRunCheckpoint();
+      return true;
+    }
+    if (this.wavePhase === "rest" && this.boxPicks <= 0) {
+      this.bpMode = "rest";
+      this.saveRunCheckpoint();
+      this.view.level();
+      return true;
+    }
+    this.view.level();
+    if (this.wavePhase === "rest") this.saveRunCheckpoint();
     return true;
   }
 
@@ -324,8 +353,19 @@ export function chooseSlot(this: GameCore, index: number) {
   this.audio.beep(880, 0.12, "square", 0.07, 300);
   this.bpMode = null;
   this.slots = [];
-  if (this.pendingLevels > 0) this.openLevelPanel();
-  else this.view.level();
+  if (this.pendingLevels > 0) {
+    this.openLevelPanel();
+    if (this.wavePhase === "rest") this.saveRunCheckpoint();
+    return true;
+  }
+  if (this.wavePhase === "rest" && !this.mageElementPickPending && this.boxPicks <= 0) {
+    this.bpMode = "rest";
+    this.saveRunCheckpoint();
+    this.view.level();
+    return true;
+  }
+  this.view.level();
+  if (this.wavePhase === "rest") this.saveRunCheckpoint();
   return true;
 }
 

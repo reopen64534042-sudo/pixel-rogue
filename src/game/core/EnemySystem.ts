@@ -3,7 +3,6 @@ import {
   BURROWER,
   CHARGER_CHARGE,
   DRUMMER_AURA,
-  ELITE_AFFIX_FROM,
   ELITE_AFFIXES,
   ELITE_NOVA,
   WEB_ZONE,
@@ -80,11 +79,10 @@ export function spawnEnemy(
   }
   const T = ETYPES[type];
   elite ||= T.eliteOnly === true;
-  const difficulty = resolveDifficulty(
-    this.prof,
-    this.waveN,
-    this.qualityScore,
-  );
+  const difficulty = resolveDifficulty(this.waveN, this.qualityScore, {
+    tier: this.difficultyTier,
+    fateTax: this.fateTax,
+  });
   // 防御属性只在生成时解析一次；伤害/快照路径继续读取实体字段。
   const defenseStats = resolveEnemyDefense(
     T,
@@ -107,7 +105,9 @@ export function spawnEnemy(
     speedJitter,
     ...(type === "boss_three" ? { boss: true } : {}),
     hpMul: difficulty.hpMul,
+    eliteHpMul: difficulty.eliteHpMul,
     attackMul: difficulty.attackMul,
+    speedMul: difficulty.speedMul,
   });
   this.enemies.push({
     type,
@@ -159,7 +159,7 @@ export function spawnEnemy(
   if (T.behavior === "bulwark") spawned.guard = {
     angle: Math.atan2(this.player.y - sy, this.player.x - sx), ...BULWARK_GUARD, downT: 0,
   };
-  if (elite && this.waveN >= ELITE_AFFIX_FROM) {
+  if (elite && this.waveN >= difficulty.eliteAffixFrom) {
     // 用生成 seed 做确定性抽取，避免多消耗一次 Math.random 打乱既有序列。
     const roll = hash01(spawned.seed, this.waveN + 0.37);
     const used = new Set(this.waveEliteAffixes);

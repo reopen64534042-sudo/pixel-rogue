@@ -18,6 +18,7 @@ import {
   hash01,
 } from "../data/constants";
 import { DAMAGE_TYPES } from "../data/damageTypes";
+import { resolveHealingEfficiency } from "../data/difficulty";
 import { MAGE_ELEMENTS } from "../data/elementalMage";
 import { KNOCK } from "../data/knockback";
 import {
@@ -65,6 +66,11 @@ import {
 /** 真实伤害飘字：银白填色 + 冷蓝描边/外发光，优先于强化弹/暴击的金色 */
 const TRUE_DAMAGE_COLOR = "#eaf7ff";
 export const TRUE_DAMAGE_OUTLINE = "#38bdf8";
+
+/** WP-07：当前波次与难度阶层下的有效治疗/吸血效率（1.0 → 0.70，高难最低 0.50）。 */
+export function currentHealingEfficiency(core: GameCore): number {
+  return resolveHealingEfficiency(core.waveN, core.difficultyTier);
+}
 
 /** §3.5：被闪避/护盾完全抵挡的命中——未进入数值计算，结算与实际损失均为 0 */
 function blockedHit(
@@ -371,7 +377,11 @@ export function hurtEnemy(
   if (this.player.lifesteal && !opts.noLifesteal)
     this.player.hp = Math.min(
       this.player.maxhp,
-      this.player.hp + dealtHpLoss * this.player.lifesteal * (opts.lifestealMul ?? 1),
+      this.player.hp +
+        dealtHpLoss *
+          this.player.lifesteal *
+          (opts.lifestealMul ?? 1) *
+          currentHealingEfficiency(this),
     );
   if ((kx || ky) && !e.noKnock && !e.boss && !isFrostLocked(e)) {
     e.x += kx;

@@ -7,6 +7,11 @@ import type {
   WarriorStyle,
 } from "../game/core/types";
 import { CHANGELOG, CURRENT_VERSION } from "../game/data/changelog";
+import {
+  DIFFICULTY_TIERS,
+  difficultyTierConfig,
+  type DifficultyTier,
+} from "../game/data/difficulty";
 import { DOMAIN, DOMAIN_UNLOCK_LEVELS } from "../game/data/domain";
 import { DOMAIN_TUTORIAL_STEPS as DS } from "../game/data/domainTutorial";
 import { keyLabel } from "../game/data/keybindings";
@@ -21,6 +26,10 @@ import {
   tutorialSeen,
 } from "../game/data/tutorialState";
 import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
+import {
+  formatRunBuildLabel,
+  type ActiveRunSummary,
+} from "../services/RunSaveService";
 import { element } from "./dom";
 import { esc, renderIcon, replaceEmojisWithIcons, type IconId } from "./icons";
 import { hide, show } from "./uiShared";
@@ -114,20 +123,26 @@ export class StartMenuUI {
   private warriorPickMode: "start" | "tutorial" = "start";
   private tutorialHudEl: HTMLElement | null = null;
   private tutorialSig = "";
+  private manualPractice = false;
   private readonly sprites: SpriteAssets = {};
   private spritesRequested = false;
   private previewTimer: number | undefined;
   private previewTime = 0;
+  private savedSummary: ActiveRunSummary | null = null;
+  private newGameArmed = false;
+  private newGameTimer: number | undefined;
 
   constructor(
     private readonly core: GameCore,
     private readonly onOpenSettings: () => void,
+    private readonly onExitPractice: () => void,
   ) {}
 
   bind(): void {
-    // v99：主界面只保留「开始游戏」，职业在二级界面选择。
+    // v99：主界面只保留「开始游戏」，职业在二级界面选择；存在断点存档时优先显示「继续冒险」。
     // 职业必须在 startGame 里先定，否则 openLevelPanel 会按上一个职业抽第一批卡。
-    element("btn-start").onclick = () => this.openProfessionPick();
+    element("btn-continue").onclick = () => this.onContinueClick();
+    element("btn-start").onclick = () => this.onStartClick();
     element("btn-pick-shooter").onclick = () =>
       this.startProfession("shooter");
     element("btn-shooter-charged").onclick = () =>
@@ -149,6 +164,7 @@ export class StartMenuUI {
     element("btn-mage-weapon-back").onclick = () => this.closeMageWeapon();
     element("btn-pick-warrior").onclick = () => this.openWarriorStyle("start");
     element("btn-prof-pick-back").onclick = () => this.closeProfessionPick();
+    this.renderDifficultyPicker();
     this.renderProfessionStats();
     this.preloadPreviewSprites();
     element("btn-warrior-katana").onclick = () =>
@@ -190,9 +206,11 @@ export class StartMenuUI {
     element("btn-changelog-close").onclick = () => hide("ov-changelog");
     element("btn-start-settings").onclick = () => this.onOpenSettings();
     this.enableStartButtons();
+    this.refreshContinueButton();
   }
 
   dispose(): void {
+    this.disarmNewGame();
     this.stopPreviewLoop();
   }
 
@@ -214,6 +232,7 @@ export class StartMenuUI {
   showStart(): void {
     show("ov-start");
     this.enableStartButtons();
+    this.refreshContinueButton();
     this.stopPreviewLoop();
   }
 
@@ -222,6 +241,7 @@ export class StartMenuUI {
   }
 
   resetState(): void {
+    this.manualPractice = false;
     this.tutorialPickOpen = false;
     this.magePickOpen = false;
     this.tutorialHudEl?.classList.add("hidden");
@@ -245,18 +265,172 @@ export class StartMenuUI {
     return false;
   }
 
+  /** WP-08：实时读取断点存档摘要并同步主界面「继续冒险 / 开始新游戏」按钮状态。 */
+  refreshContinueButton(resumeFailed = false): void {
+    const summary = this.core.runSave.getSummary();
+    this.savedSummary = summary;
+    this.disarmNewGame();
+    const notice = element("run-notice");
+    notice.textContent = this.core.runSave.lastError
+      ? "无法读取存档，已保留原数据。新进度可能无法保存。"
+      : resumeFailed ? "未能恢复冒险，请稍后再试。" : "";
+    notice.hidden = !notice.textContent;
+    const contBtn = document.getElementById("btn-continue");
+    const metaEl = document.getElementById("continue-meta");
+    if (!(contBtn instanceof HTMLButtonElement) || !metaEl) return;
+    if (!summary) {
+      contBtn.classList.add("hidden");
+      contBtn.disabled = true;
+      contBtn.removeAttribute("aria-label");
+      metaEl.innerHTML = "";
+      return;
+    }
+    const buildLabel = formatRunBuildLabel(summary);
+    const tierCfg = difficultyTierConfig(summary.difficultyTier);
+    const location = `W${summary.waveN} ${summary.victory && !summary.endlessMode ? "通关结算" : "休整"}`;
+    const chips = [
+      `<span class="continue-chip is-wave">${location}</span>`,
+      `<span class="continue-chip">${esc(buildLabel)}</span>`,
+      `<span class="continue-chip">Lv.${summary.lvl}</span>`,
+      `<span class="continue-chip is-tier">${esc(tierCfg.shortLabel)}</span>`,
+    ];
+    if (summary.endlessMode) {
+      chips.push('<span class="continue-chip is-endless">无尽</span>');
+    }
+    if (summary.fateTax) {
+      chips.push('<span class="continue-chip is-tax">命运税</span>');
+    }
+    metaEl.innerHTML = chips.join("");
+    contBtn.setAttribute(
+      "aria-label",
+      `继续冒险 · ${location} · ${buildLabel} · Lv.${summary.lvl} · ${tierCfg.shortLabel}` +
+        `${summary.endlessMode ? " · 无尽" : ""}${summary.fateTax ? " · 命运税" : ""}`,
+    );
+    contBtn.disabled = false;
+    contBtn.classList.remove("hidden");
+  }
+
+  private onContinueClick(): void {
+    if (this.core.state !== "start") return;
+    this.disarmNewGame();
+    if (!this.core.resumeSavedRun()) {
+      this.refreshContinueButton(true);
+    }
+  }
+
+  private onStartClick(): void {
+    if (this.core.state !== "start") return;
+    const summary = this.core.runSave.getSummary();
+    if (summary?.savedAt !== this.savedSummary?.savedAt) {
+      this.refreshContinueButton();
+      return;
+    }
+    if (!this.newGameArmed && (summary || this.core.runSave.lastError)) {
+      this.armNewGame(summary?.waveN);
+      return;
+    }
+    this.disarmNewGame();
+    this.openProfessionPick();
+  }
+
+  private armNewGame(waveN?: number): void {
+    this.newGameArmed = true;
+    const btn = element("btn-start");
+    btn.textContent = waveN
+      ? `新局开始后将清除 W${waveN} 存档 · 再点确认`
+      : "可能无法存档 · 再点确认";
+    btn.classList.add("armed");
+    window.clearTimeout(this.newGameTimer);
+    this.newGameTimer = window.setTimeout(() => this.disarmNewGame(), 4000);
+  }
+
+  private disarmNewGame(): void {
+    this.newGameArmed = false;
+    window.clearTimeout(this.newGameTimer);
+    this.newGameTimer = undefined;
+    const btn = document.getElementById("btn-start");
+    if (!btn) return;
+    btn.classList.remove("armed");
+    if (this.savedSummary) {
+      btn.classList.remove("btn-primary");
+      btn.classList.add("px-card", "start-secondary");
+      btn.textContent = "开始新游戏";
+    } else {
+      btn.classList.add("btn-primary");
+      btn.classList.remove("px-card", "start-secondary");
+      btn.innerHTML = `${renderIcon("play", "1em")} 开 始 游 戏`;
+    }
+  }
+
   /** v99：主界面「开始游戏」进入二级职业选择。 */
   private openProfessionPick(): void {
     if (this.core.state !== "start") return;
+    this.renderDifficultyPicker();
     hide("ov-start");
     show("ov-prof-pick");
     this.syncPreviewLoop();
   }
 
+  /** WP-07：渲染并同步开局难度阶层（T0–T5）与「命运税」契约开关。 */
+  private renderDifficultyPicker(): void {
+    const host = document.getElementById("difficulty-picker");
+    const tier = this.core.difficultyTier;
+    const fateTax = this.core.fateTax;
+    const cfg = difficultyTierConfig(tier);
+    if (host) {
+      host.innerHTML =
+        `<div class="diff-top-row">` +
+        `<span class="diff-label">${renderIcon("shield", "1.05em")} 难度阶层</span>` +
+        `<div class="diff-tiers" role="group" aria-label="选择难度阶层">` +
+        DIFFICULTY_TIERS.map(
+          (item) =>
+            `<button class="btn diff-tier-btn${item.tier === tier ? " is-active" : ""}" type="button" data-diff-tier="${item.tier}" aria-pressed="${item.tier === tier ? "true" : "false"}">${esc(item.shortLabel)}</button>`,
+        ).join("") +
+        `</div>` +
+        `<label class="diff-fate-toggle${fateTax ? " is-active" : ""}">` +
+        `<input id="chk-fate-tax" type="checkbox"${fateTax ? " checked" : ""}>` +
+        `<span>命运税挑战</span>` +
+        `</label>` +
+        `</div>` +
+        `<div class="diff-rules-row">` +
+        cfg.rules
+          .map((rule) => `<span class="diff-rule-item">· ${esc(rule)}</span>`)
+          .join("") +
+        (fateTax
+          ? `<span class="diff-rule-item is-tax">· 战斗属性累计品质超过预期时，敌人生命、攻击与减伤提高。功能属性不计入。</span>`
+          : `<span class="diff-rule-item">· 命运税关闭，选高品质属性不会强化敌人。</span>`) +
+        `</div>`;
+      host
+        .querySelectorAll<HTMLButtonElement>("[data-diff-tier]")
+        .forEach((btn) => {
+          btn.onclick = () => {
+            const nextTier = Number(btn.dataset.diffTier) as DifficultyTier;
+            this.core.setDifficulty(nextTier, this.core.fateTax);
+            this.renderDifficultyPicker();
+          };
+        });
+      const chk = host.querySelector<HTMLInputElement>("#chk-fate-tax");
+      if (chk) {
+        chk.onchange = () => {
+          this.core.setDifficulty(this.core.difficultyTier, chk.checked);
+          this.renderDifficultyPicker();
+        };
+      }
+    }
+    const badgeText = fateTax
+      ? `${cfg.shortLabel} · 命运税挑战`
+      : cfg.shortLabel;
+    document
+      .querySelectorAll<HTMLElement>("[data-diff-badge]")
+      .forEach((el) => {
+        el.classList.toggle("is-tax", fateTax);
+        el.innerHTML = `${renderIcon(fateTax ? "diamond" : "shield", "1em")} <span>${esc(badgeText)}</span>`;
+      });
+  }
+
   private closeProfessionPick(): void {
     hide("ov-prof-pick");
-    show("ov-start");
-    this.syncPreviewLoop();
+    this.showStart();
   }
 
   /** 预加载 7 套正式角色素材（总计约 72 KB），仅用于选人卡像素预览。 */
@@ -591,7 +765,14 @@ export class StartMenuUI {
       return;
     }
     if (tutorialSeen(prof, mageWeapon))
-      this.core.startGame(prof, warriorStyle, shooterWeapon, mageWeapon);
+      this.core.startGame(
+        prof,
+        warriorStyle,
+        shooterWeapon,
+        mageWeapon,
+        this.core.difficultyTier,
+        this.core.fateTax,
+      );
     else this.core.startTutorial(prof, warriorStyle, shooterWeapon, mageWeapon);
   }
 
@@ -667,6 +848,7 @@ export class StartMenuUI {
   /** 开始界面的教程入口：选择要练习的职业，可重看。 */
   private openTutorialPick(): void {
     if (this.core.state !== "start") return;
+    this.disarmNewGame();
     this.tutorialPickOpen = true;
     show("ov-tutorial-pick");
     this.syncPreviewLoop();
@@ -694,18 +876,22 @@ export class StartMenuUI {
     }
     this.closeTutorialPick();
     this.core.startTutorial(prof, warriorStyle, shooterWeapon, mageWeapon);
+    // startTutorial 同步重置视图。只有从主菜单主动进入的练习才返回菜单。
+    this.manualPractice = true;
   }
 
-  /** 教程内跳过 / 完成后开始正式战斗；两者都记该职业已看。 */
+  /** 跳过与完成均记录该职业教程已看。 */
   private skipTutorial(): void {
     this.completeTutorial();
   }
 
   private finishTutorialRun(): void {
+    const prof = this.core.tutorialProf ?? this.core.prof;
+    if (this.core.tutorialStep < tutorialTotalSteps(prof, this.core.mageWeapon)) return;
     this.completeTutorial();
   }
 
-  /** 教程快捷键：F 下一步 / 完成后开始正式战斗，X 跳过；返回 true 表示已消费该按键。 */
+  /** F 推进教程，X 跳过。手动练习结束后回主菜单，开局引导结束后正式开局。 */
   handleTutorialKey(key: string): boolean {
     if (!this.core.tutorialMode || this.core.state !== "play") return false;
     const prof = this.core.tutorialProf ?? this.core.prof;
@@ -717,7 +903,7 @@ export class StartMenuUI {
       )
     )
       return false;
-    // 教程已完成、等待「开始正式战斗」：F 直接正式开局。
+    // 最后一步的去向与 HUD 按钮一致。
     if (this.core.tutorialStep >= total) {
       if (key === TUTORIAL_NEXT_KEY) {
         this.finishTutorialRun();
@@ -737,11 +923,12 @@ export class StartMenuUI {
   }
 
   private completeTutorial(): void {
-    if (!this.core.tutorialMode) return;
+    if (!this.core.tutorialMode || this.core.state !== "play") return;
     const prof = this.core.tutorialProf ?? this.core.prof;
     if (prof !== "common") markTutorialSeen(prof, this.core.mageWeapon);
     this.tutorialSig = "";
-    this.core.finishTutorial();
+    if (this.manualPractice) this.onExitPractice();
+    else this.core.finishTutorial();
   }
 
   /** 每帧同步练习场顶部的教程 HUD（不挡操作）。 */
@@ -770,7 +957,13 @@ export class StartMenuUI {
         ? course
         : `${course} · ${step + 1} / ${total}${this.core.tutorialStepReady ? " · 已达成" : ""}`;
     element("tutorial-title").textContent = content.title;
-    element("tutorial-body").textContent = content.body;
+    element("tutorial-body").textContent = this.manualPractice && step >= total
+      ? "练习完成。按 F 返回主菜单，已有冒险进度会保留。"
+      : content.body;
+    element("btn-tutorial-skip").innerHTML =
+      `${this.manualPractice ? "结束练习" : "跳过教程"} <span class="px-keycap">X</span>`;
+    element("btn-tutorial-start").innerHTML =
+      `${this.manualPractice ? "返回主菜单" : "开始正式战斗"} <span class="px-keycap">F</span>`;
     element("btn-tutorial-next").classList.toggle(
       "hidden",
       !(this.core.tutorialStepReady && step < total),

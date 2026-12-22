@@ -143,4 +143,22 @@ export class StorageService {
       return false;
     }
   }
+  /** 仅在无尽模式延续已通关局时原地替换同时间戳记录，避免一局生成两条战绩。 */
+  replaceByTimestamp(record: RunRecord, timestamp: number): boolean {
+    this.lastError = null;
+    const previous = this.read();
+    if (this.lastError) return false;
+    const index = previous.findIndex((item) => item.d === timestamp);
+    const next =
+      index >= 0
+        ? previous.map((item, idx) => (idx === index ? record : item))
+        : [...previous, record];
+    try {
+      this.storage.setItem(RECORD_KEY, JSON.stringify(next.slice(-50)));
+      return true;
+    } catch (error) {
+      this.lastError = saveErrorMessage(error);
+      return false;
+    }
+  }
 }
