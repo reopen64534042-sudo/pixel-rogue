@@ -981,6 +981,7 @@ export class RestAndLevelUI {
         saveBadge.innerHTML = `${renderIcon("warning", "0.95em")} <span>${g.runSave.conflicted ? "存档已变更" : "存档失败"}</span>`;
         saveBadge.title = g.runSave.conflicted
           ? "另一窗口已更改存档。本窗口不会覆盖它，请返回主菜单查看。"
+          : g.victoryRecordPending ? "通关战绩待登记，暂不保存无尽进度。"
           : "本次进度未保存。请检查原存档是否兼容、存储空间与权限是否可用。";
       } else if (g.hasSavedCheckpoint) {
         saveBadge.classList.remove("hidden");

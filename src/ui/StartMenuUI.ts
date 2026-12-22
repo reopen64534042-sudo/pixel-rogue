@@ -266,12 +266,18 @@ export class StartMenuUI {
   /** WP-08：实时读取断点存档摘要并同步主界面「继续冒险 / 开始新游戏」按钮状态。 */
   refreshContinueButton(resumeFailed = false): void {
     const changed = this.core.runSave.conflicted;
-    const summary = this.core.runSave.refreshMenuSummary();
+    const latest = this.core.runSave.refreshMenuSummary();
+    const settled = latest && this.core.storage.isSettled(latest.runId);
+    const summary = settled ? null : latest;
     this.savedSummary = summary;
     this.disarmNewGame();
     const notice = element("run-notice");
     notice.textContent = this.core.runSave.lastError
       ? "无法读取存档，已保留原数据。新进度可能无法保存。"
+      : settled ? "上一局已结算，未能清理的旧断点已停用。"
+      : latest && this.core.storage.lastError ? "战绩暂不可读，无法核对结算状态。原冒险断点已保留。"
+      : latest && this.core.lastRunSaveError && this.core.lastRunRecordError
+        ? "上次结算未能完整保存。下方仍是可读取的旧断点。"
       : changed ? "另一窗口已更改存档。已刷新，请重新选择。"
       : resumeFailed ? "未能恢复冒险，请稍后再试。" : "";
     notice.hidden = !notice.textContent;
@@ -320,8 +326,8 @@ export class StartMenuUI {
 
   private onStartClick(): void {
     if (this.core.state !== "start") return;
-    const summary = this.core.runSave.getSummary();
-    if (this.core.runSave.conflicted || summary?.savedAt !== this.savedSummary?.savedAt) {
+    const summary = this.savedSummary;
+    if (this.core.runSave.hasChanged()) {
       this.refreshContinueButton();
       return;
     }

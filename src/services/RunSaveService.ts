@@ -70,6 +70,7 @@ import {
   saveErrorMessage,
   type SyncSaveStore,
 } from "./SaveBackend";
+import { isRunId } from "./StorageService";
 
 export const ACTIVE_RUN_KEY = "pixelrogue_active_run_v1";
 export const ACTIVE_RUN_VERSION = 1 as const;
@@ -106,6 +107,7 @@ export interface SavedSlot {
 
 export interface ActiveRunSnapshot {
   v: typeof ACTIVE_RUN_VERSION;
+  runId?: string;
   savedAt: number;
   prof: PlayableProfession;
   warriorStyle: WarriorStyle;
@@ -217,7 +219,16 @@ export interface ActiveRunSnapshot {
   };
 }
 
+/** 旧存档没有局标识。区分已有战绩的通关时间与普通休整点，确保再次读取同一旧档可认回战绩。 */
+export function checkpointRunId(snapshot: ActiveRunSnapshot): string {
+  if (snapshot.runId) return snapshot.runId;
+  return snapshot.runRecordTimestamp === null
+    ? `legacy-s${Math.trunc(snapshot.savedAt)}`
+    : `legacy-r${snapshot.runRecordTimestamp}`;
+}
+
 export interface ActiveRunSummary {
+  runId: string;
   savedAt: number;
   waveN: number;
   lvl: number;
@@ -546,6 +557,7 @@ function isValidUpCounts(value: unknown): value is Record<string, number> {
 
 function isValidSummaryFields(data: Record<string, unknown>): boolean {
   if (data.v !== ACTIVE_RUN_VERSION) return false;
+  if (data.runId !== undefined && !isRunId(data.runId)) return false;
   if (!isPosNumber(data.savedAt)) return false;
   if (!hasKey(VALID_PLAYABLE_PROFESSIONS, data.prof)) return false;
   if (!hasKey(VALID_WARRIOR_STYLES, data.warriorStyle)) return false;
@@ -828,6 +840,12 @@ export class RunSaveService {
 
   constructor(private readonly store?: SyncSaveStore) {}
 
+  /** 同局终局记录仍在，但断点清理失败时，也不能再写这局。 */
+  markSettled(): void {
+    this.stale = true;
+    this.lastError = "本局已结算，旧断点不可继续";
+  }
+
   private get storage(): SyncSaveStore {
     return this.store ?? getSaveBackend();
   }
@@ -851,6 +869,7 @@ export class RunSaveService {
     const data = this.load();
     if (!data) return null;
     return {
+      runId: checkpointRunId(data),
       savedAt: data.savedAt,
       waveN: data.waveN,
       lvl: data.player.lvl,
@@ -913,7 +932,17 @@ export class RunSaveService {
   /** 未存档时无需写入。读失败时保留原始数据和错误信息。 */
   clearIfValid(): boolean {
     if (!this.load()) return this.lastError === null;
-    return this.clear();
+    if (this.clear()) return true;
+    // 部分后端拒绝 removeItem 却允许写空值。只在旧档仍完全一致时使用兼容退路。
+    if (typeof this.storage.removeItem !== "function" || !this.load()) return false;
+    try {
+      this.storage.setItem(ACTIVE_RUN_KEY, "");
+      this.expectedRaw = null;
+      return true;
+    } catch (error) {
+      this.lastError = saveErrorMessage(error);
+      return false;
+    }
   }
 
   clear(): boolean {

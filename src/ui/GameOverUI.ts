@@ -129,12 +129,23 @@ export class GameOverUI {
   open(): void {
     this.renderDeathSummary();
     show("ov-over");
-    if (this.core.runSave.conflicted || this.core.storage.lastError) {
+    const core = this.core;
+    const warnings: string[] = [];
+    if (core.runSave.conflicted) {
+      warnings.push("另一窗口已更改存档，本窗口已停止保存。请回主菜单查看最新进度。");
+    } else {
+      if (core.lastRunRecordError) warnings.push("战绩未保存：" + core.lastRunRecordError);
+      if (core.victoryRecordPending && core.hasSavedCheckpoint) {
+        warnings.push("已保留通关断点。回到主菜单后选择「继续冒险」可重试登记。");
+      }
+      if ((!core.victory || core.endlessMode) && !core.victoryRecordPending && core.lastRunSaveError) {
+        warnings.push("未能清理冒险断点。" + (core.lastRunRecordError ? "战绩与断点均有异常，请检查存储权限。" : "本局已结算。"));
+      }
+    }
+    if (warnings.length) {
       const warning = document.createElement("p");
       warning.className = "over-warning";
-      warning.textContent = this.core.runSave.conflicted
-        ? "另一窗口已更改存档，本窗口已停止保存。请回主菜单查看最新进度。"
-        : "战绩未保存：" + this.core.storage.lastError;
+      warning.textContent = warnings.join(" ");
       element("over-stats").append(warning);
     }
   }
@@ -182,9 +193,11 @@ export class GameOverUI {
     summaryEl.classList.toggle("is-endless-clear", isEndlessDeath);
     const canContinue = isVictoryScreen && !core.runSave.conflicted;
     element("btn-endless").classList.toggle("hidden", !canContinue);
-    (element("btn-retry") as HTMLButtonElement).disabled = core.runSave.conflicted;
-    element("btn-over-home").innerHTML =
-      `${renderIcon("reply", "1em")} ${canContinue ? "结算并返回主菜单" : "返回主界面"}`;
+    (element("btn-retry") as HTMLButtonElement).disabled = !core.canRetry;
+    const homeLabel = !canContinue ? "返回主界面"
+      : core.victoryRecordPending ? (core.hasSavedCheckpoint ? "保留断点并返回" : "返回主菜单")
+      : "结算并返回主菜单";
+    element("btn-over-home").innerHTML = `${renderIcon("reply", "1em")} ${homeLabel}`;
     element("over-actions").classList.toggle("has-endless", canContinue);
     element("over-title").innerHTML = isVictoryScreen
       ? `${renderIcon("crown", "1.05em")} 标准通关！`
@@ -226,8 +239,9 @@ export class GameOverUI {
         (fateTax
           ? `<br>已完成 <b>命运税挑战</b>。`
           : "") +
-        (core.lastRunSaveError && !core.runSave.conflicted ? "<br>通关断点保存失败，请在离开前选择是否继续无尽。" : "") +
-        (canContinue ? `<br>可继续挑战无尽模式（W${STANDARD_VICTORY_WAVE + 1}+），后续阵亡仍保留本次 W${STANDARD_VICTORY_WAVE} 通关认证。` : "") +
+        (core.lastRunSaveError && !core.hasSavedCheckpoint && !core.runSave.conflicted ? "<br>通关断点保存失败，请在离开前选择是否继续无尽。" : "") +
+        (canContinue && core.victoryRecordPending ? "<br>可继续挑战无尽。战绩登记成功前，无尽进度暂不保存。" : "") +
+        (canContinue && !core.victoryRecordPending ? `<br>可继续挑战无尽模式（W${STANDARD_VICTORY_WAVE + 1}+），后续阵亡仍保留本次 W${STANDARD_VICTORY_WAVE} 通关认证。` : "") +
         "</div>";
     } else if (cause) {
       const overkill = Math.max(0, cause.amount - cause.hpBefore);
@@ -241,7 +255,7 @@ export class GameOverUI {
         (overkill > 0.005 ? ` · 溢出 ${hitValue(overkill)}` : "") +
         `<br>当时生命 ${hitValue(cause.hpBefore)}` +
         (fatal.hint ? `<br>${esc(fatal.hint)}` : "") +
-        (isEndlessDeath
+        (isEndlessDeath && !core.victoryRecordPending && !core.runSave.conflicted
           ? `<br>本次已保留 <b>W${STANDARD_VICTORY_WAVE} 标准通关</b> 认证`
           : "") +
         `</div>`;

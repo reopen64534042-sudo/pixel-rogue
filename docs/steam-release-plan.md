@@ -2,7 +2,7 @@
 
 > **初始基线**：`main@3109a9e`（v189）+ 实机 UI 截图评审
 >
-> **状态**：P0/P1 已提交，P2 已推进至 WP-08。v207 已为休整断点、开局与战绩结算增加多窗口冲突保护，待玩家体验。
+> **状态**：P0/P1 已提交，P2 已推进至 WP-08。v208 已补齐通关登记重试、同局去重和异常清档保护，待玩家体验。
 >
 > **目标**：先推出高完成度 **Steam 免费 Demo**（冲新品节与愿望单），最终面向 Steam 商业正式版（30 波标准通关 + 无尽模式）
 >
@@ -21,7 +21,7 @@
   - `feat/wp-08-run-checkpoint` 从 `6a7cf19`（WP-06）继续开发。`feat/wp-07-victory-balance` 仍停留在 `6a7cf19`。
   - `WP-07`（v196）与 `WP-08`（v197）共用胜利结算、战绩、断点和界面入口，整合提交为 `e3fba0a`。
   - v198 休整选择修复见 `1d16aac`。v199 七武器构筑和练习提示见 `9656c18`。v200 波末结算和武器续玩见 `14b827d`。后续体验打磨仍在同一分支，尚未进入 WP-09。
-  - 用户已授权完成每阶段检查后直接进行本地提交。推送、开 PR、合并或切换分支仍需对应授权。
+  - 用户已授权每阶段检查后本地提交，并在收好本分支后创建和切换至 `codex/wp-09-arena-tech`，开发 WP-09 战场机关底座、星渊残片和主菜单科技树。未授权推送、开 PR、合并或其他分支操作。
 
 ### 2. 截至 2026-12-22 已验证通过的命令基线
 - `node scripts/audit-combat-contracts.mjs`：**PASS**（`attackProfiles: 71`、`classifiedCalls: 38`、`hpSubtractionSites: 2`、`monsterConfigs: 17`、`enemyCodexEntries: 18`、`configsWithoutCodex: []`、`errors: []`）
@@ -46,7 +46,8 @@
   - v204 键鼠、触屏与焦点保护。系统组合键不再重开或刷新，窗口失焦时暂停，倒数中屏蔽底层操作。选人、图鉴和日志可用键盘逐层返回。 见 `f095c55`。
   - v205 怪物危险提示。射线、突进和接触范围采用对应判定几何。持续放电、音爆、蛛网与冲锋在生效期保留提示。 见 `0174521`。
   - v206 难度与命运税说明。休整属性页预告下波规则，回复值仍按当前波计算。首领本体和随从分别说明。总韧性取三项合成值。 见 `8557c41`。
-  - v207 多窗口续玩保护。主菜单确认的存档原文若已变更，旧窗口停止覆盖、清理和结算，重新展示最新摘要后才能选择。同步存储仍不保证并发写入的原子性。
+  - v207 多窗口续玩保护。主菜单确认的存档原文若已变更，旧窗口停止覆盖、清理和结算，重新展示最新摘要后才能选择。同步存储仍不保证并发写入的原子性。 见 `9a0ea7e`。
+  - v208 通关战绩恢复。断点与战绩使用同一局标识。通关战绩写入失败时保留胜利断点，已结算的残留断点在战绩可核实时停用。
 - **尚待玩家体验与后续验证**：
   1. 暂停退出时能否判断需要重打哪一波，重看教程、续玩和重新开局三个入口是否容易区分。
   2. 属性卡税负提示是否帮助做选择，战报能否清楚区分本波与累计。待验证待选卡刷新次数、W30 结算恢复与无尽战绩去重。
@@ -285,7 +286,7 @@ Phase 4 测试清债与 Demo 发售: 修复全量测试 · 7 武器平衡压测 
 | **P1** | **WP-05** | ✅ 已本地提交（v194，`480cddf`） | **战场可读性与画面设置**（视野外分级指示箭头 + 精灵剪影受击闪白 + 表现层顿帧 + `DisplaySettings` 铺满缩放/辅助开关） | P0 | `/swarm` | `Helium (High)` | `src/game/rendering/`、`src/main.ts`、`src/services/DisplaySettings.ts` |
 | **P1** | **WP-06** | ✅ 已本地提交（v195，`6a7cf19`） | **音频三轨框架升级**（Master/BGM/SFX 总线、Crossfade、暂停 Ducking、失焦静音、经验球音阶 + 56 领域 WAV→OGG -86.1%）；**⚠️ 商用 BGM/SFX 素材待人工提供** | P0 | `/spec-workflow` | `Helium (High)` | `src/services/AudioService.ts`、`AudioSettings.ts`、`public/assets/audio/` |
 | **P2** | **WP-07** | ✅ v196 与 WP-08 一并本地提交 | **30 波通关 + 无尽模式 + A+C 透明平衡架构**（删 5% 品质 DR 与射手黑箱、W21–30 深渊规则、`HP_DAMAGE_CAP_MUL` 2→1、Tier 0–5 + 命运税 `+35%` 常量） | P0 | `/spec-workflow`（`pixel-rogue-combat`） | `Helium (XHigh)` | `src/game/data/difficulty.ts`、`WaveSystem.ts`、`CombatSystem.ts`、`GameCore.ts` |
-| **P2** | **WP-08** | ✅ v197 已整合，v198–207 打磨，待玩家反馈 | **波次休整断点续玩**（`RunSaveService.ts` / `pixelrogue_active_run_v1` + 主界面「继续冒险」+ 休整自动存档徽章 + `tests/run-save.test.ts`） | P0 | `/spec-workflow` | `Helium (XHigh)` | `src/services/RunSaveService.ts`、`GameCore.ts`、`StartMenuUI.ts` |
+| **P2** | **WP-08** | ✅ v197 已整合，v198–208 打磨，待玩家反馈 | **波次休整断点续玩**（`RunSaveService.ts` / `pixelrogue_active_run_v1` + 主界面「继续冒险」+ 休整自动存档徽章 + `tests/run-save.test.ts`） | P0 | `/spec-workflow` | `Helium (XHigh)` | `src/services/RunSaveService.ts`、`GameCore.ts`、`StartMenuUI.ts` |
 | **P2** | **WP-09** | ⏳ **下一项主线** | **战场交互底座 `ArenaObjectSystem` + 局外科技树框架**（零白值科技树 UI、自由开关/纯净模式、局外残片结算、统一机关生命周期与边缘指示器接入） | P0 | `/spec-workflow`（核心扩展契约，须走 `pixel-rogue-combat`） | `Helium (XHigh)` 或 `Orchestrator (Neon)` | `src/game/meta/`、`src/game/core/ArenaObjectSystem.ts`、`src/game/rendering/ArenaObjectRenderer.ts` |
 | **P2** | **WP-10** | ⏳ 待 `WP-09` 后启动 | **12 个战场交互机关 + 5 个策略辅翼节点落地**（A 方尖碑系 / B 晶簇连锁系 / C 星门与风道系 / D 盗贼、信标与空投系 + S Banish/Lock/余韵转化/奇物/情报） | P0/P1 | `/swarm`（按 A/B/C/D/S 5 组独立文件并发） | 协调者 `Helium (XHigh)` + Worker `Helium (High)` | `src/game/core/arena/`、`src/game/data/arenaObjects.ts` |
 | **P2** | **WP-11** | ⏳ 待开始 | **生涯战绩面板 + 成就系统（25–40 成就与局内弹窗）+ 元素使 P3 棱镜桥接与卡池补强** | P1 | `/spec-workflow` → `/swarm` | `Helium (High)` | `src/game/meta/achievements.ts`、`src/ui/`、`src/game/core/Mage*.ts` |
@@ -303,10 +304,10 @@ Phase 4 测试清债与 Demo 发售: 修复全量测试 · 7 武器平衡压测 
 
 ```text
 请先读取 AGENTS.md、docs/steam-release-plan.md（顶部交接清单）与 docs/migration.md 末尾。
-当前 feat/wp-08-run-checkpoint 已整合 WP-07（v196）与 WP-08（v197），后续打磨到 v207。
+当前 feat/wp-08-run-checkpoint 已整合 WP-07（v196）与 WP-08（v197），后续打磨到 v208。
 1. 按顶部清单与玩家反馈判断要优先打磨的体验。实际游玩由用户负责。
 2. 变更后按 AGENTS.md 复核审计、类型、构建及 diff。不要把历史 7/7 当作本次验收结果。
-3. 各阶段完成检查后按明确文件范围本地提交，汇报提交号与未验证项。不要自动切分支、推送或开 PR。
+3. 各阶段完成检查后按明确文件范围本地提交，汇报提交号与未验证项。仅已授权切至第 2 步的 `codex/wp-09-arena-tech`。不要自动推送或开 PR。
 ```
 
 ### 第 2 步（下一核心里程碑 · `WP-09`）：战场交互底座 + 零白值局外科技树框架
@@ -317,7 +318,7 @@ Phase 4 测试清债与 Demo 发售: 修复全量测试 · 7 武器平衡压测 
 在 WP-08 本地提交后开新功能分支执行 WP-09，核心目标：
 1. 建立统一解耦的战场交互插件底座：src/game/data/arenaObjects.ts、src/game/core/ArenaObjectSystem.ts、src/game/rendering/ArenaObjectRenderer.ts（统一 spawn/update/onPlayerOverlap/onHit/clearOnRest 生命周期、挂接 OffscreenIndicators 边缘青/金方向指示器，所有机关伤害/元素/控制走 CombatSystem / ElementSystem 并在 attackProfiles.ts 注册，保证后续 WP-10 可按 A/B/C/D/S 五个独立文件并行扩展）。
 2. 建立零白值局外科技树与星渊残片持久化层（经由 SaveBackend 持久化、坏档不覆写）：消费 WP-07 预留的 FATE_TAX_REWARD_BONUS (+35%) 与 W30/阶段结算发放残片；严禁任何永久基础白值加成（攻/血/防/速/暴击等）；支持单节点自由勾选开关与「纯净模式」一键关闭；新增主界面「星渊科技树」像素风面板（沿用 tokens.css / .px-panel / .px-card / icons.ts，零系统 Emoji，适配 10 语种长文本弹性布局）。
-3. 交付前跑 node scripts/audit-combat-contracts.mjs（如有新受击调用点加 --write 刷新 docs/combat-coverage.md）、npm run typecheck、npm run build 与 git diff --check，暂不自动提交或推送。
+3. 交付前跑 node scripts/audit-combat-contracts.mjs（如有新受击调用点加 --write 刷新 docs/combat-coverage.md）、npm run typecheck、npm run build 与 git diff --check，按阶段本地提交并汇报。不得自动推送。
 ```
 
 ### 第 3 步（`WP-09` 验收通过后 · `WP-10`）：`/swarm` 五路并行落地 12 机关 + 5 策略辅翼

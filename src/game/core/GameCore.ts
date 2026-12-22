@@ -11,6 +11,7 @@ import { AudioService } from "../../services/AudioService";
 import {
   ACTIVE_RUN_VERSION,
   RunSaveService,
+  checkpointRunId,
   cloneCleanRecord,
   cloneDamageTotals,
   cloneMageDamage,
@@ -23,6 +24,7 @@ import {
 import {
   RUN_RECORD_VERSION,
   StorageService,
+  createRunId,
   type RunRecord,
   type RunRecordWeapon,
 } from "../../services/StorageService";
@@ -307,8 +309,20 @@ export class GameCore {
   victory = false;
   /** WP-07：玩家在 W30 胜利结算后选择「继续无尽模式（W31+）」。 */
   endlessMode = false;
-  /** WP-07：当前局已写入的战绩时间戳，用于无尽阵亡时原地更新记录避免重复。 */
+  /** 局标识独立于登记时间。即使断点或战绩只有一个写入成功，重试也能识别同一局。 */
+  private runId: string | undefined;
+  private pendingVictoryRecord: (RunRecord & { runId: string }) | null = null;
   private runRecordTimestamp: number | null = null;
+  lastRunRecordError: string | null = null;
+
+  get victoryRecordPending(): boolean {
+    return this.victory && this.runRecordTimestamp === null;
+  }
+
+  get canRetry(): boolean {
+    return !this.runSave.conflicted && !this.victoryRecordPending;
+  }
+
   /** WP-08：最近一次休整期自动存档是否成功 / 错误信息（供 UI 展示克制提示）。 */
   hasSavedCheckpoint = false;
   lastRunSaveError: string | null = null;
@@ -884,7 +898,10 @@ export class GameCore {
     this.fateTax = fateTax;
     this.victory = false;
     this.endlessMode = false;
+    this.runId = undefined;
+    this.pendingVictoryRecord = null;
     this.runRecordTimestamp = null;
+    this.lastRunRecordError = null;
     this.hasSavedCheckpoint = false;
     this.lastRunSaveError = null;
     this.audio.stopDomainAudio();
@@ -1140,7 +1157,12 @@ export class GameCore {
     fateTax: boolean = this.fateTax,
   ) {
     // 选职业、武器或自动教程期间可能已经换档。清档前核对，避免先重建新局再发现冲突。
-    this.clearSavedRun();
+    if (this.state === "over" && !this.canRetry) return;
+    if (this.state === "over" && this.victory && !this.endlessMode) {
+      this.leaveVictory();
+    } else {
+      this.clearSavedRun();
+    }
     if (this.runSave.conflicted) {
       this.view.checkpointChanged?.();
       return;
@@ -1421,15 +1443,22 @@ export class GameCore {
     };
   }
 
+  private runChanged(): boolean {
+    if (this.runSave.hasChanged()) return true;
+    if (!this.runId || !this.storage.isSettled(this.runId)) return false;
+    this.runSave.markSettled();
+    return true;
+  }
+
   /** 正式局才写入图鉴。仅同步天赋时不消费包含在旧断点中的待记击杀。 */
   syncRunCodex(scope: "all" | "talents" = "all"): void {
-    if (this.tutorialMode || this.runSave.hasChanged()) return;
+    if (this.tutorialMode || this.runChanged()) return;
     if (scope === "all" && this.codex.syncEnemies(this.killLog)) this.killLog = {};
     this.codex.syncTalents(this.player.upCounts);
   }
 
-  private writeRunRecord(totalDamage: number): void {
-    if (this.runSave.hasChanged()) return;
+  private writeRunRecord(totalDamage: number, settled: boolean, recordedAt = Date.now()): void {
+    if (this.runChanged()) return;
     const p = this.player;
     const weapon: RunRecordWeapon | undefined =
       this.prof === "shooter"
@@ -1439,10 +1468,11 @@ export class GameCore {
           : this.prof === "warrior"
             ? this.warriorStyle
             : undefined;
-    const timestamp = this.runRecordTimestamp ?? Date.now();
-    const record: RunRecord = {
+    const record: RunRecord & { runId: string } = {
       v: RUN_RECORD_VERSION,
-      d: timestamp,
+      runId: this.runId ??= createRunId(),
+      ...(settled ? { settled: true } : {}),
+      d: this.runRecordTimestamp ?? recordedAt,
       t: Math.round(this.time),
       k: this.kills,
       lv: p.lvl,
@@ -1457,11 +1487,30 @@ export class GameCore {
       eliteKills: this.runEliteKills,
       bossKills: this.runBossKills,
     };
-    const saved =
-      this.runRecordTimestamp !== null
-        ? this.storage.replaceByTimestamp(record, this.runRecordTimestamp)
-        : this.storage.append(record);
-    if (saved) this.runRecordTimestamp = timestamp;
+    this.persistRunRecord(record);
+  }
+
+  private persistRunRecord(record: RunRecord & { runId: string }): void {
+    const savedAt = this.storage.saveRunResult(record);
+    this.lastRunRecordError = this.storage.lastError;
+    if (savedAt !== null) {
+      this.runRecordTimestamp = savedAt;
+      this.pendingVictoryRecord = null;
+    } else if (!record.settled) {
+      this.pendingVictoryRecord = record;
+    }
+  }
+
+  /** 只有通关战绩已经落盘才清理胜利断点。未能清理时标记已结算，避免恢复旧局。 */
+  leaveVictory(): void {
+    if (this.state !== "over" || !this.victory || this.endlessMode || this.runSave.conflicted) return;
+    if (this.victoryRecordPending) {
+      if (!this.hasSavedCheckpoint) this.persistCheckpoint();
+      return;
+    }
+    if (!this.clearSavedRun() && !this.runSave.conflicted && this.runSummary) {
+      this.writeRunRecord(this.runSummary.totalDamage, true);
+    }
   }
 
   /** WP-07：标准模式通关第 30 波后触发胜利结算（保留构筑供无缝切入无尽）。 */
@@ -1478,8 +1527,8 @@ export class GameCore {
     this.bpMode = null;
     this.enemyVisualEvents = [];
     this.runSummary = this.buildRunSummary(null);
-    this.writeRunRecord(this.runSummary.totalDamage);
     this.syncRunCodex();
+    this.writeRunRecord(this.runSummary.totalDamage, false);
     // 保留尚未选择无尽的胜利结算，包含刚写入的战绩时间戳。
     this.persistCheckpoint();
     this.view.over();
@@ -1489,10 +1538,11 @@ export class GameCore {
   /** WP-07：从 W30 胜利结算无缝进入 W31 无尽休整流程，保留本次已达成的通关认证。 */
   continueEndless(): boolean {
     if (this.state !== "over" || !this.victory || this.endlessMode) return false;
-    if (this.runSave.hasChanged()) {
+    if (this.runChanged()) {
       this.view.checkpointChanged?.();
       return false;
     }
+    if (this.victoryRecordPending && !this.hasSavedCheckpoint) this.persistCheckpoint();
     this.audio.cancelCues();
     this.endlessMode = true;
     this.state = "play";
@@ -1504,12 +1554,13 @@ export class GameCore {
   }
 
   /** WP-08：构建当前休整期可持久化快照；非正式职业或非休整期返回 null。 */
-  buildActiveRunSnapshot(): ActiveRunSnapshot | null {
+  buildActiveRunSnapshot(): (ActiveRunSnapshot & { runId: string }) | null {
     if (this.tutorialMode || this.wavePhase !== "rest" || this.prof === "common") {
       return null;
     }
     return {
       v: ACTIVE_RUN_VERSION,
+      runId: this.runId ??= createRunId(),
       savedAt: Date.now(),
       prof: this.prof,
       warriorStyle: this.warriorStyle,
@@ -1641,8 +1692,17 @@ export class GameCore {
   }
 
   private persistCheckpoint(): boolean {
+    if (this.endlessMode && this.pendingVictoryRecord && !this.runChanged()) {
+      // 战绩库不可用也能挑战无尽。先重试原始 W30 成绩，成功前保留通关断点。
+      this.persistRunRecord(this.pendingVictoryRecord);
+      if (this.victoryRecordPending) {
+        this.lastRunSaveError = "通关战绩待登记，暂不保存无尽进度";
+        return false;
+      }
+    }
     const snapshot = this.buildActiveRunSnapshot();
     if (!snapshot) return false;
+    if (this.storage.isSettled(snapshot.runId)) this.runSave.markSettled();
     const saved = this.runSave.save(snapshot);
     this.hasSavedCheckpoint = saved;
     this.lastRunSaveError = this.runSave.lastError;
@@ -1661,6 +1721,12 @@ export class GameCore {
   resumeSavedRun(): boolean {
     const snap = this.runSave.load();
     if (!snap) {
+      this.lastRunSaveError = this.runSave.lastError;
+      return false;
+    }
+    const runId = checkpointRunId(snap);
+    if (this.storage.isSettled(runId)) {
+      this.runSave.markSettled();
       this.lastRunSaveError = this.runSave.lastError;
       return false;
     }
@@ -1695,6 +1761,7 @@ export class GameCore {
     }
     this.victory = snap.victory;
     this.endlessMode = snap.endlessMode;
+    this.runId = runId;
     this.runRecordTimestamp = snap.runRecordTimestamp;
     this.waveN = snap.waveN;
     this.time = snap.time;
@@ -1816,9 +1883,16 @@ export class GameCore {
     this.view.resumed?.();
 
     if (this.victory && !this.endlessMode) {
-      // 不调用 triggerVictory，避免重新写入战绩或提前发放 W30 休整奖励。
+      // 不重复发放 W30 休整奖励。此前未登记成功才按同一局标识补写。
       this.state = "over";
       this.runSummary = this.buildRunSummary(null);
+      if (this.victoryRecordPending) {
+        this.writeRunRecord(this.runSummary.totalDamage, false, snap.savedAt);
+        if (!this.victoryRecordPending && !this.persistCheckpoint() && !this.runSave.conflicted) {
+          // 元数据更新失败也不影响先前可读的胜利断点，下次仍可按 runId 查到对应成绩。
+          this.hasSavedCheckpoint = true;
+        }
+      }
       this.view.over();
       return true;
     }
@@ -1907,10 +1981,9 @@ export class GameCore {
       ? { ...this.runRecentHits[this.runRecentHits.length - 1] }
       : null;
     this.runSummary = this.buildRunSummary(death);
-    this.writeRunRecord(this.runSummary.totalDamage);
-    this.clearSavedRun();
-    // 局末同步图鉴：与战绩写入同一收口，放在 append 之后避免影响其行为。
     this.syncRunCodex();
+    this.writeRunRecord(this.runSummary.totalDamage, true);
+    if (!this.victoryRecordPending) this.clearSavedRun();
     this.view.over();
     this.audio.overCue();
   }

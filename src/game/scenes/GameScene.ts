@@ -270,7 +270,7 @@ export class GameScene extends Phaser.Scene {
         this.core.refreshAttr();
         return;
       }
-      if (this.core.state === "over" && key === "r" && !this.core.runSave.conflicted)
+      if (this.core.state === "over" && key === "r" && this.core.canRetry)
         this.core.startGame(
           this.core.prof,
           this.core.warriorStyle,

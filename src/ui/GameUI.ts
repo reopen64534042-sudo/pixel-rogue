@@ -461,6 +461,8 @@ export class GameUI {
       notice.textContent = "离开练习场不会改动冒险存档。";
     } else if (core.runSave.conflicted) {
       notice.textContent = "另一窗口已更改存档。本窗口的进度不会保存，请返回主菜单查看。";
+    } else if (core.victoryRecordPending && saved?.victory && !saved.endlessMode) {
+      notice.textContent = "通关战绩待登记。返回后可从通关结算继续，本次无尽进度暂未保存。";
     } else if (core.lastRunSaveError || core.runSave.lastError || (core.hasSavedCheckpoint && !saved)) {
       notice.textContent = "存档异常，返回主菜单可能丢失未保存的进度。";
     } else if (!saved) {
@@ -485,10 +487,10 @@ export class GameUI {
     this.clearResumeCountdown();
     this.codex.close();
     this.core.clearTouchInput();
+    if (leavingVictory) this.core.leaveVictory();
     this.core.resetMissileWeapon();
     this.core.clearDomainTransient();
     this.core.clearBossEncounter();
-    if (leavingVictory) this.core.clearSavedRun();
     this.core.state = "start";
     if (this.core.tutorialMode) {
       const g = this.core;

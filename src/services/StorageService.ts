@@ -14,6 +14,16 @@ export const RUN_RECORD_VERSION = 2 as const;
 
 export type RunRecordWeapon = ShooterWeapon | MageWeapon | WarriorStyle;
 
+/** 与战斗随机序列隔离。getRandomValues 在 HTTP 开发地址和 HTTPS 均可使用。 */
+export function createRunId(): string {
+  const words = globalThis.crypto.getRandomValues(new Uint32Array(4));
+  return Array.from(words, (word) => word.toString(16).padStart(8, "0")).join("");
+}
+
+export function isRunId(value: unknown): value is string {
+  return typeof value === "string" && /^(?:[0-9a-f]{32}|legacy-[rs]\d{1,16})$/.test(value);
+}
+
 /**
  * 战绩记录 v2（向下兼容旧 v1 数组格式，无 `v` 字段的旧记录照常读取）。
  * 不会把旧 v1 记录强行改写为 v2，也不会覆盖损坏或不兼容的数据。
@@ -27,6 +37,10 @@ export interface RunRecord {
   up: Record<string, number>;
   dmg: Record<string, number>;
   v?: typeof RUN_RECORD_VERSION;
+  /** 新局稳定标识。旧版仍按原格式读取。 */
+  runId?: string;
+  /** 已阵亡，或已选择完成结算但未能清空断点。 */
+  settled?: true;
   prof?: Profession;
   weapon?: RunRecordWeapon;
   difficulty?: number;
@@ -85,6 +99,8 @@ function isRecord(value: unknown): value is RunRecord {
   )
     return false;
   if (v.v !== undefined && v.v !== RUN_RECORD_VERSION) return false;
+  if (v.runId !== undefined && (v.v !== RUN_RECORD_VERSION || !isRunId(v.runId))) return false;
+  if (v.settled !== undefined && (v.settled !== true || v.runId === undefined)) return false;
   if (
     v.prof !== undefined &&
     (typeof v.prof !== "string" || !Object.hasOwn(VALID_PROFESSIONS, v.prof))
@@ -128,37 +144,67 @@ export class StorageService {
       return [];
     }
   }
-  append(record: RunRecord): boolean {
-    this.lastError = null;
-    const previous = this.read();
-    if (this.lastError) return false; // Do not overwrite damaged or inaccessible history.
+  isSettled(runId: string): boolean {
+    return this.read().some((record) => record.runId === runId && record.settled === true);
+  }
+
+  private write(records: readonly RunRecord[]): boolean {
     try {
-      this.storage.setItem(
-        RECORD_KEY,
-        JSON.stringify([...previous, record].slice(-50)),
-      );
+      this.storage.setItem(RECORD_KEY, JSON.stringify(records.slice(-50)));
       return true;
     } catch (error) {
       this.lastError = saveErrorMessage(error);
       return false;
     }
   }
-  /** 仅在无尽模式延续已通关局时原地替换同时间戳记录，避免一局生成两条战绩。 */
-  replaceByTimestamp(record: RunRecord, timestamp: number): boolean {
-    this.lastError = null;
+
+  append(record: RunRecord): boolean {
+    if (record.runId) return this.saveRunResult({ ...record, runId: record.runId }) !== null;
     const previous = this.read();
     if (this.lastError) return false;
-    const index = previous.findIndex((item) => item.d === timestamp);
-    const next =
-      index >= 0
-        ? previous.map((item, idx) => (idx === index ? record : item))
-        : [...previous, record];
-    try {
-      this.storage.setItem(RECORD_KEY, JSON.stringify(next.slice(-50)));
-      return true;
-    } catch (error) {
-      this.lastError = saveErrorMessage(error);
-      return false;
+    return this.write([...previous, record]);
+  }
+
+  /** 同局的通关重试与无尽结算共用一条记录，返回首次登记时间。 */
+  saveRunResult(record: RunRecord & { runId: string }): number | null {
+    const previous = this.read();
+    if (this.lastError) return null;
+    if (!isRecord(record)) {
+      this.lastError = "本局战绩校验未通过";
+      return null;
     }
+    let matches = previous.filter((item) => item.runId === record.runId);
+    const sameBuild = (item: RunRecord) =>
+      item.prof === record.prof && item.weapon === record.weapon && item.difficulty === record.difficulty;
+    // 只有旧断点明确引用的通关战绩才可按时间匹配，不按碰巧相同的日期改写别局。
+    if (!matches.length && record.runId === `legacy-r${record.d}`) {
+      matches = previous.filter((item) =>
+        !item.runId && item.d === record.d && item.victory && sameBuild(item));
+    }
+    const prior = matches[0];
+    if (matches.length > 1 || (prior && !sameBuild(prior))) {
+      this.lastError = "无法唯一确认本局战绩，保留原记录";
+      return null;
+    }
+    if (prior?.settled || (prior?.victory && !record.settled)) return prior.d;
+    const timestamp = prior?.d ?? record.d;
+    // 断点写入失败时可能从 W29 重打。重复通关或在重打中阵亡都不能抹去原成绩。
+    const result: RunRecord = prior && (prior.w > record.w || (prior.victory && !record.victory))
+      ? { ...prior, runId: record.runId, settled: true }
+      : { ...record, d: timestamp };
+    const next = prior ? previous.map((item) => item === prior ? result : item) : [...previous, result];
+    return this.write(next) ? timestamp : null;
+  }
+
+  /** 保留旧调用接口。有局标识的记录必须按标识核对。 */
+  replaceByTimestamp(record: RunRecord, timestamp: number): boolean {
+    if (record.runId) {
+      return this.saveRunResult({ ...record, runId: record.runId, d: timestamp }) !== null;
+    }
+    const previous = this.read();
+    if (this.lastError) return false;
+    const index = previous.findIndex((item) => !item.runId && item.d === timestamp);
+    return this.write(index < 0 ? [...previous, record]
+      : previous.map((item, idx) => idx === index ? record : item));
   }
 }
