@@ -49,6 +49,8 @@ import {
   TIERS,
   UPGRADES,
   displayTalentTier,
+  talentChain,
+  talentRequirement,
   physMitPct,
 } from "../game/data/talents";
 import { element } from "./dom";
@@ -448,34 +450,8 @@ function formatTalentDesc(text: string): string {
     .join("");
 }
 
-function resolveChainMeta(
-  u: Talent,
-): { current: number; max: number } | null {
-  if (!u.layer) return null;
-  const peers = UPGRADES.filter(
-    (x) =>
-      x.slot !== undefined &&
-      x.slot === u.slot &&
-      x.prof === u.prof &&
-      x.warriorStyle === u.warriorStyle &&
-      x.shooterWeapon === u.shooterWeapon &&
-      x.mageWeapon === u.mageWeapon &&
-      x.layer !== undefined,
-  );
-  const hasLinked =
-    !!u.requires ||
-    UPGRADES.some((x) => x.requires === u.n) ||
-    peers.some((x) => x !== u && (x.layer ?? 0) > 1);
-  if (!hasLinked) return null;
-  let maxLayer = u.layer;
-  for (const peer of peers) {
-    if (peer.layer && peer.layer > maxLayer) maxLayer = peer.layer;
-  }
-  return { current: u.layer, max: Math.max(2, maxLayer) };
-}
-
-function renderChainBar(u: Talent): string {
-  const meta = resolveChainMeta(u);
+function renderChainBar(u: Talent, meta: ReturnType<typeof talentChain>, requirement: string): string {
+  const req = requirement ? `<span class="chain-req">${esc(requirement)}</span>` : "";
   if (meta) {
     const dots: string[] = [];
     for (let step = 1; step <= meta.max; step++) {
@@ -488,18 +464,14 @@ function renderChainBar(u: Talent): string {
             : "is-next";
       dots.push(`<span class="chain-dot ${cls}"></span>`);
     }
-    const req = u.requires
-      ? `<span class="chain-req">需 ${esc(u.requires)}</span>`
-      : "";
-    return `<div class="chain-row"><span class="chain-dots" aria-hidden="true">${dots.join("")}</span><span class="chain-label">L${meta.current}/${meta.max}</span>${req}</div>`;
+    const next = meta.steps[meta.current]?.map((card) => card.n).join(" / ");
+    const preview = next ? `<span class="chain-req">→ ${esc(next)}</span>` : "";
+    return `<div class="chain-row"><span class="chain-dots" aria-hidden="true">${dots.join("")}</span><span class="chain-label">L${meta.current}/${meta.max}</span>${req}${preview}</div>`;
   }
   if (u.slot === "秘传") {
-    const req = u.requires
-      ? `<span class="chain-req">需 ${esc(u.requires)}</span>`
-      : "";
     return `<div class="chain-row is-secret"><span class="chain-secret-tag">${renderIcon("crown", "0.95em")} 秘传</span>${req}</div>`;
   }
-  return "";
+  return req ? `<div class="chain-row">${req}</div>` : "";
 }
 
 /** 短提示只在保底或新加入普通池时出现，完整数值留给图鉴。 */
@@ -660,6 +632,9 @@ export class RestAndLevelUI {
             ? u.dyn(this.core.player)
             : u.d;
       const displayTier = displayTalentTier(u, UPGRADES);
+      const chain = isElementPick ? null : talentChain(u, UPGRADES);
+      const requirement = isElementPick ? "" : talentRequirement(u);
+      const next = chain?.steps[chain.current]?.map((card) => card.n).join(" 或 ");
       const isNew = lv === 0 && (u.mech || firstPick) && !isElementPick;
       const catColor = CAT_COLOR[u.cat] ?? "#eef1fb";
       const el = document.createElement("div");
@@ -670,7 +645,7 @@ export class RestAndLevelUI {
       el.setAttribute("role", "button");
       el.setAttribute(
         "aria-label",
-        `第 ${i + 1} 项：${u.n}，${TIERS[displayTier]}，${desc}`,
+        [`第 ${i + 1} 项：${u.n}`, TIERS[displayTier], chain && `第 ${chain.current} 层，共 ${chain.max} 层`, requirement, next && `后续可选 ${next}`, desc].filter(Boolean).join("，"),
       );
       el.onkeydown = (event) => {
         if (activateCard(event)) this.choose(i);
@@ -687,7 +662,7 @@ export class RestAndLevelUI {
       const newBadge = isNew
         ? `<span class="new-badge">${renderIcon("star", "0.85em")} NEW</span>`
         : "";
-      const chainHtml = isElementPick ? "" : renderChainBar(u);
+      const chainHtml = isElementPick ? "" : renderChainBar(u, chain, requirement);
 
       el.innerHTML =
         `<div class="card-ribbon r${displayTier}">` +

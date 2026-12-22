@@ -31,11 +31,10 @@ import {
   esc,
   renderIcon,
   renderTalentIcon,
-  replaceEmojisWithIcons,
   type IconId,
 } from "./icons";
 
-import { waveInfo } from "./uiShared";
+import { renderTalentBadge, waveInfo } from "./uiShared";
 
 type Row = readonly [string, string | number];
 
@@ -179,26 +178,6 @@ const show = (id: string) => {
 
 const f = (n: number) => n.toFixed(1);
 const pct = (n: number) => `${f(n * 100)}%`;
-
-/** Render fixed detail card content for a learned Collapse Domain talent badge. */
-export function renderDomainTalentDetail(name: string): string | null {
-  const u = DOMAIN_TALENTS.find((item) => item.n === name);
-  if (!u) return null;
-  const catColor = CAT_COLOR[u.cat] || "#c8afff";
-  return `
-    <div class="td-header">
-      <span class="td-ico" aria-hidden="true">${renderTalentIcon(u.ico, "22px")}</span>
-      <div class="td-title-wrap">
-        <div class="td-name t0">${esc(u.n)}</div>
-        <div class="td-sub">
-          <span class="td-tier t0">领域天赋</span>
-          <span class="td-cat" style="color:${catColor}">[${esc(u.cat)}${u.layer ? `·L${u.layer}` : ""}]</span>
-        </div>
-      </div>
-    </div>
-    <div class="td-desc">${replaceEmojisWithIcons(compactSep(u.d))}</div>
-  `;
-}
 
 /** C panel consumes the same pure formula/snapshots as live Domain settlement. */
 export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
@@ -485,12 +464,7 @@ export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
             `<div class="talent-cat-group">` +
             `<div class="talent-cat-header" style="color:${catColor}">${catIco ? `${catIco} ` : ""}${esc(cat)} <span class="talent-cat-count">${items.length}</span></div>` +
             `<div class="talent-badge-grid">` +
-            items
-              .map(
-                (u) =>
-                  `<span class="talent-badge px-card px-card-r0 t0" data-n="${esc(u.n)}" data-domain-talent="1" tabindex="0" role="button" aria-label="${esc(u.n)}">${u.layer ? `<span class="tb-pip">L${u.layer}</span>` : ""}<span class="tb-ico" aria-hidden="true">${renderTalentIcon(u.ico, "22px")}</span><span class="tb-name">${esc(u.n)}</span></span>`,
-              )
-              .join("") +
+            items.map((u) => renderTalentBadge(u, p.upCounts[u.n] ?? 1)).join("") +
             `</div></div>`
           );
         })

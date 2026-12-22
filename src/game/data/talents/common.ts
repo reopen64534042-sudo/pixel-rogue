@@ -1,5 +1,5 @@
 import { COMBAT_BALANCE } from "../combatBalance";
-import type { Talent } from "../../core/types";
+import type { MageWeapon, Profession, ShooterWeapon, Talent, WarriorStyle } from "../../core/types";
 
 /**
  * 天赋池的公共常量与无副作用的派生函数。
@@ -24,43 +24,59 @@ export const TIERS = ["普通", "稀有", "史诗", "传奇"];
 export const TIER_VAL = [1, 2, 4, 8];
 export const TIER_COLOR = ["#e8e8f0", "#4dff88", "#c07bff", "#ffd24a"];
 
-/** 链卡是否真有后续：L1 被同槽 L2 的 req 承接，或 requires 连线。 */
-function chainLinked(u: Talent, all: readonly Talent[]): boolean {
-  if (!u.layer) return false;
-  const group = all.filter(
-    (x) =>
-      x.slot === u.slot &&
-      x.prof === u.prof &&
-      x.warriorStyle === u.warriorStyle,
-  );
-  return (
-    !!u.requires ||
-    all.some((x) => x.requires === u.n) ||
-    (u.layer === 1 &&
-      group.some((x) => (x.layer ?? 0) > 1 && !x.requires && !!x.req))
-  );
+interface TalentBuild {
+  prof: Profession;
+  warriorStyle: WarriorStyle;
+  shooterWeapon: ShooterWeapon;
+  mageWeapon: MageWeapon;
 }
 
-/** 只返回需要显示的链层级；L1 不再显式标出。 */
-export function chainDisplayLayer(
-  u: Talent,
-  all: readonly Talent[],
-): 2 | 3 | null {
-  if ((u.layer !== 2 && u.layer !== 3) || !chainLinked(u, all)) return null;
-  return u.layer;
+/** 选卡和结算共用职业、武器归属，不在展示时重跑随角色状态变化的准入判定。 */
+export function talentMatchesBuild(u: Talent, build: TalentBuild): boolean {
+  if (u.prof && u.prof !== "common" && u.prof !== build.prof) return false;
+  if (u.warriorStyle && (build.prof !== "warrior" || u.warriorStyle !== build.warriorStyle)) return false;
+  if (u.prof === "shooter") return (u.shooterWeapon ?? "charged") === build.shooterWeapon;
+  if (u.prof === "mage") return (u.mageWeapon ?? "arcane") === build.mageWeapon;
+  return true;
 }
 
-/**
- * 卡面视觉稀有度：链 L2=稀有、L3=史诗；无后续的 L1 保持普通。
- * 不改真实 `u.t`（抽取权重仍用原稀有度），只供 UI 框与标签使用。
- */
-export function displayTalentTier(
-  u: Talent,
-  all: readonly Talent[],
-): number {
-  if (!u.layer) return u.t;
-  if (!chainLinked(u, all)) return 0;
-  return u.layer - 1;
+function isNextStep(parent: Talent, child: Talent): boolean {
+  if (parent.hidden || parent.retired || child.hidden || child.retired) return false;
+  return !!parent.layer && child.layer === parent.layer + 1 &&
+    parent.prof === child.prof && parent.warriorStyle === child.warriorStyle &&
+    (parent.shooterWeapon ?? "charged") === (child.shooterWeapon ?? "charged") &&
+    (parent.mageWeapon ?? "arcane") === (child.mageWeapon ?? "arcane") &&
+    (child.requires === parent.n || !!child.chainAlternatives?.includes(parent.n));
+}
+
+/** 以第二步为锚，合并同一步的可选分支。独立前置、同槽单卡、同层门槛都不生成链。 */
+export function talentChain(u: Talent, all: readonly Talent[]) {
+  if (!u.layer || u.hidden || u.retired) return null;
+  const middle = u.layer === 2 ? u : all.find((item) =>
+    u.layer === 1 ? isNextStep(u, item) : isNextStep(item, u));
+  if (!middle || middle.layer !== 2) return null;
+  const first = all.filter((item) => isNextStep(item, middle));
+  if (!first.length) return null;
+  const last = all.filter((item) => isNextStep(middle, item));
+  const steps = last.length ? [first, [middle], last] : [first, [middle]];
+  return { name: first[0].slot ?? first[0].n, steps, current: u.layer, max: steps.length };
+}
+
+export function talentRequirement(u: Talent): string {
+  if (u.requires) return `需 ${u.requires}`;
+  if (u.chainAlternatives) return `需 ${u.chainAlternatives.join(" 或 ")}`;
+  if (u.mageMinElements) return `需掌握 ${u.mageMinElements} 种元素`;
+  return u.reqHint ?? "";
+}
+
+/** 徽章只标出进阶层级，未形成递进链的卡使用原始展示档。 */
+export function chainDisplayLayer(u: Talent, all: readonly Talent[]): 2 | 3 | null {
+  return (u.layer === 2 || u.layer === 3) && talentChain(u, all) ? u.layer : null;
+}
+
+export function displayTalentTier(u: Talent, all: readonly Talent[]): number {
+  const layer = chainDisplayLayer(u, all);
+  return layer ? layer - 1 : u.t;
 }
 
 /**

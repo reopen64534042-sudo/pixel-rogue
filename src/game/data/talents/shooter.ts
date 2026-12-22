@@ -1,6 +1,8 @@
 import { professionPierce } from "../../core/AttributeSources";
 import type { Talent } from "../../core/types";
 
+const DODGE_OPENERS = ["冷读", "滞空"] as const;
+
 /**
  * 射手池（S2）。
  *
@@ -189,6 +191,7 @@ export const SHOOTER_TALENTS: Talent[] = [
     prof: "shooter",
     variant: "shooter-dodge",
     req: (p) => p.dodge > 0,
+    reqHint: "需闪避率大于 0",
     d: "属性闪避成功后装填一发强化弹，下一次强化弹直击必暴。冲刺不触发。",
     max: 1,
     pv: () => "闪避 → 装填 · 下次强化弹直击必暴",
@@ -205,6 +208,7 @@ export const SHOOTER_TALENTS: Talent[] = [
     prof: "shooter",
     variant: "shooter-dodge",
     req: (p) => p.dodge > 0,
+    reqHint: "需闪避率大于 0",
     d: "属性闪避成功后装填一发强化弹，获得 0.5 秒无敌和 20% 移速加成。冲刺不触发。",
     max: 1,
     pv: () => "闪避 → 0.5 秒无敌 + 20% 移速 + 装填强化弹",
@@ -219,8 +223,8 @@ export const SHOOTER_TALENTS: Talent[] = [
     slot: "生存",
     layer: 2,
     prof: "shooter",
-    req: (p) =>
-      (p.upCounts["冷读"] || 0) > 0 || (p.upCounts["滞空"] || 0) > 0,
+    chainAlternatives: DODGE_OPENERS,
+    req: (p) => DODGE_OPENERS.some((name) => (p.upCounts[name] || 0) > 0),
     d: "属性闪避成功后，下一次强化弹直击伤害 +30%",
     max: 1,
     pv: () => "闪避 → 下次强化弹直击 +30%",

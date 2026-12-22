@@ -20,6 +20,8 @@ import {
   UPGRADES,
   chainDisplayLayer,
   displayTalentTier,
+  talentChain,
+  talentMatchesBuild,
 } from "../game/data/talents";
 import { element } from "./dom";
 import { esc, renderIcon, renderTalentIcon } from "./icons";
@@ -340,30 +342,22 @@ export class GameOverUI {
           })
           .join("")
       : '<div class="over-empty">本局没有获得天赋</div>';
-    const groups = new Map<string, { slot: string; cards: (typeof UPGRADES)[number][] }>();
-    for (const u of UPGRADES) {
-      if (
-        !u.layer ||
-        !u.slot ||
-        (u.prof !== core.prof && u.prof !== "common") ||
-        (u.warriorStyle && u.warriorStyle !== core.warriorStyle)
-      )
-        continue;
-      const key = `${u.prof}|${u.warriorStyle ?? ""}|${u.slot}`;
-      const group = groups.get(key);
-      if (group) group.cards.push(u);
-      else groups.set(key, { slot: u.slot, cards: [u] });
-    }
     const chainItems: string[] = [];
-    for (const group of groups.values()) {
-      const maxLayer = Math.max(...group.cards.map((u) => u.layer ?? 0));
-      if (maxLayer <= 1) continue;
-      const learned = group.cards.filter((u) => (summary.upCounts[u.n] || 0) > 0);
-      if (!learned.length) continue;
-      const learnedMax = Math.max(...learned.map((u) => u.layer ?? 0));
-      chainItems.push(
-        `${esc(group.slot)} ${learnedMax}/${maxLayer}${learnedMax >= maxLayer ? ` ${renderIcon("check", "1em")}` : ""}`,
-      );
+    for (const u of UPGRADES) {
+      if (u.layer !== 2 || !talentMatchesBuild(u, core)) continue;
+      const chain = talentChain(u, UPGRADES);
+      if (!chain) continue;
+      let progress = 0;
+      for (const step of chain.steps) {
+        if (!step.some((card) => (summary.upCounts[card.n] ?? 0) > 0)) break;
+        progress++;
+      }
+      if (!progress) continue;
+      const next = chain.steps[progress];
+      const suffix = next
+        ? ` → ${esc(next.map((card) => card.n).join(" / "))}`
+        : ` ${renderIcon("check", "1em")}`;
+      chainItems.push(`${esc(chain.name)} ${progress}/${chain.max}${suffix}`);
     }
     element("over-chains").innerHTML = chainItems.length
       ? `<div class="over-subtitle">链进度</div><div class="over-chain-list">${chainItems.join(" · ")}</div>`

@@ -1,13 +1,25 @@
 import { resolveEnemySpawnStats } from "../game/core/EnemyStatSources";
 import type { GameCore } from "../game/core/GameCore";
-import type { WarriorStyle } from "../game/core/types";
+import type { Talent, WarriorStyle } from "../game/core/types";
 import { eliteQuotaForWave } from "../game/core/WaveSystem";
 import { BOSS, isBossWave, THREE_HEADED_BEAST } from "../game/data/boss";
 import { ABYSS_START_WAVE, difficultyPercent, resolveDifficulty } from "../game/data/difficulty";
 import { waveTheme } from "../game/data/enemies";
+import { UPGRADES, chainDisplayLayer, displayTalentTier } from "../game/data/talents";
 import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
 import { element } from "./dom";
-import { esc, renderSourceIcon } from "./icons";
+import { esc, renderSourceIcon, renderTalentIcon } from "./icons";
+
+/** 七把武器共用选卡的显示颜色与进阶层级，天赋等级另计。 */
+export function renderTalentBadge(u: Talent, level: number): string {
+  const layer = chainDisplayLayer(u, UPGRADES);
+  const tier = displayTalentTier(u, UPGRADES);
+  const pip = u.max > 1 ? `Lv.${level}` : layer ? `L${layer}` : "";
+  const domain = u.mageWeapon === "domain" ? ' data-domain-talent="1"' : "";
+  return `<span class="talent-badge px-card px-card-r${tier} t${tier}" data-n="${esc(u.n)}"${domain} tabindex="0" role="button" aria-label="${esc(u.n)}${pip ? ` ${esc(pip)}` : ""}">` +
+    (pip ? `<span class="tb-pip">${esc(pip)}</span>` : "") +
+    `<span class="tb-ico" aria-hidden="true">${renderTalentIcon(u.ico, "22px")}</span><span class="tb-name">${esc(u.n)}</span></span>`;
+}
 
 export const DMG_NAMES: Record<string, string> = {
   bullet: "魔弹",

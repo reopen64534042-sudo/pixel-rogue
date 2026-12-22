@@ -1,4 +1,4 @@
-import { UPGRADES } from "../data/talents";
+import { UPGRADES, displayTalentTier, talentChain, talentRequirement } from "../data/talents";
 import { ETYPES, MONSTER_SKILLS as MS, BULWARK_GUARD, CHARGER_CHARGE, DRUMMER_AURA, ELITE_DRUMMER_AURA, EYE_SLOW, WEB_ZONE } from "../data/enemies";
 import { BOSS } from "../data/boss";
 import { BOSS_DAMAGE } from "../data/combatBalance";
@@ -52,6 +52,8 @@ export interface CodexEntry {
   slot?: string;
   /** 链层级 1/2/3。 */
   layer?: number;
+  chainLength?: number;
+  requirement?: string;
   /** 变体组 id。 */
   variant?: string;
   elite?: boolean;
@@ -101,9 +103,9 @@ function talentWeapon(talent: Talent): CodexWeaponId | undefined {
   return undefined;
 }
 
-function talentSlot(talent: Talent): string | undefined {
+function talentSlot(talent: Talent, slot = talent.slot): string | undefined {
   const weapon = talentWeapon(talent);
-  return [weapon ? CODEX_WEAPONS[weapon].name : undefined, talent.slot].filter(Boolean).join(" · ") || undefined;
+  return [weapon ? CODEX_WEAPONS[weapon].name : undefined, slot].filter(Boolean).join(" · ") || undefined;
 }
 
 export const TALENT_ENTRIES: readonly CodexEntry[] = UPGRADES.filter(
@@ -111,23 +113,28 @@ export const TALENT_ENTRIES: readonly CodexEntry[] = UPGRADES.filter(
   // 旧存档里的已解锁键仍由 CodexStore 原样保留，不覆盖、不损坏。
   (u) => !u.hidden && !u.retired,
 ).map(
-  (u): CodexEntry => ({
-    id: talentId(u.n),
-    cat: "talent",
-    name: u.n,
-    desc: u.d,
-    icon: u.ico,
-    link: u.n,
-    aliases: aliasesOf(u.n),
-    tier: u.t,
-    group: (u.prof && PROF_GROUP[u.prof]) || u.cat,
-    prof: u.prof,
-    weapon: talentWeapon(u),
-    slot: talentSlot(u),
-    layer: u.layer,
-    variant: u.variant,
-    status: "live",
-  }),
+  (u): CodexEntry => {
+    const chain = talentChain(u, UPGRADES);
+    return {
+      id: talentId(u.n),
+      cat: "talent",
+      name: u.n,
+      desc: u.d,
+      icon: u.ico,
+      link: u.n,
+      aliases: aliasesOf(u.n),
+      tier: displayTalentTier(u, UPGRADES),
+      group: (u.prof && PROF_GROUP[u.prof]) || u.cat,
+      prof: u.prof,
+      weapon: talentWeapon(u),
+      slot: talentSlot(u, chain?.name),
+      layer: chain?.current,
+      chainLength: chain?.max,
+      requirement: talentRequirement(u),
+      variant: u.variant,
+      status: "live",
+    };
+  },
 );
 
 export const ENEMY_ID_PREFIX = "e:";

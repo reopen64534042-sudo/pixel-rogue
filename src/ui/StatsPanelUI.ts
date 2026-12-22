@@ -75,11 +75,12 @@ import {
   CAT_ICO,
   TIERS,
   UPGRADES,
-  chainDisplayLayer,
+  talentChain,
+  talentRequirement,
   displayTalentTier,
 } from "../game/data/talents";
 import { WARRIOR_BALANCE, dashRechargeSeconds, warriorTriDashCd } from "../game/data/warriorBalance";
-import { buildDomainStats, renderDomainTalentDetail } from "./DomainStats";
+import { buildDomainStats } from "./DomainStats";
 import { element } from "./dom";
 import {
   WEAPON_ICON_ID,
@@ -89,7 +90,7 @@ import {
   replaceEmojisWithIcons,
   type IconId,
 } from "./icons";
-import { hide, lianShanDesc, show, waveInfo } from "./uiShared";
+import { hide, lianShanDesc, renderTalentBadge, show, waveInfo } from "./uiShared";
 
 const compactSep = (value: string | number): string =>
   String(value)
@@ -169,7 +170,6 @@ export class StatsPanelUI {
   private rightPaneEl: HTMLElement | null = null;
   private scrollTargets: HTMLElement[] = [];
   private talentFocusCleanups: (() => void)[] = [];
-  private activeDomainForFocus = false;
   private focusBound = false;
   private resizeObserver: ResizeObserver | null = null;
   private portraitImages = new Map<string, HTMLImageElement>();
@@ -929,7 +929,7 @@ export class StatsPanelUI {
       buildDomainStats(this.core, wave);
       this.renderHeroBanner(true, wave);
       this.syncDimBadges();
-      this.bindTalentGrid(true);
+      this.bindTalentGrid();
       this.updateAllScrollHints();
       return;
     }
@@ -1969,8 +1969,10 @@ export class StatsPanelUI {
           const u = UPGRADES.find((item) => item.n === n);
           return u && u.cat === cat;
         });
-        const tierOf = (n: string) =>
-          UPGRADES.find((item) => item.n === n)?.t ?? 0;
+        const tierOf = (n: string) => {
+          const u = UPGRADES.find((item) => item.n === n);
+          return u ? displayTalentTier(u, UPGRADES) : 0;
+        };
         inCat.sort((x, y) => tierOf(x[0]) - tierOf(y[0]) || y[1] - x[1]);
         if (!inCat.length) continue;
         const catIco = CAT_ICO[cat] ? renderTalentIcon(CAT_ICO[cat], "1.05em") : "";
@@ -1980,15 +1982,7 @@ export class StatsPanelUI {
         html += `<div class="talent-badge-grid">`;
         for (const [n, lv] of inCat) {
           const u = UPGRADES.find((item) => item.n === n)!;
-          const chainLayer = chainDisplayLayer(u, UPGRADES);
-          const displayTier = displayTalentTier(u, UPGRADES);
-          const pip =
-            u.max > 1
-              ? `Lv.${lv}`
-              : chainLayer
-                ? `L${chainLayer}`
-                : "";
-          html += `<span class="talent-badge px-card px-card-r${displayTier} t${displayTier}" data-n="${esc(n)}" tabindex="0" role="button" aria-label="${esc(n)}${pip ? ` ${esc(pip)}` : ""}">${pip ? `<span class="tb-pip">${esc(pip)}</span>` : ""}<span class="tb-ico" aria-hidden="true">${renderTalentIcon(u.ico, "22px")}</span><span class="tb-name">${esc(n)}</span></span>`;
+          html += renderTalentBadge(u, lv);
         }
         html += `</div></div>`;
       }
@@ -1997,21 +1991,13 @@ export class StatsPanelUI {
 
     this.renderHeroBanner(false, wave);
     this.syncDimBadges();
-    this.bindTalentGrid(false);
+    this.bindTalentGrid();
     this.updateAllScrollHints();
   }
 
-  private renderTalentDetail(name: string, domain: boolean): void {
+  private renderTalentDetail(name: string): void {
     const slot = this.detailSlotEl;
     if (!slot) return;
-    if (domain) {
-      const html = renderDomainTalentDetail(name);
-      slot.className = "talent-detail-slot tt-t0";
-      slot.innerHTML =
-        html ??
-        '<div class="td-empty">悬停、点击或键盘聚焦任意天赋徽章查看效果</div>';
-      return;
-    }
 
     const p = this.core.player;
     const u = UPGRADES.find((item) => item.n === name);
@@ -2037,7 +2023,8 @@ export class StatsPanelUI {
           ? u.cur(p)
           : desc;
     const catColor = CAT_COLOR[u.cat] || "#57e6ff";
-    const chainLayer = chainDisplayLayer(u, UPGRADES);
+    const chain = talentChain(u, UPGRADES);
+    const requirement = talentRequirement(u);
     const displayTier = displayTalentTier(u, UPGRADES);
     const showLevel = u.max > 1;
 
@@ -2049,7 +2036,8 @@ export class StatsPanelUI {
           <div class="td-name t${displayTier}">${esc(u.n)}</div>
           <div class="td-sub">
             <span class="td-tier t${displayTier}">${esc(TIERS[displayTier])}</span>
-            <span class="td-cat" style="color:${catColor}">[${esc(u.cat)}${chainLayer ? `·L${chainLayer}` : ""}]</span>
+            <span class="td-cat" style="color:${catColor}">[${esc(u.cat)}${chain ? `·L${chain.current}/${chain.max}` : ""}]</span>
+            ${requirement ? `<span class="td-lvl">${esc(requirement)}</span>` : ""}
             ${showLevel ? `<span class="td-lvl">Lv.${lv}/${u.max}</span>` : ""}
           </div>
         </div>
@@ -2068,7 +2056,7 @@ export class StatsPanelUI {
     `;
   }
 
-  private bindTalentGrid(domain: boolean): void {
+  private bindTalentGrid(): void {
     const tl = document.getElementById("talent-list");
     const slot = this.detailSlotEl;
     if (!tl || !slot) return;
@@ -2094,7 +2082,7 @@ export class StatsPanelUI {
       if (target && target.dataset.n) {
         this.selectedTalent = target.dataset.n;
         setActiveBadge(target);
-        this.renderTalentDetail(target.dataset.n, domain);
+        this.renderTalentDetail(target.dataset.n);
       } else {
         this.selectedTalent = null;
         slot.className = "talent-detail-slot";
@@ -2103,14 +2091,13 @@ export class StatsPanelUI {
       }
     };
 
-    this.activeDomainForFocus = domain;
     showPinned();
 
     tl.onmouseover = (e) => {
       const sp = tagOf(e.target);
       if (!sp?.dataset.n) return;
       setActiveBadge(sp);
-      this.renderTalentDetail(sp.dataset.n, this.activeDomainForFocus);
+      this.renderTalentDetail(sp.dataset.n);
     };
 
     tl.onmouseleave = () => {
@@ -2125,7 +2112,7 @@ export class StatsPanelUI {
         for (const el of tl.querySelectorAll<HTMLElement>("span[data-n]"))
           el.classList.remove("is-active", "active");
         sp.classList.add("is-active", "active");
-        this.renderTalentDetail(sp.dataset.n, this.activeDomainForFocus);
+        this.renderTalentDetail(sp.dataset.n);
       };
       const onFocusOut = (e: FocusEvent) => {
         const next = e.relatedTarget;
@@ -2141,7 +2128,7 @@ export class StatsPanelUI {
           el.classList.remove("is-active", "active");
         if (pinned?.dataset.n) {
           pinned.classList.add("is-active", "active");
-          this.renderTalentDetail(pinned.dataset.n, this.activeDomainForFocus);
+          this.renderTalentDetail(pinned.dataset.n);
         }
       };
       tl.addEventListener("focusin", onFocusIn);
@@ -2157,7 +2144,7 @@ export class StatsPanelUI {
       if (!sp?.dataset.n) return;
       this.selectedTalent = sp.dataset.n;
       setActiveBadge(sp);
-      this.renderTalentDetail(sp.dataset.n, this.activeDomainForFocus);
+      this.renderTalentDetail(sp.dataset.n);
     };
 
     tl.onkeydown = (e) => {
@@ -2167,7 +2154,7 @@ export class StatsPanelUI {
         e.preventDefault();
         this.selectedTalent = sp.dataset.n;
         setActiveBadge(sp);
-        this.renderTalentDetail(sp.dataset.n, this.activeDomainForFocus);
+        this.renderTalentDetail(sp.dataset.n);
       }
     };
 

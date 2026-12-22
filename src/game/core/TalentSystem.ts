@@ -1,7 +1,7 @@
 import { TALENT_FALLBACK_POINTS, hash01 } from "../data/constants";
 import { DOMAIN_TALENT_AUDIO } from '../data/domainAudio';
 import { statBase } from "../data/stats";
-import { RAMP, UPGRADES } from "../data/talents";
+import { RAMP, UPGRADES, talentMatchesBuild } from "../data/talents";
 import type { GameCore } from "./GameCore";
 import { chooseMageElement, mageElementPickSlots } from "./MageProgressionSystem";
 import { applyOnAcquireEffect } from "./OnAcquireEffects";
@@ -39,17 +39,7 @@ export function canOffer(this: GameCore, u: Talent) {
   if (u.hidden || u.retired) return false;
   if ((this.player.upCounts[u.n] || 0) >= u.max) return false;
   if (u.req && !u.req(this.player)) return false;
-  // S2：职业池归属。`common` 或未填 prof 的卡不受职业限制
-  //（旧表已整体 hidden，实际不会再进池）。
-  if (u.prof && u.prof !== "common" && u.prof !== this.prof) return false;
-  // 战士开局流派：另一流派的卡不进本局池。
-  if (
-    u.warriorStyle &&
-    (this.prof !== "warrior" || this.warriorStyle !== u.warriorStyle)
-  )
-    return false;
-  if (u.prof === "shooter" && (u.shooterWeapon ?? "charged") !== this.shooterWeapon) return false;
-  if (u.prof === "mage" && (u.mageWeapon ?? "arcane") !== this.mageWeapon) return false;
+  if (!talentMatchesBuild(u, this)) return false;
   if (
     u.mageRequiresReaction &&
     (this.prof !== "mage" ||

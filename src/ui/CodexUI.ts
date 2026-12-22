@@ -41,8 +41,8 @@ function accentColor(entry: CodexEntry): string {
  * 旧表没有槽位概念 → 返回空串。
  */
 function chainMeta(entry: CodexEntry): string {
-  if (!entry.slot) return "";
-  return entry.layer ? `${entry.slot} · L${entry.layer}` : entry.slot;
+  const step = entry.layer && entry.chainLength ? `L${entry.layer}/${entry.chainLength}` : "";
+  return [entry.slot, step, entry.requirement].filter(Boolean).join(" · ");
 }
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
