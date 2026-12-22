@@ -1,4 +1,4 @@
-import type { WarriorStyle } from "../core/types";
+import type { Player, WarriorStyle } from "../core/types";
 
 /**
  * 战士基础形态与核心链系数。
@@ -316,6 +316,12 @@ export function shieldRebuildSeconds(
   if ((upCounts["重壁"] || 0) > 0) return chain.rebuild - chain.rebuildCut;
   if ((upCounts["铁壁"] || 0) > 0) return chain.rebuild;
   return chain.legacyRebuild;
+}
+
+/** 普通冲刺与其替代动作共用的单格回充时间。三段斩使用独立槽位。 */
+export function dashRechargeSeconds(p: Pick<Player, "dashMax" | "upCounts">, base = p.dashMax): number {
+  return base + ((p.upCounts["跃击"] || 0) > 0 && !p.upCounts["三段斩"]
+    ? WARRIOR_BALANCE.leapRechargeExtra : 0);
 }
 
 /** 三段斩单槽冷却：1 级 5 秒，20 级降到基础冲刺冷却，中间线性。 */

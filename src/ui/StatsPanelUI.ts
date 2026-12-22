@@ -46,6 +46,8 @@ import {
 import { DOMAIN, domainXpNext } from "../game/data/domain";
 import {
   ELEMENTAL_MAGE,
+  MAGE_REACTION_SOURCES,
+  PRISM_TARGETS,
   MAGE_BUILD,
   MAGE_CASTS_PER_ELEMENT,
   MAGE_ELEMENTS,
@@ -76,7 +78,7 @@ import {
   chainDisplayLayer,
   displayTalentTier,
 } from "../game/data/talents";
-import { WARRIOR_BALANCE, warriorTriDashCd } from "../game/data/warriorBalance";
+import { WARRIOR_BALANCE, dashRechargeSeconds, warriorTriDashCd } from "../game/data/warriorBalance";
 import { buildDomainStats, renderDomainTalentDetail } from "./DomainStats";
 import { element } from "./dom";
 import {
@@ -1018,6 +1020,9 @@ export class StatsPanelUI {
           ? this.core.warriorStyle === "greatsword"
             ? ([
                 [lbl("axe", "重斩"), "每3下 · 250% · 范围+50%"],
+                ...(triLeapOwned && !p.upCounts["三段斩"]
+                  ? [[lbl("leap", "跃击回充"), `${dashRechargeSeconds(p).toFixed(1)} 秒 / 格`] as [string, string]]
+                  : []),
                 ...((p.upCounts["三段斩"] || 0) > 0
                   ? ([
                       [
@@ -1532,8 +1537,9 @@ export class StatsPanelUI {
             ],
             [
               "回充",
-              "常规回充已计效率；击杀回收先扣时间再按效率缩短，进入回充最低 0.05 秒；冲刺可再将当轮剩余时间减半",
+              "「余能回收」按主束击杀缩短回充，再计算回充效率，最低 0.05 秒。「冷却滑行」使回充期间首次冲刺将剩余时间减半。",
             ],
+            ["聚焦", "学会「锁相」后持续照射同一目标积累焦点，回充期间保留焦点。"],
             ["成长", "主束最多 1 经验/秒，每轮最多 1；多束共享，附属束不计"],
             [
               "吸血",
@@ -1789,7 +1795,7 @@ export class StatsPanelUI {
             lbl("puzzle", "棱镜特化"),
             prismTier > 0
               ? this.core.mageSuit === "A"
-                ? "A · 分裂2点"
+                ? "A · 最多两处"
                 : this.core.mageSuit === "B"
                   ? "B · 集火主点"
                   : "套装未定"
@@ -1854,8 +1860,12 @@ export class StatsPanelUI {
             [
               "反应触发",
               grandmaster
-                ? "六反应全解锁，按目标附着取第一条成立反应；已拥有专精优先，其次 融化>裂焰、急淬>霜缚、超载>超导；本体与分影可触发，链/DoT/棱镜不触发；每怪每发最多一次"
-                : "目标带匹配元素附着即可触发，不要求冻结/叠满；层数只提高反应强度；A/B 套装按当前元素唯一决定；本体与分影可触发，链/DoT/棱镜不触发；每怪每发最多一次",
+                ? "六反应全解锁，按目标附着取第一条成立反应；已拥有专精优先，其次 融化>裂焰、急淬>霜缚、超载>超导"
+                : "目标带匹配元素附着即可触发，不要求冻结/叠满；层数只提高反应强度；A/B 套装按当前元素唯一决定",
+            ],
+            [
+              "反应来源",
+              MAGE_REACTION_SOURCES,
             ],
             [
               "反应后",
@@ -1883,7 +1893,7 @@ export class StatsPanelUI {
               ? ([
                   [
                     "棱镜",
-                    "第 4 次成功施法留下 6 秒；基础 60%/2 发、史诗 80%/2 发；A 分裂到两个目标点，B 集中主落点；折射按当前法阵元素结算；不触发链/不吸血/不给经验；棱镜终极已移除",
+                    `每 ${MAGE_CASTS_PER_ELEMENT} 次施法留下棱镜，持续 ${ELEMENTAL_MAGE.prism.life} 秒。${PRISM_TARGETS}折射沿用当前元素，不触发连锁、吸血或额外经验。`,
                   ],
                 ] as [string, string][])
               : []),
@@ -1917,7 +1927,7 @@ export class StatsPanelUI {
           if (!def) return [];
           const prismCurrent =
             (id === "prismRare" || id === "prismEpic") && this.core.mageSuit
-              ? `；当前套装：${this.core.mageSuit === "A" ? "A · 分裂两个目标点" : "B · 集火主落点"}`
+              ? `；当前套装：${this.core.mageSuit === "A" ? "A · 最多两个落点" : "B · 集火主落点"}`
               : "";
           return [{ ...def, desc: def.desc + prismCurrent }];
         });
@@ -1947,9 +1957,16 @@ export class StatsPanelUI {
           return found ? [found] : [];
         });
         const rows: [string, string][] = [
+          [lbl("sprout", "武器成长"), "强化弹每次直击 +1 经验"],
           [lbl("trident", "强化穿透"), `+${specialStats.pierceBonus}`],
           [lbl("bird", "飞行"), specialStats.infiniteFlight ? "无限" : "有限"],
         ];
+        if (this.core.specialLoaded) rows.push([lbl("arrowUp", "下一发"), "已装填强化弹"]);
+        const effects = [
+          this.core.dodgeNextCrit ? "必暴" : "",
+          this.core.dodgeNextDmg > 1 ? `伤害 +${pct(this.core.dodgeNextDmg - 1)}` : "",
+        ].filter(Boolean);
+        if (effects.length) rows.push([lbl("lightning", "下次强化弹直击"), effects.join(" · ")]);
         specialEl.innerHTML = renderRows(rows);
         if (specialUpgradesTitle)
           specialUpgradesTitle.textContent =

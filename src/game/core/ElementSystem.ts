@@ -40,7 +40,7 @@ import type { Enemy } from "./types";
  * 3. 雷元素命中时判定闪电链。
  *
  * 三条硬约束：
- * - 只有本体法阵调用 `applyElementalBodyHit`；链/反应派生伤害只施加状态或纯伤害，
+ * - 本体、棱镜和分影调用 `applyElementalBodyHit`；链/反应派生伤害只施加状态或纯伤害，
  *   不递归触发新反应。
  * - A/B 套装各是一条三元素循环，当前元素只对应一条已领悟反应；目标带匹配附着即可触发，
  *   层数只决定强度，不再作为冻结/叠满门槛。
@@ -723,7 +723,7 @@ export interface ElementalHitOptions {
   reactionBudget?: Set<Enemy>;
   /** 棱镜折射不触发闪电链；本体默认允许。 */
   allowChain?: boolean;
-  /** 棱镜等派生只施加状态，不触发配对反应。 */
+  /** 显式传 false 时只施加状态，不触发配对反应。 */
   allowReaction?: boolean;
   /** 棱镜/残影不吸血。 */
   noLifesteal?: boolean;

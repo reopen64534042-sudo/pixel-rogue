@@ -107,7 +107,8 @@ export function hurtEnemy(
   // S2：必暴来源统一在这里裁决——冷读（闪避后一次性）、赌命（闪避后窗口内全部）、
   // 处决（低血标记目标）。三者都只把 critChance 抬到 1，**掷骰次数不变**，
   // 因此不改变随机序列（parity 的种子 LCG 依赖调用次数恒定）。
-  const forcedByDodge = this.dodgeNextCrit || this.dodgeProcT > 0;
+  const coldRead = opts.specialHit === true && this.dodgeNextCrit;
+  const forcedByDodge = coldRead || this.dodgeProcT > 0;
   const executing =
     opts.specialHit === true &&
     (p.upCounts["处决"] || 0) > 0 &&
@@ -139,8 +140,8 @@ export function hurtEnemy(
     this.warriorBloodDebtStacks > 0
   )
     dmg = bloodDebtDamage(dmg, this.warriorBloodDebtStacks);
-  // 冷读是「下一次命中」，命中即消费；赌命是窗口，不消费
-  if (crit && this.dodgeNextCrit) this.dodgeNextCrit = false;
+  // 冷读只消费一次强化弹直击。在途普通弹即使自然暴击也不消耗它。
+  if (crit && coldRead) this.dodgeNextCrit = false;
   // Issue #42 灼热易伤：灼烧目标受伤增加——条件天赋增伤折叠进 rawAmount
   //（§3.1：D_raw 已包含天赋效果）。该天赋不在 v8 严格对照集内（NOT_IN_V8），
   // 乘法顺序变化不影响 parity
@@ -784,7 +785,7 @@ export function damagePlayer(
     // 冷读/滞空都装填下一发强化弹；余韵只是放大这一发。
     if ((p.upCounts["冷读"] || 0) > 0 || (p.upCounts["滞空"] || 0) > 0)
       this.specialLoaded = true;
-    if ((p.upCounts["余韵"] || 0) > 0) this.dodgeNextDmg = 1.3;
+    if ((p.upCounts["余韵"] || 0) > 0) this.dodgeNextDmg = CD.dodgeNextHit;
     if ((p.upCounts["赌命"] || 0) > 0)
       this.dodgeProcT = p.hp <= p.maxhp * 0.3 ? 4 : 2;
     return blockedHit(dmg, { dodged: true, shieldUsed: "none" });

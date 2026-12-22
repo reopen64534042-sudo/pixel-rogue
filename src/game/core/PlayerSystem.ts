@@ -6,6 +6,7 @@ import { PLAYER_KNOCK_TIME } from "../data/knockback";
 import { MAGE_BALANCE } from "../data/mageBalance";
 import {
   WARRIOR_BALANCE as WB,
+  dashRechargeSeconds,
   shieldRebuildSeconds,
   warriorTriDashCd,
 } from "../data/warriorBalance";
@@ -159,7 +160,7 @@ export function updatePlayer(this: GameCore, dt: number) {
     p.dashRe -= dt;
     if (p.dashRe <= 0) {
       p.dashCharges++;
-      if (p.dashCharges < dchMax) p.dashRe = p.dashMax;
+      if (p.dashCharges < dchMax) p.dashRe = dashRechargeSeconds(p);
     }
   }
   const triSlotReady =
@@ -208,7 +209,7 @@ export function updatePlayer(this: GameCore, dt: number) {
       } else {
         p.dashCharges--;
         if (p.dashCharges === dchMax - 1 && p.dashRe <= 0)
-          p.dashRe = p.dashMax;
+          p.dashRe = dashRechargeSeconds(p);
       }
       if (this.tutorialMode) this.tutorialDashed = true;
       this.warriorTriDashActive = triOwned;

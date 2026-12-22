@@ -78,12 +78,13 @@ export function startTutorial(
   this.gems = [];
   this.boxes = [];
   this.potions = [];
-  // 战士教程临时给本流派 L1 核心卡，用来演示流/重斩链；正式开局会重置。
-  // 大剑的重斩是基础机制，教程改为给 L1「破甲」。
+  // 太刀演示先走位积势，再叠流强化居合。大剑自带重斩。正式开局重置。
   if (prof === "warrior") {
-    const core = warriorStyle === "katana" ? "流·初" : "破甲";
-    this.player.upCounts[core] = 1;
-    this.player.picks.push(core);
+    const lessons = warriorStyle === "katana" ? ["居合", "流·初"] : ["破甲"];
+    for (const name of lessons) {
+      this.player.upCounts[name] = 1;
+      this.player.picks.push(name);
+    }
   }
   // 法师教程临时给火元素：正式开局会重置并要求选择第一元素。
   // 否则练习场没有可施放元素，命中/法阵教学步骤永远无法完成。
@@ -170,6 +171,17 @@ export function noteTutorialStatsOpened(core: GameCore): void {
     core.tutorialDomain.statsOpened = true;
 }
 
+/** 练习场仅有一个射手木桩。距离与命中数分别判断，提示与完成条件共用。 */
+export function shooterLessonProgress(core: GameCore) {
+  const p = core.player;
+  const goal = core.shooterWeapon === "laser" ? 2 : 3;
+  const current = Math.min(goal, core.tutorialSpecialHits);
+  const atRange = core.enemies.some((e) =>
+    !e.dead && Math.hypot(e.x - p.x, e.y - p.y) >= p.attackRange * 0.6,
+  );
+  return { current, goal, atRange };
+}
+
 /** 每帧检查教程条件；满足后置 ready，等玩家点「下一步」。 */
 export function updateTutorial(this: GameCore, dt: number) {
   if (!this.tutorialMode) return;
@@ -201,14 +213,8 @@ export function updateTutorial(this: GameCore, dt: number) {
     done = this.tutorialHit;
   } else if (step === 3) {
     if (this.tutorialProf === "shooter") {
-      // 保持 60% 射程外，并打出 3 发强化弹（默认每 4 发自动替换 1 发；
-      // 快速装填只提升穿透/衰减，不再改变节奏）。
-      const atRange = this.enemies.some(
-        (e) =>
-          !e.dead &&
-          Math.hypot(e.x - p.x, e.y - p.y) >= p.attackRange * 0.6,
-      );
-      done = atRange && (this.shooterWeapon === "laser" ? this.tutorialProfDone : this.tutorialSpecialHits >= 3);
+      const progress = shooterLessonProgress(this);
+      done = progress.atRange && progress.current >= progress.goal;
     } else {
       done = this.tutorialProfDone;
     }

@@ -22,6 +22,7 @@ import { MAGE_BALANCE as MB } from "../data/mageBalance";
 import {
   WARRIOR_BALANCE as WB,
   shieldRebuildSeconds,
+  dashRechargeSeconds,
   warriorTriDashCd,
 } from "../data/warriorBalance";
 import { getSpecialLevelStats } from "../data/specialShot";
@@ -1117,7 +1118,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
         this.player.dashCharges < dchMax && this.player.dashRe > 0
           ? Math.min(
               1,
-              Math.max(0, 1 - this.player.dashRe / this.player.dashMax),
+              Math.max(0, 1 - this.player.dashRe / dashRechargeSeconds(this.player)),
             )
           : 0;
       for (let i = 0; i < dchMax; i++) {

@@ -1,5 +1,5 @@
 import type { Talent } from "../../core/types";
-import { WARRIOR_BALANCE as WB } from "../warriorBalance";
+import { WARRIOR_BALANCE as WB, dashRechargeSeconds } from "../warriorBalance";
 
 /**
  * 战士池（S3b，基础可玩批次）。
@@ -25,6 +25,7 @@ export const WARRIOR_TALENTS: Talent[] = [
     prof: "warrior",
     warriorStyle: "katana",
     mech: 1,
+    requires: "居合",
     d: "每次挥砍命中叠 1 层「流」（上限 5），每层 +3% 居合伤害；4 秒未命中清空。",
     max: 1,
     pv: () => "流 5 层 · 每层 +3% 居合伤害",
@@ -79,7 +80,7 @@ export const WARRIOR_TALENTS: Talent[] = [
     prof: "warrior",
     warriorStyle: "katana",
     mech: 1,
-    d: "移动攒「势」（上限 8）；每层所需距离随等级从 90px 线性降到 50px（20 级封顶）。满层后下一刀变居合斩：伤害 420%、360° 全向旋斩、击退 ×3；命中补 2 层流，并在 1.5 秒内攻速 +50%。",
+    d: "移动攒「势」（上限 8）；每层所需距离随等级从 90px 线性降到 50px（20 级封顶）。满层后下一刀变居合斩：伤害 420%、360° 全向旋斩、击退 ×3；命中后 1.5 秒内攻速 +50%，已学「流·初」时额外叠 2 层流。",
     max: 1,
     pv: () => "势 8 层 · 每层 90→50px · 420% 伤害 · 360° 旋斩",
     f: () => {},
@@ -404,7 +405,7 @@ export const WARRIOR_TALENTS: Talent[] = [
     prof: "warrior",
     warriorStyle: "greatsword",
     mech: 1,
-    d: "冲刺锁定攻击距离 +80px 内最密集敌群的落点，起手 0.24 秒后坠击，落地 140% 范围伤害 + 击退；无目标时在原地释放跃击。跃击占用冲刺充能，冷却比普通冲刺多 1.2 秒。持有三段斩时，跃击替换其第三段（三段组成变为扇斩→旋斩→跃击）。",
+    d: "冲刺锁定攻击距离 +80px 内最密集敌群的落点，蓄力 0.24 秒后下落 0.12 秒，落地 140% 范围伤害 + 击退；无目标时在原地释放跃击。跃击占用冲刺充能，冷却比普通冲刺多 1.2 秒。持有三段斩时，跃击替换其第三段（三段组成变为扇斩→旋斩→跃击）。",
     max: 1,
     pv: () => "跃向密集敌群 · 落地 140% AOE",
     f: () => {},
@@ -439,13 +440,13 @@ export const WARRIOR_TALENTS: Talent[] = [
     prof: "warrior",
     mech: 1,
     excludes: ["三段斩"],
-    d: "冲刺充能 +1 次（上限 2 次），冷却降至 1.6 秒；冲刺穿过敌人时每个返还 10% 冷却（每次最多 30%）并减速 30%/1.5 秒。太刀：冲刺后 2 秒暴击率与暴击伤害 +30%；大剑：冲刺后 2 秒内下一次挥砍视为重斩（不推进重斩计数）。与「三段斩」互斥。",
+    d: "冲刺充能 +1 次（上限 2 次），基础冷却降至 1.6 秒（跃击另加 1.2 秒）；穿过敌人时每个返还 10% 冷却（每次最多 30%）并减速 30%/1.5 秒。太刀：冲刺后 2 秒暴击率与暴击伤害 +30%；大剑：冲刺结束或跃击落地后 2 秒内，下一次挥砍视为重斩（不推进重斩计数）。与「三段斩」互斥。",
     max: 1,
     pv: (p) =>
-      `冲刺 ${1 + p.dashChargeLv}→${2 + p.dashChargeLv} 次 · 冷却 ${p.dashMax.toFixed(1)}→${Math.min(p.dashMax, WB.lianShan.cdTarget).toFixed(1)}s · 流派特化`,
+      `冲刺 ${1 + p.dashChargeLv}→${2 + p.dashChargeLv} 次 · 冷却 ${dashRechargeSeconds(p).toFixed(1)}→${dashRechargeSeconds(p, Math.min(p.dashMax, WB.lianShan.cdTarget)).toFixed(1)}s · 流派特化`,
     f: () => {},
     cur: (p) =>
-      `冲刺 ${1 + p.dashChargeLv} 次 · 冷却 ${p.dashMax.toFixed(1)}s · 流派特化`,
+      `冲刺 ${1 + p.dashChargeLv} 次 · 冷却 ${dashRechargeSeconds(p).toFixed(1)}s · 流派特化`,
   },
 
   // ================= 共享 =================

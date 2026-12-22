@@ -1,5 +1,6 @@
 import {
   WARRIOR_BALANCE as WB,
+  dashRechargeSeconds,
   warriorTriDashCd,
 } from "../data/warriorBalance";
 import { WORLD, clamp } from "../data/constants";
@@ -78,6 +79,8 @@ function landWarriorLeap(core: GameCore, leap: WarriorLeapState) {
   core.player.y = leap.y;
   // Clear before settling damage: impact is grounded and cannot resolve twice.
   core.warriorLeapState = null;
+  // 普通跃击替代冲刺，先按落地前的敌人位置结算穿越，再处理坠击击退。
+  if (!leap.triStage3) core.warriorLianShanDash(leap.fromX, leap.fromY);
   const hits = core.meleeSwing(leap.impact);
   if (leap.triStage3) {
     for (const e of hits)
@@ -280,7 +283,7 @@ export function warriorLeap(
     const dchMax = 1 + p.dashChargeLv;
     p.dashCharges = Math.max(0, p.dashCharges - 1);
     if (p.dashCharges < dchMax && p.dashRe <= 0)
-      p.dashRe = p.dashMax + WB.leapRechargeExtra;
+      p.dashRe = dashRechargeSeconds(p);
   }
   if (this.tutorialMode) this.tutorialDashed = true;
   const style = WB.styles[this.warriorStyle];
@@ -518,6 +521,8 @@ export function warriorLianShanDash(
   } else {
     this.warriorLianShanT = WB.lianShan.critWindow;
   }
+  // 原地跃击也准备重斩，但没有穿越路径，不能减速或返还冷却。
+  if (fromX === p.x && fromY === p.y) return;
   let hits = 0;
   for (const e of this.enemies) {
     if (e.dead) continue;
@@ -533,7 +538,7 @@ export function warriorLianShanDash(
     hits * WB.lianShan.refundPerHit,
   );
   if (p.dashRe > 0)
-    p.dashRe = Math.max(0, p.dashRe - p.dashMax * refund);
+    p.dashRe = Math.max(0, p.dashRe - dashRechargeSeconds(p) * refund);
 }
 
 /**

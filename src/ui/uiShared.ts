@@ -47,11 +47,11 @@ export const hide = (id: string) => element(id).classList.add("hidden");
 /** 连闪是共享卡，但锐势/重斩就绪互斥；面板与卡面只展示当前流派。 */
 export function lianShanDesc(style: WarriorStyle): string {
   const base =
-    `冲刺充能 +1 次（上限 2 次），冷却降至 ${WARRIOR_BALANCE.lianShan.cdTarget.toFixed(1)} 秒；` +
+    `冲刺充能 +1 次（上限 2 次），基础冷却 ${WARRIOR_BALANCE.lianShan.cdTarget.toFixed(1)} 秒${style === "greatsword" ? `（跃击另加 ${WARRIOR_BALANCE.leapRechargeExtra} 秒）` : ""}；` +
     "冲刺穿过敌人时每个返还 10% 冷却（每次最多 30%）并减速 30%/1.5 秒。";
   const branch =
     style === "katana"
       ? "太刀：冲刺后 2 秒暴击率与暴击伤害 +30%。"
-      : "大剑：冲刺后 2 秒内下一次挥砍视为重斩（不推进重斩计数）。";
+      : "大剑：冲刺结束或跃击落地后 2 秒内，下一次挥砍视为重斩（不推进重斩计数）。";
   return base + branch + "与「三段斩」互斥。";
 }

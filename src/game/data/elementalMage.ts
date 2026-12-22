@@ -303,6 +303,21 @@ export const MAGE_SPEC_VALUES = {
   frostbind: { targets: 2, stacks: 2, radius: 80 },
 } as const;
 
+const PRISM = {
+  life: 6,
+  rareBudget: 0.6,
+  rareCharges: 2,
+  epicBudget: 0.8,
+  epicCharges: 2,
+  /** A 套装在棱镜周围寻找两个怪群的范围。 */
+  searchRange: 140,
+  /** 两个折射落点之间的最小距离。 */
+  minSep: 50,
+} as const;
+
+export const PRISM_TARGETS = "A 套装最多分成两个落点，平分伤害。B 套装集中在主落点。";
+export const MAGE_REACTION_SOURCES = "每次施法，本体与棱镜对同一目标合计最多触发一次反应。每个分影独立计算，连锁和持续伤害不触发。";
+
 export const MAGE_STAFF_UPGRADES: readonly MageStaffUpgradeDef[] = [
   {
     id: "tempo",
@@ -314,13 +329,13 @@ export const MAGE_STAFF_UPGRADES: readonly MageStaffUpgradeDef[] = [
     id: "prismRare",
     name: "元素棱镜",
     ico: "💠",
-    desc: "每第 4 次成功施法留下棱镜 4 秒；下一次法阵从棱镜折射 50% 当前元素伤害。A 套装：分裂到棱镜周围两个分开的目标点，各 25%；B 套装：50% 集中折射到主落点",
+    desc: `每完成 ${MAGE_CASTS_PER_ELEMENT} 次施法留下棱镜，持续 ${PRISM.life} 秒。随后可折射 ${PRISM.rareCharges} 次，每次造成当前元素 ${PRISM.rareBudget * 100}% 的伤害。${PRISM_TARGETS}`,
   },
   {
     id: "prismEpic",
     name: "元素棱镜·史诗",
     ico: "🔷",
-    desc: "折射预算 50% → 80%，棱镜可存 2 发再碎裂；A 套装两个落点各 40%，B 套装集中 80% 到主落点",
+    desc: `每次折射伤害由 ${PRISM.rareBudget * 100}% 提高至 ${PRISM.epicBudget * 100}%，可折射 ${PRISM.epicCharges} 次。${PRISM_TARGETS}`,
   },
   ...Object.values(MAGE_SPECIALIZATIONS),
   {
@@ -421,17 +436,7 @@ export const ELEMENTAL_MAGE = {
     spreadTargets: 2,
     spreadStacks: 1,
   },
-  prism: {
-    life: 6,
-    rareBudget: 0.6,
-    rareCharges: 2,
-    epicBudget: 0.8,
-    epicCharges: 2,
-    /** A 套装在棱镜周围寻找两个怪群的范围。 */
-    searchRange: 140,
-    /** 两个折射落点之间的最小距离。 */
-    minSep: 50,
-  },
+  prism: PRISM,
   tempo: {
     castSpeed: 0.05,
     /** 法阵范围（半径乘区）。 */

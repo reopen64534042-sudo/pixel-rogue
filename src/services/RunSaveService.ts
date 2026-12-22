@@ -142,6 +142,8 @@ export interface ActiveRunSnapshot {
       shotCounter: number;
       specialShotCount: number;
       specialLoaded: boolean;
+      coldReadReady?: boolean;
+      aftertoneReady?: boolean;
     };
     laser: {
       level: number;
@@ -547,6 +549,8 @@ export function isActiveRunSnapshot(value: unknown): value is ActiveRunSnapshot 
   if (!isIntInRange(special.shotCounter, 0)) return false;
   if (!isIntInRange(special.specialShotCount, 0)) return false;
   if (typeof special.specialLoaded !== "boolean") return false;
+  if (special.coldReadReady !== undefined && typeof special.coldReadReady !== "boolean") return false;
+  if (special.aftertoneReady !== undefined && typeof special.aftertoneReady !== "boolean") return false;
 
   if (!isPlainObject(weapons.laser)) return false;
   const laser = weapons.laser;

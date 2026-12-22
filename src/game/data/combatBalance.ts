@@ -148,6 +148,8 @@ export const CONDITIONAL_DAMAGE = {
   specialMarkPerStack: 0.15,
   executionCritBonus: 0.4,
   gambleIncoming: 1.25,
+  /** 余韵：下一次强化弹直击的伤害倍率。 */
+  dodgeNextHit: 1.3,
   armorBreakStackCap: 3,
   armorBreakBurstMul: 1.8,
   armorBreakPct: 0.2,

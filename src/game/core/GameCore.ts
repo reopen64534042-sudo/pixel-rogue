@@ -28,6 +28,7 @@ import {
 } from "../../services/StorageService";
 import { CodexStore, type CodexStorage } from "../codex/CodexStore";
 import { CodexSystem } from "../codex/CodexSystem";
+import { CONDITIONAL_DAMAGE } from "../data/combatBalance";
 import { WORLD } from "../data/constants";
 import {
   normalizeDifficultyTier,
@@ -226,11 +227,11 @@ export class GameCore {
    * 或者被迫进 RuntimeStateProtection 白名单——两者都会让「闪避后下一击」
    * 这类一次性语义在重算时产生歧义。
    */
-  /** 「冷读」：闪避后的一次性必暴，命中即消费。 */
+  /** 「冷读」：闪避后的一次性必暴，只在强化弹直击时消费。 */
   dodgeNextCrit = false;
   /** 「余韵」：闪避后的一次性伤害倍率，用掉即重置为 1。 */
   dodgeNextDmg = 1;
-  /** 「赌命」：闪避后的全必暴窗口剩余秒数（2s；生命 <30% 时为 4s）。 */
+  /** 「赌命」：闪避后的全必暴窗口剩余秒数（2s；生命 ≤30% 时为 4s）。 */
   dodgeProcT = 0;
   /** 「滞空」：闪避后的移速加成剩余秒数。 */
   dodgeBoostT = 0;
@@ -1328,6 +1329,10 @@ export class GameCore {
     p.hasteT = 0;
     this.dashFireBoostT = 0;
     this.specialLoaded = false;
+    this.dodgeNextCrit = false;
+    this.dodgeNextDmg = 1;
+    this.dodgeBoostT = 0;
+    this.dodgeProcT = 0;
     this.castPhase = "idle";
     this.castT = 0;
     this.castCd = 0;
@@ -1532,6 +1537,8 @@ export class GameCore {
           shotCounter: this.shotCounter,
           specialShotCount: this.specialShotCount,
           specialLoaded: this.specialLoaded,
+          coldReadReady: this.dodgeNextCrit,
+          aftertoneReady: this.dodgeNextDmg > 1,
         },
         laser: {
           level: this.laserLevel,
@@ -1685,6 +1692,11 @@ export class GameCore {
     this.shotCounter = snap.weapons.special.shotCounter;
     this.specialShotCount = snap.weapons.special.specialShotCount;
     this.specialLoaded = snap.weapons.special.specialLoaded;
+    if (this.prof === "shooter" && this.shooterWeapon === "charged") {
+      this.dodgeNextCrit = !!snap.weapons.special.coldReadReady && this.player.picks.includes("冷读");
+      this.dodgeNextDmg = snap.weapons.special.aftertoneReady && this.player.picks.includes("余韵")
+        ? CONDITIONAL_DAMAGE.dodgeNextHit : 1;
+    }
     this.laserLevel = snap.weapons.laser.level;
     this.laserXp = snap.weapons.laser.xp;
     this.laserUpgrades = [...snap.weapons.laser.upgrades];

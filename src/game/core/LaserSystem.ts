@@ -361,7 +361,6 @@ export function updateLaser(this: GameCore, dt: number) {
     if (targets.size) gainLaserXp(this, active);
     if (this.tutorialMode && focused && this.tutorialStep === 3) {
       this.tutorialSpecialHits += active;
-      if (this.tutorialSpecialHits >= 2) this.tutorialProfDone = true;
     }
     if (upgraded(this, "afterglow")) {
       l.afterglowT -= active;

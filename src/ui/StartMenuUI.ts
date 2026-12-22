@@ -1,6 +1,6 @@
 import { isDomain } from "../game/core/DomainSystem";
 import type { GameCore } from "../game/core/GameCore";
-import { tutorialGemStep, tutorialTotalSteps } from "../game/core/TutorialSystem";
+import { shooterLessonProgress, tutorialGemStep, tutorialTotalSteps } from "../game/core/TutorialSystem";
 import type {
   MageWeapon,
   ShooterWeapon,
@@ -946,17 +946,23 @@ export class StartMenuUI {
     const step = this.core.tutorialStep;
     const total = tutorialTotalSteps(prof, this.core.mageWeapon);
     const kb = this.core.keybinds;
-    const sig = `${prof}:${this.core.mageWeapon}:${step}:${this.core.tutorialStepReady ? 1 : 0}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.stats}`;
+    const progress = this.core.tutorialStepReady ? "" : this.lessonHint(prof, step);
+    const sig = `${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady ? 1 : 0}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.stats}`;
+    // 进度变化只更新标题，保持教程按钮与键盘焦点稳定。
+    if (sig === this.tutorialSig && progress === this.lessonProgress) return;
+    this.lessonProgress = progress;
+    const content = this.tutorialContent(prof, step);
+    element("tutorial-title").textContent = progress ? `${content.title} · ${progress}` : content.title;
     if (sig === this.tutorialSig) return;
     this.tutorialSig = sig;
     hud.classList.remove("hidden");
-    const content = this.tutorialContent(prof, step);
+
     const course = isDomain(this.core) ? "领域师教程" : "新手教程";
     element("tutorial-step").textContent =
       step >= total
         ? course
         : `${course} · ${step + 1} / ${total}${this.core.tutorialStepReady ? " · 已达成" : ""}`;
-    element("tutorial-title").textContent = content.title;
+
     element("tutorial-body").textContent = this.manualPractice && step >= total
       ? "练习完成。按 F 返回主菜单，已有冒险进度会保留。"
       : content.body;
@@ -976,6 +982,23 @@ export class StartMenuUI {
     element("btn-tutorial-start").classList.toggle("hidden", step < total);
   }
 
+  private lessonProgress = "";
+
+  private lessonHint(prof: string, step: number): string {
+    const g = this.core;
+    if (prof === "shooter" && step === 3) {
+      const { current, goal, atRange } = shooterLessonProgress(g);
+      if (current >= goal && !atRange) return "已命中，请后退拉开距离";
+      if (g.shooterWeapon === "laser") return `${(Math.floor(current * 10) / 10).toFixed(1)} / ${goal} 秒`;
+      return `${current} / ${goal} ${g.shooterWeapon === "missile" ? "轮" : "次"}`;
+    }
+    if (prof === "warrior" && step === 4) {
+      return g.warriorStyle === "katana"
+        ? `${g.warriorFlowStacks} / ${WARRIOR_BALANCE.flow.cap1} 层`
+        : `${g.warriorSwingCount} / ${WARRIOR_BALANCE.heavyEvery} 刀`;
+    }
+    return "";
+  }
   private tutorialContent(
     prof: string,
     step: number,
@@ -1036,7 +1059,7 @@ export class StartMenuUI {
       if (prof === "mage")
         return {
           title: "元素法阵",
-          body: "法阵会自动落在最近的可见敌人身上，移动也可以正常施法；试着让一次法阵命中至少 2 个木桩。",
+          body: "边走边施法，让一次法阵命中至少 2 个木桩。正式对局中，锁定目标并完成一次施法就能获得 1 点法杖经验。",
         };
       if (prof === "warrior")
         return {
@@ -1046,23 +1069,23 @@ export class StartMenuUI {
       if (this.core.shooterWeapon === "missile")
         return {
           title: "重型制导导弹",
-          body: "导弹自动制导并范围爆破，可以边移动边发射。每第 3 轮按已学天赋加入蜂群与离子；成长按主弹有效命中计算。试着保持远距，完成 3 轮主弹有效命中；教程不获得武器经验。",
+          body: "拉开距离，让主弹爆炸命中木桩 3 轮。正式对局中，主弹造成伤害每轮最多获得 1 点经验。学会蜂群或离子天赋后，每第 3 轮触发。",
         };
       if (this.core.shooterWeapon === "laser")
         return {
           title: "连续切割束",
-          body: "激光自动锁定目标，可以边移动边照射；横向走位把敌人串成一线。每轮照射后短暂回充，主光束有效照射让武器成长。试着保持远距，照射木桩累计 2 秒。",
+          body: "拉开距离，累计照射木桩 2 秒。回充时可以移动，试着让敌人排成一线。正式对局中按主光束照射时间获得经验，多束共享每轮上限。",
         };
       return {
         title: "强化弹",
-        body: "保持距离输出。默认每 4 发自动变成强化弹；命中会填充角色下方的强化弹经验条，升级解锁新形态。快速装填 / 超载装填提升穿透与穿透伤害，不改变发射节奏。试着打出 3 发强化弹。",
+        body: "拉开距离，让强化弹命中木桩 3 次。默认每 4 发有 1 发强化弹，每直击一个目标获得 1 点武器经验。获得穿透后，让敌人排成一线可以加快成长。",
       };
     }
     if (prof === "warrior" && step === 4) {
       return this.core.warriorStyle === "katana"
         ? {
-            title: "流",
-            body: "你的核心是「流」：连续命中叠层，提升居合伤害；练习场先给 L1，试着叠满 5 层。",
+            title: "居合与流",
+            body: "练习场已临时学会「居合」和「流·初」。移动积势，势满后下一刀自动旋斩。贴近木桩连续命中，叠满 5 层流来强化居合。",
           }
         : {
             title: "重斩",
