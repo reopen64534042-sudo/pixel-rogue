@@ -19,8 +19,26 @@ function visible(core: GameCore, x: number, y: number, radius: number): boolean 
   return x + radius >= core.cam.x - 24 && y + radius >= core.cam.y - 24 && x - radius <= core.cam.x + VIEW.w + 24 && y - radius <= core.cam.y + VIEW.h + 24;
 }
 
+/** 角兽起手显示最远行程，冲出后按当前减速、定身剩余时间和墙距更新。 */
+function drawChargeLane(core: GameCore, ctx: PixelPainter, e: Enemy, highContrast: boolean): void {
+  const dx = e.chargeDx ?? 1, dy = e.chargeDy ?? 0;
+  const toWall = (pos: number, dir: number, size: number) => dir === 0 ? Infinity :
+    ((dir < 0 ? 20 : size - 20) - pos) / dir;
+  const windup = e.chargeState === "windup";
+  const remaining = e.chargeT ?? 0;
+  const rooted = Math.max(0, (e.domainRootUntil ?? 0) - core.time);
+  const travel = windup ? CHARGER_CHARGE.distance :
+    Math.max(0, remaining - rooted) * CHARGER_CHARGE.speed * (1 - (e.domainSlowF ?? 0));
+  const length = Math.max(0, Math.min(travel, toWall(e.x, dx, WORLD.w), toWall(e.y, dy, WORLD.h)));
+  const radius = e.r + core.player.r;
+  const progress = windup ? 1 - remaining / CHARGER_CHARGE.windup : 1;
+  // 位移被完全封住时仍保留接触范围。
+  monsterWarningLane(ctx, { x: e.x, y: e.y, radius, angle: Math.atan2(dy, dx), length, width: radius * 2 },
+    progress, C, true, highContrast);
+}
+
 /** All monster ground effects share one rendering path; exact warning geometry remains data-owned. */
-export function drawEnemySkills(core: GameCore, ctx: PixelPainter): void {
+export function drawEnemySkills(core: GameCore, ctx: PixelPainter, highContrast = false): void {
   for (const h of core.hazards) {
     // Boss has the same recipes through its own preview-compatible view adapter.
     if (h.source?.boss || !visible(core, h.x, h.y, h.r)) continue;
@@ -37,7 +55,8 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter): void {
     }
   }
   for (const e of core.enemies) {
-    if (e.dead || e.boss || !visible(core, e.x, e.y, 300)) continue;
+    if (e.dead || e.boss || (!visible(core, e.x, e.y, 300) &&
+        !(e.action && visible(core, e.action.x, e.action.y, 300)))) continue;
     const seed = e.seed, time = core.time;
     if (e.guard) {
       drawMonsterEffect(ctx, "guard", e.guard.downT > 0 ? 1 : 0, { ...e, radius: e.r + 5, angle: e.guard.angle, arc: e.guard.arc, seed }, C);
@@ -54,21 +73,31 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter): void {
       drawMonsterEffect(ctx, "fire-ground", 0.1, { ...e, radius: 5, time: time * 2, seed }, C);
     }
     if (e.burrowState === "under") drawMonsterEffect(ctx, "burrow", 0, { ...e, radius: 10, seed, time }, C);
-    if (e.burrowState === "surface") monsterWarningCircle(ctx, e.x, e.y, 24, 1 - (e.burrowT ?? 0) / BURROWER.surface, C);
-    if (e.chargeState === "windup") monsterWarningLane(ctx, {
-      ...e, radius: e.r, angle: Math.atan2(e.chargeDy ?? 0, e.chargeDx ?? 1),
-      length: CHARGER_CHARGE.distance, width: (e.r + core.player.r) * 2,
-    }, 1 - (e.chargeT ?? 0) / CHARGER_CHARGE.windup, C);
+    if (e.burrowState === "surface") monsterWarningCircle(ctx, e.x, e.y, e.r + core.player.r,
+      1 - (e.burrowT ?? 0) / BURROWER.surface, C);
+    if (e.chargeState === "windup" || e.chargeState === "dash") drawChargeLane(core, ctx, e, highContrast);
     if (e.chargeState === "dash") drawMonsterEffect(ctx, "dash", (time * 5 + seed) % 1,
       { ...e, radius: 28, angle: Math.atan2(e.chargeDy ?? 0, e.chargeDx ?? 1), seed, time }, C);
     if ((e.novaT ?? 0) > 0) monsterWarningCircle(ctx, e.x, e.y, ELITE_NOVA.radius, 1 - (e.novaT ?? 0) / ELITE_NOVA.windup, C, 0, true);
     const a = e.action;
     if (!a) continue;
     const k = clamp(1 - a.t / a.max, 0, 1), geometry = { ...a, radius: 16, seed, time };
-    if (a.phase === "windup") {
-      if (a.kind === "tether" || a.kind === "gaze" || a.kind === "thrust") monsterWarningLane(ctx,
-        { ...geometry, length: S[a.kind].length, width: S[a.kind].width }, k, C);
-      else if (a.kind === "blink") {
+    const windup = a.phase === "windup";
+    if (a.kind === "tether" || a.kind === "gaze" || a.kind === "thrust") {
+      // enemyLineContains 按玩家中心到线段最近点判定，两个圆端和左右边缘都计入玩家半径。
+      const thrust = a.kind === "thrust";
+      const pending = windup || (thrust && !a.hit) || (a.kind === "tether" && a.ticks < S.tether.ticks);
+      if (pending) {
+        const length = a.kind === "thrust" ? S.thrust.distance * (windup ? 1 : 1 - k) : S[a.kind].length;
+        const origin = thrust ? e : a;
+        const radius = S[a.kind].width / 2 + core.player.r;
+        monsterWarningLane(ctx, { x: origin.x, y: origin.y, angle: a.angle, length,
+          radius, width: radius * 2 }, windup ? k : 1, C, true, highContrast);
+      }
+      if (windup) continue;
+    }
+    if (windup) {
+      if (a.kind === "blink") {
         const x = clamp(a.x + Math.cos(a.angle) * S.blink.distance, 20, WORLD.w - 20);
         const y = clamp(a.y + Math.sin(a.angle) * S.blink.distance, 20, WORLD.h - 20);
         drawMonsterEffect(ctx, "rift", k * 0.7, { x, y, radius: 12, seed, time }, C);
@@ -80,7 +109,8 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter): void {
     } else if (a.kind === "tether") drawMonsterEffect(ctx, "beam", 0.2,
       { ...geometry, length: S.tether.length, width: S.tether.width }, C);
     else if (a.kind === "thrust") drawMonsterEffect(ctx, "crystal", k, { ...geometry, x: e.x, y: e.y, radius: 20 }, C);
-    else if (a.kind === "sonic") drawMonsterEffect(ctx, "pulse", k, { ...geometry, radius: S.sonic.radius }, C);
+    else if (a.kind === "sonic") drawMonsterEffect(ctx, "pulse", k,
+      { ...geometry, radius: S.sonic.radius, tint: a.hit ? undefined : C.danger }, C);
   }
   for (const v of core.enemyVisualEvents) {
     if (v.kind === "tether" || v.kind === "thrust" || v.kind === "sonic" || !visible(core, v.x, v.y, Math.max(v.radius, 300))) continue;

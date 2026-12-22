@@ -28,7 +28,7 @@ import {
 } from "../data/warriorBalance";
 import { getSpecialLevelStats } from "../data/specialShot";
 import { TRUE_DAMAGE_OUTLINE } from "../core/CombatSystem";
-import { ELITE_AFFIX_INFO, CHARGER_CHARGE, ELITE_NOVA, MONSTER_SKILLS } from "../data/enemies";
+import { ELITE_AFFIX_INFO, ELITE_NOVA, MONSTER_SKILLS } from "../data/enemies";
 import { BOSS, BOSS_STOMP_RADIUS, isBossWave } from "../data/boss";
 import { getDisplayPreferences, type DamageNumberMode } from "../../services/DisplaySettings";
 import { drawOffscreenIndicators } from "./OffscreenIndicators";
@@ -355,7 +355,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
 
   // 织网蛛蛛网：预警时金色圈收缩，生效后画白色网纹；网只减速，不造成伤害。
   drawBossGround(this, ctx);
-  drawEnemySkills(this, ctx);
+  drawEnemySkills(this, ctx, highContrast);
   if (highContrast) drawHighContrastTelegraphs(this, ctx);
   // 陨星预告（#112）：圆环与十字合并为一次 lineStyle + strokePath。
   // 原先每个陨石要 2 次 beginPath + 2 次 strokePath，多个陨石时反复打断批次。
@@ -1882,34 +1882,25 @@ function drawHighContrastTelegraphs(core: GameCore, ctx: PixelPainter): void {
     }
   }
 
-  // 蛛网起手圈
+  // 蛛网预警为金色，实际减速期间保留白色边线。
   for (const z of core.webZones) {
-    if (z.arm <= 0 || !onScreen(z.x, z.y, z.R)) continue;
-    drawContrastRing(ctx, z.x, z.y, z.R, "#ffd24a", false);
+    if (!onScreen(z.x, z.y, z.R)) continue;
+    drawContrastRing(ctx, z.x, z.y, z.R, z.arm > 0 ? "#ffd24a" : "#e8e8f0", false);
   }
 
-  // 普通/精英怪预警
+  // 普通/精英的圆头通道由 monsterWarningLane 统一描边。首领直线仍是平端矩形。
   for (const e of core.enemies) {
-    if (e.dead || e.boss || !onScreen(e.x, e.y, 240)) continue;
-    if (e.fuse > 0) drawContrastRing(ctx, e.x, e.y, 38 + core.player.r, "#ff4d6d", true);
-    if (e.burrowState === "surface") drawContrastRing(ctx, e.x, e.y, 24, "#ffd24a", true);
-    if (e.chargeState === "windup") {
-      drawContrastLane(
-        ctx,
-        e.x,
-        e.y,
-        Math.atan2(e.chargeDy ?? 0, e.chargeDx ?? 1),
-        CHARGER_CHARGE.distance,
-        (e.r + core.player.r) * 2,
-        "#ff4d6d",
-      );
-    }
-    if ((e.novaT ?? 0) > 0) drawContrastRing(ctx, e.x, e.y, ELITE_NOVA.radius, "#57e6ff", true);
+    if (e.dead || e.boss) continue;
     const a = e.action;
-    if (!a || a.phase !== "windup") continue;
-    if (a.kind === "tether" || a.kind === "gaze" || a.kind === "thrust") {
-      drawContrastLane(ctx, a.x, a.y, a.angle, MONSTER_SKILLS[a.kind].length, MONSTER_SKILLS[a.kind].width, "#ff4d6d");
-    } else if (a.kind === "lob" || a.kind === "stomp" || a.kind === "collapse" || a.kind === "sonic") {
+    if (!onScreen(e.x, e.y, 240) && !(a && onScreen(a.x, a.y, 240))) continue;
+    if (e.fuse > 0) drawContrastRing(ctx, e.x, e.y, 38 + core.player.r, "#ff4d6d", true);
+    if (e.burrowState === "surface") drawContrastRing(ctx, e.x, e.y, e.r + core.player.r, "#ffd24a", true);
+    if ((e.novaT ?? 0) > 0) drawContrastRing(ctx, e.x, e.y, ELITE_NOVA.radius, "#57e6ff", true);
+    if (!a) continue;
+    if (a.kind === "sonic" && a.phase === "active" && !a.hit) {
+      drawContrastRing(ctx, a.x, a.y, MONSTER_SKILLS.sonic.radius * (1 - a.t / a.max), "#ff5b5b");
+    } else if (a.phase === "windup" &&
+        (a.kind === "lob" || a.kind === "stomp" || a.kind === "collapse" || a.kind === "sonic")) {
       drawContrastRing(ctx, a.x, a.y, MONSTER_SKILLS[a.kind].radius, "#ff5b5b", true);
     }
   }

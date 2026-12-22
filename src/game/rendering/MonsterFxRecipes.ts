@@ -63,17 +63,30 @@ export function monsterWarningCircle(c: MonsterFxPainter, x: number, y: number, 
   }
 }
 
-export function monsterWarningLane(c: MonsterFxPainter, g: MonsterFxGeometry, progress: number, C: Colors, rounded = true): void {
+export function monsterWarningLane(c: MonsterFxPainter, g: MonsterFxGeometry, progress: number, C: Colors,
+  rounded = true, highContrast = false): void {
   const a = g.angle ?? 0, dx = Math.cos(a), dy = Math.sin(a), length = g.length ?? g.radius, width = g.width ?? 20;
   const x2 = g.x + dx * length, y2 = g.y + dy * length, nx = -dy * width / 2, ny = dx * width / 2;
+  if (length < 1) {
+    if (highContrast) ring(c, g.x, g.y, width / 2 + 1, C.ink0, 0.95);
+    ring(c, g.x, g.y, width / 2, C.danger, highContrast ? 1 : 0.85);
+    return;
+  }
   c.polygon([g.x + nx, g.y + ny, x2 + nx, y2 + ny, x2 - nx, y2 - ny, g.x - nx, g.y - ny], C.danger, 0.045);
-  c.beam(g.x + nx, g.y + ny, x2 + nx, y2 + ny, 1, C.danger, 0.65);
-  c.beam(g.x - nx, g.y - ny, x2 - nx, y2 - ny, 1, C.danger, 0.65);
-  if (rounded) {
-    c.strokeStyle = C.danger; c.globalAlpha = 0.65;
-    c.beginPath(); c.arc(g.x, g.y, width / 2, a + Math.PI / 2, a + Math.PI * 1.5); c.stroke();
-    c.beginPath(); c.arc(x2, y2, width / 2, a - Math.PI / 2, a + Math.PI / 2); c.stroke(); c.globalAlpha = 1;
-  } else c.beam(x2 + nx, y2 + ny, x2 - nx, y2 - ny, 1, C.danger, 0.65);
+
+  // 普通与高对比共用圆头线段；深色衬线只画在实际边界外侧。
+  const border = (half: number, color: string, alpha: number) => {
+    const x = -dy * half, y = dx * half;
+    c.beam(g.x + x, g.y + y, x2 + x, y2 + y, 1, color, alpha);
+    c.beam(g.x - x, g.y - y, x2 - x, y2 - y, 1, color, alpha);
+    if (rounded) {
+      c.strokeStyle = color; c.globalAlpha = alpha;
+      c.beginPath(); c.arc(g.x, g.y, half, a + Math.PI / 2, a + Math.PI * 1.5); c.stroke();
+      c.beginPath(); c.arc(x2, y2, half, a - Math.PI / 2, a + Math.PI / 2); c.stroke(); c.globalAlpha = 1;
+    } else c.beam(x2 + x, y2 + y, x2 - x, y2 - y, 1, color, alpha);
+  };
+  if (highContrast) border(width / 2 + 1, C.ink0, 0.95);
+  border(width / 2, C.danger, highContrast ? 1 : 0.65 + 0.2 * sat(progress));
   for (let d = 18; d < length; d += 28) {
     const x = g.x + dx * d, y = g.y + dy * d;
     c.beam(x - dx * 5 - dy * 3, y - dy * 5 + dx * 3, x, y, 1, C.fireOrange, 0.25 + sat(progress) * 0.45);
@@ -137,7 +150,9 @@ export function drawMonsterEffect(c: MonsterFxPainter, kind: MonsterFxKind, prog
   } else if (kind === "stone" || kind === "emerge" || kind === "burrow" || kind === "dash") {
     const underground = kind === "burrow", dash = kind === "dash";
     const spread = underground ? r : r * (0.2 + k * 0.8);
-    if (!dash) ring(c, x, y, spread, C.pBrown, underground ? 0.35 : fade * 0.6);
+    // 践踏在释放瞬间已结算，之后只有碎石散开；破土与撞墙不再画出扩张伤害圈。
+    if (underground) ring(c, x, y, spread, C.pBrown, 0.35);
+    else if (kind === "stone") ring(c, x, y, r, C.pBrown, sat(1 - k * 4) * 0.65);
     for (let i = 0; i < (underground ? 6 : 12); i++) {
       const a = dash ? angle + Math.PI + (i % 3 - 1) * 0.4 : i / 12 * TAU + noise(i + seed) * 0.25;
       const d = underground ? noise(i) * r : spread * (0.35 + noise(i + seed) * 0.6);
@@ -146,7 +161,7 @@ export function drawMonsterEffect(c: MonsterFxPainter, kind: MonsterFxKind, prog
       shard(c, px, py, underground ? 2 : 3 + noise(i) * 4, 2, a - Math.PI / 2, C.pBrown, C.sand, underground ? 0.6 : fade * 0.7);
     }
   } else if (kind === "web") {
-    ring(c, x, y, r, C.steelMid, 0.32);
+    ring(c, x, y, r, C.steelLight, 0.55);
     for (const scale of [0.36, 0.66, 0.9]) ring(c, x, y, r * scale, C.steelLight, 0.13, 8, time * 0.02);
     for (let i = 0; i < 8; i++) {
       const a = i / 8 * TAU;
@@ -177,7 +192,8 @@ export function drawMonsterEffect(c: MonsterFxPainter, kind: MonsterFxKind, prog
     }
   } else if (kind === "pulse" || kind === "aura") {
     const aura = kind === "aura", radius = aura ? r * phase(time * 0.7 + seed * 0.01) : r * k;
-    ring(c, x, y, radius, C.gold, aura ? 0.12 : fade * 0.65, 32);
+    // 音爆在最外沿仍能命中。玩家本轮已受判定后回到普通鼓点的消退表现。
+    ring(c, x, y, radius, g.tint ?? C.gold, g.tint ? 0.9 : aura ? 0.12 : fade * 0.65, 40);
     if (!aura) ring(c, x, y, Math.max(1, radius - 4), C.pGold, fade * 0.35);
     for (let i = 0; i < 12; i++) {
       const a = i / 12 * TAU;
