@@ -17,7 +17,7 @@ import { missileRadius, missileRange, missileReload } from "../game/core/Missile
 import { mageIsGrandmaster } from "../game/core/MageProgressionSystem";
 import type { StatId } from "../game/core/StatModel";
 import { applyTalentStatProjection } from "../game/core/TalentStatSources";
-import { eliteQuotaForWave } from "../game/core/WaveSystem";
+import { eliteQuotaForWave, isTalentWave } from "../game/core/WaveSystem";
 import type { Player, Talent } from "../game/core/types";
 import { ATTRIBUTE_CAPS, DODGE_OFFER_LIMIT, lifestealCap } from "../game/data/attributeBalance";
 import { DOMAIN_DAMAGE, LASER_DAMAGE, MISSILE_DAMAGE } from "../game/data/combatBalance";
@@ -25,7 +25,7 @@ import { domainCastInterval } from "../game/data/domain";
 import { LASER } from "../game/data/laser";
 import { MISSILE } from "../game/data/missile";
 import { BOSS, BOSS_HP_GROWTH, isBossWave } from "../game/data/boss";
-import { fmtTime } from "../game/data/constants";
+import { TALENT_FALLBACK_POINTS, fmtTime } from "../game/data/constants";
 import {
   ABYSS_START_WAVE,
   STANDARD_VICTORY_WAVE,
@@ -35,7 +35,9 @@ import {
 } from "../game/data/difficulty";
 import { MAGE_ELEMENTS, MAGE_REACTIONS } from "../game/data/elementalMage";
 import {
+  ETYPES,
   eliteSpeciesForSlot,
+  ordinaryEnemyPool,
   waveTheme,
 } from "../game/data/enemies";
 import { keyLabel } from "../game/data/keybindings";
@@ -498,6 +500,27 @@ function renderChainBar(u: Talent): string {
     return `<div class="chain-row is-secret"><span class="chain-secret-tag">${renderIcon("crown", "0.95em")} 秘传</span>${req}</div>`;
   }
   return "";
+}
+
+/** 短提示只在保底或新加入普通池时出现，完整数值留给图鉴。 */
+const WAVE_TACTICS: Readonly<Record<string, string>> = {
+  bat: "留出退路",
+  shooter: "横移避弹",
+  brute: "绕开正面",
+  charger: "横移躲冲锋",
+  drummer: "优先击杀",
+  bomber: "避开爆心",
+  splitter: "留意分裂",
+  spinner: "绕开蛛网",
+  burrower: "离开出土圈",
+  lobber: "绕开火地",
+  bulwark: "绕到侧面",
+  tether: "横移出线",
+};
+
+function waveThreat(key: string, guaranteed: boolean): string {
+  const hint = WAVE_TACTICS[key];
+  return `<span class="intel-chip is-cyan">${guaranteed ? "必出" : "可能出现"} ${esc(enemyDisplayName(key))}${hint ? ` · ${esc(hint)}` : ""}</span>`;
 }
 
 function enemyDisplayName(key: string, elite = false): string {
@@ -1117,10 +1140,6 @@ export class RestAndLevelUI {
     const eliteCount = eliteQuotaForWave(nextWave);
     const nextQuota = this.core.waveQuota(nextWave);
     const theme = waveTheme(nextWave);
-    const sigName =
-      !boss && theme.from === nextWave && theme.signature
-        ? enemyDisplayName(theme.signature)
-        : null;
 
     intel.classList.toggle("is-boss", boss);
     intel.classList.toggle("is-abyss", !boss && isAbyssStart);
@@ -1149,8 +1168,8 @@ export class RestAndLevelUI {
       if (isFinalBoss) {
         chips.push('<span class="intel-chip is-gold">标准通关战</span>');
       }
-      chips.push('<span class="intel-chip is-gold">配额 1</span>');
-      chips.push('<span class="intel-chip is-danger">三阶段首领</span>');
+      chips.push('<span class="intel-chip is-danger">三阶段 · 转阶段免伤</span>');
+      chips.push('<span class="intel-chip is-cyan">首领与随从都要清完</span>');
       chips.push(
         `<span class="intel-chip">必掉 ${BOSS.reward.chests} 宝箱 · ${BOSS.reward.potions} 血包</span>`,
       );
@@ -1164,16 +1183,15 @@ export class RestAndLevelUI {
     }
 
     chips.push(`<span class="intel-chip">配额 ${nextQuota}</span>`);
-    if (sigName) {
-      chips.push(
-        `<span class="intel-chip is-cyan">首现 ${esc(sigName)}</span>`,
-      );
+    if (theme.signature) chips.push(waveThreat(theme.signature, true));
+    for (const key of ordinaryEnemyPool(nextWave)) {
+      if (key !== theme.signature && ETYPES[key].w0 === nextWave) chips.push(waveThreat(key, false));
     }
     if (nextWave === 5) {
-      chips.push('<span class="intel-chip">双只刷新</span>');
+      chips.push('<span class="intel-chip">普通怪开始成对出现</span>');
     }
-    if (nextWave % 4 === 3) {
-      chips.push('<span class="intel-chip is-gold">清场送天赋</span>');
+    if (isTalentWave(nextWave)) {
+      chips.push(`<span class="intel-chip is-gold">清场选天赋 · 无候选补 ${TALENT_FALLBACK_POINTS} 属性点</span>`);
     }
 
     if (eliteCount > 0) {

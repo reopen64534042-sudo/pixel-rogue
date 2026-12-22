@@ -7,6 +7,7 @@ import {
   ELITE_NOVA,
   WEB_ZONE,
   enemyWeight,
+  ordinaryEnemyPool,
   ETYPES,
   BULWARK_GUARD,
   ELITE_DRUMMER_AURA,
@@ -62,9 +63,7 @@ export function spawnEnemy(
   let type = forceType;
   if (!type) {
     // 按波次解锁 + 权重抽取
-    const unlocked = Object.keys(ETYPES).filter(
-      (k) => !ETYPES[k].eliteOnly && this.waveN >= ETYPES[k].w0 && enemyWeight(k, this.waveN) > 0,
-    );
+    const unlocked = ordinaryEnemyPool(this.waveN);
     let total = 0;
     for (const k of unlocked) total += enemyWeight(k, this.waveN);
     let roll = Math.random() * total;

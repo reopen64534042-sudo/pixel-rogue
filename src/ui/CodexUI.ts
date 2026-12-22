@@ -5,7 +5,7 @@ import {
   WEAPON_ENTRIES,
   type CodexEntry,
 } from "../game/codex/codexData";
-import { ETYPES } from "../game/data/enemies";
+import { ETYPES, enemyWeight } from "../game/data/enemies";
 import { BOSS, BOSS_HP_GROWTH } from "../game/data/boss";
 import { COMBAT_BALANCE } from "../game/data/combatBalance";
 import { DAMAGE_TYPES, RESISTANCE_TYPES } from "../game/data/damageTypes";
@@ -85,9 +85,9 @@ function enemyStatsHtml(entry: CodexEntry): string {
       entry.boss ? "每 10 波替代普通怪与精英，不进入随机池" : entry.spawnHint ?? (cfg.w0 < 999 ? "首次进入普通刷新池的波次" : "由其他敌人的机制生成，不进入随机刷新池"),
     ],
     [
-      "初始权重",
-      entry.elite || entry.boss || cfg.w0 >= 999 ? "不进入普通池" : cfg.wt > 0 ? String(cfg.wt) : "—",
-      entry.elite ? "由精英槽位决定物种，不按基础物种权重随机抽取" : "实际普通刷新权重随波次主题变化",
+      "入池权重",
+      entry.elite || entry.boss || cfg.w0 >= 999 ? "不进入普通池" : String(enemyWeight(entry.link, cfg.w0)),
+      entry.elite ? "由精英槽位决定物种，不按基础物种权重随机抽取" : entry.boss || cfg.w0 >= 999 ? "特殊生成" : "普通刷新池的相对权重，随主题变化，不含主题保底",
     ],
   ];
   if (entry.elite)

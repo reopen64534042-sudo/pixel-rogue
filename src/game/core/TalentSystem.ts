@@ -1,4 +1,4 @@
-import { hash01 } from "../data/constants";
+import { TALENT_FALLBACK_POINTS, hash01 } from "../data/constants";
 import { DOMAIN_TALENT_AUDIO } from '../data/domainAudio';
 import { statBase } from "../data/stats";
 import { RAMP, UPGRADES } from "../data/talents";
@@ -212,13 +212,14 @@ export function openLevelPanel(this: GameCore) {
     const n = this.pendingLevels;
     this.pendingLevels = 0;
     this.startTalentPending = false;
-    this.attributePoints += n * 2;
+    const points = n * TALENT_FALLBACK_POINTS;
+    this.attributePoints += points;
     this.bpMode = null;
     this.slots = [];
     this.addText(
       this.player.x,
       this.player.y - 22,
-      `天赋已尽 · 属性点 +${n * 2}`,
+      `天赋已尽 · 属性点 +${points}`,
       "#ffd24a",
     );
     if (this.wavePhase === "rest") this.advanceRestChoices();

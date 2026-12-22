@@ -9,6 +9,8 @@ export const WORLD = { w: 1392, h: 1040 };
 export const SHAKE_MAX = 4;
 /** 结算页与波末断点共用的最近受击记录上限。 */
 export const RECENT_HIT_LIMIT = 5;
+/** 天赋候选耗尽时，每次选择机会折算为属性点。 */
+export const TALENT_FALLBACK_POINTS = 2;
 /** 历史基线：满血血包转生命上限已移除；保留给旧测试编译，运行时不再消费。 */
 export const POTION_GROW_CAP = 10;
 /** 血瓶回复：1 级 10 点，每 4 波 +4，封顶 30。 */

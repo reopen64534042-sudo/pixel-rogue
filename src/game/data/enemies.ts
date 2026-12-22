@@ -198,7 +198,7 @@ export const BURROWER = {
   rangeMax: 300,
 } as const;
 
-/** 精英词缀从第 8 波开始出现；每次生成用 seed 确定性抽取，不额外推进随机序列。 */
+/** 历史标准阶层起点。实际开始波次由 difficultyTierConfig.eliteAffixFrom 决定。 */
 export const ELITE_AFFIX_FROM = 8;
 export const ELITE_AFFIXES: readonly EliteAffix[] = [
   "split",
@@ -227,7 +227,7 @@ export const ELITE_NOVA = {
 } as const;
 
 // 波次主题：同一批怪按主题换权重，避免后期所有怪均匀稀释成同一锅。
-// from 为生效起始波（降序查找）；signature 是该主题首次出现时保证刷出的怪。
+// from 为生效起始波。该主题每个非首领波的首个普通怪槽位都保证刷出 signature。
 export interface WaveTheme {
   readonly from: number;
   readonly name: string;
@@ -366,4 +366,10 @@ export function waveTheme(wave: number): WaveTheme {
 
 export function enemyWeight(type: string, wave: number): number {
   return waveTheme(wave).weights[type] ?? 0;
+}
+
+/** 普通槽位的候选表，保持 ETYPES 原有顺序。精英、首领与主题保底另行处理。 */
+export function ordinaryEnemyPool(wave: number): string[] {
+  return Object.keys(ETYPES).filter((key) =>
+    !ETYPES[key].eliteOnly && wave >= ETYPES[key].w0 && enemyWeight(key, wave) > 0);
 }

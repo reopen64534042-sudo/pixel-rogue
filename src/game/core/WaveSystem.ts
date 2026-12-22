@@ -21,6 +21,11 @@ export function eliteQuotaForWave(n: number): number {
   return isBossWave(n) ? 0 : n >= 20 ? 3 : n >= 12 ? 2 : n % 4 === 0 ? 1 : 0;
 }
 
+/** 标准局和无尽沿用同一节奏，候选耗尽的补偿由 TalentSystem 发放。 */
+export function isTalentWave(wave: number): boolean {
+  return wave % 4 === 3;
+}
+
 export function startNextWave(this: GameCore) {
   this.ensurePlay(); // Issue #34
   if (
@@ -127,16 +132,11 @@ export function enterRest(this: GameCore) {
   this.syncRunCodex();
   this.wavePhase = "rest";
   this.bpMode = "rest";
-  // S2 修订（用户反馈）：天赋改在**精英波的前一波结束**时发放。
-  // 精英波是 4/8/12/16/20/24/28，所以在 3/7/11/15/19/23/27 波末给，
-  // 让玩家**带着新天赋去打精英**（原实现是打死精英才给，奖励落在苦战之后）。
-  // 开局另送 1 次（GameCore.startGame），一局仍是 8 次。
-  // waveTalentGiven 防止 enterRest 因面板链早退后再次进入时重复发放
-  //（waveN 在波末期间不变，没有这个开关会无限发）。
-  if (this.waveN % 4 === 3 && !this.waveTalentGiven) {
+  // 标准局开局一次，加上 W3/7/11/15/19/23/27 共八次，无尽从 W31 起继续。
+  if (isTalentWave(this.waveN) && !this.waveTalentGiven) {
     this.waveTalentGiven = true;
     this.pendingLevels++;
-    this.addText(this.player.x, this.player.y - 26, "天赋 +1", "#ffd24a");
+    this.addText(this.player.x, this.player.y - 26, "天赋选择 +1", "#ffd24a");
   }
   // S2：宝箱改为「属性选择次数」。
   // 天赋已是一次性获得（max=1），原来的「宝箱强化已学天赋」没有对象可强化，
@@ -195,7 +195,7 @@ export function updateWave(this: GameCore, dt: number) {
         } else {
           const batch = this.waveN >= 5 ? 2 : 1;
           for (let i = 0; i < batch && this.spawnedThisWave < this.quota; i++) {
-            // 波次主题首次出现时，先保证刷出一只主题怪；之后回到权重抽取。
+            // 每个有主题保底的波次，首个普通槽位固定，其余才按权重抽取。
             const forced = this.themeGuarantee;
             this.spawnEnemy(forced ?? undefined);
             this.themeGuarantee = null;
