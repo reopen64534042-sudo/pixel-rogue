@@ -76,15 +76,29 @@ export function syncBossPhase(core: GameCore, e: Enemy): void {
   core.audio.beep(85, 0.35, "sawtooth", 0.07, 45);
 }
 
+/** 预警与生成共用同一阶段、朝向和边界裁剪。跨过两个阈值时只落下最终阶段随从。 */
+export function pendingBossSummon(s: BossState): "bat" | "charger" | null {
+  if (s.action !== "transition" || s.phase <= s.summonedThrough) return null;
+  return s.phase === 2 ? "bat" : "charger";
+}
+
+export function bossSummonPoint(s: BossState, index: number): Point {
+  const a = s.angle + (index === 0 ? -Math.PI / 2 : Math.PI / 2);
+  return {
+    x: clamp(s.enemy.x + Math.cos(a) * BOSS.summonDistance, BOSS.margin, WORLD.w - BOSS.margin),
+    y: clamp(s.enemy.y + Math.sin(a) * BOSS.summonDistance, BOSS.margin, WORLD.h - BOSS.margin),
+  };
+}
+
 function summon(core: GameCore, s: BossState): void {
-  // 跨越两个阈值只进入最终阶段，只召唤最终阶段的随从。
-  if (s.phase <= s.summonedThrough) return;
+  const type = pendingBossSummon(s);
+  if (!type) return;
   s.summonedThrough = s.phase;
   for (let i = 0; i < BOSS.summons; i++) {
-    const e = core.spawnEnemy(s.phase === 2 ? "bat" : "charger");
-    const a = s.angle + (i === 0 ? -Math.PI / 2 : Math.PI / 2);
-    e.x = clamp(s.enemy.x + Math.cos(a) * 48, BOSS.margin, WORLD.w - BOSS.margin);
-    e.y = clamp(s.enemy.y + Math.sin(a) * 48, BOSS.margin, WORLD.h - BOSS.margin);
+    const e = core.spawnEnemy(type);
+    const at = bossSummonPoint(s, i);
+    e.x = at.x;
+    e.y = at.y;
     e.noDrop = true;
     e.xp = 0;
     e.bossSummon = true;
@@ -153,6 +167,12 @@ export function bossLineContains(origin: Point, angle: number, point: Point, len
   const along = dx * Math.cos(angle) + dy * Math.sin(angle);
   const across = Math.abs(-dx * Math.sin(angle) + dy * Math.cos(angle));
   return along >= 0 && along <= length && across <= width / 2;
+}
+
+/** 仅在贯雷主线碰到存活随从时，才可能从该随从向玩家跳电。 */
+export function bossChainRelay(s: BossState, o: Enemy): boolean {
+  return !o.dead && !!o.bossSummon &&
+    bossLineContains(s.enemy, s.angle, o, BOSS.chain.length, BOSS.chain.width + o.r * 2);
 }
 
 /** 所有 Boss 伤害先通过同一受击门禁，再委托现有 damagePlayer。 */
@@ -249,8 +269,7 @@ function resolveAttack(core: GameCore, s: BossState): void {
     if (bossLineContains(e, s.angle, p, BOSS.chain.length, BOSS.chain.width)) {
       hitPlayer(core, s, bossAttackDamage(e.dmg, "chain"), "chain");
     } else {
-      const relay = core.enemies.find((o) => !o.dead && o.bossSummon &&
-        bossLineContains(e, s.angle, o, BOSS.chain.length, BOSS.chain.width + o.r * 2) &&
+      const relay = core.enemies.find((o) => bossChainRelay(s, o) &&
         Math.hypot(o.x - p.x, o.y - p.y) <= BOSS.chain.jumpRange);
       if (relay) {
         points = [{ x: relay.x, y: relay.y }, { x: p.x, y: p.y }];

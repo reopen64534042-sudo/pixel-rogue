@@ -52,7 +52,11 @@ function visualFrame(id, t) {
     impact(id, release - BOSS.charge.duration, enemy, 55);
   }
   if (id === "breath" && release >= 0) {
-    if (release < BOSS.breath.duration) { s.action = "cast"; s.actionT = BOSS.breath.duration - release; }
+    if (release < BOSS.breath.duration) {
+      s.action = "cast";
+      s.actionT = BOSS.breath.duration - release;
+      s.castRepeats = Math.max(0, BOSS.breath.repeats - Math.floor(release / BOSS.breath.tick));
+    }
     for (const d of BOSS.breath.groundDistances) view.bossHazards.push({ kind: "fire", x: enemy.x + d, y: enemy.y, r: BOSS.hazard.radius, t: 4 - release });
     for (let i = 0; i <= BOSS.breath.repeats; i++) impact(id, release - i * BOSS.breath.tick, enemy, BOSS.breath.radius);
   }

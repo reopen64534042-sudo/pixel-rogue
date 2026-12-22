@@ -1,4 +1,5 @@
-import { drawAnimatedBoss } from "./BossVfx";
+import { breathPulsesPending, drawAnimatedBoss, forEachSummonWarning } from "./BossVfx";
+import { bossChainRelay } from "../core/BossSystem";
 import { drawEnemySkills } from "./EnemySkillRenderer";
 import { drawMonsterProjectile } from "./MonsterVfx";
 import { bossSpriteKey, drawBossGround, drawBossHead, drawBossHud } from "./BossRenderer";
@@ -28,7 +29,7 @@ import {
 import { getSpecialLevelStats } from "../data/specialShot";
 import { TRUE_DAMAGE_OUTLINE } from "../core/CombatSystem";
 import { ELITE_AFFIX_INFO, CHARGER_CHARGE, ELITE_NOVA, MONSTER_SKILLS } from "../data/enemies";
-import { BOSS, BOSS_STOMP_RADIUS } from "../data/boss";
+import { BOSS, BOSS_STOMP_RADIUS, isBossWave } from "../data/boss";
 import { getDisplayPreferences, type DamageNumberMode } from "../../services/DisplaySettings";
 import { drawOffscreenIndicators } from "./OffscreenIndicators";
 import { spriteEntry } from "./assetRegistry";
@@ -1833,12 +1834,15 @@ function drawHighContrastTelegraphs(core: GameCore, ctx: PixelPainter): void {
     if (!onScreen(z.x, z.y, z.r)) continue;
     const color = z.type === "lightning" ? "#ffd24a" : "#57e6ff";
     drawContrastRing(ctx, z.x, z.y, z.r, color, true);
-    if (z.innerR > 0) drawContrastRing(ctx, z.x, z.y, z.innerR, "#ff4d6d", false);
+    if (z.innerR > 0) drawContrastRing(ctx, z.x, z.y, z.innerR, "#57e6ff", false);
   }
 
-  // Boss 招式起手预警
+  // 首领起手、吐息后续脉冲与转阶段召唤。
   const s = core.bossState;
-  if (s && !s.enemy.dead && s.action === "windup" && s.attack) {
+  if (s && !s.enemy.dead && s.action === "transition") {
+    forEachSummonWarning(s, core.player.r, (x, y, r) => drawContrastRing(ctx, x, y, r, "#ff4d6d"));
+  }
+  if (s && !s.enemy.dead && (s.action === "windup" || breathPulsesPending(s))) {
     const e = s.enemy;
     if (s.attack === "stomp") {
       drawContrastRing(ctx, e.x, e.y, BOSS_STOMP_RADIUS, "#ff4d6d", true);
@@ -1868,10 +1872,13 @@ function drawHighContrastTelegraphs(core: GameCore, ctx: PixelPainter): void {
       ctx.stroke();
       ctx.globalAlpha = 1;
     } else if (s.attack === "nova") {
-      drawContrastRing(ctx, e.x, e.y, BOSS.nova.innerRadius, "#ff4d6d", false);
+      drawContrastRing(ctx, e.x, e.y, BOSS.nova.innerRadius, "#57e6ff", false);
       drawContrastRing(ctx, e.x, e.y, BOSS.nova.radius, "#57e6ff", true);
     } else if (s.attack === "chain") {
       drawContrastLane(ctx, e.x, e.y, s.angle, BOSS.chain.length, BOSS.chain.width, "#57e6ff");
+      for (const o of core.enemies) {
+        if (bossChainRelay(s, o)) drawContrastRing(ctx, o.x, o.y, BOSS.chain.jumpRange, "#ffd24a", false);
+      }
     }
   }
 
@@ -2234,7 +2241,9 @@ function drawTopHud(core: GameCore, ctx: PixelPainter) {
   const isRest = core.wavePhase === "rest";
   const isCollect = core.wavePhase === "collect";
   const waveText = "W" + Math.max(1, Math.floor(core.waveN));
-  const stateText = isRest ? "REST" : fmtTime(Math.max(0, core.time));
+  const summonsLeft = !bossActive && !core.tutorialMode && core.wavePhase === "fight" && isBossWave(core.waveN)
+    ? core.enemies.reduce((count, e) => count + (e.bossSummon && !e.dead ? 1 : 0), 0) : 0;
+  const stateText = summonsLeft ? `随从 ×${summonsLeft}` : isRest ? "REST" : fmtTime(Math.max(0, core.time));
   const waveTextW = measureHudText(waveText, HUD_FONT_SIZE);
   const stateTextW = measureHudText(stateText, HUD_FONT_SIZE);
   const centerPadX = 5;
@@ -2377,7 +2386,7 @@ function drawTopHud(core: GameCore, ctx: PixelPainter) {
         : HUD_COLORS.textPrimary;
   ctx.fillText(stateText, waveTextX + waveTextW + centerSepW, HUD_TEXT_Y);
 
-  if (!bossActive && !core.tutorialMode) {
+  if (!bossActive && !summonsLeft && !core.tutorialMode) {
     const totalQuota = Math.max(1, core.quota);
     const unspawned = Math.max(0, totalQuota - core.spawnedThisWave);
     const remaining = unspawned + core.enemies.length;

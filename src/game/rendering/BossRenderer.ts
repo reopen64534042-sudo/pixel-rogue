@@ -1,6 +1,8 @@
 import { BOSS, BOSS_ATTACKS, BOSS_PHASES } from "../data/boss";
 import { W } from "../data/constants";
-import { drawBossWorld } from "./BossVfx";
+import { BOSS_STAGGER_LABEL, breathPulsesPending, drawBossWorld } from "./BossVfx";
+import { pendingBossSummon } from "../core/BossSystem";
+import type { BossState } from "../core/types";
 import type { GameCore } from "../core/GameCore";
 import type { PixelPainter } from "./PixelPainter";
 import { spriteEntry } from "./assetRegistry";
@@ -43,7 +45,7 @@ export function drawBossHead(core: GameCore, ctx: PixelPainter): void {
     ctx.fillStyle = "#ffd24a";
     ctx.font = '8px "Press Start 2P", monospace';
     ctx.textAlign = "center";
-    ctx.fillText("易伤 +15%", e.x, e.y - 24);
+    ctx.fillText(BOSS_STAGGER_LABEL, e.x, e.y - 24);
     ctx.textAlign = align;
     ctx.font = font;
   } else if (s.action === "windup" && s.attack) {
@@ -55,6 +57,22 @@ export function drawBossHead(core: GameCore, ctx: PixelPainter): void {
     ctx.textAlign = align;
     ctx.font = font;
   }
+}
+
+function bossHudTitle(s: BossState): string {
+  const phase = BOSS_PHASES[s.phase].name;
+  if (s.action === "transition") {
+    const summon = pendingBossSummon(s);
+    const warning = summon ? ` · ${summon === "bat" ? "蝙蝠" : "角兽"}将至` : "";
+    return `${phase} · 免伤${warning}`;
+  }
+  if (s.action === "stagger") return `${phase} · 硬直 · ${BOSS_STAGGER_LABEL}`;
+  if (s.attack && (s.action === "windup" || s.action === "dash" ||
+    (s.action === "cast" && (s.attack !== "breath" || breathPulsesPending(s))))) {
+    return `${phase} · ${BOSS_ATTACKS[s.attack].name}`;
+  }
+  if (s.action === "chase" && s.enraged) return `${phase} · 加速追击`;
+  return `${BOSS.name} · ${phase}`;
 }
 
 export function drawBossHud(core: GameCore, ctx: PixelPainter): void {
@@ -75,7 +93,8 @@ export function drawBossHud(core: GameCore, ctx: PixelPainter): void {
   ctx.font = '10px "Press Start 2P", monospace';
   ctx.textAlign = "center";
   ctx.fillStyle = phase.color;
-  ctx.fillText(`${BOSS.name} · ${phase.name}`, W / 2, y - 6);
+  if (s.action === "transition") ctx.globalAlpha = 1;
+  ctx.fillText(bossHudTitle(s), W / 2, y - 6);
   const hudAlpha = ctx.globalAlpha;
   for (const i of [1, 2, 3] as const) {
     ring(ctx, x + 218 + (i - 1) * 8, y - 10, i === s.phase ? 2.5 : 1.5,
