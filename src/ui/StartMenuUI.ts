@@ -132,6 +132,7 @@ export class StartMenuUI {
   private readonly techTree: TechTreeUI;
   private savedSummary: ActiveRunSummary | null = null;
   private pendingReplacementRisk = false;
+  private recordPending = false;
   private newGameArmed = false;
   private newGameTimer: number | undefined;
 
@@ -283,11 +284,13 @@ export class StartMenuUI {
     const historyUnavailable = !!this.core.storage.lastError;
     const recovered = this.core.recoverShardClaims(summary);
     this.pendingReplacementRisk = !recovered.checkpoint;
+    this.recordPending = recovered.recordPending;
     this.savedSummary = summary;
     this.disarmNewGame();
     const notice = element("run-notice");
-    notice.textContent = this.core.runSave.lastError
-      ? "无法读取存档，已保留原数据。新进度可能无法保存。"
+    notice.textContent = this.core.runSave.hasHeldDefeat
+      ? "结算暂存于本窗口，关闭窗口可能丢失。"
+      : this.core.runSave.lastError ? "存档读写异常，已保留原数据。新进度可能无法保存。"
       : settled ? "上一局已结算，未能清理的旧断点已停用。"
       : latest && historyUnavailable ? "战绩暂不可读，无法核对结算状态。原冒险断点已保留。"
       : latest && this.core.lastRunSaveError && this.core.lastRunRecordError
@@ -296,13 +299,12 @@ export class StartMenuUI {
       : resumeFailed ? "未能恢复冒险，请稍后再试。" : "";
     const historyUnverified = !recovered.history && !!this.core.storage.lastError;
     const shardsWaiting = this.pendingReplacementRisk || (!recovered.history && !historyUnverified);
-    this.techTree.syncMenu(summary, shardsWaiting, historyUnverified);
-    if (shardsWaiting) {
-      notice.textContent += " 星渊残片待补发，可在星渊科技树中重试。";
-    }
-    if (historyUnverified && !(latest && historyUnavailable)) {
-      notice.textContent += " 暂时无法核对战绩中的残片补发记录。";
-    }
+    const issues: string[] = [];
+    if (shardsWaiting) issues.push("星渊残片待补发。");
+    if (this.recordPending) issues.push("上一局已结束，战绩待补记。");
+    else if (historyUnverified) issues.push("暂时无法核对战绩中的残片补发记录。");
+    this.techTree.syncMenu(summary, issues.join(""));
+    if (issues.length) notice.textContent += " " + issues.join("") + "可在星渊科技树中重试。";
     notice.hidden = !notice.textContent;
     const contBtn = document.getElementById("btn-continue");
     const metaEl = document.getElementById("continue-meta");
@@ -352,11 +354,13 @@ export class StartMenuUI {
   private onStartClick(): void {
     if (this.core.state !== "start") return;
     const summary = this.savedSummary;
+    const previousReadError = !!this.core.runSave.lastError;
     if (this.core.runSave.hasChanged()) {
       this.refreshContinueButton();
       return;
     }
-    if (!this.newGameArmed && (summary || this.core.runSave.lastError)) {
+    if (!this.newGameArmed && (summary || this.pendingReplacementRisk || this.recordPending ||
+        previousReadError || this.core.runSave.lastError)) {
       this.armNewGame(summary?.waveN);
       return;
     }
@@ -367,11 +371,14 @@ export class StartMenuUI {
   private armNewGame(waveN?: number): void {
     this.newGameArmed = true;
     const btn = element("btn-start");
-    btn.textContent = this.pendingReplacementRisk
-      ? "新局会清除断点与待发残片 · 再点确认"
-      : waveN
-        ? `新局开始后将清除 W${waveN} 存档 · 再点确认`
-        : "可能无法存档 · 再点确认";
+    const pending = [
+      this.recordPending ? "待补记战绩" : "",
+      this.pendingReplacementRisk ? "待发残片" : "",
+    ].filter(Boolean);
+    if (waveN) pending.unshift(`W${waveN} 存档`);
+    btn.textContent = pending.length
+      ? `新局将放弃${pending.join("与")} · 再点确认`
+      : "存档状态异常，可能丢失进度 · 再点确认";
     btn.classList.add("armed");
     window.clearTimeout(this.newGameTimer);
     this.newGameTimer = window.setTimeout(() => this.disarmNewGame(), 4000);

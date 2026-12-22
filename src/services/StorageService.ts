@@ -53,6 +53,13 @@ export interface RunRecord {
   eliteKills?: number;
   bossKills?: number;
 }
+/** 已阵亡但仍有残片或通关战绩待补记。残片到账与战绩恢复可能先后发生。 */
+export type PendingDefeat = RunRecord & {
+  runId: string;
+  settled: true;
+  victory: boolean;
+};
+
 export type RecordStore = Pick<Storage, "getItem" | "setItem">;
 export const RECORD_KEY = "pixelrogue_records";
 
@@ -119,9 +126,14 @@ function isRecord(value: unknown): value is RunRecord {
     return false;
   if (v.victory !== undefined && typeof v.victory !== "boolean") return false;
   if (v.pendingShards !== undefined) {
-    if (!isRunId(v.runId) || !isShardClaim(v.pendingShards) || !isFiniteNumber(v.w)) return false;
+    if (!isRunId(v.runId) || !isShardClaim(v.pendingShards) || typeof v.victory !== "boolean" ||
+        !isFiniteNumber(v.w) || !Number.isSafeInteger(v.w) || v.w < 1) return false;
     const wave = v.w;
-    if (!v.pendingShards.waves.every((n) => n <= wave && (n !== STANDARD_VICTORY_WAVE || v.victory))) return false;
+    // 普通阵亡的当前波尚未清场。只有通关结算允许领取 W30 本波的残片。
+    if (v.victory) {
+      if (wave < STANDARD_VICTORY_WAVE || (wave > STANDARD_VICTORY_WAVE && !v.settled)) return false;
+    } else if (!v.settled || wave > STANDARD_VICTORY_WAVE ||
+               v.pendingShards.waves.some((n) => n >= wave)) return false;
   }
   if (v.totalDamage !== undefined && !isNonNegativeNumber(v.totalDamage))
     return false;
@@ -132,21 +144,29 @@ function isRecord(value: unknown): value is RunRecord {
   return true;
 }
 
+export function isPendingDefeat(value: unknown): value is PendingDefeat {
+  return isRecord(value) && value.settled === true && isRunId(value.runId) &&
+    typeof value.victory === "boolean" && Number.isSafeInteger(value.w) && value.w > 0 &&
+    (value.victory ? value.w > STANDARD_VICTORY_WAVE : value.w <= STANDARD_VICTORY_WAVE);
+}
+
 /** Legacy v1 (no `v` field) and v2 records share the array store. No run-resume state is persisted. */
 export class StorageService {
   lastError: string | null = null;
+  private readRaw: string | null | undefined;
   constructor(private readonly store?: SyncSaveStore) {}
   private get storage(): SyncSaveStore {
     return this.store ?? getSaveBackend();
   }
   read(): RunRecord[] {
     this.lastError = null;
+    this.readRaw = undefined;
     try {
       const raw = this.storage.getItem(RECORD_KEY);
-      if (!raw) return [];
-      const value: unknown = JSON.parse(raw);
+      const value: unknown = raw === null ? [] : JSON.parse(raw);
       if (!Array.isArray(value) || !value.every(isRecord))
         throw new Error("战绩格式损坏，保留原数据");
+      this.readRaw = raw;
       return value.slice(-50);
     } catch (error) {
       this.lastError = saveErrorMessage(error);
@@ -157,9 +177,26 @@ export class StorageService {
     return this.read().some((record) => record.runId === runId && record.settled === true);
   }
 
-  private write(records: readonly RunRecord[]): boolean {
+  /** 确认战绩里实际存在同局、同契约、完整覆盖待发波次的凭据。 */
+  hasShardClaim({ runId, pendingShards }: PendingDefeat): boolean {
+    if (!pendingShards) return true;
+    return this.read().some((item) => {
+      const claim = item.pendingShards;
+      return item.runId === runId && !!claim && claim.fateTax === pendingShards.fateTax &&
+        pendingShards.waves.every((wave) => claim.waves.includes(wave));
+    });
+  }
+
+  private write(records: readonly RunRecord[], original = this.readRaw): boolean {
     try {
-      this.storage.setItem(RECORD_KEY, JSON.stringify(records.slice(-50)));
+      const storage = this.storage;
+      const raw = JSON.stringify(records.slice(-50));
+      // 结算补记和收回凭据共用临写核对，避免把可见的其他窗口战绩写回旧版。
+      if (original === undefined || storage.getItem(RECORD_KEY) !== original) {
+        throw new Error("战绩已在别处更新，已保留原记录");
+      }
+      storage.setItem(RECORD_KEY, raw);
+      this.readRaw = raw;
       return true;
     } catch (error) {
       this.lastError = saveErrorMessage(error);
@@ -172,7 +209,7 @@ export class StorageService {
     const records = this.read();
     if (this.lastError) return false;
     if (!records.some((r) => r.pendingShards)) return true;
-    const previous = JSON.stringify(records);
+    const original = this.readRaw;
     let changed = false;
     let pending = false;
     for (const record of records) {
@@ -182,15 +219,7 @@ export class StorageService {
         changed = true;
       } else pending = true;
     }
-    if (changed) {
-      const current = this.read();
-      if (this.lastError) return false;
-      if (JSON.stringify(current) !== previous) {
-        this.lastError = "战绩已在别处更新，稍后重试残片登记";
-        return false;
-      }
-      if (!this.write(records)) return false;
-    }
+    if (changed && !this.write(records, original)) return false;
     return !pending;
   }
 

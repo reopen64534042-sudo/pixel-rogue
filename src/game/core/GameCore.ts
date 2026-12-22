@@ -26,6 +26,8 @@ import {
   RUN_RECORD_VERSION,
   StorageService,
   createRunId,
+  isPendingDefeat,
+  type PendingDefeat,
   type RunRecord,
   type RunRecordWeapon,
 } from "../../services/StorageService";
@@ -333,8 +335,14 @@ export class GameCore {
     return this.victory && this.runRecordTimestamp === null;
   }
 
+  /** 阵亡后若仍有残片或通关认证待补记，先返回菜单重试，R 不能直接覆盖。 */
+  get pendingDefeat(): boolean {
+    return (!this.victory || this.endlessMode) && !!this.lastRunRecordError &&
+      (this.runTech.pending.length > 0 || this.victoryRecordPending);
+  }
+
   get canRetry(): boolean {
-    return !this.runSave.conflicted && !this.victoryRecordPending;
+    return !this.runSave.conflicted && !this.victoryRecordPending && !this.pendingDefeat;
   }
 
   /** WP-08：最近一次休整期自动存档是否成功 / 错误信息（供 UI 展示克制提示）。 */
@@ -1179,6 +1187,7 @@ export class GameCore {
     // 选人或自动引导期间存储可能恢复，替换断点前再尝试一次未到账的残片。
     const previous = this.runSave.getSummary();
     if (previous?.tech?.pending.length) this.creditSavedShards(previous);
+    else if (!previous) this.retryPendingDefeat();
     if (this.state === "over" && this.victory && !this.endlessMode) {
       this.leaveVictory();
     } else {
@@ -1509,11 +1518,33 @@ export class GameCore {
     return this.state === "start" ? this.techStore.configure(command) : null;
   }
 
+  /** 战绩和残片独立恢复。即使残片先到账，也要留住未登记的通关认证。 */
+  private retryPendingDefeat(): { checkpoint: boolean; recordPending: boolean } {
+    const record = this.runSave.getPendingDefeat();
+    if (!record) return {
+      checkpoint: !this.runSave.hasHeldShards, recordPending: this.runSave.hasHeldDefeat,
+    };
+    const paid = !record.pendingShards || this.techStore.claim(record.runId, record.pendingShards);
+    const result: PendingDefeat = { ...record };
+    if (paid) delete result.pendingShards;
+    const saved = this.storage.saveRunResult(result) !== null;
+    this.lastRunRecordError = this.storage.lastError;
+    // 同局已有通关记录时有可能保留原成绩，登记时间本身不能证明待发凭据已转存。
+    const checkpoint = paid || (saved && this.storage.hasShardClaim(record));
+    if (saved && checkpoint) this.clearSavedRun();
+    else if (paid && record.pendingShards) this.runSave.savePendingDefeat(result);
+    else this.runSave.retryHeldDefeat();
+    return { checkpoint, recordPending: !saved };
+  }
+
   /** 主菜单只重放已校验的凭据，不从战绩波数、死亡或旧档推测已达阶段。 */
-  recoverShardClaims(summary: ActiveRunSummary | null): { history: boolean; checkpoint: boolean } {
-    if (this.state !== "start") return { history: false, checkpoint: false };
+  recoverShardClaims(summary: ActiveRunSummary | null) {
+    if (this.state !== "start") return { history: false, checkpoint: false, recordPending: false };
+    const recovery = summary
+      ? { checkpoint: this.creditSavedShards(summary), recordPending: false }
+      : this.retryPendingDefeat();
     const history = this.storage.retryShardClaims((id, claim) => this.techStore.claim(id, claim));
-    return { history, checkpoint: !summary || this.creditSavedShards(summary) };
+    return { history, ...recovery };
   }
 
   /** 正式局才写入图鉴。仅同步天赋时不消费包含在旧断点中的待记击杀。 */
@@ -1523,7 +1554,9 @@ export class GameCore {
     this.codex.syncTalents(this.player.upCounts);
   }
 
-  private writeRunRecord(totalDamage: number, settled: boolean, recordedAt = Date.now()): void {
+  private writeRunRecord(
+    totalDamage: number, settled: boolean, recordedAt = Date.now(),
+  ): (RunRecord & { runId: string }) | undefined {
     this.retryRunShards();
     if (this.runChanged()) return;
     const p = this.player;
@@ -1542,7 +1575,7 @@ export class GameCore {
       ...(this.runTech.pending.length ? {
         pendingShards: { waves: [...this.runTech.pending], fateTax: this.fateTax },
       } : {}),
-      d: this.runRecordTimestamp ?? recordedAt,
+      d: this.runRecordTimestamp ?? this.pendingVictoryRecord?.d ?? recordedAt,
       t: Math.round(this.time),
       k: this.kills,
       lv: p.lvl,
@@ -1558,6 +1591,7 @@ export class GameCore {
       bossKills: this.runBossKills,
     };
     this.persistRunRecord(record);
+    return record;
   }
 
   private persistRunRecord(record: RunRecord & { runId: string }): void {
@@ -2058,8 +2092,16 @@ export class GameCore {
       : null;
     this.runSummary = this.buildRunSummary(death);
     this.syncRunCodex();
-    this.writeRunRecord(this.runSummary.totalDamage, true);
-    if (!this.victoryRecordPending) this.clearSavedRun();
+    const record = this.writeRunRecord(this.runSummary.totalDamage, true);
+    if (record) {
+      if (this.pendingDefeat) {
+        this.hasSavedCheckpoint = false;
+        if (isPendingDefeat(record)) {
+          this.runSave.savePendingDefeat(record);
+          this.lastRunSaveError = this.runSave.lastError;
+        } else this.lastRunSaveError = "无法核对阵亡时的残片凭据，已保留原断点";
+      } else this.clearSavedRun();
+    }
     this.view.over();
     this.audio.overCue();
   }

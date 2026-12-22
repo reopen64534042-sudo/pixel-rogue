@@ -136,7 +136,12 @@ export class GameOverUI {
     if (core.runSave.conflicted) {
       warnings.push("另一窗口已更改存档，本窗口已停止保存。请回主菜单查看最新进度。");
     } else {
-      if (core.pendingShards) {
+      if (core.pendingDefeat) {
+        if (core.pendingShards) warnings.push(`星渊残片 ${core.pendingShards} 枚尚未到账。`);
+        warnings.push(core.lastRunSaveError
+          ? "结算凭据未能写入，请先返回主菜单重试，关闭窗口可能丢失。"
+          : (core.victory ? "已暂存通关认证及无尽战绩。" : "已暂存本局结算。") + "返回主菜单时将重试。");
+      } else if (core.pendingShards) {
         const canRecover = !core.lastRunRecordError || (core.hasSavedCheckpoint && core.victoryRecordPending);
         warnings.push(`星渊残片 ${core.pendingShards} 枚尚未到账。` +
           (canRecover ? "返回主菜单时将重试。" : "未能保留补发凭据，请检查存储权限。"));
@@ -145,7 +150,7 @@ export class GameOverUI {
       if (core.victoryRecordPending && core.hasSavedCheckpoint) {
         warnings.push("已保留通关断点。回到主菜单后选择「继续冒险」可重试登记。");
       }
-      if ((!core.victory || core.endlessMode) && !core.victoryRecordPending && core.lastRunSaveError) {
+      if ((!core.victory || core.endlessMode) && !core.victoryRecordPending && !core.pendingDefeat && core.lastRunSaveError) {
         warnings.push("未能清理冒险断点。" + (core.lastRunRecordError ? "战绩与断点均有异常，请检查存储权限。" : "本局已结算。"));
       }
     }

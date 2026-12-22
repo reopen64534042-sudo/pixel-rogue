@@ -70,11 +70,20 @@ import {
   saveErrorMessage,
   type SyncSaveStore,
 } from "./SaveBackend";
-import { isRunId } from "./StorageService";
+import { isPendingDefeat, isRunId, type PendingDefeat } from "./StorageService";
 import { copyRunTech, isRunTech, type RunTech } from "../game/meta/techTree";
 
 export const ACTIVE_RUN_KEY = "pixelrogue_active_run_v1";
 export const ACTIVE_RUN_VERSION = 1 as const;
+
+/** 同一存档槽在结算失败时只保留终局凭据。此类型不含可供继续冒险的玩家状态。 */
+interface DefeatSlot {
+  v: typeof ACTIVE_RUN_VERSION;
+  kind: "pending-defeat";
+  record: PendingDefeat;
+}
+
+type RunSlot = ActiveRunSnapshot | DefeatSlot;
 
 export type PlayableProfession = Exclude<Profession, "common">;
 export type MageElementPickKind = "first" | "second" | "third" | "grandmaster";
@@ -839,6 +848,8 @@ export class RunSaveService {
   // undefined 表示尚未读取，null 表示空槽。SyncSaveStore 没有跨窗口原子比较写入。
   private expectedRaw: string | null | undefined;
   private stale = false;
+  // 本窗口在写入被拒绝时仍保留终局。其他窗口替换原文后不得据此遮住新冒险。
+  private heldDefeat: { original: string | null; slot: DefeatSlot } | null = null;
 
   get conflicted(): boolean {
     return this.stale;
@@ -856,8 +867,15 @@ export class RunSaveService {
     return this.store ?? getSaveBackend();
   }
 
-  private parseSnapshot(raw: string): ActiveRunSnapshot {
+  private parseSlot(raw: string): RunSlot {
     const parsed: unknown = JSON.parse(raw);
+    if (isPlainObject(parsed) && "kind" in parsed) {
+      if (parsed.kind !== "pending-defeat" || parsed.v !== ACTIVE_RUN_VERSION ||
+          Object.keys(parsed).length !== 3 || !isPendingDefeat(parsed.record)) {
+        throw new Error("待补发结算记录损坏或不兼容，保留原数据");
+      }
+      return { v: ACTIVE_RUN_VERSION, kind: "pending-defeat", record: parsed.record };
+    }
     if (!isActiveRunSnapshot(parsed)) {
       throw new Error("断点存档格式损坏或不兼容，保留原数据");
     }
@@ -891,17 +909,24 @@ export class RunSaveService {
     };
   }
 
-  private readCurrent(): ActiveRunSnapshot | null {
+  private readRaw(): string | null {
     const raw = this.storage.getItem(ACTIVE_RUN_KEY) || null;
     if (this.stale || (this.expectedRaw !== undefined && raw !== this.expectedRaw)) {
       this.stale = true;
       throw new Error("另一窗口已更改存档，本窗口不会覆盖它");
     }
     this.expectedRaw = raw;
-    return raw ? this.parseSnapshot(raw) : null;
+    return raw;
   }
 
-  load(): ActiveRunSnapshot | null {
+  private readCurrent(): RunSlot | null {
+    const raw = this.readRaw();
+    if (this.heldDefeat?.original === raw) return this.heldDefeat.slot;
+    this.heldDefeat = null;
+    return raw ? this.parseSlot(raw) : null;
+  }
+
+  private loadSlot(): RunSlot | null {
     this.lastError = null;
     try {
       return this.readCurrent();
@@ -911,6 +936,52 @@ export class RunSaveService {
       this.lastError = saveErrorMessage(error);
       return null;
     }
+  }
+
+  load(): ActiveRunSnapshot | null {
+    const slot = this.loadSlot();
+    return slot && !("kind" in slot) ? slot : null;
+  }
+
+  getPendingDefeat(): PendingDefeat | null {
+    const slot = this.loadSlot();
+    return slot && "kind" in slot ? slot.record : null;
+  }
+
+  /** 残片与战绩均失败，或无尽阵亡但通关战绩尚未登记时，保留同局终局而非可游玩的旧进度。 */
+  savePendingDefeat(record: PendingDefeat): boolean {
+    this.lastError = null;
+    try {
+      if (!isPendingDefeat(record)) throw new Error("待补发的终局记录无效");
+      // 即使此刻失去读权限，也可先保留同一原文的凭据。写入前仍须读取并核对实际槽位。
+      const original = this.expectedRaw === undefined ? this.readRaw() : this.expectedRaw;
+      const previous = original ? this.parseSlot(original) : null;
+      if (previous && ("kind" in previous ? previous.record.runId : checkpointRunId(previous)) !== record.runId) {
+        throw new Error("存档槽属于其他冒险，已保留原数据");
+      }
+      const slot: DefeatSlot = { v: ACTIVE_RUN_VERSION, kind: "pending-defeat", record };
+      this.heldDefeat = { original, slot };
+      this.writeSlot(slot);
+      return true;
+    } catch (error) {
+      this.lastError = saveErrorMessage(error);
+      return false;
+    }
+  }
+
+  get hasHeldDefeat(): boolean { return this.heldDefeat !== null; }
+  get hasHeldShards(): boolean { return !!this.heldDefeat?.slot.record.pendingShards; }
+
+  retryHeldDefeat(): void {
+    if (this.heldDefeat) this.savePendingDefeat(this.heldDefeat.slot.record);
+  }
+
+  private writeSlot(slot: RunSlot): void {
+    const raw = JSON.stringify(slot);
+    this.readRaw();
+    this.storage.setItem(ACTIVE_RUN_KEY, raw);
+    this.expectedRaw = raw;
+    this.heldDefeat = null;
   }
 
   /** 战绩使用独立的键。只有确认断点易主时，才禁止本窗口继续结算。 */
@@ -925,10 +996,9 @@ export class RunSaveService {
       if (!isActiveRunSnapshot(snapshot)) {
         throw new Error("待保存的断点存档校验未通过");
       }
-      const raw = JSON.stringify(snapshot);
-      this.readCurrent();
-      this.storage.setItem(ACTIVE_RUN_KEY, raw);
-      this.expectedRaw = raw;
+      const current = this.readCurrent();
+      if (current && "kind" in current) throw new Error("仍有待补发的终局记录");
+      this.writeSlot(snapshot);
       return true;
     } catch (error) {
       this.lastError = saveErrorMessage(error);
@@ -938,13 +1008,14 @@ export class RunSaveService {
 
   /** 未存档时无需写入。读失败时保留原始数据和错误信息。 */
   clearIfValid(): boolean {
-    if (!this.load()) return this.lastError === null;
+    if (!this.loadSlot()) return this.lastError === null;
     if (this.clear()) return true;
     // 部分后端拒绝 removeItem 却允许写空值。只在旧档仍完全一致时使用兼容退路。
-    if (typeof this.storage.removeItem !== "function" || !this.load()) return false;
+    if (typeof this.storage.removeItem !== "function" || !this.loadSlot()) return false;
     try {
       this.storage.setItem(ACTIVE_RUN_KEY, "");
       this.expectedRaw = null;
+      this.heldDefeat = null;
       return true;
     } catch (error) {
       this.lastError = saveErrorMessage(error);
@@ -961,6 +1032,7 @@ export class RunSaveService {
         this.storage.setItem(ACTIVE_RUN_KEY, "");
       }
       this.expectedRaw = null;
+      this.heldDefeat = null;
       this.stale = false;
       return true;
     } catch (error) {

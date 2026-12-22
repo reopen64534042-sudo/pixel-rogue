@@ -76,8 +76,7 @@ function payoutTable(): string {
 /** 主菜单的独立模态层。所有配置只通过 GameCore 命令修改，不接触当前冒险的快照。 */
 export class TechTreeUI {
   private profile: TechProfile | null = null;
-  private waiting = false;
-  private historyUnverified = false;
+  private recoveryIssue = "";
   private current = 0;
 
   constructor(
@@ -106,7 +105,7 @@ export class TechTreeUI {
     element("btn-tech-reload").onclick = () => {
       this.refreshMenu();
       this.render();
-      if (this.profile && !this.waiting && !this.historyUnverified) {
+      if (this.profile && !this.recoveryIssue) {
         element("tech-feedback").textContent = "已重新读取科技进度。";
         element("btn-tech-pure").focus();
       }
@@ -123,10 +122,9 @@ export class TechTreeUI {
   }
 
   /** 主菜单补发后刷新，以到账后的余额和原断点实际快照为准。 */
-  syncMenu(summary: ActiveRunSummary | null, waiting: boolean, historyUnverified: boolean): void {
+  syncMenu(summary: ActiveRunSummary | null, recoveryIssue: string): void {
     this.profile = this.core.readTechProfile();
-    this.waiting = waiting;
-    this.historyUnverified = historyUnverified;
+    this.recoveryIssue = recoveryIssue;
     const profile = this.profile;
     const ready = profile && !profile.unlocked.includes(OBELISK.node) && profile.shards >= NODE.cost;
     const entry = element("btn-tech-tree");
@@ -245,10 +243,8 @@ export class TechTreeUI {
         : p.pure ? "解锁后自动选中，关闭纯净模式后生效。" : "解锁后自动为新冒险启用。"
       : !selected ? "随时可以重新选中，无需再次消耗残片。"
       : p.pure ? "已保留选择，关闭纯净模式后生效。" : "新冒险中会出现。无需额外按键，可自由绕过。";
-    const problem = !p ? "科技档暂不可读，已保留原数据。可在纯净模式下开始新冒险。"
-      : failed ? "未能保存选择，请核对余额和存储权限后重试。"
-      : this.waiting ? "仍有残片待补发，存储恢复后请重新读取。"
-      : this.historyUnverified ? "暂时无法核对战绩中的残片补发记录。当前余额仅包含已到账的残片。" : "";
+    const problem = (!p ? "科技档暂不可读，已保留原数据。可在纯净模式下开始新冒险。"
+      : failed ? "未能保存选择，请核对余额和存储权限后重试。" : "") + this.recoveryIssue;
     element("tech-issue").hidden = !problem;
     element("tech-problem").textContent = problem;
     element("tech-feedback").textContent = "";
