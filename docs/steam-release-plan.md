@@ -21,7 +21,8 @@
   - `feat/wp-08-run-checkpoint` 从 `6a7cf19`（WP-06）继续开发。`feat/wp-07-victory-balance` 仍停留在 `6a7cf19`。
   - `WP-07`（v196）与 `WP-08`（v197）共用胜利结算、战绩、断点和界面入口，整合提交为 `e3fba0a`。
   - v198 休整选择修复见 `1d16aac`。v199 七武器构筑和练习提示见 `9656c18`。v200 波末结算和武器续玩见 `14b827d`。该分支的体验打磨止于 v211（`bc51a58`）。
-  - 当前分支 `codex/wp-09-arena-tech` 已从 `bc51a58` 创建。用户授权分阶段开发 WP-09 并检查后本地提交。未授权推送、开 PR、合并或其他分支操作。
+  - 当前分支 `codex/wp-09-arena-tech` 从 `bc51a58` 创建。上游 `upstream/main` 仍在 `ba469fe`（WP-04），本次草稿 PR 覆盖 WP-05 至 WP-09（v194–228），包括前置工作包及后续打磨。
+  - 本次已授权将当前分支推送到个人 fork 的同名分支，并向上游 `main` 发起草稿 PR。未授权合并、直接推送主分支或操作其他分支。
 
 ### 2. 截至 2026-12-23 已验证通过的命令基线
 - `node scripts/audit-combat-contracts.mjs`：**PASS**（`attackProfiles: 72`、`classifiedCalls: 38`、`hpSubtractionSites: 2`、`monsterConfigs: 17`、`enemyCodexEntries: 18`、`configsWithoutCodex: []`、`errors: []`）
@@ -74,7 +75,7 @@
 - v225（`571a8df`）根据 W10 的霜环与领域特效重叠画面，在首领栏标注两次预警的顺序，内圈边缘增加向内的白色箭头。转阶段取消落点时同步撤去，不改变战斗判定。
 - v226（`7e4e2d5`）属性点用尽时，战报显示保留的选择额度，方尖碑本波实收另列。满额补偿明确限制的是本波新增额度。未改发放、消耗或跨波保留规则。
 - v227（`8e0d74e`）成长徽记拾取时区分普通掉落和方尖碑来源。两种同时回收也能看清哪一枚获得选择额度，哪一枚获得满额补偿。
-- v228 短屏科技树按标题下方实际高度滚动分支，长分支名和状态可以分行。隔离页面用十种语言的部分临时标签核对布局，游戏内仍为中文。
+- v228（`e59904a`）短屏科技树按标题下方实际高度滚动分支，长分支名和状态可以分行。隔离页面用十种语言的部分临时标签核对布局，游戏内仍为中文。
 
 **本轮实玩观察重点**
 
@@ -356,7 +357,7 @@ Phase 4 测试清债与 Demo 发售: 修复全量测试 · 7 武器平衡压测 
 feat/wp-08-run-checkpoint 在 bc51a58 完成 WP-07（v196）与 WP-08（v197）以及 v198–211 体验打磨。
 1. 按顶部清单与玩家反馈判断要优先打磨的体验。玩家本人负责最终体验，已授权用隔离存档进行代玩。
 2. 变更后按 AGENTS.md 复核审计、类型、构建及 diff。不要把历史 7/7 当作本次验收结果。
-3. 各阶段完成检查后按明确文件范围本地提交，汇报提交号与未验证项。已切至第 2 步的 codex/wp-09-arena-tech，请在此分支继续。不要自动推送或开 PR。
+3. 各阶段完成检查后按明确文件范围本地提交，汇报提交号与未验证项。已切至第 2 步的 codex/wp-09-arena-tech，请在此分支继续。本次推送与草稿 PR 的范围见顶部交接清单。
 ```
 
 ### 第 2 步（开发完成，待玩家验收 · `WP-09`）：战场交互底座 + 零白值局外科技树框架
@@ -367,7 +368,7 @@ feat/wp-08-run-checkpoint 在 bc51a58 完成 WP-07（v196）与 WP-08（v197）�
 在 codex/wp-09-arena-tech 延续 WP-09。v212–216 已完成下列第 1、2 项与交付检查。按顶部实玩观察重点和第三节实施契约处理代玩发现和玩家反馈，不重复建分支或重做 A1。故障注入结果见 v219，区分生产版操作与受控验证。玩家验收通过后再进入第 3 步。
 1. 建立统一解耦的战场交互插件底座：src/game/data/arenaObjects.ts、src/game/core/ArenaObjectSystem.ts、src/game/rendering/ArenaObjectRenderer.ts（统一 spawn/update/onPlayerOverlap/onHit/clearOnRest 生命周期、挂接 OffscreenIndicators 边缘青/金方向指示器，所有机关伤害/元素/控制走 CombatSystem / ElementSystem 并在 attackProfiles.ts 注册，保证后续 WP-10 可按 A/B/C/D/S 五个独立文件并行扩展）。
 2. 建立零白值局外科技树与星渊残片持久化层（经由 SaveBackend 持久化、坏档不覆写）：消费 WP-07 预留的 FATE_TAX_REWARD_BONUS (+35%) 与 W30/阶段结算发放残片；严禁任何永久基础白值加成（攻/血/防/速/暴击等）；支持单节点自由勾选开关与「纯净模式」一键关闭；新增主界面「星渊科技树」像素风面板（沿用 tokens.css / .px-panel / .px-card / icons.ts，零系统 Emoji，适配 10 语种长文本弹性布局）。
-3. 交付前跑 node scripts/audit-combat-contracts.mjs（如有新受击调用点加 --write 刷新 docs/combat-coverage.md）、npm run typecheck、npm run build 与 git diff --check，按阶段本地提交并汇报。不得自动推送。
+3. 交付前跑 node scripts/audit-combat-contracts.mjs（如有新受击调用点加 --write 刷新 docs/combat-coverage.md）、npm run typecheck、npm run build 与 git diff --check，按阶段本地提交并汇报。本次按顶部交接清单核对上游完整差异，推送至 fork 并向 upstream/main 发起草稿 PR，不合并。
 ```
 
 ### 第 3 步（`WP-09` 验收通过后 · `WP-10`）：`/swarm` 五路并行落地 12 机关 + 5 策略辅翼
