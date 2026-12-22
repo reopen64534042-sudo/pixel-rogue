@@ -1,3 +1,4 @@
+import { chargedFireRate } from "../game/core/AttackSystem";
 import { professionPierce } from "../game/core/AttributeSources";
 import {
   boltDamage,
@@ -6,6 +7,8 @@ import {
   laserOutputRate,
   laserPierceRetention,
   mageBeatDamageMul,
+  mageDirectHitDamage,
+  mageElementDamageBase,
 } from "../game/core/DamageMath";
 import { isDomain } from "../game/core/DomainSystem";
 import type { GameCore } from "../game/core/GameCore";
@@ -19,14 +22,15 @@ import {
 import {
   mageBeatKind,
   mageBeatLabel,
-  mageCastSpeedMul,
   mageCurrentElement,
   mageDirectDamageMul,
   mageIsGrandmaster,
   magePrismTier,
   mageReactionIcd,
 } from "../game/core/MageProgressionSystem";
-import { mageCircleRadius, mageWardShieldAmount } from "../game/core/MageSystem";
+import {
+  mageBodyDirectMul, mageCircleRadius, mageInterval, mageWardShieldAmount, mageWindup,
+} from "../game/core/MageSystem";
 import {
   missileDamage,
   missileRadius,
@@ -34,9 +38,9 @@ import {
   missileReload,
 } from "../game/core/MissileSystem";
 import { playerMoveSpeed } from "../game/core/PlayerSystem";
-import { warriorIaiCap, warriorSwingDamage } from "../game/core/WarriorSystem";
+import { warriorIaiCap, warriorSwingDamage, warriorSwingRate } from "../game/core/WarriorSystem";
 import { BOSS, isBossWave } from "../game/data/boss";
-import { COMBAT_BALANCE, MISSILE_DAMAGE } from "../game/data/combatBalance";
+import { COMBAT_BALANCE, LASER_DAMAGE, MISSILE_DAMAGE } from "../game/data/combatBalance";
 import { fmtHp } from "../game/data/constants";
 import { DAMAGE_TYPES, RESISTANCE_TYPES } from "../game/data/damageTypes";
 import {
@@ -772,10 +776,10 @@ export class StatsPanelUI {
       (1 - COMBAT_BALANCE.armorK / (COMBAT_BALANCE.armorK + Math.max(0, defVal))) *
         100,
     );
-    const armorSub =
-      p.tough > 0
-        ? `护甲 ${defVal}·减伤 ${Math.round(p.tough * 100)}%`
-        : `护甲 ${defVal}`;
+    const armorText = `护甲 ${Number(defVal.toFixed(1))}`;
+    const armorSub = p.tough > 0
+      ? `${armorText}·减伤 ${Math.round(p.tough * 100)}%`
+      : armorText;
 
     const lianShanActive = isWarrior && this.core.warriorLianShanT > 0;
     const critEff = Math.min(
@@ -966,6 +970,14 @@ export class StatsPanelUI {
             : 0
       : 0;
     const currentElement = isMage ? mageCurrentElement(this.core) : null;
+    const bodyDamage = currentElement
+      ? mageDirectHitDamage(
+          mageElementDamageBase(p.damage) * mageBeatDamageMul(mageBeatKind(this.core)),
+          mageDirectDamageMul(this.core),
+          currentElement,
+          mageBodyDirectMul(this.core),
+        )
+      : 0;
     const iaiCap =
       isWarrior && this.core.warriorStyle === "katana"
         ? warriorIaiCap(this.core)
@@ -1000,16 +1012,7 @@ export class StatsPanelUI {
         ? ([
             [
               lbl("meteor", "法阵直伤"),
-              currentElement
-                ? (
-                    p.damage *
-                    MAGE_BALANCE.elementBaseMul *
-                    MAGE_BALANCE.directDamageMul *
-                    mageDirectDamageMul(this.core) *
-                    MAGE_ELEMENTS[currentElement].damageMul *
-                    mageBeatDamageMul(mageBeatKind(this.core))
-                  ).toFixed(1)
-                : "—",
+              currentElement ? bodyDamage.toFixed(1) : "—",
             ],
             [
               lbl("starburst", "状态/反应基准"),
@@ -1108,15 +1111,9 @@ export class StatsPanelUI {
         ? [
             lbl("lightning", "施法速度"),
             (() => {
-              const castRate =
-                p.fireRate *
-                mageCastSpeedMul(this.core) *
-                MAGE_BALANCE.castCycle;
-              const rate =
-                castRate /
-                (MAGE_BALANCE.castWindup + MAGE_BALANCE.castInterval);
-              const windup = MAGE_BALANCE.castWindup / castRate;
-              const interval = MAGE_BALANCE.castInterval / castRate;
+              const windup = mageWindup(this.core);
+              const interval = mageInterval(this.core);
+              const rate = 1 / (windup + interval);
               return `${rate.toFixed(2)}/秒 · 周期 ${(1 / rate).toFixed(2)}s（前摇${windup.toFixed(2)}/间隔${interval.toFixed(2)}）`;
             })(),
           ]
@@ -1131,10 +1128,10 @@ export class StatsPanelUI {
                 "×" + (laserOutputRate(p) / statBase("shooter").fireRate).toFixed(2),
               ]
             : [
-                lbl("lightning", "攻速"),
-                (p.fireRate * (1 + p.haste * 0.1)).toFixed(2) +
+                lbl("lightning", isWarrior ? "常规挥砍" : "当前攻速"),
+                (isWarrior ? warriorSwingRate(this.core) : chargedFireRate(this.core)).toFixed(2) +
                   "/秒" +
-                  (p.haste ? `（狂热+${p.haste * 10}%）` : ""),
+                  (!isWarrior && p.haste ? `（狂热+${p.haste * 10}%）` : ""),
               ],
       [
         lbl("explosion", "暴击"),
@@ -1271,7 +1268,7 @@ export class StatsPanelUI {
       [lbl("heart", "生命"), fmtHp(p.hp, p.maxhp)],
       [
         lbl("armor", "护甲"),
-        p.defense ? `${p.defense}（物理/引力 -${physMit(p.defense)}%）` : "—",
+        p.defense ? `${Number(p.defense.toFixed(1))}（物理/引力 -${physMit(p.defense)}%）` : "—",
       ],
       ...(isMage || RESISTANCE_TYPES.some((type) => (resist[type] ?? 0) !== 0)
         ? RESISTANCE_TYPES.map((type): [string, string | number] => {
@@ -1297,7 +1294,7 @@ export class StatsPanelUI {
             ];
           })
         : []),
-      [lbl("swirl", "闪避"), p.dodge ? (p.dodge * 100).toFixed(0) + "%" : "—"],
+      [lbl("swirl", "闪避"), p.dodge ? (p.dodge * 100).toFixed(1) + "%" : "—"],
     ];
 
     const dynamicDifficulty = resolveDifficulty(
@@ -1306,8 +1303,8 @@ export class StatsPanelUI {
       { tier: this.core.difficultyTier, fateTax: this.core.fateTax },
     );
     const sustainRows: [string, string | number][] = [
-      [lbl("fang", "吸血"), p.lifesteal ? (p.lifesteal * 100).toFixed(1) + "%" : "—"],
-      [lbl("sparkle", "生命回复"), p.regen ? p.regen.toFixed(1) + "/秒" : "—"],
+      [lbl("fang", "吸血"), p.lifesteal ? Number((p.lifesteal * 100).toFixed(2)) + "%" : "—"],
+      [lbl("sparkle", "生命回复"), p.regen ? (p.regen * dynamicDifficulty.healingEfficiency).toFixed(2) + "/秒" : "—"],
       ...(dynamicDifficulty.healingDecay > 0.001
         ? ([
             [
@@ -1543,7 +1540,7 @@ export class StatsPanelUI {
             ["成长", "主束最多 1 经验/秒，每轮最多 1；多束共享，附属束不计"],
             [
               "吸血",
-              "主束按吸血属性的 30% 效率、实际生命损失计算，全武器每秒最多回复 2% 最大生命",
+              `主束按吸血属性的 ${pct(LASER_DAMAGE.lifesteal)} 效率和实际生命损失计算，每秒最多回复 ${pct(LASER.lifeStealHpPerSecond)} 最大生命，受腐化影响`,
             ],
             ["暴击与命中", "每个目标每 0.4 秒最多一次判定，多束共享时间窗"],
           ]);
@@ -1668,7 +1665,7 @@ export class StatsPanelUI {
             ],
             [
               "吸血",
-              "主爆炸按吸血属性的 30% 效率、实际生命损失计算，全武器每秒最多回复 2% 最大生命",
+              `主爆炸按吸血属性的 ${pct(MISSILE_DAMAGE.lifesteal)} 效率和实际生命损失计算，每秒最多回复 ${pct(MISSILE.healHpPerSecond)} 最大生命，受腐化影响`,
             ],
             [
               "成长与派生",
@@ -1708,15 +1705,7 @@ export class StatsPanelUI {
         const beatKind = mageBeatKind(this.core);
         const beatMul = mageBeatDamageMul(beatKind);
         const grandmaster = mageIsGrandmaster(this.core);
-        const direct = el
-          ? p.damage *
-            MAGE_BALANCE.elementBaseMul *
-            MAGE_BALANCE.directDamageMul *
-            mageDirectDamageMul(this.core) *
-            MAGE_ELEMENTS[el].damageMul *
-            beatMul
-          : 0;
-        const base = p.damage * MAGE_BALANCE.elementBaseMul;
+        const base = mageElementDamageBase(p.damage);
         const mainName = this.core.mageMainElement
           ? MAGE_ELEMENTS[this.core.mageMainElement].name
           : "—";
@@ -1763,7 +1752,7 @@ export class StatsPanelUI {
                 ] as [string, string][])
               : []),
             [wheelLabel, wheel],
-            [lbl("meteor", "法阵直伤"), direct.toFixed(1)],
+            [lbl("meteor", "法阵直伤"), el ? bodyDamage.toFixed(1) : "—"],
             [lbl("starburst", "状态/反应基准"), base.toFixed(1)],
             [lbl("globe", "法阵半径"), mageCircleRadius(this.core).toFixed(0) + " px"],
             [reactionLabel, reactionNames],
@@ -1885,9 +1874,10 @@ export class StatsPanelUI {
             ],
             [
               "当前数值",
-              grandmaster
-                ? "法阵直伤 = 基准 ×0.65 × 元素倍率 × 拍倍率（副0.8 / 主1.3 / 主强1.6）；反应使用拍后基准；灼烧 DoT 按完整基准"
-                : "法阵直伤 = 基准 ×0.65 × 元素倍率；咏唱调律不再加直伤，只加施法速度与法阵范围；状态/链/反应使用完整基准",
+              `法阵直伤 = 基准 ×${MAGE_BALANCE.directDamageMul} × 元素倍率` +
+                (grandmaster ? ` × 当前拍倍率 ${beatMul.toFixed(2)}` : "") +
+                (p.upCounts["第四拍"] ? `。第四拍本体另 ×${MAGE_BALANCE.fourthBeatDirectMul}，反应不受该天赋加成` : "") +
+                (grandmaster ? "。反应使用拍后基准，灼烧按完整基准。" : "。咏唱调律只加施法速度与法阵范围。"),
             ],
             ...(prismTier > 0
               ? ([

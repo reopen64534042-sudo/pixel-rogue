@@ -177,7 +177,7 @@ export const SPECIAL_UPGRADES: readonly SpecialUpgrade[] = [
   {
     id: "trueDamage",
     name: "完全真实伤害",
-    desc: "强化弹无视护甲、抗性与韧性；直伤 ×0.8，分裂/穿透仍会衰减",
+    desc: "强化弹无视护甲、抗性和目标自身减伤，仍受难度韧性影响。直伤 ×0.8，分裂与穿透仍会衰减",
     weight: 1,
     minPick: 8,
   },

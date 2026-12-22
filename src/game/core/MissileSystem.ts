@@ -12,9 +12,9 @@ import type { GameCore } from "./GameCore";
 import type { Enemy } from "./types";
 
 export const missileUpgrade = (core: GameCore, id: MissileUpgradeId) => core.missile.upgrades.includes(id);
-export const missileRange = (core: GameCore) => core.player.attackRange * (missileUpgrade(core, "range") ? MD.rangeUpgrade : 1);
-export const missileRadius = (core: GameCore) => M.mainRadius * core.player.area * (missileUpgrade(core, "radius") ? MD.radiusUpgrade : 1);
-export const missileReload = (core: GameCore) => M.reload * statBase("shooter").fireRate / laserOutputRate(core.player) * (missileUpgrade(core, "reload") ? MD.reload : 1);
+export const missileRange = (core: GameCore, p = core.player) => p.attackRange * (missileUpgrade(core, "range") ? MD.rangeUpgrade : 1);
+export const missileRadius = (core: GameCore, p = core.player) => M.mainRadius * p.area * (missileUpgrade(core, "radius") ? MD.radiusUpgrade : 1);
+export const missileReload = (core: GameCore, p = core.player) => M.reload * statBase("shooter").fireRate / laserOutputRate(p) * (missileUpgrade(core, "reload") ? MD.reload : 1);
 export const missileDamage = (core: GameCore) => missileBaseDamage(core.player, core.missile.level, missileUpgrade(core, "liner"));
 export const missileHas = (core: GameCore, name: MissileTalentName) => (core.player.upCounts[name] ?? 0) > 0;
 

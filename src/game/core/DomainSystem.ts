@@ -1,4 +1,4 @@
-import { DOMAIN as C, DOMAIN_UPGRADE_STATS as U, DOMAIN_TALENT_NAMES, DOMAIN_MILESTONES, DOMAIN_RANDOM_UPGRADES, createDomainState, domainHas, domainUpgrade, domainXpNext,
+import { DOMAIN as C, DOMAIN_UPGRADE_STATS as U, DOMAIN_TALENT_NAMES, DOMAIN_MILESTONES, DOMAIN_RANDOM_UPGRADES, createDomainState, domainCastInterval, domainHas, domainUpgrade, domainXpNext,
   type DomainEffect, type DomainHole, type DomainSnapshot, type DomainTalentName, type GravityField } from '../data/domain';
 import { DOMAIN_UPGRADE_AUDIO, type DomainSoundId } from '../data/domainAudio';
 import { DOMAIN_DAMAGE } from '../data/combatBalance';
@@ -493,7 +493,7 @@ export function updateDomain(this:GameCore,dt:number) {
     if (!d.deployment && d.fields.length===3 && this.time>=d.collapseLockedUntil) startCollapse(this,cc);
     if (!d.collapse && !d.deployment && d.castCd<=0) {
       const point=selectLanding(this);
-      if (point) {d.deployment={...point,age:0};d.castCd=Math.max(C.deploy,C.castInterval/(this.player.fireRate/C.baseFireRate));domainSound(this,'field-deploy');}
+      if (point) {d.deployment={...point,age:0};d.castCd=domainCastInterval(this.player.fireRate);domainSound(this,'field-deploy');}
     }
     pullEnemies(this,dt);
   }

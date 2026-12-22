@@ -90,6 +90,7 @@ export const COMBAT_BALANCE: CombatBalance = {
 export const LASER_DAMAGE = {
   // v137：先提升单束基本盘，三联与聚焦在此基础上成长。
   dpsPerAttack: 1.8,
+  lifesteal: 0.3,
   dpsPerLevel: 0.08,
   focusBonus: 0.5,
   pierce: 0.8,

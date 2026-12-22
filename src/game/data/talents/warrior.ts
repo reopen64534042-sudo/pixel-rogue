@@ -334,9 +334,9 @@ export const WARRIOR_TALENTS: Talent[] = [
     warriorStyle: "greatsword",
     requires: "血偿",
     mech: 1,
-    d: "受到致命伤害时免除本次伤害并回复 20% 最大生命，每波一次。",
+    d: "每波一次，受到致命伤害时免死，生命回到最大生命的 20%。",
     max: 1,
-    pv: () => "每波一次致命免死 · 回复 20% 最大生命",
+    pv: () => "每波免死一次 · 生命回到 20%",
     // nd 由 TalentStatSources 声明；f 保持空操作，避免 recompute 重放。
     f: () => {},
     cur: (p) => `每波一次免死 · ${p.ndUsed ? "本波已触发" : "本波可用"}`,

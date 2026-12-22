@@ -114,14 +114,14 @@
 | [src/game/core/EnemySystem.ts:366](../src/game/core/EnemySystem.ts) | damagePlayer | "frost" | "other" | "enemy:eliteNova" |
 | [src/game/core/EnemySystem.ts:482](../src/game/core/EnemySystem.ts) | damagePlayer | "fire" | "other" | "enemy:bomber" |
 | [src/game/core/EnemySystem.ts:778](../src/game/core/EnemySystem.ts) | damagePlayer | "physical" | "melee" | "enemy:contact" \| "enemy:chargeContact" |
-| [src/game/core/MageSystem.ts:151](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "other" | "mage:body" |
-| [src/game/core/MageSystem.ts:287](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "other" | "mage:refract" |
-| [src/game/core/MageSystem.ts:441](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "other" | "mage:body" |
-| [src/game/core/MageSystem.ts:549](../src/game/core/MageSystem.ts) | hurtEnemy | "lightning" | "other" | "mage:body" |
+| [src/game/core/MageSystem.ts:158](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "other" | "mage:body" |
+| [src/game/core/MageSystem.ts:294](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "other" | "mage:refract" |
+| [src/game/core/MageSystem.ts:448](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "other" | "mage:body" |
+| [src/game/core/MageSystem.ts:556](../src/game/core/MageSystem.ts) | hurtEnemy | "lightning" | "other" | "mage:body" |
 | [src/game/core/SpecialSystem.ts:83](../src/game/core/SpecialSystem.ts) | hurtEnemy | "physical" \| "true" | "other" | "charged:legacyLaser" |
 | [src/game/core/SpecialSystem.ts:170](../src/game/core/SpecialSystem.ts) | hurtEnemy | "physical" | "other" | "charged:legacyMissile" |
-| [src/game/core/AttackSystem.ts:203](../src/game/core/AttackSystem.ts) | hurtEnemy | "physical" | "melee" \| "other" | "common:orbit" \| "warrior:orbit" |
-| [src/game/core/AttackSystem.ts:298](../src/game/core/AttackSystem.ts) | hurtEnemy | "fire" | "other" | "common:meteor" |
+| [src/game/core/AttackSystem.ts:205](../src/game/core/AttackSystem.ts) | hurtEnemy | "physical" | "melee" \| "other" | "common:orbit" \| "warrior:orbit" |
+| [src/game/core/AttackSystem.ts:300](../src/game/core/AttackSystem.ts) | hurtEnemy | "fire" | "other" | "common:meteor" |
 | [src/game/core/ProjectileSystem.ts:101](../src/game/core/ProjectileSystem.ts) | hurtEnemy | "physical" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
 | [src/game/core/ProjectileSystem.ts:168](../src/game/core/ProjectileSystem.ts) | hurtEnemy | "physical" | "ranged" | "charged:trail" |
 | [src/game/core/ProjectileSystem.ts:229](../src/game/core/ProjectileSystem.ts) | hurtEnemy | "physical" | "ranged" | "common:reflect" |

@@ -541,6 +541,18 @@ export function warriorLianShanDash(
     p.dashRe = Math.max(0, p.dashRe - dashRechargeSeconds(p) * refund);
 }
 
+/** 常规挥砍频率。重斩后摇、连斩重置在命中结算时单独处理。 */
+export function warriorSwingRate(core: GameCore): number {
+  const p = core.player;
+  const flowSpeed = (p.upCounts["流·续"] || 0) > 0
+    ? 1 + WB.flow.atkSpeedPerStack * core.warriorFlowStacks
+    : 1;
+  const haste =
+    (core.warriorLeapHasteT > 0 ? 1 + WB.leapHasteMul : 1) *
+    (core.warriorIaiHasteT > 0 ? 1 + WB.iai.hasteMul : 1);
+  return p.fireRate * flowSpeed * haste;
+}
+
 /**
  * 战士自动挥砍 + 流/重斩/共享卡核心链。
  *
@@ -809,16 +821,8 @@ function resolveWarriorSwing(
   )
     this.tutorialProfDone = true;
 
-  const flowSpeed =
-    (p.upCounts["流·续"] || 0) > 0
-      ? 1 + WB.flow.atkSpeedPerStack * this.warriorFlowStacks
-      : 1;
-  // 攻速加成：强袭（跃击落地）与居合命中后的攻速窗口各自独立相乘
-  const haste =
-    (this.warriorLeapHasteT > 0 ? 1 + WB.leapHasteMul : 1) *
-    (this.warriorIaiHasteT > 0 ? 1 + WB.iai.hasteMul : 1);
   p.fireCd = resetCd
     ? 0
-    : Math.max(0, (1 / (p.fireRate * flowSpeed * haste)) *
+    : Math.max(0, (1 / warriorSwingRate(this)) *
       (heavy ? WB.heavyIntervalMul : 1) - elapsed);
 }

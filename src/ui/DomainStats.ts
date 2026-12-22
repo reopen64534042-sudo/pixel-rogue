@@ -5,6 +5,7 @@ import {
   domainFieldDamage,
   domainWeaponMultiplier,
 } from "../game/core/DamageMath";
+import { currentHealingEfficiency } from "../game/core/CombatSystem";
 import { domainSnapshot } from "../game/core/DomainSystem";
 import { playerMoveSpeed } from "../game/core/PlayerSystem";
 import {
@@ -18,6 +19,7 @@ import {
   DOMAIN,
   DOMAIN_UNLOCK_LEVELS,
   DOMAIN_UPGRADES,
+  domainCastInterval,
   domainHas,
   domainUpgrade,
 } from "../game/data/domain";
@@ -56,6 +58,7 @@ const icons: Readonly<Record<string, IconId>> = {
   引力护盾: "shield",
   护盾剩余: "hourglass",
   生命回复: "heart",
+  治疗效率: "heart",
   吸血属性: "fang",
   爆发吸血效率: "blood",
   单次吸血上限: "blood",
@@ -201,6 +204,7 @@ export function buildDomainStats(c: GameCore) {
   const voidActive = domainUpgrade(next, "void");
   const holeSlash = domainUpgrade(s, "slash");
   const shield = domainHas(next, "引力护盾");
+  const healing = currentHealingEfficiency(c);
 
   put("stat-combat", [
     ["基础伤害", f(p.damage)],
@@ -210,9 +214,9 @@ export function buildDomainStats(c: GameCore) {
     ["全局增伤", pct(p.globalDamageBonus ?? 0)],
     [
       "施法间隔",
-      `${Math.max(DOMAIN.deploy, DOMAIN.castInterval / (p.fireRate / DOMAIN.baseFireRate)).toFixed(2)}s`,
+      `${domainCastInterval(p.fireRate).toFixed(2)}s`,
     ],
-    ["暴击率", pct(p.crit)],
+    ["暴击率", pct(Math.min(1, p.crit))],
     ["暴击伤害", `×${p.critMul.toFixed(2)}`],
   ]);
 
@@ -249,11 +253,12 @@ export function buildDomainStats(c: GameCore) {
   ]);
 
   put("stat-sustain", [
-    ["生命回复", `${f(p.regen)}/s`],
+    ["生命回复", `${(p.regen * healing).toFixed(2)}/s`],
+    ["治疗效率", pct(healing)],
     ["吸血属性", pct(p.lifesteal)],
     ["爆发吸血效率", pct(DOMAIN_DAMAGE.lifesteal)],
-    ["单次吸血上限", `${f(p.maxhp * DOMAIN_DAMAGE.lifestealCap)} HP`],
-    ["单次总回复上限", `${f(p.maxhp * DOMAIN_DAMAGE.healingCap)} HP`],
+    ["单次吸血上限", `${f(p.maxhp * DOMAIN_DAMAGE.lifestealCap * healing)} HP`],
+    ["单次总回复上限", `${f(p.maxhp * DOMAIN_DAMAGE.healingCap * healing)} HP`],
     ["质量虹吸", domainHas(next, "质量虹吸") ? "已学习" : "未学习"],
   ]);
 
@@ -414,7 +419,7 @@ export function buildDomainStats(c: GameCore) {
     ],
     [
       "吸血与虹吸",
-      `只有形成主爆发按吸血属性的${pct(DOMAIN_DAMAGE.lifesteal)}效率回复，每次最多${pct(DOMAIN_DAMAGE.lifestealCap)}最大生命；与质量虹吸合计最多${pct(DOMAIN_DAMAGE.healingCap)}最大生命。`,
+      `只有形成主爆发按吸血属性的${pct(DOMAIN_DAMAGE.lifesteal)}效率回复，每次最多${pct(DOMAIN_DAMAGE.lifestealCap)}最大生命；与质量虹吸合计最多${pct(DOMAIN_DAMAGE.healingCap)}最大生命。回复量与这两项上限均受腐化影响。`,
     ],
     [
       "武器经验",

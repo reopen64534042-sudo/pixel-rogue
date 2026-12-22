@@ -1,4 +1,4 @@
-import { ATTRIBUTE_CAPS, DOMAIN_VALUE_GAINS, lifestealCap } from "../data/attributeBalance";
+import { ATTRIBUTE_CAPS, DODGE_OFFER_LIMIT, DOMAIN_VALUE_GAINS, lifestealCap } from "../data/attributeBalance";
 import { statBase } from "../data/stats";
 import { TIERS } from "../data/talents";
 import type { MageWeapon, Player, Profession, ShooterWeapon, WarriorStyle } from "./types";
@@ -131,7 +131,7 @@ export const ATTR_DEFS: readonly AttrDef[] = [
   // v139：生命 +10 → +9，护甲 +6 → +5。
   { group: "defense", label: "生命", stat: "maxHp", stage: "flat", base: 9, kind: "int" },
   { group: "defense", label: "护甲", stat: "defense", stage: "flat", base: 5, kind: "int" },
-  // S5：闪避（完全免伤）。上限 60%；v139 白档 +3% → +4%，金约 11.6%。
+  // S5：闪避（完全免伤）。达到 60% 后停止出卡；v139 白档 +3% → +4%，金约 11.6%。
   // 来源迁移：旧卡「闪避本能」已进 TalentStatSources，投影不会互相抹。
   {
     group: "defense",
@@ -140,7 +140,7 @@ export const ATTR_DEFS: readonly AttrDef[] = [
     stage: "flat",
     base: 0.04,
     kind: "pct",
-    capped: (p) => p.dodge >= 0.6,
+    capped: (p) => p.dodge >= DODGE_OFFER_LIMIT,
   },
 
   // ================= 续航 =================
@@ -168,7 +168,7 @@ export const ATTR_DEFS: readonly AttrDef[] = [
   },
 
   // ================= 功能 =================
-  { group: "utility", label: "移速", stat: "moveSpeed", stage: "percent", base: 0.035, kind: "pct", capped: (p, prof, style) => p.speed >= statBase(prof, style).speed * ATTRIBUTE_CAPS.moveSpeedMul },
+  { group: "utility", label: "移速", stat: "moveSpeed", stage: "percent", base: 0.035, kind: "pct", capped: (p, prof, style, mageWeapon) => p.speed >= statBase(prof, style, mageWeapon).speed * ATTRIBUTE_CAPS.moveSpeedMul },
   // v137：移除「拾取范围」属性候选。magnet 仍保留给旧卡「磁力护符」
   // 与 ProgressionSystem 的吸附逻辑，但不再作为升级选项投放。
   { group: "utility", label: "射程", labels: { mage: "施法距离", warrior: "近战范围" }, hints: { missile: "延长导弹索敌与可追踪距离" }, stat: "attackRange", stage: "percent", base: 0.045, kind: "pct" },
@@ -209,7 +209,7 @@ export function expectedRarity(lvl: number): number {
   return row.reduce((sum, p, idx) => sum + (p / total) * RARITY_MUL[idx], 0);
 }
 
-/** 每波给几次属性选择：1-10 波各 1 次，11-20 波 2 次，21 波起 3 次（一局 60 次） */
+
 /**
  * 每波**新增**属性选择次数的硬上限（#134 方案 B）。
  *
@@ -260,10 +260,10 @@ function quantize(def: AttrDef, raw: number): number {
   return Math.round(raw * 1000) / 1000;
 }
 
-function textOf(def: AttrDef, value: number): string {
+export function formatAttrDelta(def: AttrDef, value: number): string {
   if (def.kind === "int") return `+${value}${def.unit ?? ""}`;
   if (def.kind === "dec") return `+${value.toFixed(1)}${def.unit ?? ""}`;
-  return `+${Math.round(value * 1000) / 10}%`;
+  return `+${Math.round(value * 10000) / 100}%`;
 }
 
 function makeChoice(
@@ -281,7 +281,7 @@ function makeChoice(
     def,
     rarity,
     value,
-    text: textOf(def, value),
+    text: formatAttrDelta(def, value),
     label: def.labels?.[presentation] ?? def.labels?.[prof] ?? def.label,
     ...(hint ? { hint } : {}),
   };
@@ -339,7 +339,7 @@ export function boostAttrChoice(choice: AttrChoice): AttrChoice {
   if (choice.rarity >= 3) return choice;
   const rarity = choice.rarity + 1;
   const value = choice.def.stat==='domainValue' ? DOMAIN_VALUE_GAINS[rarity] : quantize(choice.def, choice.def.base * RARITY_MUL[rarity]);
-  return { ...choice, rarity, value, text: textOf(choice.def, value) };
+  return { ...choice, rarity, value, text: formatAttrDelta(choice.def, value) };
 }
 
 /** 预览和实际选取共用。只计算本次选择，不消耗祝福或改变玩家。 */
@@ -348,7 +348,7 @@ export function resolveAttrChoice(core: GameCore, offered: AttrChoice) {
   let choice = blessed ? boostAttrChoice(offered) : offered;
   if (choice.def.stat === "domainValue") {
     const value = Math.min(choice.value, ATTRIBUTE_CAPS.domainValue - (core.player.domainValue ?? 100));
-    choice = { ...choice, value, text: textOf(choice.def, value) };
+    choice = { ...choice, value, text: formatAttrDelta(choice.def, value) };
   }
   const qualityDelta = choice.def.group === "utility"
     ? 0

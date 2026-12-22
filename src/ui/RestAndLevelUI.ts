@@ -1,6 +1,7 @@
 import { ENEMY_ENTRIES, ENEMY_ID_PREFIX } from "../game/codex/codexData";
 import { attributeStatSources } from "../game/core/AttributeSources";
 import {
+  formatAttrDelta,
   groupLabel,
   rarityLabel,
   resolveAttrChoice,
@@ -8,19 +9,28 @@ import {
   type AttrChoice,
   type AttrGroup,
 } from "../game/core/AttributeSystem";
+import { laserDps } from "../game/core/DamageMath";
 import type { GameCore } from "../game/core/GameCore";
+import { laserRange, laserRecharge } from "../game/core/LaserSystem";
+import { mageCircleRadius, mageInterval, mageWindup } from "../game/core/MageSystem";
+import { missileRadius, missileRange, missileReload } from "../game/core/MissileSystem";
 import { mageIsGrandmaster } from "../game/core/MageProgressionSystem";
 import type { StatId } from "../game/core/StatModel";
 import { applyTalentStatProjection } from "../game/core/TalentStatSources";
 import { eliteQuotaForWave } from "../game/core/WaveSystem";
 import type { Player, Talent } from "../game/core/types";
-import { ATTRIBUTE_CAPS, lifestealCap } from "../game/data/attributeBalance";
+import { ATTRIBUTE_CAPS, DODGE_OFFER_LIMIT, lifestealCap } from "../game/data/attributeBalance";
+import { DOMAIN_DAMAGE, LASER_DAMAGE, MISSILE_DAMAGE } from "../game/data/combatBalance";
+import { domainCastInterval } from "../game/data/domain";
+import { LASER } from "../game/data/laser";
+import { MISSILE } from "../game/data/missile";
 import { BOSS, BOSS_HP_GROWTH, isBossWave } from "../game/data/boss";
 import { fmtTime } from "../game/data/constants";
 import {
   ABYSS_START_WAVE,
   STANDARD_VICTORY_WAVE,
   resolveDifficulty,
+  resolveHealingEfficiency,
 } from "../game/data/difficulty";
 import { MAGE_ELEMENTS, MAGE_REACTIONS } from "../game/data/elementalMage";
 import {
@@ -28,6 +38,7 @@ import {
   waveTheme,
 } from "../game/data/enemies";
 import { keyLabel } from "../game/data/keybindings";
+import { SPECIAL_LIFESTEAL_MUL } from "../game/data/specialShot";
 import { statBase } from "../game/data/stats";
 import {
   CAT_COLOR,
@@ -126,8 +137,8 @@ const NUM_HIGHLIGHT_RE =
   /(?:&[a-zA-Z0-9#]+;)|(?<![A-Za-z_])([+\-−×]?\d+(?:\.\d+)?(?:\s*(?:%|px|秒|次|层|发|把|道|格|段|只|点|倍))?)/g;
 
 interface AttrPreview {
-  before: number;
-  after: number;
+  gainText: string;
+  capLabel: string;
   beforeText: string;
   afterText: string;
   cap: number | null;
@@ -135,7 +146,6 @@ interface AttrPreview {
   pctBefore: number;
   pctAfter: number;
   capState: "none" | "near" | "at" | "already";
-  derivedNote: string | null;
   derivedMitBefore: number | null;
   derivedMitAfter: number | null;
   blessed: AttrChoice | null;
@@ -150,6 +160,9 @@ function clampPct(value: number): number {
 function clonePlayerForPreview(p: Player): Player {
   return {
     ...p,
+    // 只比较永久属性。休整期间消退的狂热与战意不应改变卡片对比。
+    haste: 0,
+    rageT: 0,
     ...(p.resistances ? { resistances: { ...p.resistances } } : {}),
     ...(p.typeDamageBonus ? { typeDamageBonus: { ...p.typeDamageBonus } } : {}),
     ...(p.formDamageBonus ? { formDamageBonus: { ...p.formDamageBonus } } : {}),
@@ -168,7 +181,7 @@ function readStatValue(p: Player, stat: StatId): number {
     case "fireRate":
       return p.fireRate;
     case "critChance":
-      return p.crit;
+      return Math.min(1, p.crit);
     case "critMultiplier":
       return p.critMul;
     case "globalDamageBonus":
@@ -205,22 +218,21 @@ function formatStatValue(stat: StatId, value: number): string {
   switch (stat) {
     case "attack":
     case "maxHp":
-      return formatStatNum(value, 1);
     case "domainValue":
     case "defense":
-      return String(Math.round(value));
+      return formatStatNum(value);
     case "fireRate":
       return `${value.toFixed(2)}/秒`;
     case "critChance":
     case "dodge":
     case "lifesteal":
-      return `${(value * 100).toFixed(1)}%`;
+      return `${formatStatNum(value * 100, 2)}%`;
     case "critMultiplier":
     case "area":
-      return `${Math.round(value * 100)}%`;
+      return `${formatStatNum(value * 100)}%`;
     case "globalDamageBonus":
     case "laserRechargeEfficiency":
-      return `+${Math.round(value * 100)}%`;
+      return `+${formatStatNum(value * 100)}%`;
     case "regen":
       return `${value.toFixed(1)}/秒`;
     case "moveSpeed":
@@ -242,7 +254,7 @@ function resolveStatCap(core: GameCore, stat: StatId): number | null {
     case "critChance":
       return 1;
     case "dodge":
-      return 0.6;
+      return DODGE_OFFER_LIMIT;
     case "lifesteal":
       return lifestealCap(core.prof);
     case "regen":
@@ -254,6 +266,67 @@ function resolveStatCap(core: GameCore, stat: StatId): number | null {
     default:
       return null;
   }
+}
+
+/** 比较数字用武器的实际单位，进度条仍按底层属性离上限有多远计算。 */
+function formatProjectedStat(core: GameCore, stat: StatId, p: Player): string {
+  const seconds = (v: number) => `${v.toFixed(3).replace(/0$/, "")}秒`;
+  const radius = (v: number) => `${formatStatNum(v)}px`;
+  if (core.prof === "shooter") {
+    if (core.shooterWeapon === "laser") {
+      if (stat === "fireRate") return `${laserDps(p, core.laserLevel).toFixed(1)} DPS`;
+      if (stat === "attackRange") return radius(laserRange(core, p));
+      if (stat === "laserRechargeEfficiency") return seconds(laserRecharge(core, 0, p));
+    } else if (core.shooterWeapon === "missile") {
+      if (stat === "fireRate") return seconds(missileReload(core, p));
+      if (stat === "attackRange") return radius(missileRange(core, p));
+      if (stat === "area") return radius(missileRadius(core, p));
+    }
+  }
+  if (core.prof === "mage") {
+    if (stat === "fireRate") {
+      return core.mageWeapon === "domain"
+        ? seconds(domainCastInterval(p.fireRate))
+        : seconds(mageWindup(core, p.fireRate) + mageInterval(core, p.fireRate));
+    }
+    if (stat === "area" && core.mageWeapon === "arcane") return radius(mageCircleRadius(core, p));
+  }
+  return formatStatValue(stat, readStatValue(p, stat));
+}
+
+function weaponNote(core: GameCore, stat: StatId): string | undefined {
+  const pct = (n: number) => Math.round(n * 10000) / 100 + "%";
+  if (stat === "regen" || stat === "lifesteal") {
+    const healing = resolveHealingEfficiency(core.waveN + 1, core.difficultyTier);
+    const effective = (n: number) => pct(n * healing);
+    if (stat === "regen")
+      return healing < 1 ? `下波受腐化影响，按 ${pct(healing)} 回复` : undefined;
+    if (core.prof === "shooter" && core.shooterWeapon === "charged")
+      return `下波吸血效率 · 普通弹 ${pct(healing)} · 强化弹及轨迹 ${effective(SPECIAL_LIFESTEAL_MUL)}`;
+    if (core.prof === "mage" && core.mageWeapon === "arcane")
+      return `下波本体吸血效率 ${pct(healing)}，棱镜与分影不吸血`;
+    if (core.prof === "shooter" && core.shooterWeapon === "laser")
+      return `下波仅主束 · ${effective(LASER_DAMAGE.lifesteal)} 效率 · 每秒上限 ${effective(LASER.lifeStealHpPerSecond)} 最大生命`;
+    if (core.prof === "shooter" && core.shooterWeapon === "missile")
+      return `下波仅主爆炸 · ${effective(MISSILE_DAMAGE.lifesteal)} 效率 · 每秒上限 ${effective(MISSILE.healHpPerSecond)} 最大生命`;
+    if (core.prof === "mage" && core.mageWeapon === "domain")
+      return `下波仅形成爆发 · ${effective(DOMAIN_DAMAGE.lifesteal)} 效率 · 每次上限 ${effective(DOMAIN_DAMAGE.lifestealCap)} 最大生命`;
+    if (healing < 1) return `下波受腐化影响，吸血效率 ${pct(healing)}`;
+  }
+  if (stat === "fireRate") {
+    if (core.prof === "mage") return core.mageWeapon === "domain"
+      ? "缩短布场间隔，连斩频率与坍缩锁不变"
+      : "当前拍周期，含施法前摇与间隔";
+    if (core.prof === "shooter" && core.shooterWeapon === "laser") return "单束基础秒伤，不含聚焦和临时加速";
+    if (core.prof === "shooter" && core.shooterWeapon === "missile") return "常规装填用时，不含临时加速";
+  }
+  if (stat === "laserRechargeEfficiency") return "常规回充用时，不含击杀回收";
+  if (stat === "area" && core.prof === "shooter" && core.shooterWeapon === "missile")
+    return "显示主弹半径，小弹和共振范围也会扩大";
+  if (stat === "area" && core.prof === "mage")
+    return core.mageWeapon === "domain" ? "扩大普通领域与黑洞半径" : "显示法阵半径，含咏唱调律";
+  if (stat === "dodge") return `达到 ${pct(DODGE_OFFER_LIMIT)} 后不再抽到，本次增量全部生效`;
+  return undefined;
 }
 
 function computeAttrPreview(core: GameCore, choice: AttrChoice): AttrPreview {
@@ -289,7 +362,17 @@ function computeAttrPreview(core: GameCore, choice: AttrChoice): AttrPreview {
   const before = readStatValue(simBefore, stat);
   const after = readStatValue(simAfter, stat);
   const cap = resolveStatCap(core, stat);
-  const capText = cap !== null ? formatStatValue(stat, cap) : null;
+  const capText = cap === null ? null :
+    stat === "fireRate" || stat === "laserRechargeEfficiency"
+      ? formatProjectedStat(core, stat, { ...simAfter, [stat]: cap })
+      : formatStatValue(stat, cap);
+  const capLabel = stat === "dodge" ? "停止出卡" :
+    stat === "laserRechargeEfficiency" ? "最快回充" :
+    stat === "fireRate" && core.prof === "mage" ? "最短周期" :
+    stat === "fireRate" && core.prof === "shooter" && core.shooterWeapon === "missile" ? "最快装填" : "上限";
+  const gainText = cap !== null && effective.def.stage === "flat"
+    ? formatAttrDelta(effective.def, Math.max(0, after - before))
+    : effective.text;
 
   let pctBefore = 0;
   let pctAfter = 0;
@@ -304,24 +387,21 @@ function computeAttrPreview(core: GameCore, choice: AttrChoice): AttrPreview {
 
   let derivedMitBefore: number | null = null;
   let derivedMitAfter: number | null = null;
-  let derivedNote: string | null = null;
   if (stat === "defense") {
     derivedMitBefore = physMitPct(before);
     derivedMitAfter = physMitPct(after);
-    derivedNote = `物理减伤 ${derivedMitBefore}% → ${derivedMitAfter}%`;
   }
 
   return {
-    before,
-    after,
-    beforeText: formatStatValue(stat, before),
-    afterText: formatStatValue(stat, after),
+    gainText,
+    capLabel,
+    beforeText: formatProjectedStat(core, stat, simBefore),
+    afterText: formatProjectedStat(core, stat, simAfter),
     cap,
     capText,
     pctBefore,
     pctAfter,
     capState,
-    derivedNote,
     derivedMitBefore,
     derivedMitAfter,
     blessed: blessed ? effective : null,
@@ -776,20 +856,19 @@ export class RestAndLevelUI {
         el.onmouseleave = resetTax;
         el.onblur = resetTax;
       }
-      const capMsg =
-        preview.capState === "at" || preview.capState === "already"
-          ? `，上限 ${preview.capText}`
-          : preview.capState === "near"
-            ? `，接近上限 ${preview.capText}`
-            : "";
+      const atLimit = preview.capState === "at" || preview.capState === "already";
+      const capMsg = preview.capText && (atLimit || preview.capState === "near")
+        ? `，${preview.capLabel} ${preview.capText}`
+        : "";
       const noteText =
+        weaponNote(this.core, c.def.stat) ??
         c.hint ??
         (c.def.stat === "defense" ? "按护甲公式减免物理伤害" : null) ??
         STAT_SHORT_NOTE[c.def.stat] ??
         "";
       el.setAttribute(
         "aria-label",
-        `第 ${i + 1} 项：${c.label} ${preview.blessed?.text ?? c.text}，${rarityLabel(effectiveRarity)}，当前 ${preview.beforeText} 到 ${preview.afterText}${capMsg}${noteText ? "，" + noteText : ""}${taxDetail}`,
+        `第 ${i + 1} 项：${c.label} ${preview.gainText}，${rarityLabel(effectiveRarity)}，当前 ${preview.beforeText} 到 ${preview.afterText}${capMsg}${noteText ? "，" + noteText : ""}${taxDetail}`,
       );
       el.onkeydown = (event) => {
         if (event.target === el && ["Enter", " "].includes(event.key)) {
@@ -799,10 +878,11 @@ export class RestAndLevelUI {
       };
 
       const blessHtml = preview.blessed
-        ? `<span class="bless-chip">${renderIcon("sparkle", "0.9em")} 实得 ${esc(preview.blessed.text)} (${esc(rarityLabel(effectiveRarity))})</span>`
+        ? `<span class="bless-chip">${renderIcon("sparkle", "0.9em")} ${c.def.stage === "flat" ? "实得" : "祝福"} ${esc(preview.gainText)} (${esc(rarityLabel(effectiveRarity))})</span>`
         : "";
-      const capBadge =
-        preview.capState === "already"
+      const capBadge = c.def.stat === "dodge"
+        ? (atLimit ? '<span class="cap-tag is-at">不再出现</span>' : "")
+        : preview.capState === "already"
           ? '<span class="cap-tag is-at">已达上限</span>'
           : preview.capState === "at"
             ? '<span class="cap-tag is-at">将达上限</span>'
@@ -814,7 +894,7 @@ export class RestAndLevelUI {
       if (preview.cap !== null && preview.capText) {
         const gainPct = Math.max(0, preview.pctAfter - preview.pctBefore);
         barHtml =
-          `<div class="cmp-bar-meta"><span>上限 ${esc(preview.capText)}</span>${capBadge}</div>` +
+          `<div class="cmp-bar-meta"><span>${preview.capLabel} ${esc(preview.capText)}</span>${capBadge}</div>` +
           `<div class="cmp-bar" aria-hidden="true">` +
           `<span class="cmp-bar-curr" style="width:${preview.pctBefore.toFixed(1)}%"></span>` +
           `<span class="cmp-bar-gain${preview.capState === "at" ? " is-cap" : ""}" style="left:${preview.pctBefore.toFixed(1)}%;width:${gainPct.toFixed(1)}%"></span>` +
@@ -849,7 +929,7 @@ export class RestAndLevelUI {
         taxTag +
         `</div>` +
         `<div class="attr-delta-row">` +
-        `<span class="attr-delta r${c.rarity}">${esc(c.text)}</span>` +
+        `<span class="attr-delta r${c.rarity}">${preview.blessed ? "原档 " + esc(c.text) : esc(preview.gainText)}</span>` +
         blessHtml +
         `</div>` +
         `<div class="attr-compare">` +

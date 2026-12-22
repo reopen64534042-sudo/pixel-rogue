@@ -7,8 +7,8 @@ import type { Profession } from "../core/types";
  * - 生命回复 10/秒：防止后期单次选择把续航堆到无伤；
  * - 攻速 / 移速按**本职业基础值**的相对倍率封顶，而不是固定绝对值，
  *   这样法师施法速度、战士太刀/大剑的差异不会被上限抹平；
- * - 暴击率 100% / 闪避 60% 的上限仍在 core/AttributeSystem.ts 的候选过滤里，
- *   本次不变。
+ * - 暴击率按 100% 封顶，闪避仅在达到出卡限制后停止抽取，
+ *   最后一次选择仍可超过限制。
  *
  * 临时 Buff（狂热、战意、流、冲刺等）在消费点实时乘算，不进属性投影，
  * 因此不受这里的硬顶限制。
@@ -28,6 +28,9 @@ export const ATTRIBUTE_CAPS = {
   laserRechargeEfficiency: 3,
   domainValue: 200,
 } as const;
+
+/** 闪避达到该值后停止提供新卡，既有数值和最后一次增量完整生效。 */
+export const DODGE_OFFER_LIMIT = 0.6;
 
 /** Domain growth revision: white/green/purple/gold; shares the total cap with character growth. */
 export const DOMAIN_VALUE_GAINS=[6,9,12,18] as const;
