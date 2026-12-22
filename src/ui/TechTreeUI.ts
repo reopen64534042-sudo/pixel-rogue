@@ -95,8 +95,9 @@ export class TechTreeUI {
     element("tech-payouts").innerHTML = payoutTable();
     element("tech-node-name").textContent = NODE.name;
     element("tech-effect").innerHTML =
-      `<p>每波中段出现，首领波在首领半血时出现。入圈累计 <strong>${OBELISK.holdSeconds} 秒</strong> 激活，离圈每秒回退 ${OBELISK.decayPerSecond} 秒。</p>` +
-      `<p>震退附近敌人并眩晕 <strong>${PULSE.stunSeconds} 秒</strong>，掉落 <strong>1 枚成长徽记</strong>。首领免疫脉冲。</p>`;
+      `<p>普通波刷出一半敌人时出现，首领战则在首领半血时出现。入圈累计 <strong>${OBELISK.holdSeconds} 秒</strong> 激活，离圈每秒回退 ${OBELISK.decayPerSecond} 秒。</p>` +
+      `<p>脉冲震退附近敌人并眩晕 <strong>${PULSE.stunSeconds} 秒</strong>。首领免疫。</p>` +
+      `<p>掉落 <strong>1 枚成长徽记</strong>，清场时自动拾取。徽记增加一次属性选择额度，仍需属性点。本波额度已满时改给经验和血包。</p>`;
     element("btn-tech-enable").setAttribute("aria-label", "选择" + NODE.name);
     element("btn-tech-unlock").setAttribute("aria-label", `花费 ${NODE.cost} 枚残片解锁${NODE.name}`);
     element("btn-tech-unlock").innerHTML = `${renderIcon("shard", "1.4em")} 解锁 · ${NODE.cost} 残片`;
@@ -106,7 +107,7 @@ export class TechTreeUI {
       this.refreshMenu();
       this.render();
       if (this.profile && !this.recoveryIssue) {
-        element("tech-feedback").textContent = "已重新读取科技进度。";
+        element("tech-feedback").textContent = "已重新读取科技进度。如有未保存的选择，请重新设置。";
         element("btn-tech-pure").focus();
       }
     };
@@ -210,7 +211,8 @@ export class TechTreeUI {
     const feedback = command.kind === "unlock" ? `${NODE.name}已解锁，余额 ${profile.shards} 枚。`
       : command.kind === "pure" ? `纯净模式已${profile.pure ? "开启" : "关闭"}。`
       : `${NODE.name}已${command.enabled ? "选中" : "取消选择"}。`;
-    element("tech-feedback").textContent = feedback + "新冒险 · " + techLoadoutLabel(profile);
+    element("tech-feedback").textContent = feedback +
+      (command.kind !== "pure" && profile.pure ? "当前为纯净模式，机关暂停。" : "");
     if (command.kind === "unlock") element("btn-tech-enable").focus();
   }
 
@@ -244,7 +246,7 @@ export class TechTreeUI {
       : !selected ? "随时可以重新选中，无需再次消耗残片。"
       : p.pure ? "已保留选择，关闭纯净模式后生效。" : "新冒险中会出现。无需额外按键，可自由绕过。";
     const problem = (!p ? "科技档暂不可读，已保留原数据。可在纯净模式下开始新冒险。"
-      : failed ? "未能保存选择，请核对余额和存储权限后重试。" : "") + this.recoveryIssue;
+      : failed ? "选择未保存。请核对余额和存储权限，重新读取后再操作。" : "") + this.recoveryIssue;
     element("tech-issue").hidden = !problem;
     element("tech-problem").textContent = problem;
     element("tech-feedback").textContent = "";

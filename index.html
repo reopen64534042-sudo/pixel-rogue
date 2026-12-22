@@ -126,8 +126,9 @@
           <div class="tech-loadouts">
             <p id="tech-next"></p>
             <p id="tech-saved"></p>
+            <p id="tech-feedback" role="status" aria-atomic="true"></p>
           </div>
-          <p id="tech-pure-note">纯净模式保留选择，暂停全部机关。开关只影响新冒险，不改变角色基础属性。</p>
+          <p id="tech-pure-note">纯净模式保留选择，停用机关，仍可获得残片。开关仅对新冒险生效，续玩沿用原配置。</p>
         </div>
         <div class="tech-issue" id="tech-issue" hidden>
           <span id="tech-problem" role="alert"></span>
@@ -148,7 +149,7 @@
               </button>
               <div id="tech-effect"></div>
               <div class="tech-cost">
-                <button class="btn btn-primary" type="button" id="btn-tech-unlock" aria-describedby="tech-node-note"></button>
+                <button class="btn btn-primary" type="button" id="btn-tech-unlock" aria-describedby="tech-effect tech-node-note"></button>
                 <p id="tech-node-note"></p>
               </div>
             </div>
@@ -156,11 +157,10 @@
             <ul id="tech-previews" class="tech-previews"></ul>
           </section>
         </div>
-        <p id="tech-feedback" role="status" aria-atomic="true"></p>
         <div class="tech-rewards">
           <div>
             <h3>残片获取</h3>
-            <p>每局清完对应波次后各领一次。阵亡保留已领残片，无尽不重复发放。</p>
+            <p>每局清完对应波次后各领一次。阵亡保留已领残片，无尽不重复发放。科技不增加角色的永久属性。</p>
           </div>
           <table id="tech-payouts" aria-label="每局阶段奖励，单位为星渊残片"></table>
         </div>

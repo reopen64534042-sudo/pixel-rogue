@@ -53,7 +53,7 @@ import {
   talentRequirement,
   physMitPct,
 } from "../game/data/talents";
-import { shardReward } from "../game/meta/techTree";
+import { SHARD_MILESTONES, shardReward } from "../game/meta/techTree";
 import { element } from "./dom";
 import {
   esc,
@@ -972,8 +972,11 @@ export class RestAndLevelUI {
     const pending = g.pendingShards;
     shards.classList.toggle("hidden", g.tutorialMode || (!paid && !pending));
     shards.classList.toggle("is-error", pending > 0);
-    shards.textContent = pending ? `残片 ${pending} 待补发`
-      : paid ? `本波残片已领 ${shardReward(g.waveN, g.fateTax)}` : "";
+    const hint = g.waveN === SHARD_MILESTONES[0].wave && !g.runTech.pure && !g.runTech.enabled.length
+      ? " · 本局结束后可在主菜单「星渊科技树」配置机关，下局生效" : "";
+    const reward = pending ? `残片 ${pending} 待补发`
+      : paid ? `本波已领 ${shardReward(g.waveN, g.fateTax)} 枚残片${hint}` : "";
+    shards.innerHTML = reward ? `${renderIcon("shard")} <span>${esc(reward)}</span>` : "";
     const saveBadge = document.getElementById("rest-autosave-badge");
     if (saveBadge) {
       if (g.tutorialMode) {
@@ -1130,8 +1133,8 @@ export class RestAndLevelUI {
 
     const chips: string[] = [];
     const reward = shardReward(nextWave, this.core.fateTax);
-    if (reward && !this.core.endlessMode) {
-      chips.push(`<span class="intel-chip is-gold">清场奖励 · 星渊残片 ${reward}</span>`);
+    if (reward && !this.core.endlessMode && !this.core.tutorialMode) {
+      chips.push(`<span class="intel-chip is-gold">${renderIcon("shard")} 清场奖励 · 星渊残片 ${reward}</span>`);
     }
     if (nextDiff.tier > 0 || nextDiff.fateTax) {
       chips.push(

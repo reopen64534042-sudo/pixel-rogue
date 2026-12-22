@@ -1,4 +1,5 @@
 import type { GameCore } from "../game/core/GameCore";
+import { ARENA_OBJECTS } from "../game/data/arenaObjects";
 import { CURRENT_VERSION } from "../game/data/changelog";
 import { fmtTime } from "../game/data/constants";
 import { keyLabel, loadKeyBindings } from "../game/data/keybindings";
@@ -11,6 +12,7 @@ import { RestAndLevelUI } from "./RestAndLevelUI";
 import { SettingsUI } from "./SettingsUI";
 import { StartMenuUI } from "./StartMenuUI";
 import { StatsPanelUI } from "./StatsPanelUI";
+import { techLoadoutLabel } from "./TechTreeUI";
 import { hide, show } from "./uiShared";
 
 /** 低血量红边阈值：与 HUD 血条变红阈值一致（draw.ts 的 <0.45）。 */
@@ -452,8 +454,15 @@ export class GameUI {
     this.disarmRestart();
     const core = this.core;
     const talentCount = Object.keys(core.player.upCounts).length;
-    element("pause-stats").textContent =
-      `第 ${core.waveN} 波 · ${fmtTime(core.time)} · Lv.${core.player.lvl} ｜ 击杀 ${core.kills} · 天赋 ${talentCount}`;
+    const stats = [`第 ${core.waveN} 波 · ${fmtTime(core.time)} · Lv.${core.player.lvl} ｜ 击杀 ${core.kills} · 天赋 ${talentCount}`];
+    if (!core.tutorialMode) {
+      const obelisk = core.arena.objects.find((object) => object.kind === "obelisk" && object.activatedAt === null);
+      const progress = obelisk
+        ? ` · 蓄能 ${Math.floor(obelisk.progress * 100 + 1e-8)}%（入圈累计 ${ARENA_OBJECTS.obelisk.holdSeconds} 秒，离圈回退）`
+        : "";
+      stats.push(`本局 · ${techLoadoutLabel(core.runTech)}${progress}`);
+    }
+    element("pause-stats").textContent = stats.join("\n");
     element("pause-version").textContent = `Pixel Rogue · ${CURRENT_VERSION}`;
     const notice = element("pause-checkpoint");
     const saved = core.tutorialMode ? null : core.runSave.getSummary();

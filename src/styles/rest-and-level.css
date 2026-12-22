@@ -730,6 +730,11 @@
 .rest-autosave-chip.hidden {
   display: none !important;
 }
+#rest-shards {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
 .rest-autosave-chip.is-error {
   color: var(--px-accent-danger);
   background: rgba(255, 91, 91, 0.12);

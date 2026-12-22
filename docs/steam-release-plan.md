@@ -2,7 +2,7 @@
 
 > **初始基线**：`main@3109a9e`（v189）+ 实机 UI 截图评审
 >
-> **状态**：P2 正在开发 WP-09。v212–215 已接入残片、开局选择、机关底座、A1 秘境方尖碑、主菜单星渊科技树与异常结算保护。正在收尾。
+> **状态**：P2 的 WP-09 已完成开发（v212–216），待玩家验收。A1 秘境方尖碑可解锁，其他 16 个节点仅预览。未进入 WP-10。
 >
 > **目标**：先推出高完成度 **Steam 免费 Demo**（冲新品节与愿望单），最终面向 Steam 商业正式版（30 波标准通关 + 无尽模式）
 >
@@ -30,7 +30,7 @@
 - `git diff --check`：**PASS**。`domainNumberArt.ts` 是已有的换行符提示，未纳入提交。
 - `npx vitest run tests/run-save.test.ts`：前次交接记录 **7/7 通过**。摘要覆盖 7 把武器，断点往返覆盖强化弹、激光、导弹、元素使、坍缩领域、大剑。太刀没有独立往返断言。本轮未重跑。
 
-### 3. `WP-08` 当前实际状态与收口缺口
+### 3. `WP-08` 已完成内容与待体验项
 - **已完成**：
   - `src/services/RunSaveService.ts`（`pixelrogue_active_run_v1`，`v: 1`，统一走 `SaveBackend`，坏档不覆写并记 `lastError`）。
   - `GameCore` / `WaveSystem` / `AttributeSystem` / `TalentSystem` 接入 `buildActiveRunSnapshot()` / `saveRunCheckpoint()` / `resumeSavedRun()` / `clearSavedRun()`，覆盖全部 7 把武器及休整面板待选状态。
@@ -61,7 +61,15 @@
 - v212（`d22e364`）已建立科技存档、四次阶段结算、局外补发与开局选择快照。规则与接线见第三节。开发后续阶段前先检查当前分支与 Git 记录。
 - v213（`2bb7d4f`）已接入机关生命周期、A1 秘境方尖碑、纯控制脉冲、成长徽记与边缘提示。新增声明 1 条，实际受击调用点与扣血位置不变。
 - v214（`e097158`）开放主菜单科技树。纯净模式和单项开关只作用于新冒险。
-- v215 将未补发的阵亡结算和未登记的无尽通关认证保存在不可继续的同槽记录，主菜单分别重试。已收紧阵亡当波的凭据校验。WP-10 完整分支留待 WP-09 玩家验收后。
+- v215（`238caa1`）在阵亡后将待补发凭据和未登记的通关认证保存在不可继续的同槽记录，主菜单分别重试。已收紧阵亡当波的凭据校验。
+- v216 补齐残片用途、开关生效时机、暂停时的本局机关和真实蓄能进度、成长徽记与满额补偿说明。静态审计、编译、构建和差异检查通过。玩家验收与浏览器验证尚未完成。
+
+**本轮实玩观察重点**
+
+1. 清完 W3 后能否找到余额和解锁入口。无需为了试机关放弃这一局。若中途回主菜单，解锁后选择「继续冒险」仍按原配置，选择「开始新游戏」会替换单槽断点。
+2. 下局自然游玩时，方尖碑是否容易发现。受围时能否先出圈躲招，再回来蓄满。注意是否每次都必须去、或完全不值得去，以及是否能看懂徽记与属性点的区别。
+3. 纯净模式和单项关闭都应停用机关，仍有阶段残片。首领半血时留意符文与危险预警是否冲突，首领本体不吃脉冲。
+4. 后续单独核对 W30 转无尽不重复发奖、写入失败后重开时的补发及战绩去重。故障验证用隔离数据，不改动玩家本人的存档。
 
 #### 七武器的实玩观察重点（v199）
 
@@ -204,14 +212,14 @@
 - 断点 v1 可选 `tech` 存开局选择、已领和待发波次。战绩 v2 可选 `pendingShards` 在终局保留待发凭据，主菜单按局标识和逐波记录补发。余额只在科技档中。损坏、版本不兼容、未知节点或写失败均不以默认档覆盖。现有浏览器同步后端无法保证多个窗口同时写入的原子性，补发依赖仍可读的存档槽或最近 50 条战绩。
 - 当科技档与战绩均不可写，或尚未登记通关就已在无尽阵亡时，断点槽优先改存 `{v:1, kind:"pending-defeat", record}`。只接收校验通过的已阵亡战绩，普通阵亡当波不给残片。战绩接收完整凭据，或战绩已登记且残片已入账后，才自动释放该槽。直接重开受限，主菜单二次确认可替换。若写入被拒绝，尽可能在原窗口保留，关闭窗口后无法保证恢复。
 - A1 作为 WP-09 的真实接入样例，串起获得残片、解锁、实战、禁用与续玩。尚未接入的分支只作预览，不能消费。批量扩展属于 WP-10。
-- 主菜单「星渊科技树」可用方向键浏览五个分支。只有正式登记的 A1 可消费，首次解锁默认选中。纯净模式保留勾选但不向新局传入任何机关。界面同时显示新局与原断点的实际配置。科技档不可读时禁止购买，新的正式局暂以纯净模式开始。
-- A1 在普通波生成数达到配额一半时出现，首领波改为首领生命首次不高于一半时。优先在距玩家 136px 且避开危险区、蛛网和敌群的地方生成。玩家中心进入 48px 光环每秒蓄能 1 秒，离圈每秒回退 0.5 秒。累积 3 秒后只触发一次，向外击退 18px、眩晕 1.2 秒，作用半径 104px。首领本体免疫。奖励固定 1 枚成长徽记，沿用原本的属性额度上限、满额补偿和清场吸取。波末未完成则随收球开始撤去。
+- 主菜单「星渊科技树」可用方向键浏览五个分支。只有正式登记的 A1 可消费，首次解锁默认选中。纯净模式保留勾选但不向新局传入任何机关。界面同时显示新局与原断点的实际配置。纯净模式仍发阶段奖励。正式冒险的暂停摘要只读本局配置与未激活方尖碑的当前蓄能，不随主菜单变更。科技档不可读时禁止购买，新的正式局暂以纯净模式开始。
+- A1 在普通波生成数达到配额一半时出现，首领波改为首领生命首次不高于一半时。优先在距玩家 136px 且避开危险区、蛛网和敌群的地方生成。玩家中心进入 48px 光环每秒蓄能 1 秒，离圈每秒回退 0.5 秒。累积 3 秒后只触发一次，向外击退 18px、眩晕 1.2 秒，作用半径 104px。首领本体免疫。奖励固定 1 枚成长徽记，可提前拾取或清场回收。新增 1 次属性选择额度，仍需消耗属性点。本波新增额度已满时按现有规则给 8 经验与血包。波末未完成则随收球开始撤去。
 - 机关不进敌人池，不占刷怪配额。战斗时按每局快照调度。不可破坏的 A1 不参与命中，底座已接入玩家弹体、角兽和首领冲锋的线段扫掠并按目标去重。其他武器对可破坏物的命中接线留在 WP-10 对应节点执行。
 
 ### 主干分支：战场交互机关体系（4 大集群，12 个核心节点）
 
 #### 集群 A：占点与祭坛系（空间阵地博弈）
-- **A1 · 秘境方尖碑** *(T1 基础解锁)*：每波中段刷出 1 座符文方尖碑（半径 48px 光环），玩家在圈内**累计站满 3 秒**（离圈缓慢衰减而非清零，兼容拉扯风筝）激活「星渊脉冲」——震退周围敌人、眩晕 1.2 秒，并掉落 1 枚成长徽记或一簇高额经验球。
+- **A1 · 秘境方尖碑** *(T1 基础解锁)*：每波中段刷出 1 座符文方尖碑（半径 48px 光环），玩家在圈内**累计站满 3 秒**（离圈缓慢衰减而非清零，兼容拉扯风筝）激活「星渊脉冲」——震退周围敌人、眩晕 1.2 秒，并掉落 1 枚成长徽记。
 - **A2 · 谐振变体塔** *(T2 分支)*：解锁两种功能尖碑轮换——**「庇护尖碑」**（激活后展开 5 秒弹幕屏障抵挡敌方投射物，射手/法师福音）与**「磁暴尖碑」**（激活后 6 秒内聚拢附近小怪并定期落雷，战士/领域最爱）。
 - **A3 · 血契尖碑** *(T3 高风险分支)*：方尖碑有概率刷成猩红变体——充能期间主动吸引 200px 内敌人集火围攻，但成功后必掉 1 个品质祝福宝箱并瞬间刷新冲刺充能。
 
@@ -308,8 +316,8 @@ Phase 4 测试清债与 Demo 发售: 修复全量测试 · 7 武器平衡压测 
 | **P1** | **WP-06** | ✅ 已本地提交（v195，`6a7cf19`） | **音频三轨框架升级**（Master/BGM/SFX 总线、Crossfade、暂停 Ducking、失焦静音、经验球音阶 + 56 领域 WAV→OGG -86.1%）；**⚠️ 商用 BGM/SFX 素材待人工提供** | P0 | `/spec-workflow` | `Helium (High)` | `src/services/AudioService.ts`、`AudioSettings.ts`、`public/assets/audio/` |
 | **P2** | **WP-07** | ✅ v196 与 WP-08 一并本地提交 | **30 波通关 + 无尽模式 + A+C 透明平衡架构**（删 5% 品质 DR 与射手黑箱、W21–30 深渊规则、`HP_DAMAGE_CAP_MUL` 2→1、Tier 0–5 + 命运税 `+35%` 常量） | P0 | `/spec-workflow`（`pixel-rogue-combat`） | `Helium (XHigh)` | `src/game/data/difficulty.ts`、`WaveSystem.ts`、`CombatSystem.ts`、`GameCore.ts` |
 | **P2** | **WP-08** | ✅ v197 已整合，v198–211 打磨，待玩家反馈 | **波次休整断点续玩**（`RunSaveService.ts` / `pixelrogue_active_run_v1` + 主界面「继续冒险」+ 休整自动存档徽章 + `tests/run-save.test.ts`） | P0 | `/spec-workflow` | `Helium (XHigh)` | `src/services/RunSaveService.ts`、`GameCore.ts`、`StartMenuUI.ts` |
-| **P2** | **WP-09** | 收尾 · v212–215 已接入主菜单和异常结算保护 | **战场交互底座 `ArenaObjectSystem` + 局外科技树框架**（零白值科技树 UI、自由开关/纯净模式、局外残片结算、统一机关生命周期与边缘指示器接入） | P0 | `/spec-workflow`（核心扩展契约，须走 `pixel-rogue-combat`） | `Helium (XHigh)` 或 `Orchestrator (Neon)` | `src/game/meta/`、`src/game/core/ArenaObjectSystem.ts`、`src/game/rendering/ArenaObjectRenderer.ts` |
-| **P2** | **WP-10** | ⏳ 待 `WP-09` 后启动 | **12 个战场交互机关 + 5 个策略辅翼节点落地**（A 方尖碑系 / B 晶簇连锁系 / C 星门与风道系 / D 盗贼、信标与空投系 + S Banish/Lock/余韵转化/奇物/情报） | P0/P1 | `/swarm`（按 A/B/C/D/S 5 组独立文件并发） | 协调者 `Helium (XHigh)` + Worker `Helium (High)` | `src/game/core/arena/`、`src/game/data/arenaObjects.ts` |
+| **P2** | **WP-09** | ✅ v212–216 开发完成，待玩家验收 | **战场交互底座 `ArenaObjectSystem` + 局外科技树框架**（零白值科技树 UI、自由开关/纯净模式、局外残片结算、统一机关生命周期与边缘指示器接入） | P0 | `/spec-workflow`（核心扩展契约，须走 `pixel-rogue-combat`） | `Helium (XHigh)` 或 `Orchestrator (Neon)` | `src/game/meta/`、`src/game/core/ArenaObjectSystem.ts`、`src/game/rendering/ArenaObjectRenderer.ts` |
+| **P2** | **WP-10** | ⏳ 待 `WP-09` 玩家验收后启动 | **12 个战场交互机关 + 5 个策略辅翼节点落地**（A 方尖碑系 / B 晶簇连锁系 / C 星门与风道系 / D 盗贼、信标与空投系 + S Banish/Lock/余韵转化/奇物/情报） | P0/P1 | `/swarm`（按 A/B/C/D/S 5 组独立文件并发） | 协调者 `Helium (XHigh)` + Worker `Helium (High)` | `src/game/core/arena/`、`src/game/data/arenaObjects.ts` |
 | **P2** | **WP-11** | ⏳ 待开始 | **生涯战绩面板 + 成就系统（25–40 成就与局内弹窗）+ 元素使 P3 棱镜桥接与卡池补强** | P1 | `/spec-workflow` → `/swarm` | `Helium (High)` | `src/game/meta/achievements.ts`、`src/ui/`、`src/game/core/Mage*.ts` |
 | **P3** | **WP-12** | ⏳ 待开始 | **完整手柄支持 + DOM 全菜单焦点导航 + 动态键位图标（键鼠/Xbox/PS/Steam Deck）**（顺手把 `joypadSettings` 收口至 `SaveBackend`） | P0 | `/spec-workflow` → `/swarm` | `Helium (High)` | `src/input/`、`src/ui/` |
 | **P3** | **WP-13** | ⏳ 待开始 | **10 语种 i18n 本地化框架 + 术语表 + 全仓文案抽离与溢出巡检** | P0 | `/spec-workflow` → `/swarm` | Worker `Helium (Medium)` + Verifier `Helium (High)` | `src/i18n/`、`src/ui/`、`src/game/data/` |
@@ -331,12 +339,12 @@ feat/wp-08-run-checkpoint 在 bc51a58 完成 WP-07（v196）与 WP-08（v197）�
 3. 各阶段完成检查后按明确文件范围本地提交，汇报提交号与未验证项。已切至第 2 步的 codex/wp-09-arena-tech，请在此分支继续。不要自动推送或开 PR。
 ```
 
-### 第 2 步（当前里程碑 · `WP-09`）：战场交互底座 + 零白值局外科技树框架
+### 第 2 步（开发完成，待玩家验收 · `WP-09`）：战场交互底座 + 零白值局外科技树框架
 
 ```text
 /spec-workflow
 请先读取 AGENTS.md、.agents/skills/pixel-rogue-combat/SKILL.md 与 docs/steam-release-plan.md（重点看第零、三、六节的 WP-09）。
-在 codex/wp-09-arena-tech 延续 WP-09，按顶部进度和第三节实施契约检查未完成项。不要重复建分支。v215 已完成下列第 1、2 项及故障恢复复核。终局记录不可续玩，故障恢复仍待实际验证。
+在 codex/wp-09-arena-tech 延续 WP-09。v212–216 已完成下列第 1、2 项与交付检查。按顶部实玩观察重点和第三节实施契约处理玩家反馈，不重复建分支或重做 A1。故障恢复仍待实际验证。玩家验收通过后再进入第 3 步。
 1. 建立统一解耦的战场交互插件底座：src/game/data/arenaObjects.ts、src/game/core/ArenaObjectSystem.ts、src/game/rendering/ArenaObjectRenderer.ts（统一 spawn/update/onPlayerOverlap/onHit/clearOnRest 生命周期、挂接 OffscreenIndicators 边缘青/金方向指示器，所有机关伤害/元素/控制走 CombatSystem / ElementSystem 并在 attackProfiles.ts 注册，保证后续 WP-10 可按 A/B/C/D/S 五个独立文件并行扩展）。
 2. 建立零白值局外科技树与星渊残片持久化层（经由 SaveBackend 持久化、坏档不覆写）：消费 WP-07 预留的 FATE_TAX_REWARD_BONUS (+35%) 与 W30/阶段结算发放残片；严禁任何永久基础白值加成（攻/血/防/速/暴击等）；支持单节点自由勾选开关与「纯净模式」一键关闭；新增主界面「星渊科技树」像素风面板（沿用 tokens.css / .px-panel / .px-card / icons.ts，零系统 Emoji，适配 10 语种长文本弹性布局）。
 3. 交付前跑 node scripts/audit-combat-contracts.mjs（如有新受击调用点加 --write 刷新 docs/combat-coverage.md）、npm run typecheck、npm run build 与 git diff --check，按阶段本地提交并汇报。不得自动推送。
@@ -347,7 +355,7 @@ feat/wp-08-run-checkpoint 在 bc51a58 完成 WP-07（v196）与 WP-08（v197）�
 ```text
 /swarm
 基于 WP-09 已锁定的 ArenaObjectSystem 插件契约与 docs/steam-release-plan.md §3（WP-10），按独立文件边界并行实现全部科技树节点（遵循 pixel-rogue-combat skill，禁止任何永久白值节点）：
-- @cluster-a：实现集群 A（A1 秘境方尖碑 / A2 庇护与磁暴变体塔 / A3 血契尖碑）。
+- @cluster-a：复用已接入的 A1 秘境方尖碑，扩展 A2 庇护与磁暴变体塔、A3 血契尖碑。
 - @cluster-b：实现集群 B（B1 不稳定晶簇 / B2 炎霜雷三元素晶簇联动六反应 / B3 链式共鸣多米诺引爆）。
 - @cluster-c：实现集群 C（C1 星门跃迁 / C2 跃迁残影 / C3 秘境风流带）。
 - @cluster-d：实现集群 D（D1 虚空盗贼 / D2 悬赏信标 / D3 裂隙空投箱）。

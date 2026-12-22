@@ -330,7 +330,8 @@ p {
 }
 .pause-stats {
   color: var(--px-text-secondary);
-  font-size: 1.45vmin;
+  font-size: clamp(12px, 1.45vmin, 17px);
+  white-space: pre-line;
   margin: 0;
   line-height: 1.8;
   padding: 0.7vmin 1.2vmin;

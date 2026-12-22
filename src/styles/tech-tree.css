@@ -278,7 +278,7 @@
 .tech-previews li:last-child { border-bottom: 0; }
 .tech-previews div { min-width: 0; }
 #tech-feedback { color: var(--px-accent-positive); }
-#tech-feedback:not(:empty) { margin-top: 0.75em; }
+#tech-feedback:not(:empty) { margin-top: 0.25em; }
 .tech-rewards {
   margin-top: var(--tech-gap);
   padding-top: 0.7em;
