@@ -1039,7 +1039,7 @@ export class RestAndLevelUI {
     this.syncCheckpoint();
     const g = this.core;
 
-    // 顶部标题与 3 枚战果徽章
+    // 顶部标题、战果、留存额度与机关收益
     const title = document.querySelector<HTMLElement>("#bp-rest .rest-title");
     if (title) {
       const iconId: IconId = isBossWave(g.waveN) ? "crown" : "check";
@@ -1057,12 +1057,16 @@ export class RestAndLevelUI {
         `<div class="rest-badge">${renderIcon("clock", "1.05em")} <span class="badge-k">用时${suffix}</span> <strong class="badge-v">${esc(fmtTime(stats.elapsed))}</strong></div>` +
         `<div class="rest-badge">${renderIcon("skull", "1.05em")} <span class="badge-k">击杀${suffix}</span> <strong class="badge-v">${stats.kills}</strong></div>` +
         dmgBadge;
+      // 所有来源的未用额度都会跨波保留。没有属性点时不会再打开选卡面板。
+      if (g.attributePoints === 0 && g.attrPicks > 0 && !g.tutorialMode) {
+        badges.insertAdjacentHTML("beforeend",
+          `<div class="rest-badge is-carry" title="获得属性点后，可在休整时继续使用这些选择额度。">` +
+          `<span class="badge-k">属性点 0</span> <span>保留 ${g.attrPicks} 次额度</span></div>`);
+      }
       const reward = g.waveResult?.obeliskReward;
       if (reward) {
-        const remaining = reward === "choice" && g.attrPicks > 0 && !g.attributePoints
-          ? ` · 余 ${g.attrPicks} 次，升级后可用` : "";
         badges.insertAdjacentHTML("beforeend",
-          `<div class="rest-badge is-obelisk">${renderIcon("obelisk", "1.1em")} <span>方尖碑 · ${obeliskRewardLabel(reward)}${remaining}</span></div>`);
+          `<div class="rest-badge is-obelisk">${renderIcon("obelisk", "1.1em")} <span>方尖碑 · ${obeliskRewardLabel(reward)}</span></div>`);
       }
     }
 

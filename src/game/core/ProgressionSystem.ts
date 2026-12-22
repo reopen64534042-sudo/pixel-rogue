@@ -124,7 +124,7 @@ export function updateProgression(this: GameCore, dt: number) {
           showReward(this, "成长徽记 · 选择额度 +1", "#57e6ff");
         } else {
           grantOverflowReward(this);
-          showReward(this, `额度已满 · 经验 +${OVERFLOW_REWARD_XP} · 血包`, "#9aa3c7");
+          showReward(this, `本波新增额度已满 · 经验 +${OVERFLOW_REWARD_XP} · 血包`, "#9aa3c7");
         }
       } else {
         const healed = Math.round(

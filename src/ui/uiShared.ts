@@ -23,7 +23,7 @@ export function renderTalentBadge(u: Talent, level: number): string {
 }
 
 export function obeliskRewardLabel(reward: ObeliskReward): string {
-  return reward === "choice" ? "选择额度 +1" : `额度已满，经验 +${OVERFLOW_REWARD_XP} 和血包`;
+  return reward === "choice" ? "选择额度 +1" : `本波新增额度已满，经验 +${OVERFLOW_REWARD_XP} 和血包`;
 }
 
 export const DMG_NAMES: Record<string, string> = {

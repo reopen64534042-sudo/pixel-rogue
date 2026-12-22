@@ -782,7 +782,7 @@
   border-color: rgba(255, 91, 91, 0.55);
 }
 
-/* 3 枚紧凑战果徽章 */
+/* 战果、留存额度与机关收益 */
 .rest-badges {
   display: flex;
   flex-wrap: wrap;
@@ -816,11 +816,16 @@
 .rest-badge.is-flawless .badge-v {
   color: var(--px-accent-positive);
 }
+.rest-badge.is-carry {
+  color: var(--px-accent-cyan);
+  padding-inline: 5px;
+  white-space: normal;
+}
 .rest-badge.is-obelisk {
   color: var(--px-accent-cyan);
   border-color: rgba(87, 230, 255, 0.5);
   white-space: normal;
-  line-height: 1.4;
+  padding-block: 2px;
 }
 .rest-badge.is-hurt {
   border-color: rgba(255, 91, 91, 0.65);
