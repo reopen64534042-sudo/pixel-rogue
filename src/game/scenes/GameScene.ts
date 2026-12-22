@@ -85,6 +85,8 @@ export class GameScene extends Phaser.Scene {
   /** 开发者作弊面板：仅 DEV 构建存在（生产包无入口、无控制桥） */
   private dev?: DevPanel;
   private clock = new FixedClock();
+  /** 尚未经过固定步采样的按键。值记录采样后还应不应保持按下。 */
+  private readonly unsampledKeys = new Map<string, boolean>();
   private readonly laserBridge = new LaserV137Bridge();
   private readonly laserPlayer = new LaserVfxPlayer();
   private readonly katanaCharacter = new KatanaCharacter();
@@ -148,6 +150,7 @@ export class GameScene extends Phaser.Scene {
     const heldKeys = new Map<string, string>();
     const clearInput = () => {
       heldKeys.clear();
+      this.unsampledKeys.clear();
       this.core.keys = {};
       this.touch?.reset();
       this.clock.reset();
@@ -228,6 +231,8 @@ export class GameScene extends Phaser.Scene {
       if (this.core.state === "play" && [kb.up, kb.down, kb.left, kb.right, kb.dash,
           "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
         this.core.keys[key] = true;
+        // 首张天赋确认前冻结模拟，期间已经松开的键不能带到战斗。
+        if (!this.core.startTalentPending) this.unsampledKeys.set(key, true);
         if (event.code) heldKeys.set(event.code, key);
       }
       // v128：休整面板「下一波」快捷键（默认 F，可在设置中改）。
@@ -286,7 +291,10 @@ export class GameScene extends Phaser.Scene {
       // 按住期间切换 Shift 或输入布局，keyup 的 key 可能已与按下时不同。
       const key = heldKeys.get(event.code) ?? event.key.toLowerCase();
       heldKeys.delete(event.code);
-      if (![...heldKeys.values()].includes(key)) this.core.keys[key] = false;
+      if ([...heldKeys.values()].includes(key)) return;
+      // 极短的按下和抬起可在同一个 1/60 秒间隙中发生，移动和冲刺要一起采样。
+      if (this.unsampledKeys.has(key)) this.unsampledKeys.set(key, false);
+      else this.core.keys[key] = false;
     };
     const onBlur = () => {
       clearInput();
@@ -879,6 +887,12 @@ export class GameScene extends Phaser.Scene {
     if (this.core.state === "play")
       this.clock.advance(delta / 1000, (dt) => {
         this.core.step(dt);
+        // 每次短按只保留至下一步，冷却中按下不会等到充能后补发。
+        if (this.unsampledKeys.size) {
+          for (const [key, held] of this.unsampledKeys)
+            if (!held) this.core.keys[key] = false;
+          this.unsampledKeys.clear();
+        }
         this.katanaCharacter.capture(this.core);
         this.greatswordCharacter.capture(this.core);
         this.domainCharacter.capture(this.core);

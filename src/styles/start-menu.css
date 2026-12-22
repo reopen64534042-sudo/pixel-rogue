@@ -569,47 +569,66 @@
   line-height: 1.75;
 }
 
-/* 新手教程 HUD（不挡中央角色与战斗操作） */
+/* 顶部 22 / 270 留给血量与波次。按教程卡自身宽度适配整数缩放与短屏。 */
 #tutorial-hud {
   position: absolute;
-  top: 1.2vmin;
+  top: 10%;
   left: 50%;
   transform: translateX(-50%);
-  width: min(88%, 640px);
+  width: min(96%, 800px);
+  container-type: inline-size;
   z-index: 6;
   pointer-events: none;
-  padding: 1.1vmin 1.5vmin;
+  padding: clamp(4px, 0.85%, 13px) clamp(8px, 1.2%, 18px);
   text-align: left;
+}
+#tutorial-hud:not(.hidden) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+}
+.tutorial-step, .tutorial-title {
+  grid-column: 1;
+  line-height: 1.2;
 }
 .tutorial-step {
   color: var(--px-accent-cyan);
-  font-size: 1.15vmin;
-  letter-spacing: 0.08vmin;
+  font-size: clamp(12px, 1.8cqw, 14px);
 }
 .tutorial-title {
   color: var(--px-accent-gold);
-  font-size: 1.55vmin;
-  margin: 0.35vmin 0;
+  font-size: clamp(14px, 2.5cqw, 20px);
 }
 .tutorial-body {
+  grid-column: 1 / -1;
   color: var(--px-text-primary);
-  font-size: 1.28vmin;
-  line-height: 1.6;
+  font-size: clamp(12px, 2.1cqw, 16px);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 .tutorial-hud-actions {
+  grid-area: 1 / 2 / 3 / 3;
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.9vmin;
-  justify-content: flex-end;
-  margin-top: 0.7vmin;
+  align-self: center;
+  gap: 8px;
   pointer-events: auto;
 }
 #tutorial-hud .btn {
-  font-size: 1.2vmin;
-  padding: 0.45vmin 1vmin;
+  font-size: clamp(12px, 1.9cqw, 15px);
+  padding: 5px 1.5cqw;
+  white-space: nowrap;
+}
+.touch-mode #tutorial-hud .btn {
+  min-width: 60px;
+  min-height: 36px;
 }
 #tutorial-hud .btn.hidden {
   display: none;
+}
+@container (max-width: 545px) {
+  .tutorial-title { font-size: 12px; }
+  .tutorial-body { line-height: 1.25; }
+  #tutorial-hud .btn { padding: 4px 6px; }
 }
 
 /* 以实际舞台为准。横屏并排展示全部职业，额外说明和难度可纵向滚动。 */

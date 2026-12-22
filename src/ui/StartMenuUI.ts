@@ -1020,7 +1020,7 @@ export class StartMenuUI {
         ? course
         : `${course} · ${step + 1} / ${total}${this.core.tutorialStepReady ? " · 已达成" : ""}`;
 
-    const keycap = (key: string) => this.tutorialKeyAvailable(key)
+    const keycap = (key: string) => !this.touchPractice && this.tutorialKeyAvailable(key)
       ? ` <span class="px-keycap">${key.toUpperCase()}</span>` : "";
     const next = keycap(TUTORIAL_NEXT_KEY);
     element("tutorial-body").textContent = this.manualPractice && step >= total
@@ -1064,6 +1064,10 @@ export class StartMenuUI {
     }
     return "";
   }
+  private get touchPractice(): boolean {
+    return element("stage").classList.contains("touch-mode");
+  }
+
   private tutorialContent(
     prof: string,
     step: number,
@@ -1072,38 +1076,42 @@ export class StartMenuUI {
     if (step === 0)
       return {
         title: "移动",
-        body: `用 ${keyLabel(kb.up)} / ${keyLabel(kb.left)} / ${keyLabel(kb.down)} / ${keyLabel(kb.right)} 移动（方向键始终可用）。`,
+        body: this.touchPractice
+          ? "在左下方按住并拖动摇杆，松手停下。试着画个圈。"
+          : `用 ${keyLabel(kb.up)} / ${keyLabel(kb.left)} / ${keyLabel(kb.down)} / ${keyLabel(kb.right)} 或方向键移动。松开就会停下。`,
       };
     if (step === 1)
       return {
         title: "冲刺",
-        body: `按 ${keyLabel(kb.dash)} 冲刺。冲刺期间短暂无敌，被围住时用来脱身。`,
+        body: this.touchPractice
+          ? "点右侧「冲刺」沿最近方向冲出。也可拖住摇杆选方向，短暂无敌。"
+          : `按 ${keyLabel(kb.dash)} 沿最近的移动方向冲刺。也可先按住方向选路，冲刺时短暂无敌。`,
       };
     if (isDomain(this.core)) {
       if (step === DS.field)
         return {
           title: "领域 · 持续吸入与伤害",
-          body: "靠近木桩，领域会自动落在最近目标附近。观察至少三次持续伤害：吸入途中和中心都会受伤，紫色血条闪动表示实际命中。",
+          body: "领域在最近的木桩旁展开。看紫条闪动 3 次，吸入途中和中心都有伤害。",
         };
       if (step === DS.collapse)
         return {
           title: "三域收拢 · 黑洞命中",
-          body: "等三片领域向目标收拢，观察黑洞形成爆发命中木桩。正式对局中，每次形成爆发实际命中才得 1 点武器经验；空落和后续伤害不计。本练习不授经验。",
+          body: "等三域收拢。正式局黑洞形成时命中才得 1 点武器经验，练习不计。",
         };
       if (step === DS.slash)
         return {
           title: `空间斩 · 临时演示 Lv.${DOMAIN_UNLOCK_LEVELS.slash}`,
-          body: `已临时解锁空间斩。靠近木桩，观察领域内每个目标身上反复出现刀光；实际连续命中五轮后可继续。正式对局从武器 Lv.${DOMAIN_UNLOCK_LEVELS.slash} 解锁。`,
+          body: `观察刀光命中 5 轮，同轮多个目标只计一次。正式局武器 Lv.${DOMAIN_UNLOCK_LEVELS.slash} 解锁。`,
         };
       if (step === DS.void)
         return {
           title: `无量空处 · 临时演示 Lv.${DOMAIN_UNLOCK_LEVELS.void}`,
-          body: "观察深空领域展开：信息灌满后，木桩会出现青白停滞标记，行动与牵引暂停，恢复后继续吸入。精英停滞更短，Boss 免疫硬控。",
+          body: "青白标记亮起时，行动和牵引暂停。精英停滞较短，首领免疫停滞。",
         };
       if (step === DS.growth)
         return {
           title: "领域值与两种成长",
-          body: `按 ${keyLabel(kb.stats)} 或点“查看属性”，再关闭面板继续。领域值从 100 起，上限 200，独立增强伤害、牵引与控制。脚下从上到下是冲刺、领域数量、武器经验；人物经验来自经验球。`,
+          body: `${this.touchPractice ? "" : `按 ${keyLabel(kb.stats)} 或`}点「查看属性」，关闭后继续。领域值从 100 起，最高 200，增强伤害、牵引与控制。脚下依次为冲刺、领域数和武器经验。`,
         };
       if (step === DS.gems)
         return {
@@ -1143,7 +1151,7 @@ export class StartMenuUI {
         };
       return {
         title: "强化弹",
-        body: "保持在六成射程到射程上限之间，让强化弹命中木桩 3 次。默认每 4 发有 1 发强化弹，每直击一个目标获得 1 点武器经验。获得穿透后，让敌人排成一线可以加快成长。",
+        body: "保持在六成射程到射程上限之间，让强化弹命中木桩 3 次。默认每 4 发有 1 发强化弹，每直击一个目标得 1 点武器经验。穿透可命中一排。",
       };
     }
     if (prof === "warrior" && step === 4) {

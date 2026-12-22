@@ -72,7 +72,10 @@ export class GameUI {
 
     core.keybinds = loadKeyBindings();
     core.view = {
-      reset: () => this.reset(),
+      reset: () => {
+        clearInput();
+        this.reset();
+      },
       started: () => {
         this.settings.resetState();
         this.startMenu.hideStart();
