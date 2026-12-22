@@ -2,7 +2,7 @@ import { breathPulsesPending, drawAnimatedBoss, forEachSummonWarning } from "./B
 import { bossChainRelay } from "../core/BossSystem";
 import { drawEnemySkills } from "./EnemySkillRenderer";
 import { drawMonsterProjectile } from "./MonsterVfx";
-import { bossSpriteKey, drawBossGround, drawBossHead, drawBossHud } from "./BossRenderer";
+import { bossSpriteKey, drawBossGround, drawBossHead, drawBossHud, drawFrostRingGuide } from "./BossRenderer";
 import { drawLaser, drawLaserResources } from "./LaserRenderer";
 import { drawMissile, drawMissileGround, drawMissileResources } from "./MissileRenderer";
 import { drawDomainGround, drawDomainEffects, drawDomainResources, drawDomainOverloadBody } from './DomainRenderer';
@@ -1491,6 +1491,8 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
 
   ctx.alphaScale = 1;
 
+  drawFrostRingGuide(this, ctx, highContrast);
+
   // Enemy projectile core and directional tail share the new monster materials.
   for (const b of this.ebullets) {
     if (highContrast && !b.reflected) {
@@ -1904,7 +1906,7 @@ function drawHighContrastTelegraphs(core: GameCore, ctx: PixelPainter): void {
     if (!onScreen(z.x, z.y, z.r)) continue;
     const color = z.type === "lightning" ? "#ffd24a" : "#57e6ff";
     drawContrastRing(ctx, z.x, z.y, z.r, color, true);
-    if (z.innerR > 0) drawContrastRing(ctx, z.x, z.y, z.innerR, "#57e6ff", false);
+    if (z.innerR > 0 && z.attack !== "nova") drawContrastRing(ctx, z.x, z.y, z.innerR, "#57e6ff", false);
   }
 
   // 首领起手、吐息后续脉冲与转阶段召唤。
@@ -1942,7 +1944,6 @@ function drawHighContrastTelegraphs(core: GameCore, ctx: PixelPainter): void {
       ctx.stroke();
       ctx.globalAlpha = 1;
     } else if (s.attack === "nova") {
-      drawContrastRing(ctx, e.x, e.y, BOSS.nova.innerRadius, "#57e6ff", false);
       drawContrastRing(ctx, e.x, e.y, BOSS.nova.radius, "#57e6ff", true);
     } else if (s.attack === "chain") {
       drawContrastLane(ctx, e.x, e.y, s.angle, BOSS.chain.length, BOSS.chain.width, "#57e6ff");

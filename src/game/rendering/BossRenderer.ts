@@ -1,5 +1,6 @@
 import { BOSS, BOSS_ATTACKS, BOSS_PHASES } from "../data/boss";
 import { W } from "../data/constants";
+import { PALETTE_HEX as P } from "../data/palette";
 import { BOSS_STAGGER_LABEL, breathPulsesPending, drawBossWorld } from "./BossVfx";
 import { pendingBossSummon } from "../core/BossSystem";
 import type { BossState } from "../core/types";
@@ -19,6 +20,32 @@ function ring(ctx: PixelPainter, x: number, y: number, r: number, color: string,
 /** 正式 Boss 世界层与离线素材预览共用同一套绘制函数。 */
 export function drawBossGround(core: GameCore, ctx: PixelPainter): void {
   drawBossWorld(core, ctx);
+}
+
+const RING_AXES = [[1, 0], [0, 1], [-1, 0], [0, -1]] as const;
+
+/** 友方特效上方仅强调内缘。第二环取已经锁定的落点，不跟随首领或残留冰花。 */
+export function drawFrostRingGuide(core: GameCore, ctx: PixelPainter, highContrast: boolean): void {
+  const s = core.bossState;
+  if (!s || s.enemy.dead || s.attack !== "nova" || core.state === "start" || core.state === "over") return;
+  const strike = s.action === "cast" ? core.bossStrikes.find((z) => z.attack === "nova" && z.t > 0) : undefined;
+  if (s.action !== "windup" && !strike) return;
+  const center = strike ?? s.enemy;
+  const x = Math.round(center.x), y = Math.round(center.y);
+  const r = strike?.innerR ?? BOSS.nova.innerRadius;
+  ring(ctx, x, y, r + 1, P.ink0, 0.95);
+  ring(ctx, x, y, r, P.iceCyan, highContrast ? 1 : 0.8);
+  if (highContrast) ring(ctx, x, y, r - 1, P.white, 0.85);
+  // 箭头留在伤害一侧，尖端朝内。角色穿过标记时只保留圈线，避免盖住人物。
+  for (const [dx, dy] of RING_AXES) {
+    const tipX = x + dx * (r + 3), tipY = y + dy * (r + 3);
+    if (Math.hypot(tipX - core.player.x, tipY - core.player.y) < 12) continue;
+    for (const side of [-1, 1]) {
+      const endX = tipX + (dx - dy * side) * 4, endY = tipY + (dy + dx * side) * 4;
+      ctx.beam(tipX, tipY, endX, endY, 4, P.ink0, 0.95);
+      ctx.beam(tipX, tipY, endX, endY, 2, P.white, 1);
+    }
+  }
 }
 
 /** 外部阶段变体缺失时退回基础图；基础图本身由程序化贴图保底。 */
@@ -69,7 +96,8 @@ function bossHudTitle(s: BossState): string {
   if (s.action === "stagger") return `${phase} · 硬直 · ${BOSS_STAGGER_LABEL}`;
   if (s.attack && (s.action === "windup" || s.action === "dash" ||
     (s.action === "cast" && (s.attack !== "breath" || breathPulsesPending(s))))) {
-    return `${phase} · ${BOSS_ATTACKS[s.attack].name}`;
+    const step = s.attack === "nova" ? (s.action === "windup" ? " 1/2" : " 2/2") : "";
+    return `${phase} · ${BOSS_ATTACKS[s.attack].name}${step}`;
   }
   if (s.action === "chase" && s.enraged) return `${phase} · 加速追击`;
   return `${BOSS.name} · ${phase}`;
