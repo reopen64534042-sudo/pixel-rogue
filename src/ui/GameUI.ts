@@ -88,6 +88,7 @@ export class GameUI {
         // "level"，而此刻还是 null，于是直接返回、面板永远不出现。
         if (this.core.pendingLevels > 0) this.core.openLevelPanel();
       },
+      checkpointChanged: () => this.returnToStart(),
       resumed: () => {
         this.settings.resetState();
         this.startMenu.hideStart();
@@ -107,6 +108,7 @@ export class GameUI {
           this.renderPause();
           show("ov-pause");
         } else {
+          if (this.core.bpMode === "rest") this.restAndLevel.syncCheckpoint();
           // 防御：恢复游戏时若图鉴/设置仍开着，一并收起，避免盖住战斗画面
           this.codex.close();
           if (this.settings.isOpen) this.settings.close();
@@ -453,11 +455,13 @@ export class GameUI {
       `第 ${core.waveN} 波 · ${fmtTime(core.time)} · Lv.${core.player.lvl} ｜ 击杀 ${core.kills} · 天赋 ${talentCount}`;
     element("pause-version").textContent = `Pixel Rogue · ${CURRENT_VERSION}`;
     const notice = element("pause-checkpoint");
-    const saved = core.hasSavedCheckpoint ? core.runSave.getSummary() : null;
+    const saved = core.tutorialMode ? null : core.runSave.getSummary();
     notice.classList.toggle("accent", !core.tutorialMode && !saved);
     if (core.tutorialMode) {
       notice.textContent = "离开练习场不会改动冒险存档。";
-    } else if (core.lastRunSaveError || (core.hasSavedCheckpoint && !saved)) {
+    } else if (core.runSave.conflicted) {
+      notice.textContent = "另一窗口已更改存档。本窗口的进度不会保存，请返回主菜单查看。";
+    } else if (core.lastRunSaveError || core.runSave.lastError || (core.hasSavedCheckpoint && !saved)) {
       notice.textContent = "存档异常，返回主菜单可能丢失未保存的进度。";
     } else if (!saved) {
       notice.textContent = "首次休整时自动保存。现在返回需从头开始。";

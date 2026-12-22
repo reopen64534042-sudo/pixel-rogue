@@ -867,6 +867,8 @@ export interface GameView {
   endless?(): void;
   /** WP-08：从休整断点存档恢复本局（收起菜单与覆盖层，不触发开局选天赋）。 */
   resumed?(): void;
+  /** 断点在其他窗口发生变化，撤销当前开局操作并回主菜单重新选择。 */
+  checkpointChanged?(): void;
 }
 export const silentView: GameView = {
   reset() {},

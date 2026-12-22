@@ -34,7 +34,15 @@ export function startNextWave(this: GameCore) {
   )
     return false;
   // 使用最后一次休整状态重打本波。DEV 复活没有报告，不能写入这个断点。
-  if (this.bpMode === "rest") this.saveRunCheckpoint();
+  if (this.bpMode === "rest") {
+    const wasConflicted = this.runSave.conflicted;
+    const hadError = Boolean(this.lastRunSaveError);
+    if (!this.saveRunCheckpoint() && (!hadError || (!wasConflicted && this.runSave.conflicted))) {
+      // 新出现的失败先停在报告，给玩家看到风险的机会。再次确认仍可离线游玩。
+      this.showRestBar();
+      return false;
+    }
+  }
   this.bpMode = null;
   clearBossTransient(this);
   this.enemyVisualEvents = [];
@@ -107,10 +115,6 @@ export function startNextWave(this: GameCore) {
 
 export function enterRest(this: GameCore) {
   this.finishWaveReport();
-  // 图鉴同步：放在两个早退之前，保证升级 / 宝箱面板还没走完时，本次进度也已记录。
-  // 击杀记录只在消费成功后才清空；存储损坏时保留原数据，待下次同步重试。
-  if (this.codex.syncEnemies(this.killLog)) this.killLog = {};
-  this.codex.syncTalents(this.player.upCounts);
   if (
     this.waveN >= STANDARD_VICTORY_WAVE &&
     !this.endlessMode &&
@@ -119,6 +123,8 @@ export function enterRest(this: GameCore) {
     this.triggerVictory();
     return;
   }
+  // W30 由 triggerVictory 同步。普通波在发卡前同步，失败则保留待记击杀。
+  this.syncRunCodex();
   this.wavePhase = "rest";
   this.bpMode = "rest";
   // S2 修订（用户反馈）：天赋改在**精英波的前一波结束**时发放。

@@ -1139,6 +1139,12 @@ export class GameCore {
     difficultyTier: DifficultyTier = this.difficultyTier,
     fateTax: boolean = this.fateTax,
   ) {
+    // 选职业、武器或自动教程期间可能已经换档。清档前核对，避免先重建新局再发现冲突。
+    this.clearSavedRun();
+    if (this.runSave.conflicted) {
+      this.view.checkpointChanged?.();
+      return;
+    }
     this.resetGame(
       prof ?? "shooter",
       warriorStyle,
@@ -1147,7 +1153,7 @@ export class GameCore {
       difficultyTier,
       fateTax,
     );
-    this.clearSavedRun();
+    this.lastRunSaveError = this.runSave.lastError;
     if (this.prof === 'mage' && this.mageWeapon === 'domain') this.audio.warmDomain();
     this.state = "play";
     // S2 修订（用户反馈）：开局送 1 次天赋，让第 1 波起就有一次成长。
@@ -1415,7 +1421,15 @@ export class GameCore {
     };
   }
 
+  /** 正式局才写入图鉴。仅同步天赋时不消费包含在旧断点中的待记击杀。 */
+  syncRunCodex(scope: "all" | "talents" = "all"): void {
+    if (this.tutorialMode || this.runSave.hasChanged()) return;
+    if (scope === "all" && this.codex.syncEnemies(this.killLog)) this.killLog = {};
+    this.codex.syncTalents(this.player.upCounts);
+  }
+
   private writeRunRecord(totalDamage: number): void {
+    if (this.runSave.hasChanged()) return;
     const p = this.player;
     const weapon: RunRecordWeapon | undefined =
       this.prof === "shooter"
@@ -1465,8 +1479,7 @@ export class GameCore {
     this.enemyVisualEvents = [];
     this.runSummary = this.buildRunSummary(null);
     this.writeRunRecord(this.runSummary.totalDamage);
-    if (this.codex.syncEnemies(this.killLog)) this.killLog = {};
-    this.codex.syncTalents(this.player.upCounts);
+    this.syncRunCodex();
     // 保留尚未选择无尽的胜利结算，包含刚写入的战绩时间戳。
     this.persistCheckpoint();
     this.view.over();
@@ -1476,6 +1489,10 @@ export class GameCore {
   /** WP-07：从 W30 胜利结算无缝进入 W31 无尽休整流程，保留本次已达成的通关认证。 */
   continueEndless(): boolean {
     if (this.state !== "over" || !this.victory || this.endlessMode) return false;
+    if (this.runSave.hasChanged()) {
+      this.view.checkpointChanged?.();
+      return false;
+    }
     this.audio.cancelCues();
     this.endlessMode = true;
     this.state = "play";
@@ -1795,6 +1812,7 @@ export class GameCore {
     this.lastRunSaveError = null;
     this.state = "play";
 
+    this.syncRunCodex("talents");
     this.view.resumed?.();
 
     if (this.victory && !this.endlessMode) {
@@ -1892,8 +1910,7 @@ export class GameCore {
     this.writeRunRecord(this.runSummary.totalDamage);
     this.clearSavedRun();
     // 局末同步图鉴：与战绩写入同一收口，放在 append 之后避免影响其行为。
-    if (this.codex.syncEnemies(this.killLog)) this.killLog = {};
-    this.codex.syncTalents(this.player.upCounts);
+    this.syncRunCodex();
     this.view.over();
     this.audio.overCue();
   }

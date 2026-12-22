@@ -129,10 +129,12 @@ export class GameOverUI {
   open(): void {
     this.renderDeathSummary();
     show("ov-over");
-    if (this.core.storage.lastError) {
+    if (this.core.runSave.conflicted || this.core.storage.lastError) {
       const warning = document.createElement("p");
       warning.className = "over-warning";
-      warning.textContent = "战绩未保存：" + this.core.storage.lastError;
+      warning.textContent = this.core.runSave.conflicted
+        ? "另一窗口已更改存档，本窗口已停止保存。请回主菜单查看最新进度。"
+        : "战绩未保存：" + this.core.storage.lastError;
       element("over-stats").append(warning);
     }
   }
@@ -178,10 +180,12 @@ export class GameOverUI {
     const summaryEl = element("over-summary");
     summaryEl.classList.toggle("is-victory", isVictoryScreen);
     summaryEl.classList.toggle("is-endless-clear", isEndlessDeath);
-    element("btn-endless").classList.toggle("hidden", !isVictoryScreen);
+    const canContinue = isVictoryScreen && !core.runSave.conflicted;
+    element("btn-endless").classList.toggle("hidden", !canContinue);
+    (element("btn-retry") as HTMLButtonElement).disabled = core.runSave.conflicted;
     element("btn-over-home").innerHTML =
-      `${renderIcon("reply", "1em")} ${isVictoryScreen ? "结算并返回主菜单" : "返回主界面"}`;
-    element("over-actions").classList.toggle("has-endless", isVictoryScreen);
+      `${renderIcon("reply", "1em")} ${canContinue ? "结算并返回主菜单" : "返回主界面"}`;
+    element("over-actions").classList.toggle("has-endless", canContinue);
     element("over-title").innerHTML = isVictoryScreen
       ? `${renderIcon("crown", "1.05em")} 标准通关！`
       : isEndlessDeath
@@ -222,8 +226,9 @@ export class GameOverUI {
         (fateTax
           ? `<br>已完成 <b>命运税挑战</b>。`
           : "") +
-        (core.lastRunSaveError ? "<br>通关断点保存失败，请在离开前选择是否继续无尽。" : "") +
-        `<br>可继续挑战无尽模式（W${STANDARD_VICTORY_WAVE + 1}+），后续阵亡仍保留本次 W${STANDARD_VICTORY_WAVE} 通关认证。</div>`;
+        (core.lastRunSaveError && !core.runSave.conflicted ? "<br>通关断点保存失败，请在离开前选择是否继续无尽。" : "") +
+        (canContinue ? `<br>可继续挑战无尽模式（W${STANDARD_VICTORY_WAVE + 1}+），后续阵亡仍保留本次 W${STANDARD_VICTORY_WAVE} 通关认证。` : "") +
+        "</div>";
     } else if (cause) {
       const overkill = Math.max(0, cause.amount - cause.hpBefore);
       const fatal = hitInfo(cause);

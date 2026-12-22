@@ -587,7 +587,7 @@ export class RestAndLevelUI {
     const statsKey = keyLabel(this.core.keybinds.stats);
     const nextBtn = document.getElementById("bp-next");
     if (nextBtn) {
-      nextBtn.innerHTML = `${renderIcon("play", "1.05em")} <span>开始下一波</span> <span class="px-keycap keycap-on-primary">${esc(nextKey)}</span>`;
+      nextBtn.innerHTML = `${renderIcon("play", "1.05em")} <span>${this.core.runSave.conflicted ? "不存档继续" : "开始下一波"}</span> <span class="px-keycap keycap-on-primary">${esc(nextKey)}</span>`;
     }
     for (const id of ["bp-attr-stats", "bp-level-stats"]) {
       const btn = document.getElementById(id);
@@ -965,17 +965,9 @@ export class RestAndLevelUI {
     }
   }
 
-  showRestBar(): void {
-    this.ensureStructure();
-    this.syncKeyLabel();
+  syncCheckpoint(): void {
     const g = this.core;
-
-    // 顶部标题与 3 枚战果徽章
-    const title = document.querySelector<HTMLElement>("#bp-rest .rest-title");
-    if (title) {
-      const iconId: IconId = isBossWave(g.waveN) ? "crown" : "check";
-      title.innerHTML = `${renderIcon(iconId, "1.1em")} <span>第 ${g.waveN} 波 · 清场完成</span>`;
-    }
+    this.syncKeyLabel();
     const saveBadge = document.getElementById("rest-autosave-badge");
     if (saveBadge) {
       if (g.tutorialMode) {
@@ -983,11 +975,13 @@ export class RestAndLevelUI {
         saveBadge.classList.remove("is-error");
         saveBadge.textContent = "";
         saveBadge.removeAttribute("title");
-      } else if (g.lastRunSaveError) {
+      } else if (g.runSave.conflicted || g.lastRunSaveError) {
         saveBadge.classList.remove("hidden");
         saveBadge.classList.add("is-error");
-        saveBadge.innerHTML = `${renderIcon("warning", "0.95em")} <span>存档失败</span>`;
-        saveBadge.title = "本次进度未保存。请检查原存档是否兼容、存储空间与权限是否可用。";
+        saveBadge.innerHTML = `${renderIcon("warning", "0.95em")} <span>${g.runSave.conflicted ? "存档已变更" : "存档失败"}</span>`;
+        saveBadge.title = g.runSave.conflicted
+          ? "另一窗口已更改存档。本窗口不会覆盖它，请返回主菜单查看。"
+          : "本次进度未保存。请检查原存档是否兼容、存储空间与权限是否可用。";
       } else if (g.hasSavedCheckpoint) {
         saveBadge.classList.remove("hidden");
         saveBadge.classList.remove("is-error");
@@ -999,6 +993,19 @@ export class RestAndLevelUI {
         saveBadge.textContent = "";
         saveBadge.removeAttribute("title");
       }
+    }
+  }
+
+  showRestBar(): void {
+    this.ensureStructure();
+    this.syncCheckpoint();
+    const g = this.core;
+
+    // 顶部标题与 3 枚战果徽章
+    const title = document.querySelector<HTMLElement>("#bp-rest .rest-title");
+    if (title) {
+      const iconId: IconId = isBossWave(g.waveN) ? "crown" : "check";
+      title.innerHTML = `${renderIcon(iconId, "1.1em")} <span>第 ${g.waveN} 波 · 清场完成</span>`;
     }
     const badges = document.getElementById("rest-badges");
     if (badges) {

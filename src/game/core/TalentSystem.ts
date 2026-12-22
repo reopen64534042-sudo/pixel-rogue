@@ -296,6 +296,7 @@ export function chooseSlot(this: GameCore, index: number) {
   // ---- 宝箱：强化已学天赋 ----
   if (this.bpMode === "box") {
     if (this.boxPicks <= 0 || !this.learnTalent(slot.u)) return false;
+    this.syncRunCodex("talents");
     this.boxPicks--;
     this.audio.beep(880, 0.12, "square", 0.07, 300);
     if (this.boxPicks > 0) {
@@ -324,6 +325,7 @@ export function chooseSlot(this: GameCore, index: number) {
     if (!chooseMageElement(this, slot.u.n)) return false;
   } else {
     if (this.pendingLevels <= 0 || !this.learnTalent(slot.u)) return false;
+    this.syncRunCodex("talents");
     this.pendingLevels--;
     this.startTalentPending = false;
   }

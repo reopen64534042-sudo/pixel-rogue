@@ -817,6 +817,14 @@ export function formatRunBuildLabel(
  */
 export class RunSaveService {
   lastError: string | null = null;
+  // 每个窗口只认领自己看到或成功写入的原文，同毫秒、同波次换档也能识别。
+  // undefined 表示尚未读取，null 表示空槽。SyncSaveStore 没有跨窗口原子比较写入。
+  private expectedRaw: string | null | undefined;
+  private stale = false;
+
+  get conflicted(): boolean {
+    return this.stale;
+  }
 
   constructor(private readonly store?: SyncSaveStore) {}
 
@@ -832,42 +840,57 @@ export class RunSaveService {
     return parsed;
   }
 
-  /** 轻量摘要读取：仅校验并提取主界面展示所需字段，不构造整局运行状态。 */
+  /** 只有回到主菜单、重新展示断点并撤销新局确认时，才允许接受别处的新进度。 */
+  refreshMenuSummary(): ActiveRunSummary | null {
+    this.stale = false;
+    this.expectedRaw = undefined;
+    return this.getSummary();
+  }
+
   getSummary(): ActiveRunSummary | null {
-    this.lastError = null;
-    try {
-      const raw = this.storage.getItem(ACTIVE_RUN_KEY);
-      if (!raw) return null;
-      const data = this.parseSnapshot(raw);
-      return {
-        savedAt: data.savedAt,
-        waveN: data.waveN,
-        lvl: data.player.lvl,
-        prof: data.prof,
-        warriorStyle: data.warriorStyle,
-        shooterWeapon: data.shooterWeapon,
-        mageWeapon: data.mageWeapon,
-        difficultyTier: data.difficultyTier,
-        fateTax: data.fateTax,
-        endlessMode: data.endlessMode,
-        victory: data.victory,
-      };
-    } catch (error) {
-      this.lastError = saveErrorMessage(error);
-      return null;
+    const data = this.load();
+    if (!data) return null;
+    return {
+      savedAt: data.savedAt,
+      waveN: data.waveN,
+      lvl: data.player.lvl,
+      prof: data.prof,
+      warriorStyle: data.warriorStyle,
+      shooterWeapon: data.shooterWeapon,
+      mageWeapon: data.mageWeapon,
+      difficultyTier: data.difficultyTier,
+      fateTax: data.fateTax,
+      endlessMode: data.endlessMode,
+      victory: data.victory,
+    };
+  }
+
+  private readCurrent(): ActiveRunSnapshot | null {
+    const raw = this.storage.getItem(ACTIVE_RUN_KEY) || null;
+    if (this.stale || (this.expectedRaw !== undefined && raw !== this.expectedRaw)) {
+      this.stale = true;
+      throw new Error("另一窗口已更改存档，本窗口不会覆盖它");
     }
+    this.expectedRaw = raw;
+    return raw ? this.parseSnapshot(raw) : null;
   }
 
   load(): ActiveRunSnapshot | null {
     this.lastError = null;
     try {
-      const raw = this.storage.getItem(ACTIVE_RUN_KEY);
-      if (!raw) return null;
-      return this.parseSnapshot(raw);
+      return this.readCurrent();
     } catch (error) {
+      // 首次读取被拒绝时，恢复访问后不能直接覆盖玩家没见过的非空存档。
+      if (this.expectedRaw === undefined) this.expectedRaw = null;
       this.lastError = saveErrorMessage(error);
       return null;
     }
+  }
+
+  /** 战绩使用独立的键。只有确认断点易主时，才禁止本窗口继续结算。 */
+  hasChanged(): boolean {
+    this.load();
+    return this.stale;
   }
 
   save(snapshot: ActiveRunSnapshot): boolean {
@@ -876,11 +899,10 @@ export class RunSaveService {
       if (!isActiveRunSnapshot(snapshot)) {
         throw new Error("待保存的断点存档校验未通过");
       }
-      const existing = this.storage.getItem(ACTIVE_RUN_KEY);
-      if (existing) {
-        this.parseSnapshot(existing);
-      }
-      this.storage.setItem(ACTIVE_RUN_KEY, JSON.stringify(snapshot));
+      const raw = JSON.stringify(snapshot);
+      this.readCurrent();
+      this.storage.setItem(ACTIVE_RUN_KEY, raw);
+      this.expectedRaw = raw;
       return true;
     } catch (error) {
       this.lastError = saveErrorMessage(error);
@@ -902,6 +924,8 @@ export class RunSaveService {
       } else {
         this.storage.setItem(ACTIVE_RUN_KEY, "");
       }
+      this.expectedRaw = null;
+      this.stale = false;
       return true;
     } catch (error) {
       this.lastError = saveErrorMessage(error);

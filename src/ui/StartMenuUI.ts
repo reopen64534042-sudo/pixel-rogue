@@ -265,12 +265,14 @@ export class StartMenuUI {
 
   /** WP-08：实时读取断点存档摘要并同步主界面「继续冒险 / 开始新游戏」按钮状态。 */
   refreshContinueButton(resumeFailed = false): void {
-    const summary = this.core.runSave.getSummary();
+    const changed = this.core.runSave.conflicted;
+    const summary = this.core.runSave.refreshMenuSummary();
     this.savedSummary = summary;
     this.disarmNewGame();
     const notice = element("run-notice");
     notice.textContent = this.core.runSave.lastError
       ? "无法读取存档，已保留原数据。新进度可能无法保存。"
+      : changed ? "另一窗口已更改存档。已刷新，请重新选择。"
       : resumeFailed ? "未能恢复冒险，请稍后再试。" : "";
     notice.hidden = !notice.textContent;
     const contBtn = document.getElementById("btn-continue");
@@ -319,7 +321,7 @@ export class StartMenuUI {
   private onStartClick(): void {
     if (this.core.state !== "start") return;
     const summary = this.core.runSave.getSummary();
-    if (summary?.savedAt !== this.savedSummary?.savedAt) {
+    if (this.core.runSave.conflicted || summary?.savedAt !== this.savedSummary?.savedAt) {
       this.refreshContinueButton();
       return;
     }
