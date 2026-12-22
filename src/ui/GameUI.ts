@@ -111,7 +111,7 @@ export class GameUI {
           this.renderPause();
           show("ov-pause");
         } else {
-          if (this.core.bpMode === "rest") this.restAndLevel.syncCheckpoint();
+          if (this.core.wavePhase === "rest") this.restAndLevel.syncCheckpoint();
           // 防御：恢复游戏时若图鉴/设置仍开着，一并收起，避免盖住战斗画面
           this.codex.close();
           if (this.settings.isOpen) this.settings.close();
@@ -343,6 +343,12 @@ export class GameUI {
     if (event.key !== "Tab") return false;
     const id = [...MODAL_OVERLAY_IDS].reverse().find((id) => !element(id).classList.contains("hidden"));
     if (id && id !== "ov-start") trapTabFocus(event, element(id));
+    if (!id && this.core.state === "play" && this.core.bpMode) {
+      // 从主菜单或已移除的卡片按 Tab 时，浏览器可能越过整块面板而使游戏失焦暂停。
+      const stage = element("stage");
+      const mode = this.core.bpMode === "box" ? "level" : this.core.bpMode;
+      trapTabFocus(event, stage.contains(document.activeElement) ? stage : element("bp-" + mode));
+    }
     return true;
   }
 

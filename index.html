@@ -44,23 +44,28 @@
       </div>
     </div>
     <div id="attr-cards"></div>
-    <button class="btn" id="attr-refresh">刷新（每波一次）</button>
+    <button class="btn" id="attr-refresh">刷新（每轮一次）</button>
   </div>
+
+  <div id="choice-save-warning" role="status"></div>
 
   <!-- 休整结算面板 (独立组件，专注波次结算与伤害统计) -->
   <div id="bp-rest" class="rest-panel hidden">
-    <div class="rest-header">
-      <div class="rest-title-group">
-        <div class="rest-title"><span data-icon="skull" data-icon-size="1.1em"></span> 敌潮清空 · 波次结算</div>
-        <span id="rest-autosave-badge" class="rest-autosave-chip hidden" role="status"></span>
-        <span id="rest-shards" class="rest-autosave-chip hidden" role="status"></span>
+    <div id="rest-details" role="region" tabindex="0" aria-label="战报与下一波情报，可滚动">
+      <div class="rest-header">
+        <div class="rest-title-group">
+          <div class="rest-title"><span data-icon="skull" data-icon-size="1.1em"></span> 敌潮清空 · 波次结算</div>
+          <span id="rest-autosave-badge" class="rest-autosave-chip hidden" role="status"></span>
+          <span id="rest-shards" class="rest-autosave-chip hidden" role="status"></span>
+        </div>
       </div>
-    </div>
-    <div class="rest-body">
-      <div class="rest-report-wrap">
-        <div class="rest-section-title">本波伤害统计</div>
-        <div id="bp-report"></div>
+      <div class="rest-body">
+        <div class="rest-report-wrap">
+          <div class="rest-section-title">本波伤害统计</div>
+          <div id="bp-report"></div>
+        </div>
       </div>
+      <div id="rest-intel" class="next-wave-intel"></div>
     </div>
     <div class="bp-actions">
       <button class="btn hidden" id="bp-subswap"><span data-icon="swap" data-icon-size="1.1em"></span> 交换副元素顺序</button>

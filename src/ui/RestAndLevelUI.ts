@@ -578,12 +578,24 @@ export class RestAndLevelUI {
     ["bp-level", "bp-attr", "bp-rest", "bottom-bar"].forEach(hide);
   }
 
+  private syncChoiceWarning(): void {
+    const g = this.core;
+    const warning = element("choice-save-warning");
+    warning.textContent = g.tutorialMode || g.wavePhase !== "rest" ? ""
+      : g.runSave.conflicted ? "另一窗口已更改存档，本窗口不再保存"
+      : g.victoryRecordPending ? "通关战绩待登记，无尽进度暂未保存"
+      : g.lastRunSaveError ? "本次选择未保存，可按暂停键重试"
+      : "";
+  }
+
   syncKeyLabel(): void {
     const nextKey = keyLabel(this.core.keybinds.nextWave);
     const statsKey = keyLabel(this.core.keybinds.stats);
     const nextBtn = document.getElementById("bp-next");
     if (nextBtn) {
-      nextBtn.innerHTML = `${renderIcon("play", "1.05em")} <span>${this.core.runSave.conflicted ? "不存档继续" : "开始下一波"}</span> <span class="px-keycap keycap-on-primary">${esc(nextKey)}</span>`;
+      const label = this.core.runSave.conflicted ? "不存档继续"
+        : this.core.lastRunSaveError ? "进度未保存，继续下一波" : "开始下一波";
+      nextBtn.innerHTML = `${renderIcon("play", "1.05em")} <span>${label}</span> <span class="px-keycap keycap-on-primary">${esc(nextKey)}</span>`;
     }
     for (const id of ["bp-attr-stats", "bp-level-stats"]) {
       const btn = document.getElementById(id);
@@ -687,7 +699,11 @@ export class RestAndLevelUI {
         rb.setAttribute("aria-label", `刷新第 ${i + 1} 张卡片（限一次）`);
         rb.onclick = (e) => {
           e.stopPropagation();
-          this.core.refreshSlot(i);
+          if (this.core.refreshSlot(i)) {
+            const nextCard = box.querySelectorAll<HTMLElement>(".card")[i];
+            if (e.detail === 0) nextCard?.focus();
+            nextCard?.scrollIntoView({ block: "nearest" });
+          }
         };
         el.appendChild(rb);
       }
@@ -761,9 +777,11 @@ export class RestAndLevelUI {
       }
     }
     this.syncKeyLabel();
+    this.syncChoiceWarning();
     this.drawCards(hasReplacement);
     element("bp-attr").classList.add("hidden");
     element("bp-level").classList.remove("hidden");
+    element("bp-level").scrollTop = 0;
     element("bp-rest").classList.add("hidden");
     element("bottom-bar").classList.remove("hidden");
   }
@@ -792,6 +810,10 @@ export class RestAndLevelUI {
     }
     this.ensureStructure();
     const g = this.core;
+    // 刷新会替换整组 DOM。只有键盘焦点原本在卡片或刷新键上时才把它移到新卡。
+    const focus = document.activeElement;
+    const focusIndex = !g.attrRefreshUsed || !focus?.matches(":focus-visible") ? -1
+      : focus.id === "attr-refresh" ? 0 : Array.from(element("attr-cards").children).indexOf(focus);
     const title = document.querySelector<HTMLElement>("#attr-title");
     if (title) {
       title.innerHTML = `${renderIcon("diamond", "1.1em")} <span>属性强化</span>`;
@@ -818,8 +840,12 @@ export class RestAndLevelUI {
       hint.classList.add("hidden");
     }
     this.syncKeyLabel();
+    this.syncChoiceWarning();
     this.drawAttrCards();
-    element("bp-attr").classList.remove("hidden");
+    const panel = element("bp-attr");
+    panel.classList.remove("hidden");
+    panel.scrollTop = 0;
+    if (focusIndex >= 0) element("attr-cards").querySelectorAll<HTMLElement>(".card")[focusIndex]?.focus();
     element("bp-level").classList.add("hidden");
     element("bp-rest").classList.add("hidden");
     element("bottom-bar").classList.remove("hidden");
@@ -967,6 +993,7 @@ export class RestAndLevelUI {
   syncCheckpoint(): void {
     const g = this.core;
     this.syncKeyLabel();
+    this.syncChoiceWarning();
     const shards = element("rest-shards");
     const paid = g.runTech.paid.some((wave) => wave === g.waveN);
     const pending = g.pendingShards;
@@ -1109,6 +1136,7 @@ export class RestAndLevelUI {
 
     element("bp-level").classList.add("hidden");
     element("bp-rest").classList.remove("hidden");
+    element("rest-details").scrollTop = 0;
     element("bottom-bar").classList.remove("hidden");
   }
 
@@ -1263,7 +1291,7 @@ export class RestAndLevelUI {
       this.core.toggleStats(),
     );
 
-    // #bp-rest header badges + total damage chip + next-wave intel bar
+    // #bp-rest header badges + total damage chip
     const restHeader = restPanel.querySelector<HTMLElement>(".rest-header");
     if (restHeader) {
       ensureChildDiv(restHeader, "rest-badges", "rest-badges");
@@ -1279,11 +1307,6 @@ export class RestAndLevelUI {
           '<span>本波伤害构成</span><span id="rest-total-dmg" class="rest-total-chip">总伤害 0</span>';
       }
     }
-    const actions = restPanel.querySelector<HTMLElement>(".bp-actions");
-    if (actions) {
-      ensureChildDiv(restPanel, "rest-intel", "next-wave-intel", actions);
-      const nextBtn = element("bp-next");
-      nextBtn.classList.add("rest-next-btn");
-    }
+    element("bp-next").classList.add("rest-next-btn");
   }
 }
