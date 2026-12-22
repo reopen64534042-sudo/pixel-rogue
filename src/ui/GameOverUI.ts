@@ -229,7 +229,7 @@ export class GameOverUI {
     }
     if (core.earnedShards > 0) {
       badges.push(
-        `<span class="over-badge is-gold">${renderIcon("shard", "1em")} 本局已领 ${core.earnedShards} 枚残片 · 余额见星渊科技树</span>`,
+        `<span class="over-badge is-gold">${renderIcon("shard", "1em")} 本局累计领取 ${core.earnedShards} 枚残片 · 余额见星渊科技树</span>`,
       );
     }
     if (isVictoryScreen || isEndlessDeath) {

@@ -676,10 +676,14 @@ export interface BurnZone extends Point {
   R: number;
   t: number;
 }
+/** 方尖碑徽记的实际领取结果，只用于本波提示。 */
+export type ObeliskReward = "choice" | "overflow";
 export interface Box extends Point {
+  /** 机关掉落与普通成长徽记共用结算，拾取时据此标记来源。 */
+  source?: "obelisk";
   /** 波次结束后自动飞向玩家 */
   auto?: boolean;
-  /** token=普通怪成长徽记；chest=精英普通宝箱；缺省按 chest 兼容。 */
+  /** token=成长徽记；chest=普通宝箱；缺省按 chest 兼容。 */
   kind?: "token" | "chest";
   /** 历史特殊宝箱标记；强化宝箱留给后续 Boss，当前不再投放。 */
   special?: boolean;
@@ -691,6 +695,8 @@ export interface Particle extends Point {
   c: string;
 }
 export interface FloatingText extends Point {
+  /** 机关说明使用原生像素字号，不套用伤害数字样式。 */
+  arenaNotice?: boolean;
   s: string;
   c: string;
   life: number;

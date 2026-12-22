@@ -1,4 +1,4 @@
-import { CHEST_HEAL, potionHealAmount } from "../data/constants";
+import { CHEST_HEAL, OVERFLOW_REWARD_XP, potionHealAmount } from "../data/constants";
 import { levelGrowthFor, levelGrowthSummary } from "../data/levelGrowth";
 import { currentHealingEfficiency } from "./CombatSystem";
 import type { GameCore } from "./GameCore";
@@ -57,7 +57,7 @@ function consumePotion(core: GameCore) {
 
 /** 战斗中保留脚下掉落；收球或休整时直接兑现，避免存档早于下一帧拾取。 */
 export function grantOverflowReward(core: GameCore) {
-  grantPlayerXp(core, 8);
+  grantPlayerXp(core, OVERFLOW_REWARD_XP);
   if (core.wavePhase === "fight")
     core.potions.push({ x: core.player.x, y: core.player.y });
   else consumePotion(core);
@@ -132,6 +132,7 @@ export function updateProgression(this: GameCore, dt: number) {
       // 4.63000000000001 这类值并被原样拼进飘字（用户反馈「宝箱弹出一串小数」）。
       if (b.kind === "token") {
         const granted = this.grantAttrPicks(1);
+        if (b.source === "obelisk") this.obeliskReward = granted > 0 ? "choice" : "overflow";
         if (granted > 0)
           this.addText(
             p.x,
@@ -144,7 +145,7 @@ export function updateProgression(this: GameCore, dt: number) {
           this.addText(
             p.x,
             p.y - 14,
-            "额度已满 · 经验 +8 · 血包",
+            `额度已满 · 经验 +${OVERFLOW_REWARD_XP} · 血包`,
             "#9aa3c7",
           );
         }
@@ -170,7 +171,7 @@ export function updateProgression(this: GameCore, dt: number) {
           this.addText(
             p.x,
             p.y - 14,
-            `祝福已满 · 经验 +8 · 血包${healText}`,
+            `祝福已满 · 经验 +${OVERFLOW_REWARD_XP} · 血包${healText}`,
             "#9aa3c7",
           );
         }

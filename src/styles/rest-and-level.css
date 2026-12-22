@@ -816,6 +816,12 @@
 .rest-badge.is-flawless .badge-v {
   color: var(--px-accent-positive);
 }
+.rest-badge.is-obelisk {
+  color: var(--px-accent-cyan);
+  border-color: rgba(87, 230, 255, 0.5);
+  white-space: normal;
+  line-height: 1.4;
+}
 .rest-badge.is-hurt {
   border-color: rgba(255, 91, 91, 0.65);
   background: rgba(255, 91, 91, 0.12);

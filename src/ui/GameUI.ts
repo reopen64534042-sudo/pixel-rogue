@@ -1,5 +1,6 @@
 import type { GameCore } from "../game/core/GameCore";
 import { ARENA_OBJECTS } from "../game/data/arenaObjects";
+import { isBossWave } from "../game/data/boss";
 import { CURRENT_VERSION } from "../game/data/changelog";
 import { fmtTime } from "../game/data/constants";
 import { keyLabel, loadKeyBindings } from "../game/data/keybindings";
@@ -13,7 +14,7 @@ import { SettingsUI } from "./SettingsUI";
 import { StartMenuUI } from "./StartMenuUI";
 import { StatsPanelUI } from "./StatsPanelUI";
 import { techLoadoutLabel } from "./TechTreeUI";
-import { hide, show } from "./uiShared";
+import { hide, obeliskRewardLabel, show } from "./uiShared";
 
 /** 低血量红边阈值：与 HUD 血条变红阈值一致（draw.ts 的 <0.45）。 */
 const LOW_HP_RATIO = 0.45;
@@ -462,11 +463,20 @@ export class GameUI {
     const talentCount = Object.keys(core.player.upCounts).length;
     const stats = [`第 ${core.waveN} 波 · ${fmtTime(core.time)} · Lv.${core.player.lvl} ｜ 击杀 ${core.kills} · 天赋 ${talentCount}`];
     if (!core.tutorialMode) {
+      const spec = ARENA_OBJECTS.obelisk;
       const obelisk = core.arena.objects.find((object) => object.kind === "obelisk" && object.activatedAt === null);
-      const progress = obelisk
-        ? ` · 蓄能 ${Math.floor(obelisk.progress * 100 + 1e-8)}%（入圈累计 ${ARENA_OBJECTS.obelisk.holdSeconds} 秒，离圈回退）`
-        : "";
-      stats.push(`本局 · ${techLoadoutLabel(core.runTech)}${progress}`);
+      let detail = "";
+      if (core.obeliskReward) {
+        detail = " · 本波已激活 · " + obeliskRewardLabel(core.obeliskReward);
+      } else if (core.boxes.some((box) => box.source === "obelisk")) {
+        detail = " · 已激活，成长徽记待拾取，清场自动回收";
+      } else if (obelisk) {
+        detail = ` · 蓄能 ${Math.floor(obelisk.progress * 100 + 1e-8)}%（圈内累计 ${spec.holdSeconds} 秒，离圈回退）`;
+      } else if (core.wavePhase === "fight" && core.runTech.enabled.includes(spec.node)) {
+        const when = isBossWave(core.waveN) ? "首领半血" : "半数敌人登场";
+        detail = ` · ${when}时出现，圈内累计 ${spec.holdSeconds} 秒激活`;
+      }
+      stats.push(`本局 · ${techLoadoutLabel(core.runTech)}${detail}`);
     }
     element("pause-stats").textContent = stats.join("\n");
     element("pause-version").textContent = `Pixel Rogue · ${CURRENT_VERSION}`;

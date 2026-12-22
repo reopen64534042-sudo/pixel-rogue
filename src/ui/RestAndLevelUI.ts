@@ -63,7 +63,7 @@ import {
   replaceEmojisWithIcons,
   type IconId,
 } from "./icons";
-import { DMG_NAMES, hide, lianShanDesc } from "./uiShared";
+import { DMG_NAMES, hide, lianShanDesc, obeliskRewardLabel } from "./uiShared";
 
 const ATTR_STAT_ICON: Readonly<Partial<Record<StatId, IconId>>> = {
   attack: "sword",
@@ -821,8 +821,9 @@ export class RestAndLevelUI {
     const pills = document.getElementById("attr-pills");
     if (pills) {
       const list = [
-        `<span class="bp-pill is-cyan">升级点 ${g.attributePoints}</span>`,
-        `<span class="bp-pill is-green">可分配 ${g.attrPicks}</span>`,
+        `<span class="bp-pill is-cyan">属性点 ${g.attributePoints}</span>`,
+        `<span class="bp-pill">选择额度 ${g.attrPicks}</span>`,
+        `<span class="bp-pill is-green">可选 ${Math.min(g.attributePoints, g.attrPicks)} 次</span>`,
       ];
       if (g.attrQualityBoosts > 0) {
         list.push(
@@ -1056,6 +1057,13 @@ export class RestAndLevelUI {
         `<div class="rest-badge">${renderIcon("clock", "1.05em")} <span class="badge-k">用时${suffix}</span> <strong class="badge-v">${esc(fmtTime(stats.elapsed))}</strong></div>` +
         `<div class="rest-badge">${renderIcon("skull", "1.05em")} <span class="badge-k">击杀${suffix}</span> <strong class="badge-v">${stats.kills}</strong></div>` +
         dmgBadge;
+      const reward = g.waveResult?.obeliskReward;
+      if (reward) {
+        const remaining = reward === "choice" && g.attrPicks > 0 && !g.attributePoints
+          ? ` · 余 ${g.attrPicks} 次，升级后可用` : "";
+        badges.insertAdjacentHTML("beforeend",
+          `<div class="rest-badge is-obelisk">${renderIcon("obelisk", "1.1em")} <span>方尖碑 · ${obeliskRewardLabel(reward)}${remaining}</span></div>`);
+      }
     }
 
     // 副元素交换按钮（元素大法师）

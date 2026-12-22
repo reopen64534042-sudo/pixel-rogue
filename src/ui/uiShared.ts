@@ -1,9 +1,10 @@
 import { resolveEnemySpawnStats } from "../game/core/EnemyStatSources";
 import type { GameCore } from "../game/core/GameCore";
-import type { Talent, WarriorStyle } from "../game/core/types";
+import type { ObeliskReward, Talent, WarriorStyle } from "../game/core/types";
 import { eliteQuotaForWave } from "../game/core/WaveSystem";
 import { BOSS, isBossWave, THREE_HEADED_BEAST } from "../game/data/boss";
 import { ABYSS_START_WAVE, difficultyPercent, resolveDifficulty } from "../game/data/difficulty";
+import { OVERFLOW_REWARD_XP } from "../game/data/constants";
 import { waveTheme } from "../game/data/enemies";
 import { UPGRADES, chainDisplayLayer, displayTalentTier } from "../game/data/talents";
 import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
@@ -19,6 +20,10 @@ export function renderTalentBadge(u: Talent, level: number): string {
   return `<span class="talent-badge px-card px-card-r${tier} t${tier}" data-n="${esc(u.n)}"${domain} tabindex="0" role="button" aria-label="${esc(u.n)}${pip ? ` ${esc(pip)}` : ""}">` +
     (pip ? `<span class="tb-pip">${esc(pip)}</span>` : "") +
     `<span class="tb-ico" aria-hidden="true">${renderTalentIcon(u.ico, "22px")}</span><span class="tb-name">${esc(u.n)}</span></span>`;
+}
+
+export function obeliskRewardLabel(reward: ObeliskReward): string {
+  return reward === "choice" ? "选择额度 +1" : `额度已满，经验 +${OVERFLOW_REWARD_XP} 和血包`;
 }
 
 export const DMG_NAMES: Record<string, string> = {

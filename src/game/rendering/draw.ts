@@ -12,7 +12,7 @@ import type { Enemy, FloatingText } from "../core/types";
 import type { PixelPainter } from "./PixelPainter";
 import type { ShooterEchoDrawing } from "./characters/ShooterCharacter";
 import { MAGE_STATUS, type MageVfx } from "./vfx/MageVfx";
-import { W, H, VIEW, WORLD, fmtTime, fmtHp } from "../data/constants";
+import { W, H, VIEW, WORLD, clamp, fmtTime, fmtHp } from "../data/constants";
 import { isBrittle, isFrostLocked, isFrozen, isParalyzed, isShocked } from "../core/ElementMath";
 import { mageCircleRadius, mageWindup } from "../core/MageSystem";
 import { mageCurrentElement, mageElementForBeat, mageBeatKind, mageIsGrandmaster } from "../core/MageProgressionSystem";
@@ -1552,7 +1552,19 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     ctx.globalAlpha = Math.min(1, t.life * 3);
     const x = Math.round(t.x);
     const y = Math.round(t.y);
-    if (t.reactionName) {
+    if (t.arenaNotice) {
+      // 首次提示跟随方尖碑，避开角色脚下。碑身靠近屏幕边缘时仍须读得完整。
+      const halfWidth = Math.ceil(measureHudText(t.s, 12) / 2) + 4;
+      const tx = Math.round(clamp(x - this.cam.x, halfWidth, W - halfWidth) + this.cam.x);
+      const ty = Math.round(clamp(y - this.cam.y, isBossWave(this.waveN) ? 76 : 44, H - 6) + this.cam.y);
+      ctx.font = '12px "Fusion Pixel 12px", monospace';
+      ctx.textPaddingBottom = 3;
+      ctx.fillStyle = "#07080f";
+      ctx.fillTextSlot(slots[0], t.s, tx + 1, ty + 1);
+      ctx.fillStyle = t.c;
+      ctx.fillTextSlot(slots[1], t.s, tx, ty);
+      ctx.textPaddingBottom = 0;
+    } else if (t.reactionName) {
       // 反应名与六反应伤害数字同套配色：前元素外圈 → 深色落影 → 后元素主体。
       // 比旧版缩小一号（12/11px），中文回退字形额外留 4px 底部内边距。
       const style = t.reactionId ? REACTION_TEXT[t.reactionId] : null;

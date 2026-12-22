@@ -17,6 +17,7 @@ import type {
   DamageTakenEvent,
   DamageTotals,
   MageWeapon,
+  ObeliskReward,
   Panel,
   Profession,
   ShooterWeapon,
@@ -217,7 +218,7 @@ export interface ActiveRunSnapshot {
   };
   stats: {
     /** 早期 v1 断点只有整局累计值。 */
-    waveResult?: { elapsed: number; kills: number; damageTaken: number };
+    waveResult?: { elapsed: number; kills: number; damageTaken: number; obeliskReward?: ObeliskReward };
     dmgBy: DamageTotals;
     waveStartDamage: DamageTotals;
     mageDmgBy: SavedMageDamage;
@@ -568,7 +569,7 @@ function isValidUpCounts(value: unknown): value is Record<string, number> {
   return true;
 }
 
-function isValidSummaryFields(data: Record<string, unknown>): boolean {
+function isValidSummaryFields(data: Record<string, unknown>): data is Record<string, unknown> & { tech?: RunTech } {
   if (data.v !== ACTIVE_RUN_VERSION) return false;
   if (data.runId !== undefined && !isRunId(data.runId)) return false;
   if (!isPosNumber(data.savedAt)) return false;
@@ -730,7 +731,11 @@ export function isActiveRunSnapshot(value: unknown): value is ActiveRunSnapshot 
     !isPlainObject(result) ||
     !isNonNegNumber(result.elapsed) ||
     !isIntInRange(result.kills, 0) ||
-    !isNonNegNumber(result.damageTaken)
+    !isNonNegNumber(result.damageTaken) ||
+    (result.obeliskReward !== undefined && (
+      !value.tech?.enabled.includes("A1") ||
+      (result.obeliskReward !== "choice" && result.obeliskReward !== "overflow")
+    ))
   )) return false;
   if (!isValidDamageTotals(stats.dmgBy)) return false;
   if (!isValidDamageTotals(stats.waveStartDamage)) return false;

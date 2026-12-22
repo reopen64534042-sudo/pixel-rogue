@@ -35,6 +35,13 @@ function place(core: GameCore): Point {
   return best;
 }
 
+function announce(core: GameCore, at: Point, text: string, color: string): void {
+  const label = core.addText(at.x, at.y - 28, text, color);
+  label.arenaNotice = true;
+  label.life = 1.25;
+  label.vy = -12;
+}
+
 class Obelisk implements ArenaObject {
   readonly kind = "obelisk";
   readonly radius = SPEC.radius;
@@ -66,8 +73,8 @@ class Obelisk implements ArenaObject {
     this.activatedAt = core.time;
     applyArenaControl(core, this, SPEC.pulse);
     // 与普通成长徽记共用拾取、满额补偿及波末回收，不占用怪物掉落名额。
-    core.boxes.push({ x: this.x, y: this.y, kind: "token" });
-    core.addText(this.x, this.y - 26, "星渊脉冲", "#ffd24a");
+    core.boxes.push({ x: this.x, y: this.y, kind: "token", source: "obelisk" });
+    announce(core, this, "星渊脉冲", "#ffd24a");
     core.audio.beep(460, 0.22, "triangle", 0.06, 520);
   }
 }
@@ -80,8 +87,8 @@ export const obeliskPlugin: ArenaPlugin = {
       if (!boss || boss.dead || boss.hp > boss.maxhp / 2) return null;
     } else if (core.spawnedThisWave * 2 < core.quota) return null;
     const { x, y } = place(core);
-    if (core.waveN === 1) core.addText(core.player.x, core.player.y - 24,
-      `方尖碑 · 入圈 ${SPEC.holdSeconds} 秒`, "#57e6ff");
+    if (core.waveN === 1) announce(core, { x, y: y - SPEC.radius / 2 },
+      `方尖碑 · 圈内累计 ${SPEC.holdSeconds} 秒`, "#57e6ff");
     core.audio.beep(740, 0.13, "sine", 0.035, 170);
     return [new Obelisk(x, y)];
   },

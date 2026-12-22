@@ -26,6 +26,8 @@ export function potionHealAmount(wave: number): number {
 }
 /** 宝箱拾取回血：普通与精英宝箱相同（v79 用户裁定） */
 export const CHEST_HEAL = 10;
+/** 成长徽记或宝箱奖励已满时，补发这份经验和一个血包。 */
+export const OVERFLOW_REWARD_XP = 8;
 /** 每波普通怪成长徽记掉落上限；精英普通宝箱不占此名额 */
 export const BOX_DROP_CAP = 2;
 /** 普通怪单只掉成长徽记概率 */

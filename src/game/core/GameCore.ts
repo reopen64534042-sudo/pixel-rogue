@@ -141,6 +141,7 @@ import type {
   Meteor,
   Missile,
   Mode,
+  ObeliskReward,
   Panel,
   Particle,
   Player,
@@ -744,6 +745,8 @@ export class GameCore {
   };
   private waveStartTotals = { time: 0, kills: 0, damageTaken: 0 };
   waveResult: ActiveRunSnapshot["stats"]["waveResult"];
+  /** 按实际拾取记账，未拾取时不能推断徽记会增加额度还是触发满额补偿。 */
+  obeliskReward?: ObeliskReward;
 
   beginWaveReport() {
     // DEV 工具可保留构筑并回跳波次。未来波的受击不能写入更早的断点。
@@ -751,6 +754,7 @@ export class GameCore {
       this.runRecentHits = this.runRecentHits.filter((hit) => (hit.wave ?? 0) <= this.waveN);
     this.waveStartTotals = { time: this.time, kills: this.kills, damageTaken: this.runDamageTaken };
     this.waveResult = undefined;
+    this.obeliskReward = undefined;
     this.mageDelayedBlasts = [];
     this.mageGroundZones = [];
     this.mageBridgeFx = null;
@@ -767,6 +771,7 @@ export class GameCore {
       elapsed: Math.max(0, this.time - start.time),
       kills: Math.max(0, this.kills - start.kills),
       damageTaken: Math.max(0, this.runDamageTaken - start.damageTaken),
+      ...(this.obeliskReward && { obeliskReward: this.obeliskReward }),
     };
   }
   waveDamage(): DamageTotals {
@@ -1947,6 +1952,7 @@ export class GameCore {
 
     // 统计数据
     this.waveResult = snap.stats.waveResult && { ...snap.stats.waveResult };
+    this.obeliskReward = this.waveResult?.obeliskReward;
     this.dmgBy = cloneDamageTotals(snap.stats.dmgBy);
     this.waveStartDamage = cloneDamageTotals(snap.stats.waveStartDamage);
     this.mageDmgBy = cloneMageDamage(snap.stats.mageDmgBy);
