@@ -99,7 +99,7 @@ import {
   startTutorial,
   updateTutorial,
 } from "./TutorialSystem";
-import { update } from "./Simulation";
+import { syncPlayerCamera, update } from "./Simulation";
 import {
   availTalents,
   canOffer,
@@ -1000,7 +1000,8 @@ export class GameCore {
     this.bolts = [];
     this.slashes = [];
     this.ebullets = [];
-    this.cam = { x: 0, y: 0 };
+    // 首卡选定前模拟冻结，场景也要立即显示角色所在区域。
+    syncPlayerCamera(this);
     this.time = 0;
     this.kills = 0;
     this.killLog = {};

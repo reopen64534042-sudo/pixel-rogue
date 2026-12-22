@@ -90,12 +90,16 @@ export function drawBossHud(core: GameCore, ctx: PixelPainter): void {
   ctx.fillRect(x, y, Math.round(240 * Math.max(0, s.enemy.hp / s.enemy.maxhp)), 6);
   ctx.fillStyle = "#10131f";
   for (const threshold of BOSS.thresholds) ctx.fillRect(x + Math.round(240 * threshold), y, 1, 6);
-  ctx.font = '10px "Press Start 2P", monospace';
+  // 固定标题必须压住同色的首领爆发和伤害飘字。转阶段只让血条闪烁，提示保持清晰。
+  const hudAlpha = s.action === "transition" ? 1 : ctx.globalAlpha;
+  ctx.globalAlpha = hudAlpha * 0.94;
+  ctx.fillRect(x + 36, y - 19, 168, 18);
+  ctx.fillRect(x + 212, y - 15, 29, 11);
+  ctx.globalAlpha = hudAlpha;
+  ctx.font = '12px "Fusion Pixel 12px", monospace';
   ctx.textAlign = "center";
   ctx.fillStyle = phase.color;
-  if (s.action === "transition") ctx.globalAlpha = 1;
   ctx.fillText(bossHudTitle(s), W / 2, y - 6);
-  const hudAlpha = ctx.globalAlpha;
   for (const i of [1, 2, 3] as const) {
     ring(ctx, x + 218 + (i - 1) * 8, y - 10, i === s.phase ? 2.5 : 1.5,
       i <= s.phase ? BOSS_PHASES[i].color : "#525266", hudAlpha);
