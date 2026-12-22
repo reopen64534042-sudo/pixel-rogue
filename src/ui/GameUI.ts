@@ -472,6 +472,9 @@ export class GameUI {
         ? `已保存至第 ${saved.waveN} 波休整，返回后可继续。`
         : `已保存至第 ${saved.waveN} 波休整。现在返回需重打本波。`;
     }
+    if (core.pendingShards && !core.runSave.conflicted) {
+      notice.textContent += ` 星渊残片 ${core.pendingShards} 枚待补发。`;
+    }
   }
 
   /**

@@ -136,6 +136,11 @@ export class GameOverUI {
     if (core.runSave.conflicted) {
       warnings.push("另一窗口已更改存档，本窗口已停止保存。请回主菜单查看最新进度。");
     } else {
+      if (core.pendingShards) {
+        const canRecover = !core.lastRunRecordError || (core.hasSavedCheckpoint && core.victoryRecordPending);
+        warnings.push(`星渊残片 ${core.pendingShards} 枚尚未到账。` +
+          (canRecover ? "返回主菜单时将重试。" : "未能保留补发凭据，请检查存储权限。"));
+      }
       if (core.lastRunRecordError) warnings.push("战绩未保存：" + core.lastRunRecordError);
       if (core.victoryRecordPending && core.hasSavedCheckpoint) {
         warnings.push("已保留通关断点。回到主菜单后选择「继续冒险」可重试登记。");
@@ -216,6 +221,11 @@ export class GameOverUI {
     if (fateTax) {
       badges.push(
         `<span class="over-badge is-tax">${renderIcon("diamond", "1em")} 命运税挑战</span>`,
+      );
+    }
+    if (core.earnedShards > 0) {
+      badges.push(
+        `<span class="over-badge is-gold">${renderIcon("diamond", "1em")} 本局残片已领 ${core.earnedShards}</span>`,
       );
     }
     if (isVictoryScreen || isEndlessDeath) {

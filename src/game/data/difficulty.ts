@@ -9,7 +9,7 @@
  * - 方案 C（显性难度阶梯 Tier 0–5 + 可选挑战词条「命运税」）：
  *   玩家可在开局主动选择 Tier 0（标准）~ Tier 5（绝境）并可选勾选「命运税」。
  *   未勾选命运税时，qualityScore 偏离完全不生效；勾选后正向品质偏离透明转化为敌人强化，
- *   结算标示专属契约徽章与残片回报加成常量（WP-09 消费）。
+ *   完成残片里程碑时以本局契约结算额外回报。
  *
  * DR 在伤害管线最后统一乘算一次（含 true / 百分比生命伤害与 DoT），与护甲/抗性/tough 正交。
  */
@@ -18,7 +18,7 @@ export const STANDARD_VICTORY_WAVE = 30;
 export const ABYSS_START_WAVE = 21;
 export const ABYSS_FULL_WAVE = 30;
 export const MIN_HEALING_EFFICIENCY = 0.4;
-/** 命运税契约的局外残片回报加成（供 WP-09 消费，本轮仅展示徽章与透明规则）。 */
+/** 命运税契约的局外残片回报加成，每个里程碑独立取整。 */
 export const FATE_TAX_REWARD_BONUS = 0.35;
 
 export type DifficultyTier = 0 | 1 | 2 | 3 | 4 | 5;

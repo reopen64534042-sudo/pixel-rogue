@@ -71,6 +71,7 @@ import {
   type SyncSaveStore,
 } from "./SaveBackend";
 import { isRunId } from "./StorageService";
+import { copyRunTech, isRunTech, type RunTech } from "../game/meta/techTree";
 
 export const ACTIVE_RUN_KEY = "pixelrogue_active_run_v1";
 export const ACTIVE_RUN_VERSION = 1 as const;
@@ -108,6 +109,8 @@ export interface SavedSlot {
 export interface ActiveRunSnapshot {
   v: typeof ACTIVE_RUN_VERSION;
   runId?: string;
+  /** 旧断点缺省时禁用机关，不推算过去阶段的残片。 */
+  tech?: RunTech;
   savedAt: number;
   prof: PlayableProfession;
   warriorStyle: WarriorStyle;
@@ -228,6 +231,7 @@ export function checkpointRunId(snapshot: ActiveRunSnapshot): string {
 }
 
 export interface ActiveRunSummary {
+  tech?: RunTech;
   runId: string;
   savedAt: number;
   waveN: number;
@@ -569,6 +573,8 @@ function isValidSummaryFields(data: Record<string, unknown>): boolean {
   if (typeof data.endlessMode !== "boolean") return false;
   if (!isIntInRange(data.waveN, 1)) return false;
   if (data.endlessMode && !data.victory) return false;
+  if (data.tech !== undefined &&
+      (!isRunId(data.runId) || !isRunTech(data.tech, data.waveN, data.victory))) return false;
   if (data.victory && data.waveN < STANDARD_VICTORY_WAVE) return false;
   if (!isPlainObject(data.player) || !isIntInRange(data.player.lvl, 1)) return false;
   return true;
@@ -870,6 +876,7 @@ export class RunSaveService {
     if (!data) return null;
     return {
       runId: checkpointRunId(data),
+      ...(data.tech ? { tech: copyRunTech(data.tech) } : {}),
       savedAt: data.savedAt,
       waveN: data.waveN,
       lvl: data.player.lvl,

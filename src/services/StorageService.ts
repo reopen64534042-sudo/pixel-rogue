@@ -9,6 +9,8 @@ import {
   saveErrorMessage,
   type SyncSaveStore,
 } from "./SaveBackend";
+import { isShardClaim, type ShardClaim } from "../game/meta/techTree";
+import { STANDARD_VICTORY_WAVE } from "../game/data/difficulty";
 
 export const RUN_RECORD_VERSION = 2 as const;
 
@@ -41,6 +43,8 @@ export interface RunRecord {
   runId?: string;
   /** 已阵亡，或已选择完成结算但未能清空断点。 */
   settled?: true;
+  /** 科技档临时不可写时保留补发凭据，不能从战绩的死亡波数推算通关。 */
+  pendingShards?: ShardClaim;
   prof?: Profession;
   weapon?: RunRecordWeapon;
   difficulty?: number;
@@ -114,6 +118,11 @@ function isRecord(value: unknown): value is RunRecord {
   if (v.difficulty !== undefined && !isNonNegativeNumber(v.difficulty))
     return false;
   if (v.victory !== undefined && typeof v.victory !== "boolean") return false;
+  if (v.pendingShards !== undefined) {
+    if (!isRunId(v.runId) || !isShardClaim(v.pendingShards) || !isFiniteNumber(v.w)) return false;
+    const wave = v.w;
+    if (!v.pendingShards.waves.every((n) => n <= wave && (n !== STANDARD_VICTORY_WAVE || v.victory))) return false;
+  }
   if (v.totalDamage !== undefined && !isNonNegativeNumber(v.totalDamage))
     return false;
   if (v.eliteKills !== undefined && !isNonNegativeNumber(v.eliteKills))
@@ -156,6 +165,33 @@ export class StorageService {
       this.lastError = saveErrorMessage(error);
       return false;
     }
+  }
+
+  /** 只在主菜单处理。科技档到账后才撤下凭据，回写失败可按同局同波安全重试。 */
+  retryShardClaims(credit: (runId: string, claim: ShardClaim) => boolean): boolean {
+    const records = this.read();
+    if (this.lastError) return false;
+    if (!records.some((r) => r.pendingShards)) return true;
+    const previous = JSON.stringify(records);
+    let changed = false;
+    let pending = false;
+    for (const record of records) {
+      if (!record.pendingShards || !record.runId) continue;
+      if (credit(record.runId, record.pendingShards)) {
+        delete record.pendingShards;
+        changed = true;
+      } else pending = true;
+    }
+    if (changed) {
+      const current = this.read();
+      if (this.lastError) return false;
+      if (JSON.stringify(current) !== previous) {
+        this.lastError = "战绩已在别处更新，稍后重试残片登记";
+        return false;
+      }
+      if (!this.write(records)) return false;
+    }
+    return !pending;
   }
 
   append(record: RunRecord): boolean {

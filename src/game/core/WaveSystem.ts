@@ -221,6 +221,7 @@ export function updateWave(this: GameCore, dt: number) {
     // 等冲刺或跃击结尾结算完毕，再一起保存武器进度与待选面板。
     if (this.gems.length || this.boxes.length || this.player.dashT > 0 || this.warriorLeapState) return;
     if (this.prof === "mage" && this.mageWeapon === "arcane" && this.castPhase !== "idle") return;
+    this.completeShardMilestone();
     this.enterRest();
   }
 }

@@ -9,6 +9,8 @@ import type {
 import { CHANGELOG, CURRENT_VERSION } from "../game/data/changelog";
 import {
   DIFFICULTY_TIERS,
+  FATE_TAX_REWARD_BONUS,
+  difficultyPercent,
   difficultyTierConfig,
   type DifficultyTier,
 } from "../game/data/difficulty";
@@ -127,6 +129,7 @@ export class StartMenuUI {
   private previewTimer: number | undefined;
   private previewTime = 0;
   private savedSummary: ActiveRunSummary | null = null;
+  private pendingReplacementRisk = false;
   private newGameArmed = false;
   private newGameTimer: number | undefined;
 
@@ -269,17 +272,23 @@ export class StartMenuUI {
     const latest = this.core.runSave.refreshMenuSummary();
     const settled = latest && this.core.storage.isSettled(latest.runId);
     const summary = settled ? null : latest;
+    const historyUnavailable = !!this.core.storage.lastError;
+    const recovered = this.core.recoverShardClaims(summary);
+    this.pendingReplacementRisk = !recovered.checkpoint;
     this.savedSummary = summary;
     this.disarmNewGame();
     const notice = element("run-notice");
     notice.textContent = this.core.runSave.lastError
       ? "无法读取存档，已保留原数据。新进度可能无法保存。"
       : settled ? "上一局已结算，未能清理的旧断点已停用。"
-      : latest && this.core.storage.lastError ? "战绩暂不可读，无法核对结算状态。原冒险断点已保留。"
+      : latest && historyUnavailable ? "战绩暂不可读，无法核对结算状态。原冒险断点已保留。"
       : latest && this.core.lastRunSaveError && this.core.lastRunRecordError
         ? "上次结算未能完整保存。下方仍是可读取的旧断点。"
       : changed ? "另一窗口已更改存档。已刷新，请重新选择。"
       : resumeFailed ? "未能恢复冒险，请稍后再试。" : "";
+    if (this.pendingReplacementRisk || (!recovered.history && !this.core.storage.lastError)) {
+      notice.textContent += " 星渊残片待补发，请检查存储后重回主菜单。";
+    }
     notice.hidden = !notice.textContent;
     const contBtn = document.getElementById("btn-continue");
     const metaEl = document.getElementById("continue-meta");
@@ -342,9 +351,11 @@ export class StartMenuUI {
   private armNewGame(waveN?: number): void {
     this.newGameArmed = true;
     const btn = element("btn-start");
-    btn.textContent = waveN
-      ? `新局开始后将清除 W${waveN} 存档 · 再点确认`
-      : "可能无法存档 · 再点确认";
+    btn.textContent = this.pendingReplacementRisk
+      ? "新局会清除断点与待发残片 · 再点确认"
+      : waveN
+        ? `新局开始后将清除 W${waveN} 存档 · 再点确认`
+        : "可能无法存档 · 再点确认";
     btn.classList.add("armed");
     window.clearTimeout(this.newGameTimer);
     this.newGameTimer = window.setTimeout(() => this.disarmNewGame(), 4000);
@@ -395,7 +406,7 @@ export class StartMenuUI {
         `</div>` +
         `<label class="diff-fate-toggle${fateTax ? " is-active" : ""}">` +
         `<input id="chk-fate-tax" type="checkbox"${fateTax ? " checked" : ""}>` +
-        `<span>命运税挑战</span>` +
+        `<span>命运税 · 残片 +${difficultyPercent(FATE_TAX_REWARD_BONUS)}</span>` +
         `</label>` +
         `</div>` +
         `<div class="diff-rules-row">` +
@@ -403,7 +414,7 @@ export class StartMenuUI {
           .map((rule) => `<span class="diff-rule-item">· ${esc(rule)}</span>`)
           .join("") +
         (fateTax
-          ? `<span class="diff-rule-item is-tax">· 战斗属性累计品质超过预期时，敌人生命、攻击与减伤提高。功能属性不计入。</span>`
+          ? `<span class="diff-rule-item is-tax">· 战斗属性累计品质超过预期时，敌人生命、攻击与减伤提高。功能属性不计入。每次阶段奖励额外发放残片。</span>`
           : `<span class="diff-rule-item">· 命运税关闭，选高品质属性不会强化敌人。</span>`) +
         `</div>`;
       host

@@ -20,6 +20,7 @@ import {
   serializeAttrChoices,
   serializeSlots,
   type ActiveRunSnapshot,
+  type ActiveRunSummary,
 } from "../../services/RunSaveService";
 import {
   RUN_RECORD_VERSION,
@@ -30,6 +31,8 @@ import {
 } from "../../services/StorageService";
 import { CodexStore, type CodexStorage } from "../codex/CodexStore";
 import { CodexSystem } from "../codex/CodexSystem";
+import { TechStore } from "../meta/TechStore";
+import { SHARD_MILESTONES, copyRunTech, createRunTech, shardTotal } from "../meta/techTree";
 import { CONDITIONAL_DAMAGE } from "../data/combatBalance";
 import { WORLD } from "../data/constants";
 import {
@@ -311,6 +314,15 @@ export class GameCore {
   endlessMode = false;
   /** 局标识独立于登记时间。即使断点或战绩只有一个写入成功，重试也能识别同一局。 */
   private runId: string | undefined;
+  runTech = createRunTech();
+
+  get earnedShards(): number {
+    return shardTotal(this.runTech.paid, this.fateTax);
+  }
+
+  get pendingShards(): number {
+    return shardTotal(this.runTech.pending, this.fateTax);
+  }
   private pendingVictoryRecord: (RunRecord & { runId: string }) | null = null;
   private runRecordTimestamp: number | null = null;
   lastRunRecordError: string | null = null;
@@ -809,6 +821,7 @@ export class GameCore {
     public storage = new StorageService(),
     codexStore?: CodexStorage,
     public runSave = new RunSaveService(),
+    public techStore = new TechStore(),
   ) {
     this.codex = new CodexSystem(new CodexStore(codexStore));
     this.codex.load();
@@ -899,6 +912,7 @@ export class GameCore {
     this.victory = false;
     this.endlessMode = false;
     this.runId = undefined;
+    this.runTech = createRunTech();
     this.pendingVictoryRecord = null;
     this.runRecordTimestamp = null;
     this.lastRunRecordError = null;
@@ -1158,6 +1172,9 @@ export class GameCore {
   ) {
     // 选职业、武器或自动教程期间可能已经换档。清档前核对，避免先重建新局再发现冲突。
     if (this.state === "over" && !this.canRetry) return;
+    // 选人或自动引导期间存储可能恢复，替换断点前再尝试一次未到账的残片。
+    const previous = this.runSave.getSummary();
+    if (previous?.tech?.pending.length) this.creditSavedShards(previous);
     if (this.state === "over" && this.victory && !this.endlessMode) {
       this.leaveVictory();
     } else {
@@ -1175,6 +1192,7 @@ export class GameCore {
       difficultyTier,
       fateTax,
     );
+    this.runTech = createRunTech(this.techStore.load());
     this.lastRunSaveError = this.runSave.lastError;
     if (this.prof === 'mage' && this.mageWeapon === 'domain') this.audio.warmDomain();
     this.state = "play";
@@ -1450,6 +1468,41 @@ export class GameCore {
     return true;
   }
 
+  /** 只有自然收球完毕才产生凭据。W30 进入无尽再次 enterRest 不经过这里。 */
+  completeShardMilestone(): void {
+    if (this.tutorialMode || this.prof === "common" || this.wavePhase !== "collect" ||
+        this.endlessMode || this.state !== "play") return;
+    const stage = SHARD_MILESTONES.find(({ wave }) => wave === this.waveN);
+    if (!stage || this.runTech.paid.includes(stage.wave) || this.runTech.pending.includes(stage.wave)) return;
+    this.runTech.pending.push(stage.wave);
+  }
+
+  /** 先落科技账，再将凭据从待发移到已领。断点写失败时靠同一 runId + 实际波次去重。 */
+  private retryRunShards(): void {
+    const tech = this.runTech;
+    if (!tech.pending.length || this.tutorialMode || this.runChanged() || this.runSave.lastError) return;
+    this.runId ??= createRunId();
+    if (this.techStore.claim(this.runId, { waves: tech.pending, fateTax: this.fateTax })) {
+      tech.paid.push(...tech.pending);
+      tech.pending = [];
+    }
+  }
+
+  private creditSavedShards(summary: ActiveRunSummary): boolean {
+    if (!summary.tech?.pending.length) return true;
+    if (this.runSave.hasChanged() || this.runSave.lastError) return false;
+    return this.techStore.claim(summary.runId, {
+      waves: summary.tech.pending, fateTax: summary.fateTax,
+    });
+  }
+
+  /** 主菜单只重放已校验的凭据，不从战绩波数、死亡或旧档推测已达阶段。 */
+  recoverShardClaims(summary: ActiveRunSummary | null): { history: boolean; checkpoint: boolean } {
+    if (this.state !== "start") return { history: false, checkpoint: false };
+    const history = this.storage.retryShardClaims((id, claim) => this.techStore.claim(id, claim));
+    return { history, checkpoint: !summary || this.creditSavedShards(summary) };
+  }
+
   /** 正式局才写入图鉴。仅同步天赋时不消费包含在旧断点中的待记击杀。 */
   syncRunCodex(scope: "all" | "talents" = "all"): void {
     if (this.tutorialMode || this.runChanged()) return;
@@ -1458,6 +1511,7 @@ export class GameCore {
   }
 
   private writeRunRecord(totalDamage: number, settled: boolean, recordedAt = Date.now()): void {
+    this.retryRunShards();
     if (this.runChanged()) return;
     const p = this.player;
     const weapon: RunRecordWeapon | undefined =
@@ -1472,6 +1526,9 @@ export class GameCore {
       v: RUN_RECORD_VERSION,
       runId: this.runId ??= createRunId(),
       ...(settled ? { settled: true } : {}),
+      ...(this.runTech.pending.length ? {
+        pendingShards: { waves: [...this.runTech.pending], fateTax: this.fateTax },
+      } : {}),
       d: this.runRecordTimestamp ?? recordedAt,
       t: Math.round(this.time),
       k: this.kills,
@@ -1561,6 +1618,7 @@ export class GameCore {
     return {
       v: ACTIVE_RUN_VERSION,
       runId: this.runId ??= createRunId(),
+      tech: copyRunTech(this.runTech),
       savedAt: Date.now(),
       prof: this.prof,
       warriorStyle: this.warriorStyle,
@@ -1692,6 +1750,7 @@ export class GameCore {
   }
 
   private persistCheckpoint(): boolean {
+    this.retryRunShards();
     if (this.endlessMode && this.pendingVictoryRecord && !this.runChanged()) {
       // 战绩库不可用也能挑战无尽。先重试原始 W30 成绩，成功前保留通关断点。
       this.persistRunRecord(this.pendingVictoryRecord);
@@ -1762,6 +1821,7 @@ export class GameCore {
     this.victory = snap.victory;
     this.endlessMode = snap.endlessMode;
     this.runId = runId;
+    this.runTech = snap.tech ? copyRunTech(snap.tech) : createRunTech();
     this.runRecordTimestamp = snap.runRecordTimestamp;
     this.waveN = snap.waveN;
     this.time = snap.time;
@@ -1879,6 +1939,7 @@ export class GameCore {
     this.lastRunSaveError = null;
     this.state = "play";
 
+    this.retryRunShards();
     this.syncRunCodex("talents");
     this.view.resumed?.();
 

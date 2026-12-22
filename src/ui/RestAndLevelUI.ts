@@ -53,6 +53,7 @@ import {
   talentRequirement,
   physMitPct,
 } from "../game/data/talents";
+import { shardReward } from "../game/meta/techTree";
 import { element } from "./dom";
 import {
   esc,
@@ -966,6 +967,13 @@ export class RestAndLevelUI {
   syncCheckpoint(): void {
     const g = this.core;
     this.syncKeyLabel();
+    const shards = element("rest-shards");
+    const paid = g.runTech.paid.some((wave) => wave === g.waveN);
+    const pending = g.pendingShards;
+    shards.classList.toggle("hidden", g.tutorialMode || (!paid && !pending));
+    shards.classList.toggle("is-error", pending > 0);
+    shards.textContent = pending ? `残片 ${pending} 待补发`
+      : paid ? `本波残片已领 ${shardReward(g.waveN, g.fateTax)}` : "";
     const saveBadge = document.getElementById("rest-autosave-badge");
     if (saveBadge) {
       if (g.tutorialMode) {
@@ -1121,6 +1129,10 @@ export class RestAndLevelUI {
     intel.classList.toggle("is-elite", !boss && !isAbyssStart && eliteCount > 0);
 
     const chips: string[] = [];
+    const reward = shardReward(nextWave, this.core.fateTax);
+    if (reward && !this.core.endlessMode) {
+      chips.push(`<span class="intel-chip is-gold">清场奖励 · 星渊残片 ${reward}</span>`);
+    }
     if (nextDiff.tier > 0 || nextDiff.fateTax) {
       chips.push(
         `<span class="intel-chip${nextDiff.fateTax ? " is-gold" : ""}">T${nextDiff.tier}${nextDiff.fateTax ? "·命运税" : ""}</span>`,
