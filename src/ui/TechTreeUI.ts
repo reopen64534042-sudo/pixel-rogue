@@ -89,7 +89,7 @@ export class TechTreeUI {
     const branches = element("tech-branches");
     branches.innerHTML = BRANCHES.map(branchButton).join("");
     BRANCHES.forEach(({ key }, index) => {
-      element("tech-branch-" + key).onclick = () => this.select(index);
+      element("tech-branch-" + key).onclick = () => this.select(index, true);
     });
     branches.onkeydown = (event) => this.navigate(event);
     element("tech-payouts").innerHTML = payoutTable();
@@ -147,6 +147,7 @@ export class TechTreeUI {
     show("ov-tech-tree");
     this.select(0);
     this.render();
+    element("tech-branches").scrollTop = 0;
     element("tech-panel").scrollTop = 0;
     element("tech-body").scrollTop = 0;
     element("btn-tech-back").focus({ preventScroll: true });
@@ -177,11 +178,10 @@ export class TechTreeUI {
       default: return;
     }
     event.preventDefault();
-    this.select((index + BRANCHES.length) % BRANCHES.length);
-    element("tech-branch-" + BRANCHES[this.current].key).focus();
+    this.select((index + BRANCHES.length) % BRANCHES.length, true);
   }
 
-  private select(index: number): void {
+  private select(index: number, reveal = false): void {
     this.current = index;
     const branch = BRANCHES[index];
     BRANCHES.forEach(({ key }, i) => {
@@ -197,6 +197,15 @@ export class TechTreeUI {
       `<li>${renderIcon(icon, "1.45em")}<div><strong>${branch.key}${i + (primary ? 2 : 1)} · ${esc(name)}</strong>` +
       `<p>${esc(effect)}</p></div></li>`).join("");
     element("tech-feedback").textContent = "";
+    if (reveal) {
+      // 先让选中的分支可见，再把被滚出视野的详情开头带回来。
+      const tab = element("tech-branch-" + branch.key);
+      tab.focus({ preventScroll: true });
+      tab.scrollIntoView({ block: "nearest" });
+      if (element("tech-body").scrollTop > 0) {
+        element("tech-detail").scrollIntoView({ block: "start" });
+      }
+    }
   }
 
   private configure(command: TechCommand): void {

@@ -32,7 +32,7 @@ import {
   formatRunBuildLabel,
   type ActiveRunSummary,
 } from "../services/RunSaveService";
-import { element } from "./dom";
+import { element, elementWithin } from "./dom";
 import { esc, renderIcon, replaceEmojisWithIcons, type IconId } from "./icons";
 import { TechTreeUI, techLoadoutLabel } from "./TechTreeUI";
 import { hide, show } from "./uiShared";
@@ -402,6 +402,15 @@ export class StartMenuUI {
     }
   }
 
+  /** 新开一层从标题和第一张卡开始。返回时由调用方恢复原来选中的职业。 */
+  private showChoices(id: typeof PICK_OVERLAY_IDS[number]): void {
+    show(id);
+    const panel = elementWithin(element(id), ".pick-panel");
+    panel.scrollTop = 0;
+    elementWithin(panel, ".prof-card").focus({ preventScroll: true });
+    this.syncPreviewLoop();
+  }
+
   /** v99：主界面「开始游戏」进入二级职业选择。 */
   private openProfessionPick(): void {
     if (this.core.state !== "start") return;
@@ -410,8 +419,7 @@ export class StartMenuUI {
       : "科技档暂不可读，新冒险将以纯净模式开始。";
     this.renderDifficultyPicker();
     hide("ov-start");
-    show("ov-prof-pick");
-    this.syncPreviewLoop();
+    this.showChoices("ov-prof-pick");
   }
 
   /** WP-07：渲染并同步开局难度阶层（T0–T5）与「命运税」契约开关。 */
@@ -450,6 +458,7 @@ export class StartMenuUI {
             const nextTier = Number(btn.dataset.diffTier) as DifficultyTier;
             this.core.setDifficulty(nextTier, this.core.fateTax);
             this.renderDifficultyPicker();
+            elementWithin(host, '[data-diff-tier][aria-pressed="true"]').focus();
           };
         });
       const chk = host.querySelector<HTMLInputElement>("#chk-fate-tax");
@@ -457,6 +466,7 @@ export class StartMenuUI {
         chk.onchange = () => {
           this.core.setDifficulty(this.core.difficultyTier, chk.checked);
           this.renderDifficultyPicker();
+          element("chk-fate-tax").focus();
         };
       }
     }
@@ -824,8 +834,7 @@ export class StartMenuUI {
   private openMageWeapon(mode: "start" | "tutorial"): void {
     this.magePickMode = mode;
     hide(mode === "start" ? "ov-prof-pick" : "ov-tutorial-pick");
-    show("ov-mage-weapon");
-    this.syncPreviewLoop();
+    this.showChoices("ov-mage-weapon");
   }
 
   private closeMageWeapon(): void {
@@ -846,8 +855,7 @@ export class StartMenuUI {
   private openShooterWeapon(mode: "start" | "tutorial"): void {
     this.shooterPickMode = mode;
     hide(mode === "start" ? "ov-prof-pick" : "ov-tutorial-pick");
-    show("ov-shooter-weapon");
-    this.syncPreviewLoop();
+    this.showChoices("ov-shooter-weapon");
   }
 
   private closeShooterWeapon(): void {
@@ -868,8 +876,7 @@ export class StartMenuUI {
   private openWarriorStyle(mode: "start" | "tutorial"): void {
     this.warriorPickMode = mode;
     hide(mode === "start" ? "ov-prof-pick" : "ov-tutorial-pick");
-    show("ov-warrior-style");
-    this.syncPreviewLoop();
+    this.showChoices("ov-warrior-style");
   }
 
   private closeWarriorStyle(): void {
@@ -899,9 +906,7 @@ export class StartMenuUI {
   private openTutorialPick(): void {
     if (this.core.state !== "start") return;
     this.disarmNewGame();
-    show("ov-tutorial-pick");
-    element("btn-tutorial-shooter").focus({ preventScroll: true });
-    this.syncPreviewLoop();
+    this.showChoices("ov-tutorial-pick");
   }
 
   private closeTutorialPick(): void {

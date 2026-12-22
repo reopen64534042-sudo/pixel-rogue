@@ -328,9 +328,36 @@
   .tech-feature { grid-template-columns: minmax(0, 1fr); }
   .tech-spire { display: none; }
 }
+/* 短屏仍让标题和返回键留在面板顶部。分支名与状态同行，长文本可折行。 */
+@container (max-height: 490px) {
+  .tech-heading { padding: 0.35em 0.7em; }
+  .tech-body { padding: 0.6em 0.7em; scroll-padding: 0.6em; }
+  .tech-layout { grid-template-columns: minmax(11.5em, 30%) minmax(0, 1fr); }
+  .tech-branches {
+    position: sticky;
+    top: 0;
+    max-height: calc(100cqh - 6.5em);
+    overflow-y: auto;
+    padding: 4px;
+    gap: 0.5em;
+  }
+  .tech-panel .tech-branch {
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-height: 2.2em;
+    padding: 0.25em 0.4em;
+  }
+  .tech-path, .tech-branch-name b, .tech-branch::before, .tech-branches::before { display: none; }
+}
 @container (max-height: 320px) {
+  .tech-layout { gap: 0.4em; }
+  .tech-branches { gap: 0.38em; }
+  .tech-body { padding: 0.45em; scroll-padding: 0.45em; }
+  .tech-feature { padding: 0.5em 0.6em; }
+}
+@container (max-height: 200px) {
   .tech-panel { display: block; overflow-y: auto; }
   .tech-body { overflow-y: visible; }
+  .tech-branches { position: static; max-height: none; }
 }
 @media (pointer: coarse) {
   .tech-panel .btn, .btn.start-tech { min-height: 44px; }
