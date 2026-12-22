@@ -1,9 +1,8 @@
 /**
  * 新手教程完成记录（v83）。
  *
- * 每个职业首次选择时自动进入练习场；法杖沿用 mage 键，领域使用 mage:domain，
- * 完成或跳过只标记对应教程已看，
- * 之后选择职业直接正式开局。开始界面的「新手教程」入口不受此限制，可重看。
+ * 新记录按武器区分。兼容旧射手、战士职业标记和法杖、领域各自的标记。
+ * 完成或跳过后可从主菜单「新手教程」重看。
  *
  * 存储键 `pixelrogue_tutorial_v1`：{ v: 1, seen: { shooter: true, ... } }。
  * 读不到/损坏时回退未看，不覆盖原数据（只有完成/跳过时才写回）。
@@ -13,7 +12,9 @@ import {
   saveErrorMessage,
   type SyncSaveStore,
 } from "../../services/SaveBackend";
-import type { MageWeapon } from "../core/types";
+import type { MageWeapon, ShooterWeapon, WarriorStyle } from "../core/types";
+
+type TutorialWeapon = MageWeapon | ShooterWeapon | WarriorStyle;
 
 export const TUTORIAL_KEY = "pixelrogue_tutorial_v1";
 
@@ -40,7 +41,7 @@ function readSeen(store: SyncSaveStore = getSaveBackend()): Record<string, boole
   tutorialLastError = null;
   try {
     const raw = store.getItem(TUTORIAL_KEY);
-    if (!raw) return {};
+    if (raw === null) return {};
     const value: unknown = JSON.parse(raw);
     if (typeof value !== "object" || value === null || Array.isArray(value))
       throw new Error("教程状态格式损坏，保留原数据");
@@ -54,28 +55,31 @@ function readSeen(store: SyncSaveStore = getSaveBackend()): Record<string, boole
   }
 }
 
-/** Legacy mage completion belongs to the staff; domain has its own marker. */
-function tutorialKey(prof: string, mageWeapon: MageWeapon): string {
-  return prof === "mage" && mageWeapon === "domain" ? "mage:domain" : prof;
+function tutorialKey(prof: string, weapon?: TutorialWeapon): string {
+  if (prof === "shooter") return "shooter:" + (weapon ?? "charged");
+  if (prof === "warrior") return "warrior:" + (weapon ?? "katana");
+  return prof === "mage" && weapon === "domain" ? "mage:domain" : prof;
 }
 
 export function tutorialSeen(
   prof: string,
-  mageWeapon: MageWeapon = "arcane",
+  weapon?: TutorialWeapon,
   store: SyncSaveStore = getSaveBackend(),
 ): boolean {
-  return readSeen(store)[tutorialKey(prof, mageWeapon)] === true;
+  const seen = readSeen(store);
+  if ((prof === "shooter" || prof === "warrior") && seen[prof] === true) return true;
+  return seen[tutorialKey(prof, weapon)] === true;
 }
 
 export function markTutorialSeen(
   prof: string,
-  mageWeapon: MageWeapon = "arcane",
+  weapon?: TutorialWeapon,
   store: SyncSaveStore = getSaveBackend(),
 ): boolean {
   const seen = readSeen(store);
   if (tutorialLastError) return false;
   try {
-    seen[tutorialKey(prof, mageWeapon)] = true;
+    seen[tutorialKey(prof, weapon)] = true;
     store.setItem(TUTORIAL_KEY, JSON.stringify({ v: 1, seen }));
     return true;
   } catch (error) {

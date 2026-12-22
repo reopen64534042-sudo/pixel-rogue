@@ -771,7 +771,8 @@ export class StartMenuUI {
       this.openWarriorStyle("start");
       return;
     }
-    if (tutorialSeen(prof, mageWeapon))
+    const weapon = prof === "shooter" ? shooterWeapon : prof === "warrior" ? warriorStyle : mageWeapon;
+    if (tutorialSeen(prof, weapon))
       this.core.startGame(
         prof,
         warriorStyle,
@@ -904,18 +905,17 @@ export class StartMenuUI {
     this.completeTutorial();
   }
 
+  private tutorialKeyAvailable(key: string): boolean {
+    const kb = this.core.keybinds;
+    return ![kb.up, kb.down, kb.left, kb.right, kb.dash, kb.pause, kb.stats].includes(key);
+  }
+
   /** F 推进教程，X 跳过。手动练习结束后回主菜单，开局引导结束后正式开局。 */
   handleTutorialKey(key: string): boolean {
-    if (!this.core.tutorialMode || this.core.state !== "play") return false;
+    if (!this.core.tutorialMode || this.core.state !== "play" || !this.tutorialKeyAvailable(key))
+      return false;
     const prof = this.core.tutorialProf ?? this.core.prof;
     const total = tutorialTotalSteps(prof, this.core.mageWeapon);
-    const kb = this.core.keybinds;
-    if (
-      [kb.up, kb.down, kb.left, kb.right, kb.dash, kb.pause, kb.stats].includes(
-        key,
-      )
-    )
-      return false;
     // 最后一步的去向与 HUD 按钮一致。
     if (this.core.tutorialStep >= total) {
       if (key === TUTORIAL_NEXT_KEY) {
@@ -938,7 +938,9 @@ export class StartMenuUI {
   private completeTutorial(): void {
     if (!this.core.tutorialMode || this.core.state !== "play") return;
     const prof = this.core.tutorialProf ?? this.core.prof;
-    if (prof !== "common") markTutorialSeen(prof, this.core.mageWeapon);
+    const { shooterWeapon, warriorStyle, mageWeapon } = this.core;
+    const weapon = prof === "shooter" ? shooterWeapon : prof === "warrior" ? warriorStyle : mageWeapon;
+    if (prof !== "common") markTutorialSeen(prof, weapon);
     this.tutorialSig = "";
     if (this.manualPractice) this.onExitPractice();
     else this.core.finishTutorial();
@@ -960,7 +962,7 @@ export class StartMenuUI {
     const total = tutorialTotalSteps(prof, this.core.mageWeapon);
     const kb = this.core.keybinds;
     const progress = this.core.tutorialStepReady ? "" : this.lessonHint(prof, step);
-    const sig = `${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady ? 1 : 0}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.stats}`;
+    const sig = `${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady ? 1 : 0}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.pause}:${kb.stats}`;
     // 进度变化只更新标题，保持教程按钮与键盘焦点稳定。
     if (sig === this.tutorialSig && progress === this.lessonProgress) return;
     this.lessonProgress = progress;
@@ -976,13 +978,17 @@ export class StartMenuUI {
         ? course
         : `${course} · ${step + 1} / ${total}${this.core.tutorialStepReady ? " · 已达成" : ""}`;
 
+    const keycap = (key: string) => this.tutorialKeyAvailable(key)
+      ? ` <span class="px-keycap">${key.toUpperCase()}</span>` : "";
+    const next = keycap(TUTORIAL_NEXT_KEY);
     element("tutorial-body").textContent = this.manualPractice && step >= total
-      ? "练习完成。按 F 返回主菜单，已有冒险进度会保留。"
+      ? "练习完成。返回主菜单后，已有冒险进度会保留。"
       : content.body;
     element("btn-tutorial-skip").innerHTML =
-      `${this.manualPractice ? "结束练习" : "跳过教程"} <span class="px-keycap">X</span>`;
+      (this.manualPractice ? "结束练习" : "跳过教程") + keycap(TUTORIAL_SKIP_KEY);
     element("btn-tutorial-start").innerHTML =
-      `${this.manualPractice ? "返回主菜单" : "开始正式战斗"} <span class="px-keycap">F</span>`;
+      (this.manualPractice ? "返回主菜单" : "开始正式战斗") + next;
+    element("btn-tutorial-next").innerHTML = "下一步" + next;
     element("btn-tutorial-next").classList.toggle(
       "hidden",
       !(this.core.tutorialStepReady && step < total),
@@ -999,15 +1005,19 @@ export class StartMenuUI {
 
   private lessonHint(prof: string, step: number): string {
     const g = this.core;
-    if (prof === "shooter" && step === 3) {
-      const { current, goal, atRange } = shooterLessonProgress(g);
-      if (current >= goal && !atRange) return "已命中，请后退拉开距离";
-      if (g.shooterWeapon === "laser") return `${(Math.floor(current * 10) / 10).toFixed(1)} / ${goal} 秒`;
-      return `${current} / ${goal} ${g.shooterWeapon === "missile" ? "轮" : "次"}`;
+    if (prof === "shooter" && (step === 2 || step === 3)) {
+      const { current, goal, atRange, tooFar } = shooterLessonProgress(g);
+      if (tooFar) return "超出射程，靠近木桩";
+      if (step === 2) return "";
+      const distance = atRange ? "保持距离" : "后退到六成射程";
+      const count = g.shooterWeapon === "laser"
+        ? `${(Math.floor(current * 10) / 10).toFixed(1)} / ${goal} 秒`
+        : `${current} / ${goal} ${g.shooterWeapon === "missile" ? "轮" : "次"}`;
+      return `${count} · ${distance}`;
     }
     if (prof === "warrior" && step === 4) {
       return g.warriorStyle === "katana"
-        ? `${g.warriorFlowStacks} / ${WARRIOR_BALANCE.flow.cap1} 层`
+        ? `流 ${g.warriorFlowStacks}/${WARRIOR_BALANCE.flow.cap1} · 势 ${g.warriorIaiStacks}/${WARRIOR_BALANCE.iai.cap}`
         : `${g.warriorSwingCount} / ${WARRIOR_BALANCE.heavyEvery} 刀`;
     }
     return "";
@@ -1082,23 +1092,23 @@ export class StartMenuUI {
       if (this.core.shooterWeapon === "missile")
         return {
           title: "重型制导导弹",
-          body: "拉开距离，让主弹爆炸命中木桩 3 轮。正式对局中，主弹造成伤害每轮最多获得 1 点经验。学会蜂群或离子天赋后，每第 3 轮触发。",
+          body: "保持在六成射程到射程上限之间，让主弹爆炸命中木桩 3 轮。正式对局中，主弹造成伤害每轮最多获得 1 点经验。学会蜂群或离子天赋后，每第 3 轮触发。",
         };
       if (this.core.shooterWeapon === "laser")
         return {
           title: "连续切割束",
-          body: "拉开距离，累计照射木桩 2 秒。回充时可以移动，试着让敌人排成一线。正式对局中按主光束照射时间获得经验，多束共享每轮上限。",
+          body: "保持在六成射程到射程上限之间，累计照射木桩 2 秒。回充时可以移动，试着让敌人排成一线。正式对局中按主光束照射时间获得经验，多束共享每轮上限。",
         };
       return {
         title: "强化弹",
-        body: "拉开距离，让强化弹命中木桩 3 次。默认每 4 发有 1 发强化弹，每直击一个目标获得 1 点武器经验。获得穿透后，让敌人排成一线可以加快成长。",
+        body: "保持在六成射程到射程上限之间，让强化弹命中木桩 3 次。默认每 4 发有 1 发强化弹，每直击一个目标获得 1 点武器经验。获得穿透后，让敌人排成一线可以加快成长。",
       };
     }
     if (prof === "warrior" && step === 4) {
       return this.core.warriorStyle === "katana"
         ? {
             title: "居合与流",
-            body: "练习场已临时学会「居合」和「流·初」。移动积势，势满后下一刀自动旋斩。贴近木桩连续命中，叠满 5 层流来强化居合。",
+            body: "贴近木桩连续命中，叠满 5 层流即可过关。还可以试试移动积势，势满后下一刀自动施展居合，流会强化这一刀。",
           }
         : {
             title: "重斩",
@@ -1112,7 +1122,7 @@ export class StartMenuUI {
       };
     return {
       title: "教程完成",
-      body: "准备好了，按 F 或点击按钮开始正式战斗。",
+      body: "练习完成。选择「开始正式战斗」即可开局，练习数据不会带入。",
     };
   }
 }

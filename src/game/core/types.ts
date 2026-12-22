@@ -560,6 +560,8 @@ export interface Enemy extends Point {
   ky?: number;
   /** 教程木桩：免疫击退（不因子弹 kx/ky 被推远）。 */
   noKnock?: boolean;
+  /** 练习场木桩不触发接触伤害、受击冷却或施法打断。 */
+  tutorialDummy?: true;
   /** 战士重斩「破甲」：剩余护甲削减时间与比例。 */
   armorBreakT?: number;
   armorBreakPct?: number;

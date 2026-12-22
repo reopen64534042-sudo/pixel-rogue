@@ -717,6 +717,8 @@ export function updateEnemies(this: GameCore, dt: number) {
       e.vx = (e.x - moveX0) / dt;
       e.vy = (e.y - moveY0) / dt;
     }
+    // 零伤也会触发受击与打断，练习木桩不发起接触攻击。
+    if (this.tutorialMode && e.tutorialDummy) continue;
     // 接触伤害
     const dx = p.x - e.x,
       dy = p.y - e.y,
