@@ -34,6 +34,7 @@ import {
 } from "../services/RunSaveService";
 import { element } from "./dom";
 import { esc, renderIcon, replaceEmojisWithIcons, type IconId } from "./icons";
+import { TechTreeUI, techLoadoutLabel } from "./TechTreeUI";
 import { hide, show } from "./uiShared";
 
 const START_BUTTON_IDS = [
@@ -128,6 +129,7 @@ export class StartMenuUI {
   private spritesRequested = false;
   private previewTimer: number | undefined;
   private previewTime = 0;
+  private readonly techTree: TechTreeUI;
   private savedSummary: ActiveRunSummary | null = null;
   private pendingReplacementRisk = false;
   private newGameArmed = false;
@@ -137,11 +139,14 @@ export class StartMenuUI {
     private readonly core: GameCore,
     private readonly onOpenSettings: () => void,
     private readonly onExitPractice: () => void,
-  ) {}
+  ) {
+    this.techTree = new TechTreeUI(core, () => this.refreshContinueButton(), () => this.showStart());
+  }
 
   bind(): void {
     // v99：主界面只保留「开始游戏」，职业在二级界面选择；存在断点存档时优先显示「继续冒险」。
     // 职业必须在 startGame 里先定，否则 openLevelPanel 会按上一个职业抽第一批卡。
+    this.techTree.bind();
     element("btn-continue").onclick = () => this.onContinueClick();
     element("btn-start").onclick = () => this.onStartClick();
     element("btn-pick-shooter").onclick = () =>
@@ -206,6 +211,7 @@ export class StartMenuUI {
   }
 
   dispose(): void {
+    this.techTree.dispose();
     this.disarmNewGame();
     this.stopPreviewLoop();
   }
@@ -219,6 +225,7 @@ export class StartMenuUI {
   }
 
   hideOverlays(includeChangelog = false): void {
+    this.techTree.hide();
     const ids: string[] = [...PICK_OVERLAY_IDS];
     if (includeChangelog) ids.unshift("ov-changelog");
     ids.forEach(hide);
@@ -245,13 +252,14 @@ export class StartMenuUI {
 
   isOverlayOpen(): boolean {
     return this.core.state === "start" &&
-      (this.hasVisiblePickOverlay() || !element("ov-changelog").classList.contains("hidden"));
+      (this.techTree.isOpen || this.hasVisiblePickOverlay() || !element("ov-changelog").classList.contains("hidden"));
   }
 
   dismissOverlay(): boolean {
     if (this.core.state !== "start") return false;
     const visible = (id: string) => !element(id).classList.contains("hidden");
-    if (visible("ov-changelog")) this.closeChangelog();
+    if (this.techTree.isOpen) this.techTree.close();
+    else if (visible("ov-changelog")) this.closeChangelog();
     else if (visible("ov-shooter-weapon")) this.closeShooterWeapon();
     else if (visible("ov-mage-weapon")) this.closeMageWeapon();
     else if (visible("ov-warrior-style")) this.backFromWarriorStyle();
@@ -286,8 +294,14 @@ export class StartMenuUI {
         ? "上次结算未能完整保存。下方仍是可读取的旧断点。"
       : changed ? "另一窗口已更改存档。已刷新，请重新选择。"
       : resumeFailed ? "未能恢复冒险，请稍后再试。" : "";
-    if (this.pendingReplacementRisk || (!recovered.history && !this.core.storage.lastError)) {
-      notice.textContent += " 星渊残片待补发，请检查存储后重回主菜单。";
+    const historyUnverified = !recovered.history && !!this.core.storage.lastError;
+    const shardsWaiting = this.pendingReplacementRisk || (!recovered.history && !historyUnverified);
+    this.techTree.syncMenu(summary, shardsWaiting, historyUnverified);
+    if (shardsWaiting) {
+      notice.textContent += " 星渊残片待补发，可在星渊科技树中重试。";
+    }
+    if (historyUnverified && !(latest && historyUnavailable)) {
+      notice.textContent += " 暂时无法核对战绩中的残片补发记录。";
     }
     notice.hidden = !notice.textContent;
     const contBtn = document.getElementById("btn-continue");
@@ -315,11 +329,13 @@ export class StartMenuUI {
     if (summary.fateTax) {
       chips.push('<span class="continue-chip is-tax">命运税</span>');
     }
+    const tech = techLoadoutLabel(summary.tech);
+    chips.push(`<span class="continue-chip is-tech">${esc(tech)}</span>`);
     metaEl.innerHTML = chips.join("");
     contBtn.setAttribute(
       "aria-label",
       `继续冒险 · ${location} · ${buildLabel} · Lv.${summary.lvl} · ${tierCfg.shortLabel}` +
-        `${summary.endlessMode ? " · 无尽" : ""}${summary.fateTax ? " · 命运税" : ""}`,
+        `${summary.endlessMode ? " · 无尽" : ""}${summary.fateTax ? " · 命运税" : ""} · ${tech}`,
     );
     contBtn.disabled = false;
     contBtn.classList.remove("hidden");
@@ -382,6 +398,9 @@ export class StartMenuUI {
   /** v99：主界面「开始游戏」进入二级职业选择。 */
   private openProfessionPick(): void {
     if (this.core.state !== "start") return;
+    const profile = this.core.readTechProfile();
+    element("pick-tech").textContent = profile ? "新冒险 · " + techLoadoutLabel(profile)
+      : "科技档暂不可读，新冒险将以纯净模式开始。";
     this.renderDifficultyPicker();
     hide("ov-start");
     show("ov-prof-pick");

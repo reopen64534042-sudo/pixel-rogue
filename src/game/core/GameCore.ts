@@ -31,7 +31,7 @@ import {
 } from "../../services/StorageService";
 import { CodexStore, type CodexStorage } from "../codex/CodexStore";
 import { CodexSystem } from "../codex/CodexSystem";
-import { TechStore } from "../meta/TechStore";
+import { TechStore, type TechCommand, type TechProfile } from "../meta/TechStore";
 import { ArenaObjectSystem } from "./ArenaObjectSystem";
 import { SHARD_MILESTONES, copyRunTech, createRunTech, shardTotal } from "../meta/techTree";
 import { CONDITIONAL_DAMAGE } from "../data/combatBalance";
@@ -823,7 +823,7 @@ export class GameCore {
     public storage = new StorageService(),
     codexStore?: CodexStorage,
     public runSave = new RunSaveService(),
-    public techStore = new TechStore(),
+    private readonly techStore = new TechStore(),
   ) {
     this.codex = new CodexSystem(new CodexStore(codexStore));
     this.codex.load();
@@ -1498,6 +1498,15 @@ export class GameCore {
     return this.techStore.claim(summary.runId, {
       waves: summary.tech.pending, fateTax: summary.fateTax,
     });
+  }
+
+  /** 主菜单只修改下一局的偏好，不写回 runTech 或当前断点。 */
+  readTechProfile(): TechProfile | null {
+    return this.state === "start" ? this.techStore.load() : null;
+  }
+
+  configureTech(command: TechCommand): TechProfile | null {
+    return this.state === "start" ? this.techStore.configure(command) : null;
   }
 
   /** 主菜单只重放已校验的凭据，不从战绩波数、死亡或旧档推测已达阶段。 */

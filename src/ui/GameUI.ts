@@ -28,6 +28,7 @@ const MODAL_OVERLAY_IDS = [
   "ov-input",
   "ov-codex",
   "ov-changelog",
+  "ov-tech-tree",
   "ov-over",
   "ov-prof-pick",
   "ov-tutorial-pick",

@@ -7,10 +7,13 @@ export const TECH_NODES = {
 
 export type TechNodeId = keyof typeof TECH_NODES;
 
+export function isTechNodeId(value: unknown): value is TechNodeId {
+  return typeof value === "string" && Object.hasOwn(TECH_NODES, value);
+}
+
 export function isTechNodeList(value: unknown): value is TechNodeId[] {
   return Array.isArray(value) && value.length <= Object.keys(TECH_NODES).length &&
-    value.every((id) => typeof id === "string" && Object.hasOwn(TECH_NODES, id)) &&
-    new Set(value).size === value.length;
+    value.every(isTechNodeId) && new Set(value).size === value.length;
 }
 
 /** 按实际完成的波次发放。旧断点、开发跳波和无尽都不能推算或补齐过去的阶段。 */

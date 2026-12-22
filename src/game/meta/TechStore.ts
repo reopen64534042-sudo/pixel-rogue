@@ -1,7 +1,9 @@
 import { getSaveBackend, saveErrorMessage, type SyncSaveStore } from "../../services/SaveBackend";
 import { isRunId } from "../../services/StorageService";
 import {
+  TECH_NODES,
   isShardClaim,
+  isTechNodeId,
   isTechNodeList,
   shardTotal,
   type ShardClaim,
@@ -23,6 +25,12 @@ export interface TechProfile extends TechLoadout {
   unlocked: TechNodeId[];
   credits: Credit[];
 }
+
+/** 只传目标状态，价格和可操作节点由局外档按正式配置核对。 */
+export type TechCommand =
+  | { kind: "unlock"; id: TechNodeId }
+  | { kind: "enable"; id: TechNodeId; enabled: boolean }
+  | { kind: "pure"; pure: boolean };
 
 function isCredit(value: unknown): value is Credit {
   return isShardClaim(value) && "runId" in value && isRunId(value.runId);
@@ -84,6 +92,37 @@ export class TechStore {
       this.lastError = saveErrorMessage(error);
       return null;
     }
+  }
+
+  configure(command: TechCommand): TechProfile | null {
+    return this.change((profile) => {
+      if (command.kind === "pure") {
+        if (typeof command.pure !== "boolean") throw new Error("纯净模式选项无效");
+        if (profile.pure === command.pure) return false;
+        // 只在创建冒险快照时过滤开启项，保留纯净模式之前的勾选。
+        profile.pure = command.pure;
+        return true;
+      }
+      const id = command.id;
+      if (!isTechNodeId(id)) throw new Error("该科技尚未开放");
+      if (command.kind === "unlock") {
+        if (profile.unlocked.includes(id)) return false;
+        const cost = TECH_NODES[id].cost;
+        if (profile.shards < cost) throw new Error("星渊残片不足");
+        profile.shards -= cost;
+        profile.unlocked.push(id);
+        profile.enabled.push(id);
+        return true;
+      }
+      if (command.kind !== "enable" || typeof command.enabled !== "boolean") {
+        throw new Error("科技选项无效");
+      }
+      if (!profile.unlocked.includes(id)) throw new Error("请先解锁该科技");
+      if (profile.enabled.includes(id) === command.enabled) return false;
+      if (command.enabled) profile.enabled.push(id);
+      else profile.enabled = profile.enabled.filter((node) => node !== id);
+      return true;
+    });
   }
 
   /** 只接受实际清完的阶段，不接受调用方指定的货币数量。重放相同凭据时不再写入。 */
