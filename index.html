@@ -652,37 +652,40 @@
   <!-- 结算：v147 死亡总结 + WP-07 30波胜利与无尽结算 -->
   <div id="ov-over" class="overlay px-mask hidden">
     <div id="over-summary" class="px-panel over-summary">
-      <div class="over-head">
-        <div class="over-head-main">
-          <h1 id="over-title" class="over-title"><span data-icon="skull" data-icon-size="1.05em"></span> 本局结束</h1>
-          <div id="over-meta" class="over-meta"></div>
+      <div id="over-details" class="over-details" role="region" tabindex="0" aria-labelledby="over-title">
+        <div class="over-head">
+          <div class="over-head-main">
+            <h1 id="over-title" class="over-title"><span data-icon="skull" data-icon-size="1.05em"></span> 本局结束</h1>
+            <div id="over-meta" class="over-meta"></div>
+          </div>
+          <div id="over-class" class="over-class"></div>
         </div>
-        <div id="over-class" class="over-class"></div>
-      </div>
-      <div class="over-grid">
-        <section class="px-card over-card over-cause-card">
-          <div id="over-cause-title" class="over-card-title"><span data-icon="warning" data-icon-size="1em"></span> 死亡原因</div>
-          <div id="over-cause" class="over-cause"></div>
-          <div id="over-recent" class="over-recent"></div>
-        </section>
-        <section class="px-card over-card">
-          <div class="over-card-title"><span data-icon="chart" data-icon-size="1em"></span> 本局数据</div>
-          <div id="over-stats" class="over-metrics"></div>
-          <div id="over-damage-taken" class="over-damage-taken"></div>
-          <div id="over-highlights" class="over-highlights"></div>
-        </section>
-        <section class="px-card over-card over-damage-card">
-          <div class="over-card-title"><span data-icon="sword" data-icon-size="1em"></span> 伤害构成</div>
-          <div id="over-damage" class="over-damage"></div>
-        </section>
-        <section class="px-card over-card over-talent-card">
-          <div class="over-card-title"><span data-icon="diamond" data-icon-size="1em"></span> 本局天赋</div>
-          <div id="over-chains" class="over-chains"></div>
-          <div id="over-talents" class="over-talent-grid"></div>
-        </section>
+        <p id="over-warning" class="over-warning" role="status" hidden></p>
+        <div class="over-grid">
+          <section class="px-card over-card over-cause-card">
+            <div id="over-cause-title" class="over-card-title"><span data-icon="warning" data-icon-size="1em"></span> 死亡原因</div>
+            <div id="over-cause" class="over-cause"></div>
+            <div id="over-recent" class="over-recent"></div>
+          </section>
+          <section class="px-card over-card">
+            <div class="over-card-title"><span data-icon="chart" data-icon-size="1em"></span> 本局数据</div>
+            <div id="over-stats" class="over-metrics"></div>
+            <div id="over-damage-taken" class="over-damage-taken"></div>
+            <div id="over-highlights" class="over-highlights"></div>
+          </section>
+          <section class="px-card over-card over-damage-card">
+            <div class="over-card-title"><span data-icon="sword" data-icon-size="1em"></span> 伤害构成</div>
+            <div id="over-damage" class="over-damage"></div>
+          </section>
+          <section class="px-card over-card over-talent-card">
+            <div class="over-card-title"><span data-icon="diamond" data-icon-size="1em"></span> 本局天赋</div>
+            <div id="over-chains" class="over-chains"></div>
+            <div id="over-talents" class="over-talent-grid"></div>
+          </section>
+        </div>
       </div>
       <div id="over-actions" class="over-actions">
-        <button class="btn btn-victory hidden" id="btn-endless" type="button"><span data-icon="crown" data-icon-size="1em"></span> 继续无尽模式 (W31+)</button>
+        <button class="btn btn-victory hidden" id="btn-endless" type="button"><span data-icon="crown" data-icon-size="1em"></span> 继续无尽 (W31+)</button>
         <button class="btn btn-primary" id="btn-retry" type="button"><span data-icon="play" data-icon-size="1em"></span> 再来一局 <span class="px-keycap">R</span></button>
         <button class="btn" id="btn-over-home" type="button"><span data-icon="reply" data-icon-size="1em"></span> 返回主界面</button>
       </div>

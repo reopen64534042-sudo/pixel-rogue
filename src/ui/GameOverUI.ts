@@ -154,12 +154,11 @@ export class GameOverUI {
         warnings.push("未能清理冒险断点。" + (core.lastRunRecordError ? "战绩与断点均有异常，请检查存储权限。" : "本局已结算。"));
       }
     }
-    if (warnings.length) {
-      const warning = document.createElement("p");
-      warning.className = "over-warning";
-      warning.textContent = warnings.join(" ");
-      element("over-stats").append(warning);
-    }
+    const warning = element("over-warning");
+    warning.textContent = warnings.join(" ");
+    warning.hidden = warnings.length === 0;
+    // 胜利与无尽止步复用同一面板，不沿用上次查看天赋时的滚动位置。
+    element("over-details").scrollTop = 0;
   }
 
   hide(): void {
@@ -217,7 +216,7 @@ export class GameOverUI {
         ? `${renderIcon("skull", "1.05em")} 无尽止步`
         : `${renderIcon("skull", "1.05em")} 本局结束`;
     element("over-cause-title").innerHTML = isVictoryScreen
-      ? `${renderIcon("crown", "1em")} 通关认证`
+      ? `${renderIcon("crown", "1em")} ${core.victoryRecordPending ? "通关结果" : "通关认证"}`
       : `${renderIcon("warning", "1em")} 死亡原因`;
 
     const badges: string[] = [
@@ -230,12 +229,12 @@ export class GameOverUI {
     }
     if (core.earnedShards > 0) {
       badges.push(
-        `<span class="over-badge is-gold">${renderIcon("shard", "1em")} 本局已领 ${core.earnedShards} 枚残片 · 余额见主菜单「星渊科技树」</span>`,
+        `<span class="over-badge is-gold">${renderIcon("shard", "1em")} 本局已领 ${core.earnedShards} 枚残片 · 余额见星渊科技树</span>`,
       );
     }
     if (isVictoryScreen || isEndlessDeath) {
       badges.push(
-        `<span class="over-badge is-gold">${renderIcon("crown", "1em")} W${STANDARD_VICTORY_WAVE} 通关认证</span>`,
+        `<span class="over-badge is-gold">${renderIcon("crown", "1em")} W${STANDARD_VICTORY_WAVE} ${core.runSave.conflicted ? "已通关" : core.victoryRecordPending ? "认证待登记" : "通关认证"}</span>`,
       );
     }
 

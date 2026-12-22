@@ -1,14 +1,32 @@
 /* v147 死亡总结（WP-04 像素层级与高对比度升级） */
 #ov-over {
+  container-type: size;
   justify-content: center;
-  padding: 1.6vmin;
+  padding: clamp(4px, 1.6vmin, 18px);
 }
 .over-summary {
-  width: min(96%, 1120px);
-  max-height: 92vh;
-  overflow-y: auto;
+  --over-text: clamp(12px, 1.7cqh, 16px);
+  --over-gap: clamp(8px, 1.3cqh, 15px);
+  display: flex;
+  flex-direction: column;
+  width: min(98%, 1120px);
+  max-height: 100%;
+  min-height: 0;
   text-align: left;
-  padding: 2.2vmin 2.4vmin;
+  font-size: var(--over-text);
+  overflow-wrap: anywhere;
+  padding: var(--over-gap);
+}
+/* 阅读区单独滚动，保留结算选择。长战报仍可用键盘翻页。 */
+.over-details {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 4px 6px;
+}
+.over-details:focus-visible {
+  outline: 2px solid var(--px-accent-cyan);
+  outline-offset: -2px;
 }
 .over-head {
   display: flex;
@@ -28,18 +46,18 @@
   align-items: center;
   gap: 0.8vmin;
   color: var(--px-accent-danger);
-  font-size: 3.1vmin;
+  font-size: clamp(19px, 3.1cqh, 32px);
   letter-spacing: 0.16vmin;
   text-shadow: 0.3vmin 0.3vmin 0 #5b1a2a;
 }
 .over-meta,
 .over-class {
   color: var(--px-text-secondary);
-  font-size: 1.3vmin;
   line-height: 1.65;
 }
 .over-class {
   color: var(--px-accent-cyan);
+  max-width: 100%;
   text-align: right;
   padding: 0.4vmin 0.9vmin;
   background: var(--px-surface-l2);
@@ -48,11 +66,11 @@
 .over-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 1.3vmin;
+  gap: var(--over-gap);
 }
 .over-card {
   min-width: 0;
-  padding: 1.25vmin 1.35vmin;
+  padding: var(--over-gap);
 }
 /* 结算卡片为静态阅读容器，禁用悬停上浮避免数字抖动 */
 @media (hover: hover) {
@@ -68,26 +86,25 @@
   }
 }
 .over-card-title {
+  font-size: 1.1em;
   display: flex;
   align-items: center;
   gap: 0.6vmin;
   color: var(--px-accent-gold);
-  font-size: 1.4vmin;
   letter-spacing: 0.1vmin;
   border-bottom: 1px solid var(--px-border-ridge);
   padding-bottom: 0.6vmin;
   margin-bottom: 0.9vmin;
 }
 .over-cause-main {
-  color: var(--px-accent-danger);
-  font-size: 1.6vmin;
+  font-size: 1.15em;
+  color: var(--px-accent-crimson);
   line-height: 1.55;
   overflow-wrap: break-word;
 }
 .over-cause-detail {
   color: var(--px-text-primary);
-  font-size: 1.25vmin;
-  line-height: 1.75;
+  line-height: 1.55;
   margin-top: 0.45vmin;
 }
 .over-cause-detail b {
@@ -96,20 +113,17 @@
 }
 .over-subtitle {
   color: var(--px-text-secondary);
-  font-size: 1.15vmin;
   letter-spacing: 0.08vmin;
   margin: 1vmin 0 0.5vmin;
 }
 .over-recent,
 .over-highlights {
-  font-size: 1.15vmin;
   color: var(--px-text-secondary);
 }
 .over-hit {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4vmin 1.1vmin;
-  font-size: 1.18vmin;
   line-height: 1.7;
   color: var(--px-text-primary);
   min-width: 0;
@@ -120,8 +134,8 @@
 }
 .over-metrics {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 0.6vmin 1.1vmin;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 152px), 1fr));
+  gap: 5px 7px;
 }
 .over-metric {
   display: flex;
@@ -130,10 +144,9 @@
   flex-wrap: wrap;
   gap: 0.4vmin 0.8vmin;
   min-width: 0;
-  padding: 0.45vmin 0.7vmin;
+  padding: 0.3em 0.45em;
   background: var(--px-surface-l1);
   border: 1px solid var(--px-border-ridge);
-  font-size: 1.2vmin;
   color: var(--px-text-secondary);
 }
 .over-metric-k {
@@ -148,7 +161,6 @@
 }
 .over-dmg-row {
   margin-bottom: 0.75vmin;
-  font-size: 1.18vmin;
   color: var(--px-text-primary);
   min-width: 0;
 }
@@ -180,15 +192,15 @@
   background: var(--px-accent-crimson);
 }
 .over-dmg-row small {
+  font-size: 1em;
   display: block;
   color: var(--px-text-secondary);
-  font-size: 1.08vmin;
   margin-top: 0.2vmin;
 }
 .over-talent-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.55vmin;
+  gap: 5px;
 }
 .over-talent {
   display: inline-flex;
@@ -198,7 +210,6 @@
   background: var(--px-surface-l1);
   color: var(--px-text-primary);
   padding: 0.4vmin 0.7vmin;
-  font-size: 1.15vmin;
   line-height: 1.35;
 }
 .over-talent.t1 {
@@ -215,26 +226,29 @@
 }
 .over-chain-list {
   color: var(--px-text-primary);
-  font-size: 1.18vmin;
   line-height: 1.7;
   margin-bottom: 0.6vmin;
 }
 .over-empty {
   color: var(--px-text-muted);
-  font-size: 1.18vmin;
   padding: 0.4vmin 0;
 }
 .over-warning {
-  color: var(--px-accent-danger);
-  font-size: 1.12vmin;
-  margin-top: 0.6vmin;
+  color: var(--pal-sand);
+  font-size: 1em;
+  line-height: 1.55;
+  margin-bottom: var(--over-gap);
+  padding: 0.5em 0.8em;
+  background: var(--px-surface-l2);
+  border-left: 3px solid var(--px-accent-orange);
 }
 .over-actions {
+  flex: none;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 1.2vmin;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--over-gap);
   justify-items: stretch;
-  margin-top: 1.4vmin;
+  padding: var(--over-gap) 4px 2px;
 }
 .over-summary.is-victory {
   border-color: var(--px-accent-gold);
@@ -261,8 +275,8 @@
   display: inline-flex;
   align-items: center;
   gap: 0.35vmin;
-  padding: 0.25vmin 0.7vmin;
-  font-size: 1.12vmin;
+  padding: 0.18em 0.48em;
+  max-width: 100%;
   color: var(--px-text-primary);
   background: var(--px-surface-l1);
   border: 1px solid var(--px-border-ridge);
@@ -299,32 +313,32 @@
 .over-actions .btn {
   width: 100%;
   min-width: 0;
-  font-size: 1.65vmin;
-  padding: 1.15vmin 1.6vmin;
+  font-size: clamp(12px, 1.85cqh, 18px);
+  padding: 0.58em 0.75em;
+  min-height: 2.8em;
+  text-wrap: balance;
 }
-@media (max-width: 720px), (max-height: 440px) {
-  .over-summary {
-    width: 98%;
-    max-height: 94vh;
-    padding: 1.3vmin;
-  }
-  .over-grid {
-    grid-template-columns: 1fr;
-  }
-  .over-actions,
-  .over-actions.has-endless {
-    grid-template-columns: 1fr;
-  }
-  .over-badges {
-    justify-content: flex-start;
-  }
-  .over-title {
-    font-size: 2.6vmin;
-  }
-  .over-head {
-    align-items: flex-start;
-  }
-  .over-class {
-    text-align: left;
-  }
+@container (max-width: 770px) {
+  .over-summary { width: 100%; padding: 6px; }
+  .over-head { align-items: flex-start; gap: 5px 10px; }
+  .over-class { text-align: left; }
+  .over-badges { justify-content: flex-start; }
+  .over-card { padding: 7px 8px; }
+  .over-actions .btn { padding-inline: 4px; }
+}
+@container (max-width: 600px) {
+  .over-grid { grid-template-columns: minmax(0, 1fr); }
+  .over-head-main { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 1em; }
+  .over-class { width: 100%; }
+  .over-badges { gap: 4px; }
+  .over-badge { padding-inline: 0.25em; }
+  .over-actions .px-keycap { display: none; }
+  .over-actions .btn { letter-spacing: 0; }
+}
+@container (max-width: 400px) {
+  .over-actions.has-endless { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .over-actions #btn-endless { grid-column: 1 / -1; }
+}
+@media (pointer: coarse) {
+  .over-actions .btn { min-height: 44px; }
 }
