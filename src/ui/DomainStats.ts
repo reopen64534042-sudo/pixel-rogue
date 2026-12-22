@@ -15,6 +15,7 @@ import {
 import { COMBAT_BALANCE, DOMAIN_DAMAGE } from "../game/data/combatBalance";
 import { fmtHp } from "../game/data/constants";
 import { DAMAGE_TYPES, RESISTANCE_TYPES } from "../game/data/damageTypes";
+import { difficultyPercent } from "../game/data/difficulty";
 import {
   DOMAIN,
   DOMAIN_UNLOCK_LEVELS,
@@ -33,6 +34,8 @@ import {
   replaceEmojisWithIcons,
   type IconId,
 } from "./icons";
+
+import { waveInfo } from "./uiShared";
 
 type Row = readonly [string, string | number];
 
@@ -58,7 +61,7 @@ const icons: Readonly<Record<string, IconId>> = {
   引力护盾: "shield",
   护盾剩余: "hourglass",
   生命回复: "heart",
-  治疗效率: "heart",
+  当前治疗效率: "heart",
   吸血属性: "fang",
   爆发吸血效率: "blood",
   单次吸血上限: "blood",
@@ -72,6 +75,10 @@ const icons: Readonly<Record<string, IconId>> = {
   收拢时长: "clock",
   人物等级: "chart",
   当前波次: "wave",
+  下一波: "wave",
+  难度阶层: "shield",
+  本波规则: "tornado",
+  下波规则: "tornado",
   场内领域: "orb",
   当前阶段: "refresh",
   收拢锁定: "target",
@@ -194,7 +201,7 @@ export function renderDomainTalentDetail(name: string): string | null {
 }
 
 /** C panel consumes the same pure formula/snapshots as live Domain settlement. */
-export function buildDomainStats(c: GameCore) {
+export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
   const p = c.player;
   const d = c.domain;
   const next = domainSnapshot(c);
@@ -254,7 +261,7 @@ export function buildDomainStats(c: GameCore) {
 
   put("stat-sustain", [
     ["生命回复", `${(p.regen * healing).toFixed(2)}/s`],
-    ["治疗效率", pct(healing)],
+    ["当前治疗效率", difficultyPercent(healing)],
     ["吸血属性", pct(p.lifesteal)],
     ["爆发吸血效率", pct(DOMAIN_DAMAGE.lifesteal)],
     ["单次吸血上限", `${f(p.maxhp * DOMAIN_DAMAGE.lifestealCap * healing)} HP`],
@@ -273,7 +280,9 @@ export function buildDomainStats(c: GameCore) {
 
   put("stat-info", [
     ["人物等级", p.lvl],
-    ["当前波次", c.waveN],
+    [wave.preview ? "下一波" : "当前波次", wave.waveText],
+    ["难度阶层", wave.tier],
+    [wave.preview ? "下波规则" : "本波规则", wave.rules],
     ["场内领域", `${d.fields.length}/3`],
     [
       "当前阶段",

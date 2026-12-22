@@ -1,4 +1,10 @@
+import { resolveEnemySpawnStats } from "../game/core/EnemyStatSources";
+import type { GameCore } from "../game/core/GameCore";
 import type { WarriorStyle } from "../game/core/types";
+import { eliteQuotaForWave } from "../game/core/WaveSystem";
+import { BOSS, isBossWave, THREE_HEADED_BEAST } from "../game/data/boss";
+import { ABYSS_START_WAVE, difficultyPercent, resolveDifficulty } from "../game/data/difficulty";
+import { waveTheme } from "../game/data/enemies";
 import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
 import { element } from "./dom";
 import { esc, renderSourceIcon } from "./icons";
@@ -43,6 +49,44 @@ export function renderDamageLabel(
 
 export const show = (id: string) => element(id).classList.remove("hidden");
 export const hide = (id: string) => element(id).classList.add("hidden");
+
+/** 休整选卡已经影响下一波。这里只预告敌人和环境，玩家当前回复仍取本波。 */
+export function waveInfo(core: GameCore) {
+  const preview = core.wavePhase === "rest" && !core.tutorialMode;
+  const wave = core.waveN + (preview ? 1 : 0);
+  const boss = !core.tutorialMode && isBossWave(wave);
+  const diff = resolveDifficulty(wave, core.qualityScore, { tier: core.difficultyTier, fateTax: core.fateTax });
+  const name = boss ? `首领 ${BOSS.name}` : waveTheme(wave).name;
+  const title = core.tutorialMode ? "练习场" : `W${wave} · ${name}`;
+  const quota = preview ? core.waveQuota(wave) : core.quota;
+  const objective = core.tutorialMode ? "不推进波次" : boss ? "清除首领与随从" : `配额 ${quota}`;
+  const tier = `T${diff.tier} ${diff.tierName}${core.endlessMode ? " · 无尽" : ""}${diff.fateTax ? " · 命运税" : ""}`;
+  const rules: string[] = [];
+  if (boss) {
+    // 与 spawnBoss 一样，本体生命按首领生成路径解析，起始速度覆盖普通怪倍率与抖动。
+    const hp = resolveEnemySpawnStats(THREE_HEADED_BEAST, {
+      wave, boss: true, elite: false, speedJitter: 1, hpMul: diff.hpMul,
+    }).maxHp;
+    rules.push(`本体生命 ${Math.ceil(hp)} · 基础移速 ${THREE_HEADED_BEAST.speed}`);
+  }
+  const mul = (n: number) => `×${Number(n.toFixed(4))}`;
+  if (diff.hpMul !== 1 || diff.speedMul !== 1) {
+    rules.push(`${boss ? "随从" : "敌方"}生命${mul(diff.hpMul)} · 移速${mul(diff.speedMul)}`);
+  }
+  if (eliteQuotaForWave(wave) && diff.eliteHpMul > 1) rules.push(`精英生命额外${mul(diff.eliteHpMul)}`);
+  if (diff.attackMul !== 1 || diff.armorAdd !== 0) {
+    rules.push(`敌方攻击${mul(diff.attackMul)} · 护甲+${Number(diff.armorAdd.toFixed(1))}`);
+  }
+  if (diff.totalDr > 0) rules.push(`总韧性 ${difficultyPercent(diff.totalDr)}`);
+  rules.push(diff.inAbyss ? `深渊治疗效率 ${difficultyPercent(diff.healingEfficiency)}` :
+    `治疗 100% · W${ABYSS_START_WAVE} 进入深渊`);
+  return {
+    preview, boss, diff, tier,
+    label: preview ? `下波 ${title}` : title,
+    waveText: `${title} · ${objective}`,
+    rules: core.tutorialMode ? "练习不计入冒险战绩" : rules.join(" · "),
+  };
+}
 
 /** 连闪是共享卡，但锐势/重斩就绪互斥；面板与卡面只展示当前流派。 */
 export function lianShanDesc(style: WarriorStyle): string {

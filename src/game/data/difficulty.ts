@@ -256,6 +256,12 @@ export interface DifficultyState {
   readonly fateTaxAttackBonus: number;
 }
 
+/** UI 与开波提示共用同一精度，小额命运税不能显示为零。 */
+export function difficultyPercent(value: number): string {
+  const percent = Number((value * 100).toFixed(2));
+  return value > 0 && percent === 0 ? "<0.01%" : `${percent}%`;
+}
+
 function ramp(value: number, from: number, full: number): number {
   if (full <= from) return value >= full ? 1 : 0;
   return Math.max(0, Math.min(1, (value - from) / (full - from)));

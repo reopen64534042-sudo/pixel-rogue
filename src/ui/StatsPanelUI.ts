@@ -39,14 +39,11 @@ import {
 } from "../game/core/MissileSystem";
 import { playerMoveSpeed } from "../game/core/PlayerSystem";
 import { warriorIaiCap, warriorSwingDamage, warriorSwingRate } from "../game/core/WarriorSystem";
-import { BOSS, isBossWave } from "../game/data/boss";
+import { currentHealingEfficiency } from "../game/core/CombatSystem";
 import { COMBAT_BALANCE, LASER_DAMAGE, MISSILE_DAMAGE } from "../game/data/combatBalance";
 import { fmtHp } from "../game/data/constants";
 import { DAMAGE_TYPES, RESISTANCE_TYPES } from "../game/data/damageTypes";
-import {
-  ABYSS_START_WAVE,
-  resolveDifficulty,
-} from "../game/data/difficulty";
+import { difficultyPercent } from "../game/data/difficulty";
 import { DOMAIN, domainXpNext } from "../game/data/domain";
 import {
   ELEMENTAL_MAGE,
@@ -61,7 +58,6 @@ import {
   elementOrderLabel,
   mageUpgradeInfo,
 } from "../game/data/elementalMage";
-import { waveTheme } from "../game/data/enemies";
 import { keyLabel } from "../game/data/keybindings";
 import { KNOCK, knockLevel } from "../game/data/knockback";
 import { LASER, LASER_UPGRADES, LASER_XP } from "../game/data/laser";
@@ -93,7 +89,7 @@ import {
   replaceEmojisWithIcons,
   type IconId,
 } from "./icons";
-import { hide, lianShanDesc, show } from "./uiShared";
+import { hide, lianShanDesc, show, waveInfo } from "./uiShared";
 
 const compactSep = (value: string | number): string =>
   String(value)
@@ -681,7 +677,7 @@ export class StatsPanelUI {
     ctx.drawImage(off, 23, 32, 18, 28, dx, dy, dw, dh);
   }
 
-  private renderHeroBanner(domain: boolean): void {
+  private renderHeroBanner(domain: boolean, wave: ReturnType<typeof waveInfo>): void {
     const banner = this.heroBannerEl;
     if (!banner) return;
     const p = this.core.player;
@@ -692,10 +688,7 @@ export class StatsPanelUI {
       this.core.prof === "shooter" && this.core.shooterWeapon === "laser";
     const isMissile =
       this.core.prof === "shooter" && this.core.shooterWeapon === "missile";
-    const isBoss = isBossWave(this.core.waveN);
-    const waveLabel = isBoss
-      ? `W${this.core.waveN} · 首领 ${BOSS.name}`
-      : `W${this.core.waveN} · ${waveTheme(this.core.waveN).name}`;
+    const { boss: isBoss, label: waveLabel, diff } = wave;
 
     // Real weapon progress (zero fake values for warrior styles without weapon XP)
     let progressHtml = "";
@@ -791,10 +784,6 @@ export class StatsPanelUI {
       : critMultiplier(p) +
         (lianShanActive ? WARRIOR_BALANCE.lianShan.critBonus : 0);
 
-    const diff = resolveDifficulty(this.core.waveN, this.core.qualityScore, {
-      tier: this.core.difficultyTier,
-      fateTax: this.core.fateTax,
-    });
     const tierPill = `<span class="hero-pill${diff.tier > 0 ? " is-diff" : ""}">${renderIcon("shield", "1em")} T${diff.tier} ${esc(diff.tierName)}</span>`;
     const taxPill = diff.fateTax
       ? `<span class="hero-pill is-diff">${renderIcon("diamond", "1em")} 命运税</span>`
@@ -803,7 +792,7 @@ export class StatsPanelUI {
       ? `<span class="hero-pill is-endless">${renderIcon("crown", "1em")} 无尽</span>`
       : "";
     const abyssPill = diff.inAbyss
-      ? `<span class="hero-pill is-abyss">${renderIcon("tornado", "1em")} 深渊 韧${Math.round(diff.totalDr * 100)}% · 腐${Math.round(diff.healingDecay * 100)}%</span>`
+      ? `<span class="hero-pill is-abyss">${renderIcon("tornado", "1em")} ${wave.preview ? "下波" : "深渊"} 韧${esc(difficultyPercent(diff.totalDr))} · 腐${esc(difficultyPercent(diff.healingDecay))}</span>`
       : "";
 
     banner.innerHTML = `
@@ -935,9 +924,10 @@ export class StatsPanelUI {
 
     if (this.warriorStyleCard) this.warriorStyleCard.hidden = true;
 
+    const wave = waveInfo(this.core);
     if (domain) {
-      buildDomainStats(this.core);
-      this.renderHeroBanner(true);
+      buildDomainStats(this.core, wave);
+      this.renderHeroBanner(true, wave);
       this.syncDimBadges();
       this.bindTalentGrid(true);
       this.updateAllScrollHints();
@@ -1297,23 +1287,14 @@ export class StatsPanelUI {
       [lbl("swirl", "闪避"), p.dodge ? (p.dodge * 100).toFixed(1) + "%" : "—"],
     ];
 
-    const dynamicDifficulty = resolveDifficulty(
-      this.core.waveN,
-      this.core.qualityScore,
-      { tier: this.core.difficultyTier, fateTax: this.core.fateTax },
-    );
+    const healing = currentHealingEfficiency(this.core);
     const sustainRows: [string, string | number][] = [
       [lbl("fang", "吸血"), p.lifesteal ? Number((p.lifesteal * 100).toFixed(2)) + "%" : "—"],
-      [lbl("sparkle", "生命回复"), p.regen ? (p.regen * dynamicDifficulty.healingEfficiency).toFixed(2) + "/秒" : "—"],
-      ...(dynamicDifficulty.healingDecay > 0.001
-        ? ([
-            [
-              lbl("tornado", "治疗效率"),
-              `${Math.round(dynamicDifficulty.healingEfficiency * 100)}%（腐化-${Math.round(dynamicDifficulty.healingDecay * 100)}%）`,
-            ],
-          ] as [string, string | number][])
-        : []),
+      [lbl("sparkle", "生命回复"), p.regen ? (p.regen * healing).toFixed(2) + "/秒" : "—"],
     ];
+    if (healing < 1 || wave.preview) {
+      sustainRows.push([lbl("tornado", "当前治疗效率"), difficultyPercent(healing)]);
+    }
 
     const utilityRows: [string, string | number][] = [
       [lbl("boot", "移动速度"), Math.round(playerMoveSpeed(this.core))],
@@ -1346,11 +1327,6 @@ export class StatsPanelUI {
             : []),
     ];
 
-    const difficultySummary = dynamicDifficulty.inAbyss
-      ? `深渊 韧性${Math.round(dynamicDifficulty.totalDr * 100)}% · 腐化${Math.round(dynamicDifficulty.healingDecay * 100)}% · 生命×${dynamicDifficulty.hpMul.toFixed(2)} · 护甲+${Math.round(dynamicDifficulty.armorAdd)} · 攻击×${dynamicDifficulty.attackMul.toFixed(2)}`
-      : dynamicDifficulty.tier > 0 || dynamicDifficulty.fateTax
-        ? `生命×${dynamicDifficulty.hpMul.toFixed(2)} · 攻击×${dynamicDifficulty.attackMul.toFixed(2)} · 护甲+${Math.round(dynamicDifficulty.armorAdd)} · 移速×${dynamicDifficulty.speedMul.toFixed(2)}${dynamicDifficulty.totalDr > 0.001 ? ` · 韧性${Math.round(dynamicDifficulty.totalDr * 100)}%` : ""} · 治疗100%`
-        : `未开启（W${ABYSS_START_WAVE} 进入深渊狂潮 · 治疗100%）`;
     const infoRows: [string, string | number][] = [
       [lbl("chart", "等级"), p.lvl],
       [lbl("book", "下级所需经验"), p.xpNext],
@@ -1368,15 +1344,9 @@ export class StatsPanelUI {
             )
           : "—",
       ],
-      [
-        lbl("wave", "当前波次"),
-        `${this.core.waveN} · ${isBossWave(this.core.waveN) ? `首领 · ${BOSS.name}` : waveTheme(this.core.waveN).name}（配额${this.core.quota}）`,
-      ],
-      [
-        lbl("shield", "难度阶层"),
-        `T${dynamicDifficulty.tier} ${dynamicDifficulty.tierName}${this.core.endlessMode ? " · 无尽模式" : ""}${dynamicDifficulty.fateTax ? " · 命运税" : ""}`,
-      ],
-      [lbl("tornado", "深渊/规则"), difficultySummary],
+      [lbl("wave", wave.preview ? "下一波" : "当前波次"), wave.waveText],
+      [lbl("shield", "难度阶层"), wave.tier],
+      [lbl("tornado", wave.preview ? "下波规则" : "本波规则"), wave.rules],
     ];
 
     const isDimRow = (rawLabel: string, v: string | number): boolean => {
@@ -2025,7 +1995,7 @@ export class StatsPanelUI {
       tl.innerHTML = html;
     }
 
-    this.renderHeroBanner(false);
+    this.renderHeroBanner(false, wave);
     this.syncDimBadges();
     this.bindTalentGrid(false);
     this.updateAllScrollHints();

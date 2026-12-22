@@ -29,6 +29,7 @@ import { fmtTime } from "../game/data/constants";
 import {
   ABYSS_START_WAVE,
   STANDARD_VICTORY_WAVE,
+  difficultyPercent,
   resolveDifficulty,
   resolveHealingEfficiency,
 } from "../game/data/difficulty";
@@ -421,12 +422,11 @@ function nextWaveTax(core: GameCore, qualityDelta: number) {
   const diff = resolveDifficulty(wave, core.qualityScore + qualityDelta, {
     tier: core.difficultyTier, fateTax: core.fateTax,
   });
-  const pct = (n: number) => `${Number((n * 100).toFixed(2))}%`;
-  const boss = isBossWave(wave) && wave >= BOSS_HP_GROWTH.fromWave;
-  const hp = boss ? "首领生命不变" : `敌方生命 +${pct(diff.fateTaxHpBonus)}`;
+  const independentBossHp = isBossWave(wave) && wave >= BOSS_HP_GROWTH.fromWave;
+  const hp = `${independentBossHp ? "仅随从" : "敌方"}生命 +${difficultyPercent(diff.fateTaxHpBonus)}`;
   return {
-    text: `${hp} · 攻击 +${pct(diff.fateTaxAttackBonus)} · 减伤 ${pct(diff.qualityDr)}`,
-    hp: boss ? 0 : diff.fateTaxHpBonus,
+    text: `${hp} · 攻击 +${difficultyPercent(diff.fateTaxAttackBonus)} · 额外减伤 ${difficultyPercent(diff.qualityDr)}`,
+    hp: diff.fateTaxHpBonus,
     attack: diff.fateTaxAttackBonus,
     dr: diff.qualityDr,
   };
@@ -1127,12 +1127,14 @@ export class RestAndLevelUI {
     if (isAbyssStart) {
       chips.push('<span class="intel-chip is-abyss">深渊狂潮开启</span>');
     }
+    if (nextDiff.totalDr > 0) {
+      chips.push(
+        `<span class="intel-chip is-abyss">总韧性 ${esc(difficultyPercent(nextDiff.totalDr))}</span>`,
+      );
+    }
     if (nextDiff.inAbyss) {
       chips.push(
-        `<span class="intel-chip is-abyss">韧性 ${Math.round(nextDiff.totalDr * 100)}%</span>`,
-      );
-      chips.push(
-        `<span class="intel-chip is-abyss">腐化 ${Math.round(nextDiff.healingDecay * 100)}%</span>`,
+        `<span class="intel-chip is-abyss">腐化 ${esc(difficultyPercent(nextDiff.healingDecay))}</span>`,
       );
     }
     if (boss) {

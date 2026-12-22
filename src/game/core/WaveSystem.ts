@@ -7,6 +7,7 @@ import { shieldRebuildSeconds } from "../data/warriorBalance";
 import {
   ABYSS_START_WAVE,
   STANDARD_VICTORY_WAVE,
+  difficultyPercent,
   resolveDifficulty,
 } from "../data/difficulty";
 import { attrPicksPerWave } from "./AttributeSystem";
@@ -78,16 +79,12 @@ export function startNextWave(this: GameCore) {
   if (difficulty.tier > 0 || difficulty.fateTax) {
     difficultyParts.push(`T${difficulty.tier}${difficulty.fateTax ? "·命运税" : ""}`);
   }
-  if (this.waveN === ABYSS_START_WAVE) {
+  if (difficulty.inAbyss) {
     difficultyParts.push(
-      `深渊狂潮开启 韧性${Math.round(difficulty.abyssDr * 100)}% 腐化${Math.round(difficulty.healingDecay * 100)}%`,
+      `${this.waveN === ABYSS_START_WAVE ? "深渊开启" : "深渊"} 总韧性${difficultyPercent(difficulty.totalDr)} 腐化${difficultyPercent(difficulty.healingDecay)}`,
     );
-  } else if (difficulty.inAbyss) {
-    difficultyParts.push(
-      `深渊 韧${Math.round(difficulty.totalDr * 100)}% 腐${Math.round(difficulty.healingDecay * 100)}%`,
-    );
-  } else if (difficulty.qualityDr > 0.001) {
-    difficultyParts.push(`契约韧性${Math.round(difficulty.totalDr * 100)}%`);
+  } else if (difficulty.totalDr > 0) {
+    difficultyParts.push(`总韧性${difficultyPercent(difficulty.totalDr)}`);
   }
   const difficultyText = difficultyParts.length
     ? ` · ${difficultyParts.join(" · ")}`
