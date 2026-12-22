@@ -184,16 +184,21 @@ export function learnTalent(this: GameCore, u: Talent) {
 export function openLevelPanel(this: GameCore) {
   if (this.bpMode) return;
   this.bpMode = "level";
-  // 法杖 Lv1/4/7：强制元素选择优先于普通三选一。
+  // 法杖元素选择优先于普通三选一。
   if (this.mageElementPickPending) {
     const slots = mageElementPickSlots(this);
     if (slots.length) {
       this.slots = slots;
+      if (this.wavePhase === "rest") this.saveRunCheckpoint();
       this.view.level();
       return;
     }
     // 兜底：三个元素都已持有却仍挂着待选（异常状态）→ 清掉标记继续普通流程。
     this.mageElementPickPending = null;
+    if (this.pendingLevels <= 0 && this.wavePhase === "rest") {
+      this.advanceRestChoices();
+      return;
+    }
   }
   const picks = this.rollPicks();
   if (!picks.length) {
@@ -203,10 +208,10 @@ export function openLevelPanel(this: GameCore) {
       this.view.level();
       return;
     }
-    // 法师旧卡池耗尽（删除旧元素/反应卡后只剩 6 张保留卡）。
     // 把剩余天赋次数转成属性点，避免空面板卡死。
     const n = this.pendingLevels;
     this.pendingLevels = 0;
+    this.startTalentPending = false;
     this.attributePoints += n * 2;
     this.bpMode = null;
     this.slots = [];
@@ -216,26 +221,36 @@ export function openLevelPanel(this: GameCore) {
       `天赋已尽 · 属性点 +${n * 2}`,
       "#ffd24a",
     );
-    if (this.boxPicks > 0) this.openBoxPanel();
-    else this.view.rest();
+    if (this.wavePhase === "rest") this.advanceRestChoices();
+    else if (this.boxPicks > 0) this.openBoxPanel();
+    else this.view.level();
     return;
   }
   this.slots = picks.map((u) => ({ u, used: false }));
+  if (this.wavePhase === "rest") this.saveRunCheckpoint();
   this.view.level();
 }
+
+function replacementPool(core: GameCore, exclude: string[]) {
+  return UPGRADES.filter((u) => !exclude.includes(u.n) && core.canOffer(u));
+}
+
+/** 面板查询不抽卡、不中断当前随机序列。所有槽都排除当前整组卡。 */
+export function hasTalentReplacement(this: GameCore) {
+  return this.bpMode === "level" && !this.mageElementPickPending &&
+    replacementPool(this, this.slots.map((s) => s.u.n)).length > 0;
+}
+
 export function refreshSlot(this: GameCore, index: number) {
   this.ensurePlay(); // Issue #34
   const slot = this.slots[index];
-  if (this.state !== "play" || this.bpMode !== "level" || !slot || slot.used)
+  if (this.state !== "play" || this.bpMode !== "level" ||
+      this.mageElementPickPending || !slot || slot.used)
     return false;
+  const next = this.rollOne(this.slots.map((s) => s.u.n));
+  if (!next) return false;
+  slot.u = next;
   slot.used = true;
-  // 同时排除当前卡：旧逻辑只排除另外两张，刷新有概率抽回原卡，
-  // 玩家看到的就是「点了刷新但卡没变」。
-  const next = this.rollOne([
-    ...this.slots.filter((_, i) => i !== index).map((s) => s.u.n),
-    slot.u.n,
-  ]);
-  if (next) slot.u = next;
   if (this.wavePhase === "rest") this.saveRunCheckpoint();
   this.view.level();
   this.audio.beep(500, 0.06, "square", 0.04, 150);
@@ -265,11 +280,12 @@ export function openBoxPanel(this: GameCore) {
   if (!picks.length) {
     // Issue #71：无可强化项（一个都没学，或全部满级）→ 全部剩余点数转为经验 + 血包
     this.drainBoxPicks();
-    if (this.wavePhase === "rest") this.view.rest();
+    if (this.wavePhase === "rest") this.advanceRestChoices();
     return;
   }
   this.bpMode = "box";
   this.slots = picks.map((u) => ({ u, used: false }));
+  if (this.wavePhase === "rest") this.saveRunCheckpoint();
   this.view.level();
 }
 export function chooseSlot(this: GameCore, index: number) {
@@ -294,78 +310,29 @@ export function chooseSlot(this: GameCore, index: number) {
       this.bpMode = null;
       this.slots = [];
     }
-    const enteringRest =
-      this.wavePhase === "rest" &&
-      this.bpMode === null &&
-      !this.mageElementPickPending &&
-      this.pendingLevels <= 0 &&
-      this.boxPicks <= 0;
-    if (enteringRest) {
-      this.bpMode = "rest";
-      this.saveRunCheckpoint();
-      this.view.level();
-      return true;
-    }
-    if (this.wavePhase === "rest" && this.bpMode === "box") {
-      this.saveRunCheckpoint();
-      this.view.level();
-      return true;
-    }
-    this.view.level();
-    if (this.wavePhase === "rest") this.saveRunCheckpoint();
-    return true;
-  }
-
-  // ---- 法杖 Lv1/4/7：元素选择（不消耗天赋次数）----
-  if (this.mageElementPickPending) {
-    if (this.bpMode !== "level" || !chooseMageElement(this, slot.u.n))
-      return false;
-    this.audio.beep(880, 0.12, "square", 0.07, 300);
-    this.bpMode = null;
-    this.slots = [];
-    // 一波内连升时，选完当前元素后还有排队的下一次元素选择。
-    if (this.mageElementPickPending || this.pendingLevels > 0) {
-      this.openLevelPanel();
+    if (this.wavePhase === "rest" && this.bpMode === null) this.advanceRestChoices();
+    else {
       if (this.wavePhase === "rest") this.saveRunCheckpoint();
-      return true;
-    }
-    if (this.wavePhase === "rest" && this.boxPicks <= 0) {
-      this.bpMode = "rest";
-      this.saveRunCheckpoint();
       this.view.level();
-      return true;
     }
-    this.view.level();
-    if (this.wavePhase === "rest") this.saveRunCheckpoint();
     return true;
   }
 
-  // ---- 升级：三选一 ----
-  if (
-    this.bpMode !== "level" ||
-    this.pendingLevels <= 0 ||
-    !this.learnTalent(slot.u)
-  )
-    return false;
-  this.pendingLevels--;
-  // #136：开局天赋选完即解除模拟冻结（对局中升级此标记本就为 false，无副作用）
-  this.startTalentPending = false;
+  if (this.bpMode !== "level") return false;
+  if (this.mageElementPickPending) {
+    // 选元素不消耗天赋次数，可能还有排队的下一次选择。
+    if (!chooseMageElement(this, slot.u.n)) return false;
+  } else {
+    if (this.pendingLevels <= 0 || !this.learnTalent(slot.u)) return false;
+    this.pendingLevels--;
+    this.startTalentPending = false;
+  }
   this.audio.beep(880, 0.12, "square", 0.07, 300);
   this.bpMode = null;
   this.slots = [];
-  if (this.pendingLevels > 0) {
-    this.openLevelPanel();
-    if (this.wavePhase === "rest") this.saveRunCheckpoint();
-    return true;
-  }
-  if (this.wavePhase === "rest" && !this.mageElementPickPending && this.boxPicks <= 0) {
-    this.bpMode = "rest";
-    this.saveRunCheckpoint();
-    this.view.level();
-    return true;
-  }
-  this.view.level();
-  if (this.wavePhase === "rest") this.saveRunCheckpoint();
+  if (this.wavePhase === "rest") this.advanceRestChoices();
+  else if (this.mageElementPickPending || this.pendingLevels > 0) this.openLevelPanel();
+  else this.view.level();
   return true;
 }
 
@@ -412,9 +379,7 @@ export function rollPicks(this: GameCore) {
 }
 
 export function rollOne(this: GameCore, exclude: string[]) {
-  const avail = UPGRADES.filter(
-    (u) => this.canOffer(u) && !exclude.includes(u.n),
-  );
+  const avail = replacementPool(this, exclude);
   if (!avail.length) return null;
   const w = this.tierWeights();
   for (let tries = 0; tries < 12; tries++) {

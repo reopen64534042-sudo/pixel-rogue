@@ -25,6 +25,9 @@ export function startNextWave(this: GameCore) {
   if (
     this.state !== "play" ||
     this.wavePhase !== "rest" ||
+    this.bpMode === "attr" ||
+    this.bpMode === "box" ||
+    this.bpMode === "level" ||
     this.pendingLevels > 0 ||
     this.mageElementPickPending
   )
@@ -162,36 +165,7 @@ export function enterRest(this: GameCore) {
       "#ffd24a",
     );
   }
-  // Issue #67：休整面板依次执行——升级 → 宝箱 → 报告/置换
-  // S1：属性选择排在最前（高频低决策的先做，且它可能要连选多次）
-  if (this.attributePoints > 0 && this.attrPicks > 0) {
-    this.bpMode = null;
-    this.openAttrPanel();
-    this.saveRunCheckpoint();
-    return;
-  }
-  // 元素法师：法杖 Lv1/4/7 的元素选择优先于普通三选一；
-  // 带待选元素时不放行下一波。
-  if (this.mageElementPickPending) {
-    this.bpMode = null;
-    this.openLevelPanel();
-    this.saveRunCheckpoint();
-    return;
-  }
-  if (this.pendingLevels > 0) {
-    this.bpMode = null;
-    this.openLevelPanel();
-    this.saveRunCheckpoint();
-    return;
-  }
-  if (this.boxPicks > 0) {
-    this.bpMode = null;
-    this.openBoxPanel();
-    this.saveRunCheckpoint();
-    return;
-  }
-  this.saveRunCheckpoint();
-  this.showRestBar();
+  this.advanceRestChoices();
 }
 
 export function updateWave(this: GameCore, dt: number) {

@@ -481,18 +481,7 @@ export class RestAndLevelUI {
     element("attr-refresh").onclick = () => {
       this.core.refreshAttr();
     };
-    element("bp-boxskip").onclick = () => {
-      this.core.drainBoxPicks();
-      this.core.slots = [];
-      if (this.core.wavePhase === "rest") {
-        this.core.bpMode = "rest";
-        this.core.saveRunCheckpoint();
-        this.showRestBar();
-      } else {
-        this.core.bpMode = null;
-        this.openLevelPanel();
-      }
-    };
+    element("bp-boxskip").onclick = () => this.core.skipBoxChoices();
     element("bp-next").onclick = () => {
       this.nextWave();
     };
@@ -546,7 +535,7 @@ export class RestAndLevelUI {
     this.core.chooseSlot(index);
   }
 
-  drawCards(): void {
+  drawCards(hasReplacement = this.core.hasTalentReplacement()): void {
     const box = element("bp-cards");
     box.innerHTML = "";
     const firstPick = this.core.player.picks.length === 0;
@@ -608,7 +597,7 @@ export class RestAndLevelUI {
         chainHtml +
         `<div class="ds"><span class="ds-inner">${formatTalentDesc(desc)}</span></div>`;
 
-      if (!s.used && this.core.bpMode === "level" && !isElementPick) {
+      if (!s.used && hasReplacement) {
         const rb = document.createElement("button");
         rb.type = "button";
         rb.className = "refr";
@@ -670,6 +659,7 @@ export class RestAndLevelUI {
       }
       pills.innerHTML = items.join("");
     }
+    const hasReplacement = this.core.hasTalentReplacement();
     const hint = document.querySelector<HTMLElement>(
       "#bp-level .level-subhint",
     );
@@ -680,13 +670,17 @@ export class RestAndLevelUI {
       } else if (pending) {
         hint.textContent = "仅显示尚未持有的元素";
         hint.classList.remove("hidden");
+      } else if (!box && !hasReplacement) {
+        hint.textContent = "当前可选天赋已全部列出";
+        hint.classList.remove("hidden");
       } else {
         hint.textContent = "";
         hint.classList.add("hidden");
       }
     }
     this.syncKeyLabel();
-    this.drawCards();
+    this.drawCards(hasReplacement);
+    element("bp-attr").classList.add("hidden");
     element("bp-level").classList.remove("hidden");
     element("bp-rest").classList.add("hidden");
     element("bottom-bar").classList.remove("hidden");
@@ -1013,6 +1007,7 @@ export class RestAndLevelUI {
 
     // 底部：下一波情报栏
     this.renderNextWaveIntel(g.waveN + 1);
+    element("bp-attr").classList.add("hidden");
 
     element("bp-level").classList.add("hidden");
     element("bp-rest").classList.remove("hidden");

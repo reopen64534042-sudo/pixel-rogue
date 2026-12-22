@@ -398,6 +398,7 @@ export function openAttrPanel(this: GameCore) {
   this.bpMode = "attr";
   this.attrChoices = rollAttrChoices(this.player, this.prof, this.warriorStyle, this.shooterWeapon, this.mageWeapon);
   this.attrRefreshUsed = false;
+  if (this.wavePhase === "rest") this.saveRunCheckpoint();
   this.view.attr();
 }
 
@@ -440,27 +441,14 @@ export function chooseAttr(this: GameCore, index: number) {
       ),
     );
   }
-  const moreAttr = this.attrPicks > 0 && this.attributePoints > 0;
-  if (moreAttr) {
-    // 还有额度与升级点：就地换一组新的，刷新额度重置
-    this.attrChoices = rollAttrChoices(this.player, this.prof, this.warriorStyle, this.shooterWeapon, this.mageWeapon);
-    this.attrRefreshUsed = false;
-    if (this.wavePhase === "rest") this.saveRunCheckpoint();
-    this.view.attr();
-    return true;
-  }
-  this.attrChoices = [];
-  const nextQueued =
-    !!this.mageElementPickPending || this.pendingLevels > 0 || this.boxPicks > 0;
-  if (this.wavePhase === "rest" && !nextQueued) {
-    this.bpMode = "rest";
-    this.saveRunCheckpoint();
-    this.view.attr();
+  if (this.wavePhase === "rest") {
+    this.advanceRestChoices();
     return true;
   }
   this.bpMode = null;
-  this.view.attr();
-  if (this.wavePhase === "rest") this.saveRunCheckpoint();
+  this.attrChoices = [];
+  if (this.attrPicks > 0 && this.attributePoints > 0) this.openAttrPanel();
+  else this.view.attr();
   return true;
 }
 

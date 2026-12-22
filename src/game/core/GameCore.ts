@@ -92,6 +92,7 @@ import { update } from "./Simulation";
 import {
   availTalents,
   canOffer,
+  hasTalentReplacement,
   chooseSlot,
   learnTalent,
   openBoxPanel,
@@ -798,6 +799,7 @@ export class GameCore {
   pickTier = pickTier.bind(this);
   availTalents = availTalents.bind(this);
   canOffer = canOffer.bind(this);
+  hasTalentReplacement = hasTalentReplacement.bind(this);
   recompute = recompute.bind(this);
   rollPicks = rollPicks.bind(this);
   rollBoxPicks = rollBoxPicks.bind(this);
@@ -1227,6 +1229,28 @@ export class GameCore {
     )
       this.update(dt);
   }
+  skipBoxChoices() {
+    if (this.state !== "play" || this.bpMode !== "box") return;
+    this.drainBoxPicks();
+    this.slots = [];
+    this.bpMode = null;
+    if (this.wavePhase === "rest") this.advanceRestChoices();
+    else this.view.level();
+  }
+
+  /** 只在进入休整或结清一轮选择后调用。已有候选的断点直接复用，不走重抽。 */
+  advanceRestChoices(): void {
+    this.bpMode = null;
+    this.attrChoices = [];
+    this.slots = [];
+    if (this.attributePoints > 0 && this.attrPicks > 0) return this.openAttrPanel();
+    if (this.mageElementPickPending || this.pendingLevels > 0) return this.openLevelPanel();
+    if (this.boxPicks > 0) return this.openBoxPanel();
+    this.bpMode = "rest";
+    this.saveRunCheckpoint();
+    this.showRestBar();
+  }
+
   showRestBar() {
     this.view.rest();
   }
@@ -1742,10 +1766,7 @@ export class GameCore {
       return true;
     }
     if (this.attributePoints > 0 && this.attrPicks > 0) {
-      this.bpMode = null;
-      this.attrChoices = [];
-      this.slots = [];
-      this.openAttrPanel();
+      this.advanceRestChoices();
       return true;
     }
     if (isElementSlotState && this.mageElementPickPending) {
@@ -1774,10 +1795,7 @@ export class GameCore {
       return true;
     }
     if (this.mageElementPickPending || this.pendingLevels > 0) {
-      this.bpMode = null;
-      this.attrChoices = [];
-      this.slots = [];
-      this.openLevelPanel();
+      this.advanceRestChoices();
       return true;
     }
     if (
@@ -1792,10 +1810,7 @@ export class GameCore {
       return true;
     }
     if (this.boxPicks > 0) {
-      this.bpMode = null;
-      this.attrChoices = [];
-      this.slots = [];
-      this.openBoxPanel();
+      this.advanceRestChoices();
       return true;
     }
     this.bpMode = "rest";
