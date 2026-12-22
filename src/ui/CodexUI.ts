@@ -130,6 +130,7 @@ function iconHtml(entry: CodexEntry): string {
 export class CodexUI {
   private filter: Filter = ALL;
   private selected: string | null = null;
+  private origin: HTMLElement | null = null;
 
   constructor(private readonly core: GameCore) {
     element("btn-codex").onclick = () => this.open();
@@ -143,6 +144,8 @@ export class CodexUI {
   }
 
   open(): void {
+    if (this.isOpen) return;
+    this.origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     // 老玩家的战绩应体现在图鉴里；backfill 只补不覆盖，重复调用幂等。
     this.core.codex.load();
     this.core.codex.backfill(this.core.storage.read());
@@ -150,11 +153,14 @@ export class CodexUI {
     element("ov-codex").classList.remove("hidden");
     this.render();
     element("codex-grid").scrollTop = 0;
+    element("btn-codex-close").focus({ preventScroll: true });
   }
 
   close(): void {
     element("ov-codex").classList.add("hidden");
     this.hideDetail();
+    this.origin?.focus({ preventScroll: true });
+    this.origin = null;
   }
 
   private pickFilter(event: MouseEvent): void {
@@ -167,6 +173,7 @@ export class CodexUI {
     this.selected = null;
     this.render();
     element("codex-grid").scrollTop = 0;
+    element("codex-tabs").querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
   }
 
   private pickEntry(event: MouseEvent): void {
@@ -177,6 +184,7 @@ export class CodexUI {
     if (!id) return;
     this.selected = id;
     this.render();
+    element("codex-grid").querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
   }
 
   private visibleEntries(filter: Filter = this.filter): readonly CodexEntry[] {

@@ -12,12 +12,13 @@ export function elementWithin(
   return found;
 }
 
-/** Keep keyboard focus in the active settings window without blocking native controls. */
+/** 保留原生控件和属性面板中可聚焦的卷动区、折叠项。 */
 export function trapTabFocus(event: KeyboardEvent, root: HTMLElement): void {
   if (event.key !== "Tab") return;
   const controls = Array.from(root.querySelectorAll<HTMLElement>(
-    "button:not(:disabled), input:not(:disabled), select:not(:disabled)",
-  )).filter(node => node.getClientRects().length > 0);
+    "button, input, select, textarea, summary, [href], [tabindex]",
+  )).filter(node => node.tabIndex >= 0 && !node.matches(":disabled") &&
+    !node.closest("[inert]") && node.getClientRects().length > 0);
   const first = controls[0], last = controls[controls.length - 1];
   if (!root.contains(document.activeElement) || (event.shiftKey && document.activeElement === first)) {
     event.preventDefault();

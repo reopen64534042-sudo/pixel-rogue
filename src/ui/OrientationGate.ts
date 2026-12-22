@@ -23,6 +23,7 @@ export class OrientationGate {
   constructor(
     private readonly core: GameCore,
     private readonly enabled: boolean,
+    private readonly cancelCountdown: () => void,
   ) {
     this.overlay = element("ov-orient");
     if (!this.enabled) return;
@@ -48,7 +49,10 @@ export class OrientationGate {
     if (portrait === this.portrait) return;
     this.portrait = portrait;
     this.overlay.classList.toggle("hidden", !portrait);
-    if (portrait && this.core.state === "play") this.core.togglePause();
+    if (portrait) {
+      this.cancelCountdown();
+      if (this.core.state === "play") this.core.togglePause();
+    }
   };
 
   dispose() {

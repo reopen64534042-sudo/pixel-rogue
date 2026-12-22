@@ -2,7 +2,7 @@
 
 > **初始基线**：`main@3109a9e`（v189）+ 实机 UI 截图评审
 >
-> **状态**：P0/P1 已提交，P2 已推进至 WP-08。v203 已校准三首巨兽的吐息、跳电与召唤预警，待玩家体验。
+> **状态**：P0/P1 已提交，P2 已推进至 WP-08。v204 已隔离系统快捷键、失焦暂停与恢复倒数期间的输入，待玩家体验。
 >
 > **目标**：先推出高完成度 **Steam 免费 Demo**（冲新品节与愿望单），最终面向 Steam 商业正式版（30 波标准通关 + 无尽模式）
 >
@@ -42,7 +42,8 @@
   - v200 清场等待已锁定的施法和位移结算，满额奖励经验立即升级。休整暂停、下一波开始前尝试更新断点。保留太刀积势与连斩、大剑重斩计数和三段斩进度、铁壁与护咒壁充能。
   - v201 选卡收益与属性面板。卡片按武器单位比较，吸血等受限属性显示实得，续航提示按下一波腐化计算。闪避 60% 为出卡限制。领域师按本流派的移速上限过滤。 见 `e35460e`。
   - v202 受击保护与死亡复盘。冰霜新星遵守冲刺与受击保护。阵亡详情按实际招式和来源提示躲避，通关续玩保留最近受击。波末总伤和法师分项注明统计区别。 见 `1312288`。
-  - v203 首领危险预警。固定血条提示招式和免伤、易伤，转阶段标注落点，贯雷显示随从跳电圈。击杀本体后仍需清完随从。
+  - v203 首领危险预警。固定血条提示招式和免伤、易伤，转阶段标注落点，贯雷显示随从跳电圈。击杀本体后仍需清完随从。 见 `f442c24`。
+  - v204 键鼠、触屏与焦点保护。系统组合键不再重开或刷新，窗口失焦时暂停，倒数中屏蔽底层操作。选人、图鉴和日志可用键盘逐层返回。
 - **尚待玩家体验与后续验证**：
   1. 暂停退出时能否判断需要重打哪一波，重看教程、续玩和重新开局三个入口是否容易区分。
   2. 属性卡税负提示是否帮助做选择，战报能否清楚区分本波与累计。待验证待选卡刷新次数、W30 结算恢复与无尽战绩去重。
@@ -281,7 +282,7 @@ Phase 4 测试清债与 Demo 发售: 修复全量测试 · 7 武器平衡压测 
 | **P1** | **WP-05** | ✅ 已本地提交（v194，`480cddf`） | **战场可读性与画面设置**（视野外分级指示箭头 + 精灵剪影受击闪白 + 表现层顿帧 + `DisplaySettings` 铺满缩放/辅助开关） | P0 | `/swarm` | `Helium (High)` | `src/game/rendering/`、`src/main.ts`、`src/services/DisplaySettings.ts` |
 | **P1** | **WP-06** | ✅ 已本地提交（v195，`6a7cf19`） | **音频三轨框架升级**（Master/BGM/SFX 总线、Crossfade、暂停 Ducking、失焦静音、经验球音阶 + 56 领域 WAV→OGG -86.1%）；**⚠️ 商用 BGM/SFX 素材待人工提供** | P0 | `/spec-workflow` | `Helium (High)` | `src/services/AudioService.ts`、`AudioSettings.ts`、`public/assets/audio/` |
 | **P2** | **WP-07** | ✅ v196 与 WP-08 一并本地提交 | **30 波通关 + 无尽模式 + A+C 透明平衡架构**（删 5% 品质 DR 与射手黑箱、W21–30 深渊规则、`HP_DAMAGE_CAP_MUL` 2→1、Tier 0–5 + 命运税 `+35%` 常量） | P0 | `/spec-workflow`（`pixel-rogue-combat`） | `Helium (XHigh)` | `src/game/data/difficulty.ts`、`WaveSystem.ts`、`CombatSystem.ts`、`GameCore.ts` |
-| **P2** | **WP-08** | ✅ v197 已整合，v198–203 打磨，待玩家反馈 | **波次休整断点续玩**（`RunSaveService.ts` / `pixelrogue_active_run_v1` + 主界面「继续冒险」+ 休整自动存档徽章 + `tests/run-save.test.ts`） | P0 | `/spec-workflow` | `Helium (XHigh)` | `src/services/RunSaveService.ts`、`GameCore.ts`、`StartMenuUI.ts` |
+| **P2** | **WP-08** | ✅ v197 已整合，v198–204 打磨，待玩家反馈 | **波次休整断点续玩**（`RunSaveService.ts` / `pixelrogue_active_run_v1` + 主界面「继续冒险」+ 休整自动存档徽章 + `tests/run-save.test.ts`） | P0 | `/spec-workflow` | `Helium (XHigh)` | `src/services/RunSaveService.ts`、`GameCore.ts`、`StartMenuUI.ts` |
 | **P2** | **WP-09** | ⏳ **下一项主线** | **战场交互底座 `ArenaObjectSystem` + 局外科技树框架**（零白值科技树 UI、自由开关/纯净模式、局外残片结算、统一机关生命周期与边缘指示器接入） | P0 | `/spec-workflow`（核心扩展契约，须走 `pixel-rogue-combat`） | `Helium (XHigh)` 或 `Orchestrator (Neon)` | `src/game/meta/`、`src/game/core/ArenaObjectSystem.ts`、`src/game/rendering/ArenaObjectRenderer.ts` |
 | **P2** | **WP-10** | ⏳ 待 `WP-09` 后启动 | **12 个战场交互机关 + 5 个策略辅翼节点落地**（A 方尖碑系 / B 晶簇连锁系 / C 星门与风道系 / D 盗贼、信标与空投系 + S Banish/Lock/余韵转化/奇物/情报） | P0/P1 | `/swarm`（按 A/B/C/D/S 5 组独立文件并发） | 协调者 `Helium (XHigh)` + Worker `Helium (High)` | `src/game/core/arena/`、`src/game/data/arenaObjects.ts` |
 | **P2** | **WP-11** | ⏳ 待开始 | **生涯战绩面板 + 成就系统（25–40 成就与局内弹窗）+ 元素使 P3 棱镜桥接与卡池补强** | P1 | `/spec-workflow` → `/swarm` | `Helium (High)` | `src/game/meta/achievements.ts`、`src/ui/`、`src/game/core/Mage*.ts` |
@@ -299,7 +300,7 @@ Phase 4 测试清债与 Demo 发售: 修复全量测试 · 7 武器平衡压测 
 
 ```text
 请先读取 AGENTS.md、docs/steam-release-plan.md（顶部交接清单）与 docs/migration.md 末尾。
-当前 feat/wp-08-run-checkpoint 已整合 WP-07（v196）与 WP-08（v197），后续打磨到 v203。
+当前 feat/wp-08-run-checkpoint 已整合 WP-07（v196）与 WP-08（v197），后续打磨到 v204。
 1. 按顶部清单与玩家反馈判断要优先打磨的体验。实际游玩由用户负责。
 2. 变更后按 AGENTS.md 复核审计、类型、构建及 diff。不要把历史 7/7 当作本次验收结果。
 3. 各阶段完成检查后按明确文件范围本地提交，汇报提交号与未验证项。不要自动切分支、推送或开 PR。

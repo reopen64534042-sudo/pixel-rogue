@@ -4,7 +4,7 @@ import { fmtTime } from "../game/data/constants";
 import { keyLabel, loadKeyBindings } from "../game/data/keybindings";
 import { getDisplayPreferences } from "../services/DisplaySettings";
 import { CodexUI } from "./CodexUI";
-import { element } from "./dom";
+import { element, trapTabFocus } from "./dom";
 import { GameOverUI } from "./GameOverUI";
 import { esc, ICON_IDS, renderIcon, type IconId } from "./icons";
 import { RestAndLevelUI } from "./RestAndLevelUI";
@@ -37,6 +37,8 @@ const MODAL_OVERLAY_IDS = [
   "ov-orient",
 ] as const;
 
+const COUNTDOWN_BLOCKED_IDS = ["bp-level", "bp-attr", "bp-rest", "tutorial-hud", "btn-dash"] as const;
+
 export class GameUI {
   /** 图鉴面板：开始界面与暂停界面共用同一实例（Issue #78） */
   readonly codex: CodexUI;
@@ -56,7 +58,7 @@ export class GameUI {
   /** 监听模态层 class 切换，统一维护 #stage.modal-open 状态。 */
   private modalObserver: MutationObserver | null = null;
 
-  constructor(public core: GameCore) {
+  constructor(public core: GameCore, clearInput: () => void) {
     this.codex = new CodexUI(core);
     this.settings = new SettingsUI(core, () => this.syncKeyLabels());
     this.startMenu = new StartMenuUI(core, () => this.settings.open(), () => this.returnToStart());
@@ -101,6 +103,7 @@ export class GameUI {
       },
       paused: (p) => {
         if (p) {
+          clearInput();
           this.renderPause();
           show("ov-pause");
         } else {
@@ -112,8 +115,10 @@ export class GameUI {
         this.syncModalState();
       },
       stats: (open) => {
-        if (open) this.statsPanel.open();
-        else this.statsPanel.close();
+        if (open) {
+          clearInput();
+          this.statsPanel.open();
+        } else this.statsPanel.close();
         this.syncModalState();
       },
       level: () => this.openLevelPanel(),
@@ -262,6 +267,7 @@ export class GameUI {
   dispose(): void {
     this.modalObserver?.disconnect();
     this.modalObserver = null;
+    this.disarmRestart();
     this.startMenu.dispose();
     this.settings.dispose();
     this.clearResumeCountdown();
@@ -326,8 +332,13 @@ export class GameUI {
     this.startMenu.syncTutorial();
   }
 
-  handleSettingsKey(event: KeyboardEvent): boolean {
-    return this.settings.handleKey(event);
+  handleMenuKey(event: KeyboardEvent): boolean {
+    // 设置负责自己的按键捕获和子窗口。其余弹层只在最上层循环 Tab。
+    if (this.settings.handleKey(event)) return true;
+    if (event.key !== "Tab") return false;
+    const id = [...MODAL_OVERLAY_IDS].reverse().find((id) => !element(id).classList.contains("hidden"));
+    if (id && id !== "ov-start") trapTabFocus(event, element(id));
+    return true;
   }
 
   /** 关闭最上层覆盖面板；返回是否关闭了某层（键位路由据此决定是否继续处理）。 */
@@ -375,6 +386,8 @@ export class GameUI {
     this.codex.close();
     if (this.settings.isOpen) this.settings.close();
     hide("ov-pause");
+    // 倒数需要露出战场，但不能让指针或 Tab 操作底下的卡片、教程与触屏冲刺。
+    for (const id of COUNTDOWN_BLOCKED_IDS) element(id).inert = true;
     this.setResumeCount(3);
     show("resume-countdown");
     this.resumeTimer = window.setInterval(() => {
@@ -425,6 +438,7 @@ export class GameUI {
     if (this.resumeTimer !== undefined) {
       window.clearInterval(this.resumeTimer);
       this.resumeTimer = undefined;
+      for (const id of COUNTDOWN_BLOCKED_IDS) element(id).inert = false;
     }
     this.resumeCount = 0;
     hide("resume-countdown");

@@ -142,21 +142,44 @@ export class GameScene extends Phaser.Scene {
     for (const [key, canvas] of Object.entries(SPR))
       this.textures.addCanvas(key, canvas);
     registerBossPortrait(this);
-    this.painter = new PixelPainter(this);    this.ui = new GameUI(this.core);
+    this.painter = new PixelPainter(this);
+    // Phaser 在 POST_STEP 才清空键盘队列，同一帧后续事件可能再次分发前一个对象。
+    const handled = new WeakSet<KeyboardEvent>();
+    const heldKeys = new Map<string, string>();
+    const clearInput = () => {
+      heldKeys.clear();
+      this.core.keys = {};
+      this.touch?.reset();
+      this.clock.reset();
+    };
+    this.ui = new GameUI(this.core, clearInput);
     if (import.meta.env.DEV) this.dev = new DevPanel(this.core);
     this.touch = new TouchControls(this.core, this.game.canvas);
     // 与触控层共用判定结果：桌面拖窄窗口不该弹横屏提示
-    this.orient = new OrientationGate(this.core, this.touch.active);
+    this.orient = new OrientationGate(this.core, this.touch.active, () => this.ui.cancelResumeCountdown());
     this.cameras.main.setBounds(0, 0, WORLD.w, WORLD.h).setRoundPixels(true);
     const down = (event: KeyboardEvent) => {
-      // v79：设置面板/改键捕获优先；返回 true 时游戏不处理本事件。
-      if (this.ui.handleSettingsKey(event)) return;
+      if (handled.has(event) || event.defaultPrevented || event.isComposing) return;
+      handled.add(event);
       const key = event.key.toLowerCase();
-      if (
-        [" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)
-      )
+      const activate = key === "enter" || key === " ";
+      const control = activate && event.target instanceof Element &&
+        event.target.closest("button, input, select, textarea, summary, [role=button]");
+      // Ctrl+R 等系统组合键不能重开胜利断点或改选卡。保留单独按修饰键时的自定义绑定。
+      if ((event.ctrlKey && key !== "control") || (event.altKey && key !== "alt") ||
+          (event.metaKey && key !== "meta")) {
+        if (control && control.matches("button, summary, [role=button]")) event.preventDefault();
+        return;
+      }
+      if (this.orient?.blocked || (event.repeat && (activate || key === "escape"))) {
+        if (activate || key === "tab" || key === "escape") event.preventDefault();
+        return;
+      }
+      if (this.ui.handleMenuKey(event)) return;
+      // 聚焦按钮时优先让浏览器激活它，不能同时冲刺、推进教程或开波。
+      if (control) return;
+      if (this.core.state === "play" && [" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key))
         event.preventDefault();
-      this.core.keys[key] = true;
       if (event.repeat) return;
       // 教程快捷键优先于普通输入；F 下一步 / 开始正式战斗，X 跳过。
       if (this.ui.handleTutorialKey(key)) {
@@ -183,6 +206,7 @@ export class GameScene extends Phaser.Scene {
       }
       // 覆盖层优先：图鉴打开时暂停键 / Esc 只关闭图鉴，不恢复游戏（Issue #78 / #81）
       if (key === this.core.keybinds.pause || key === "escape") {
+        event.preventDefault();
         if (this.ui.dismissOverlay()) return;
         // 恢复倒数期间再按暂停：取消倒数并回到暂停界面，不直接开打
         if (this.ui.cancelResumeCountdown()) return;
@@ -193,9 +217,19 @@ export class GameScene extends Phaser.Scene {
       }
       // 倒数期间只接受暂停键，避免 C / 下一波等快捷键绕过倒数
       if (this.ui.isResumeCounting()) return;
-      // 图鉴打开时不响应属性面板，避免两层 overlay 互相遮挡
-      if (key === this.core.keybinds.stats && !this.ui.hasOverlay())
+      if (key !== "m" && this.ui.hasOverlay()) return;
+      if (key === this.core.keybinds.stats) {
+        event.preventDefault();
         this.core.toggleStats();
+        return;
+      }
+      // 只在可操控时记录按住状态。恢复时不补发暂停期间按下的移动与冲刺。
+      const kb = this.core.keybinds;
+      if (this.core.state === "play" && [kb.up, kb.down, kb.left, kb.right, kb.dash,
+          "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
+        this.core.keys[key] = true;
+        if (event.code) heldKeys.set(event.code, key);
+      }
       // v128：休整面板「下一波」快捷键（默认 F，可在设置中改）。
       if (
         key === this.core.keybinds.nextWave &&
@@ -215,7 +249,7 @@ export class GameScene extends Phaser.Scene {
         );
       }
       // 一次按键只选择当前面板。天赋耗尽后可能立即切到属性面板。
-      if (this.core.state === "play" && !this.ui.hasOverlay()) {
+      if (this.core.state === "play") {
         if (this.core.bpMode === "level" && ["1", "2", "3"].includes(key)) {
           event.preventDefault();
           this.ui.choose(Number(key) - 1);
@@ -230,8 +264,7 @@ export class GameScene extends Phaser.Scene {
       if (
         this.core.state === "play" &&
         this.core.bpMode === "attr" &&
-        key === "r" &&
-        !this.ui.hasOverlay()
+        key === "r"
       ) {
         event.preventDefault();
         this.core.refreshAttr();
@@ -248,37 +281,32 @@ export class GameScene extends Phaser.Scene {
         );
     };
     const up = (event: KeyboardEvent) => {
-      this.core.keys[event.key.toLowerCase()] = false;
-    };
-    const clear = () => {
-      this.core.keys = {};
-      // Issue #95：触控方向同样必须清零，否则失焦回来后角色会继续走
-      this.touch?.reset();
-      this.clock.reset();
+      if (handled.has(event)) return;
+      handled.add(event);
+      // 按住期间切换 Shift 或输入布局，keyup 的 key 可能已与按下时不同。
+      const key = heldKeys.get(event.code) ?? event.key.toLowerCase();
+      heldKeys.delete(event.code);
+      if (![...heldKeys.values()].includes(key)) this.core.keys[key] = false;
     };
     const onBlur = () => {
-      clear();
+      clearInput();
       this.core.audio.setWindowFocused(false);
+      // 并排窗口失焦不一定触发 visibilitychange，两个事件都要能中断倒数。
+      if (this.ui.cancelResumeCountdown()) return;
+      if (this.core.state === "play") this.core.togglePause();
     };
     const onFocus = () => {
-      if (!document.hidden) this.core.audio.setWindowFocused(true);
+      if (!document.hidden && document.hasFocus()) this.core.audio.setWindowFocused(true);
     };
     const hidden = () => {
-      clear();
-      if (document.hidden) {
-        this.core.audio.setWindowFocused(false);
-        // 切后台时取消恢复倒数并保持暂停，回来不会凭空开打
-        if (this.ui.cancelResumeCountdown()) return;
-        if (this.core.state === "play") this.core.togglePause();
-      } else {
-        this.core.audio.setWindowFocused(true);
-      }
+      if (document.hidden) onBlur();
+      else onFocus();
     };
     this.input.keyboard?.on("keydown", down).on("keyup", up);
     window.addEventListener("blur", onBlur);
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", hidden);
-    this.core.audio.setWindowFocused(!document.hidden);
+    this.core.audio.setWindowFocused(!document.hidden && document.hasFocus());
     this.events.once("shutdown", () => {
       this.input.keyboard?.off("keydown", down).off("keyup", up);
       window.removeEventListener("blur", onBlur);

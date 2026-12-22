@@ -152,6 +152,12 @@ interface AttrPreview {
   qualityDelta: number;
 }
 
+function activateCard(event: KeyboardEvent): boolean {
+  if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return false;
+  event.preventDefault();
+  return !event.repeat && !event.isComposing && !event.ctrlKey && !event.altKey && !event.metaKey;
+}
+
 function clampPct(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(100, value));
@@ -644,10 +650,7 @@ export class RestAndLevelUI {
         `第 ${i + 1} 项：${u.n}，${TIERS[displayTier]}，${desc}`,
       );
       el.onkeydown = (event) => {
-        if (event.target === el && ["Enter", " "].includes(event.key)) {
-          event.preventDefault();
-          this.choose(i);
-        }
+        if (activateCard(event)) this.choose(i);
       };
 
       const tierBadge =
@@ -871,10 +874,7 @@ export class RestAndLevelUI {
         `第 ${i + 1} 项：${c.label} ${preview.gainText}，${rarityLabel(effectiveRarity)}，当前 ${preview.beforeText} 到 ${preview.afterText}${capMsg}${noteText ? "，" + noteText : ""}${taxDetail}`,
       );
       el.onkeydown = (event) => {
-        if (event.target === el && ["Enter", " "].includes(event.key)) {
-          event.preventDefault();
-          this.core.chooseAttr(i);
-        }
+        if (activateCard(event)) this.core.chooseAttr(i);
       };
 
       const blessHtml = preview.blessed

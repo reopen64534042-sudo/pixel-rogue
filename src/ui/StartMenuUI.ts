@@ -116,10 +116,8 @@ interface SpriteAssets {
 }
 
 export class StartMenuUI {
-  private tutorialPickOpen = false;
   private shooterPickMode: "start" | "tutorial" = "start";
   private magePickMode: "start" | "tutorial" = "start";
-  private magePickOpen = false;
   private warriorPickMode: "start" | "tutorial" = "start";
   private tutorialHudEl: HTMLElement | null = null;
   private tutorialSig = "";
@@ -151,13 +149,7 @@ export class StartMenuUI {
       this.chooseShooterWeapon("laser");
     element("btn-shooter-missile").onclick = () =>
       this.chooseShooterWeapon("missile");
-    element("btn-shooter-weapon-back").onclick = () => {
-      hide("ov-shooter-weapon");
-      show(
-        this.shooterPickMode === "start" ? "ov-prof-pick" : "ov-tutorial-pick",
-      );
-      this.syncPreviewLoop();
-    };
+    element("btn-shooter-weapon-back").onclick = () => this.closeShooterWeapon();
     element("btn-pick-mage").onclick = () => this.startProfession("mage");
     element("btn-mage-arcane").onclick = () => this.chooseMageWeapon("arcane");
     element("btn-mage-domain").onclick = () => this.chooseMageWeapon("domain");
@@ -202,8 +194,9 @@ export class StartMenuUI {
             .join("")}</ul></div>`,
       ).join("");
       show("ov-changelog");
+      element("btn-changelog-close").focus();
     };
-    element("btn-changelog-close").onclick = () => hide("ov-changelog");
+    element("btn-changelog-close").onclick = () => this.closeChangelog();
     element("btn-start-settings").onclick = () => this.onOpenSettings();
     this.enableStartButtons();
     this.refreshContinueButton();
@@ -242,27 +235,32 @@ export class StartMenuUI {
 
   resetState(): void {
     this.manualPractice = false;
-    this.tutorialPickOpen = false;
-    this.magePickOpen = false;
     this.tutorialHudEl?.classList.add("hidden");
     this.tutorialSig = "";
     this.stopPreviewLoop();
   }
 
   isOverlayOpen(): boolean {
-    return this.tutorialPickOpen || this.magePickOpen;
+    return this.core.state === "start" &&
+      (this.hasVisiblePickOverlay() || !element("ov-changelog").classList.contains("hidden"));
   }
 
   dismissOverlay(): boolean {
-    if (this.magePickOpen) {
-      this.closeMageWeapon();
-      return true;
-    }
-    if (this.tutorialPickOpen) {
-      this.closeTutorialPick();
-      return true;
-    }
-    return false;
+    if (this.core.state !== "start") return false;
+    const visible = (id: string) => !element(id).classList.contains("hidden");
+    if (visible("ov-changelog")) this.closeChangelog();
+    else if (visible("ov-shooter-weapon")) this.closeShooterWeapon();
+    else if (visible("ov-mage-weapon")) this.closeMageWeapon();
+    else if (visible("ov-warrior-style")) this.backFromWarriorStyle();
+    else if (visible("ov-prof-pick")) this.closeProfessionPick();
+    else if (visible("ov-tutorial-pick")) this.closeTutorialPick();
+    else return false;
+    return true;
+  }
+
+  private closeChangelog(): void {
+    hide("ov-changelog");
+    element("btn-changelog").focus();
   }
 
   /** WP-08：实时读取断点存档摘要并同步主界面「继续冒险 / 开始新游戏」按钮状态。 */
@@ -431,6 +429,7 @@ export class StartMenuUI {
   private closeProfessionPick(): void {
     hide("ov-prof-pick");
     this.showStart();
+    element("btn-start").focus();
   }
 
   /** 预加载 7 套正式角色素材（总计约 72 KB），仅用于选人卡像素预览。 */
@@ -778,21 +777,19 @@ export class StartMenuUI {
 
   private openMageWeapon(mode: "start" | "tutorial"): void {
     this.magePickMode = mode;
-    this.magePickOpen = true;
     hide(mode === "start" ? "ov-prof-pick" : "ov-tutorial-pick");
     show("ov-mage-weapon");
     this.syncPreviewLoop();
   }
 
   private closeMageWeapon(): void {
-    this.magePickOpen = false;
     hide("ov-mage-weapon");
     show(this.magePickMode === "start" ? "ov-prof-pick" : "ov-tutorial-pick");
+    element(this.magePickMode === "start" ? "btn-pick-mage" : "btn-tutorial-mage").focus();
     this.syncPreviewLoop();
   }
 
   private chooseMageWeapon(weapon: MageWeapon): void {
-    this.magePickOpen = false;
     hide("ov-mage-weapon");
     this.syncPreviewLoop();
     if (this.magePickMode === "tutorial")
@@ -804,6 +801,13 @@ export class StartMenuUI {
     this.shooterPickMode = mode;
     hide(mode === "start" ? "ov-prof-pick" : "ov-tutorial-pick");
     show("ov-shooter-weapon");
+    this.syncPreviewLoop();
+  }
+
+  private closeShooterWeapon(): void {
+    hide("ov-shooter-weapon");
+    show(this.shooterPickMode === "start" ? "ov-prof-pick" : "ov-tutorial-pick");
+    element(this.shooterPickMode === "start" ? "btn-pick-shooter" : "btn-tutorial-shooter").focus();
     this.syncPreviewLoop();
   }
 
@@ -832,13 +836,13 @@ export class StartMenuUI {
     show(
       this.warriorPickMode === "start" ? "ov-prof-pick" : "ov-tutorial-pick",
     );
+    element(this.warriorPickMode === "start" ? "btn-pick-warrior" : "btn-tutorial-warrior").focus();
     this.syncPreviewLoop();
   }
 
   private chooseWarriorStyle(style: WarriorStyle): void {
     this.closeWarriorStyle();
     hide("ov-tutorial-pick");
-    this.tutorialPickOpen = false;
     this.syncPreviewLoop();
     if (this.warriorPickMode === "tutorial")
       this.startTutorialFor("warrior", style);
@@ -849,14 +853,14 @@ export class StartMenuUI {
   private openTutorialPick(): void {
     if (this.core.state !== "start") return;
     this.disarmNewGame();
-    this.tutorialPickOpen = true;
     show("ov-tutorial-pick");
+    element("btn-tutorial-shooter").focus({ preventScroll: true });
     this.syncPreviewLoop();
   }
 
   private closeTutorialPick(): void {
-    this.tutorialPickOpen = false;
     hide("ov-tutorial-pick");
+    element("btn-tutorial").focus();
     this.syncPreviewLoop();
   }
 
@@ -874,7 +878,8 @@ export class StartMenuUI {
       this.openShooterWeapon("tutorial");
       return;
     }
-    this.closeTutorialPick();
+    hide("ov-tutorial-pick");
+    this.syncPreviewLoop();
     this.core.startTutorial(prof, warriorStyle, shooterWeapon, mageWeapon);
     // startTutorial 同步重置视图。只有从主菜单主动进入的练习才返回菜单。
     this.manualPractice = true;
