@@ -75,6 +75,11 @@ export const PLAYER_ATTACK_PROFILES = {
   thorns: { type: "physical", form: "other", skillId: "warrior:thorns" },
 } as const satisfies Record<string, AttackProfile>;
 
+/** 场景机关独立登记。方尖碑只有物理冲击与眩晕，不产生伤害命中。 */
+export const ARENA_ATTACK_PROFILES = {
+  obeliskPulse: { type: "physical", form: "other", skillId: "arena:obeliskPulse" },
+} as const satisfies Record<string, AttackProfile>;
+
 export const HOSTILE_ATTACK_PROFILES = {
   projectile: { type: "physical", form: "ranged", skillId: "enemy:projectile" },
   contact: { type: "physical", form: "melee", skillId: "enemy:contact" },

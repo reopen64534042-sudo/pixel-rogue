@@ -17,6 +17,8 @@ import { updateWave } from "./WaveSystem";
 export function update(this: GameCore, dt: number) {
   this.time += dt;
   updatePlayer.call(this, dt);
+  // 以移动后的真实位置判定机关，传送等位移在相机、出手和敌人行动前完成。
+  this.arena.update(this, dt);
   this.cam.x = clamp(this.player.x - VIEW.w / 2, 0, WORLD.w - VIEW.w);
   this.cam.y = clamp(this.player.y - VIEW.h / 2, 0, WORLD.h - VIEW.h);
   updateAttacks.call(this, dt);

@@ -296,8 +296,7 @@ export function updateEnemies(this: GameCore, dt: number) {
     // ElementSystem.updateMageElements 推进，这里只判定。
     if (isFrozen(e)) continue;
     if (isFrostLocked(e)) continue;
-    // v128 大剑三段斩：通用眩晕。可选字段只在被震地命中时物化，
-    // 射手/法师路径不出现该键；眩晕期间跳过整段 AI（仍可受击）。
+    // 大剑震地与方尖碑等共用眩晕。期间跳过整段 AI，仍可受击。
     if (e.stunT !== undefined) {
       if (e.stunT > 0) {
         e.stunT -= dt;
@@ -653,6 +652,7 @@ export function updateEnemies(this: GameCore, dt: number) {
         e.chargeT = (e.chargeT ?? 0) - dt;
         if (e.chargeT <= 0) {
           e.chargeState = "dash";
+          if (this.arena.acceptsHits) this.arena.beginSweep(e);
           e.chargeT = CHARGER_CHARGE.dash;
           this.audio.beep(90, 0.18, "sawtooth", 0.06, 80);
         }
@@ -667,6 +667,10 @@ export function updateEnemies(this: GameCore, dt: number) {
           nx < 20 || nx > WORLD.w - 20 || ny < 20 || ny > WORLD.h - 20;
         e.x = clamp(nx, 20, WORLD.w - 20);
         e.y = clamp(ny, 20, WORLD.h - 20);
+        if (this.arena.acceptsHits) {
+          this.arena.sweep(this, { source: "enemy", once: e, profile: HA.chargeContact },
+            moveX0, moveY0, e, e.r);
+        }
         if (hitWall || e.chargeT <= 0) {
           e.chargeState = "stun";
           emitEnemyVisual(this, e, "charge", e, 24, Math.atan2(e.chargeDy ?? 0, e.chargeDx ?? 1));

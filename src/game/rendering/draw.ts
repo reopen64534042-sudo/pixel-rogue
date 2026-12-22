@@ -32,6 +32,7 @@ import { ELITE_AFFIX_INFO, ELITE_NOVA, MONSTER_SKILLS } from "../data/enemies";
 import { BOSS, BOSS_STOMP_RADIUS, isBossWave } from "../data/boss";
 import { getDisplayPreferences, type DamageNumberMode } from "../../services/DisplaySettings";
 import { drawOffscreenIndicators } from "./OffscreenIndicators";
+import { drawArenaObjects } from "./ArenaObjectRenderer";
 import { spriteEntry } from "./assetRegistry";
 import { drawGreatswordSlash } from "./vfx/greatswordSlash";
 import {
@@ -260,6 +261,9 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       }
     }
   }
+
+  // 机关在掉落、敌人和敌方预警下层，不覆盖真实攻击边界。
+  drawArenaObjects(this, ctx, allyFxAlpha, highContrast);
 
   // 宝石 & 药水
   for (const g of this.gems) {

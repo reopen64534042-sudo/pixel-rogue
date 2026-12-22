@@ -1,11 +1,12 @@
 import { BOSS } from "../data/boss";
-import { enemyCodexKey, ETYPES } from "../data/enemies";
+import { CHARGER_CHARGE, enemyCodexKey, ETYPES } from "../data/enemies";
+import { ARENA_CONTROLS } from "../data/arenaObjects";
 import { enemyGuardMultiplier } from "./DamageMath";
 import { interruptEnemyAction } from "./EnemyBehaviors";
 import { emitEnemyVisual } from "./EnemyVisualEvents";
 import { bossInvulnerable, clearBossTransient, syncBossPhase } from "./BossSystem";
 import { CONDITIONAL_DAMAGE as CD } from "../data/combatBalance";
-import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
+import { PLAYER_ATTACK_PROFILES as PA, type ARENA_ATTACK_PROFILES } from "../data/attackProfiles";
 import { applyEnemyDotDamage, applyEnemyHpDamage, resolveEnemyHitDamage } from "./EnemyDamageApplication";
 import type { GameCore } from "./GameCore";
 import {
@@ -39,6 +40,7 @@ import type {
   Enemy,
   HitOptions,
   PlayerHitOptions,
+  Point,
 } from "./types";
 import { hasteCap } from "../data/talents";
 import {
@@ -89,6 +91,34 @@ function blockedHit(
     preventedDeath: false,
     ...blocked,
   };
+}
+
+/** 场景纯控制入口。没有 HP 分量，不投递零伤命中，也不触发武器被动或消耗随机数。 */
+export function applyArenaControl(
+  core: GameCore,
+  origin: Readonly<Point>,
+  profile: typeof ARENA_ATTACK_PROFILES.obeliskPulse,
+): void {
+  const effect = ARENA_CONTROLS[profile.skillId];
+  for (const e of core.enemies) {
+    if (e.dead || e.boss || e.tutorialDummy || e.burrowState === "under") continue;
+    const dx = e.x - origin.x, dy = e.y - origin.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance > effect.radius) continue;
+    if (e.action) interruptEnemyAction(e);
+    // 强行打断冲锋，避免眩晕结束后从新位置无预警地继续冲撞。
+    if (e.chargeState === "windup" || e.chargeState === "dash") {
+      e.chargeState = undefined;
+      e.chargeT = 0;
+      e.chargeCd = CHARGER_CHARGE.cooldown;
+    }
+    e.stunT = Math.max(e.stunT ?? 0, effect.stunSeconds);
+    if (e.noKnock || isFrostLocked(e)) continue;
+    // 同心时按该敌人的稳定方向分散。带眩晕的敌人会跳过 AI 的末尾钳位。
+    const angle = distance > 0 ? Math.atan2(dy, dx) : e.seed * Math.PI * 2;
+    e.x = clamp(e.x + Math.cos(angle) * effect.knock, 20, WORLD.w - 20);
+    e.y = clamp(e.y + Math.sin(angle) * effect.knock, 20, WORLD.h - 20);
+  }
 }
 
 export function hurtEnemy(

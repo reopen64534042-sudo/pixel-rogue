@@ -51,6 +51,7 @@ export function startNextWave(this: GameCore) {
   this.bpMode = null;
   clearBossTransient(this);
   this.enemyVisualEvents = [];
+  this.arena.clearOnRest(this);
   this.waveN++;
   const theme = waveTheme(this.waveN);
   this.themeGuarantee = isBossWave(this.waveN) ? null : theme.signature ?? null;
@@ -206,6 +207,7 @@ export function updateWave(this: GameCore, dt: number) {
     } else if (this.enemies.length === 0 && !this.warriorLeapState) {
       clearBossTransient(this);
       // 本波怪清空 → 收尾: 先吸经验球、选完升级，再收宝箱，最后休整
+      this.arena.clearOnRest(this);
       this.wavePhase = "collect";
       // 战斗已结束，敌方在途攻击不应命中正在收球或选卡的玩家。
       this.ebullets = [];

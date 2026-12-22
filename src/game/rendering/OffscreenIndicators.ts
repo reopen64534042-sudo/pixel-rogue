@@ -126,6 +126,32 @@ function drawEdgeArrow(
   ctx.globalAlpha = 1;
 }
 
+/** 机关在箭头内侧再加一枚空心符文，错开外层敌人与掉落标记。 */
+function drawArenaIndicators(core: GameCore, ctx: PixelPainter): void {
+  for (const object of core.arena.objects) {
+    const marker = object.indicator;
+    if (!marker) continue;
+    const sx = object.x - core.cam.x, sy = object.y - core.cam.y;
+    if (isOnscreen(sx, sy)) continue;
+    const edge = projectToEdge(sx, sy);
+    const { ux, uy } = edge;
+    const color = marker === "gold" ? GOLD_COLOR : CYAN_COLOR;
+    const highlight = marker === "gold" ? GOLD_GLINT : CYAN_GLINT;
+    const x = Math.round(edge.x - ux * 24), y = Math.round(edge.y - uy * 24);
+    drawEdgeArrow(ctx, { x, y, ux, uy }, color, highlight, 0.95, false, 0);
+    const cx = Math.round(x - ux * 10), cy = Math.round(y - uy * 10);
+    for (let dy = -3; dy <= 3; dy++) {
+      const w = 3 - Math.abs(dy);
+      ctx.fillStyle = OUTLINE;
+      ctx.fillRect(cx - w - 1, cy + dy, w * 2 + 3, 1);
+      ctx.fillStyle = color;
+      ctx.fillRect(cx - w, cy + dy, 1, 1);
+      ctx.fillRect(cx + w, cy + dy, 1, 1);
+    }
+    if (marker === "gold") fillBlock(ctx, cx, cy, 2, highlight);
+  }
+}
+
 /** 屏幕边缘金色菱形：标示视野外的宝箱、成长徽记与精英金宝石。 */
 function drawGoldDiamond(ctx: PixelPainter, edge: EdgeProjection, pulse: number): void {
   const px = Math.round(edge.x);
@@ -264,6 +290,8 @@ export function drawOffscreenIndicators(core: GameCore, ctx: PixelPainter): void
     const target = goldTargets[i];
     drawGoldDiamond(ctx, projectToEdge(target.x, target.y), goldPulse);
   }
+
+  drawArenaIndicators(core, ctx);
 
   // 记录已作为红箭显示的 Boss/Elite，避免残局青箭与之完全重叠
   if (offscreenElites.length > 1) {

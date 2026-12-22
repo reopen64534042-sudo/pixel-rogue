@@ -238,6 +238,7 @@ function resolveAttack(core: GameCore, s: BossState): void {
     s.action = "dash";
     s.actionT = BOSS.charge.duration;
     s.dashHit = false;
+    if (core.arena.acceptsHits) core.arena.beginSweep(e);
     core.audio.beep(70, 0.25, "sawtooth", 0.06, 40);
     return;
   }
@@ -368,6 +369,10 @@ export function updateBosses(core: GameCore, dt: number): boolean {
     const step = BOSS.charge.speed * Math.min(dt, Math.max(0, s.actionT + dt));
     e.x = clamp(x0 + Math.cos(s.angle) * step, BOSS.margin, WORLD.w - BOSS.margin);
     e.y = clamp(y0 + Math.sin(s.angle) * step, BOSS.margin, WORLD.h - BOSS.margin);
+    if (core.arena.acceptsHits) {
+      core.arena.sweep(core, { source: "enemy", once: e, profile: BOSS_ATTACK_PROFILES.charge },
+        x0, y0, e, e.r);
+    }
     if (!s.dashHit && bossLineContains({ x: x0 - Math.cos(s.angle) * e.r, y: y0 - Math.sin(s.angle) * e.r },
       s.angle, core.player, step + e.r * 2, (e.r + core.player.r) * 2)) {
       s.dashHit = true;

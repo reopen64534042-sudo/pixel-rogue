@@ -494,6 +494,7 @@ export class GameUI {
     this.core.resetMissileWeapon();
     this.core.clearDomainTransient();
     this.core.clearBossEncounter();
+    this.core.clearArenaObjects();
     this.core.state = "start";
     if (this.core.tutorialMode) {
       const g = this.core;

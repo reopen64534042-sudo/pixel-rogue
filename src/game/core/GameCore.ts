@@ -32,6 +32,7 @@ import {
 import { CodexStore, type CodexStorage } from "../codex/CodexStore";
 import { CodexSystem } from "../codex/CodexSystem";
 import { TechStore } from "../meta/TechStore";
+import { ArenaObjectSystem } from "./ArenaObjectSystem";
 import { SHARD_MILESTONES, copyRunTech, createRunTech, shardTotal } from "../meta/techTree";
 import { CONDITIONAL_DAMAGE } from "../data/combatBalance";
 import { WORLD } from "../data/constants";
@@ -315,6 +316,7 @@ export class GameCore {
   /** 局标识独立于登记时间。即使断点或战绩只有一个写入成功，重试也能识别同一局。 */
   private runId: string | undefined;
   runTech = createRunTech();
+  readonly arena = new ArenaObjectSystem();
 
   get earnedShards(): number {
     return shardTotal(this.runTech.paid, this.fateTax);
@@ -882,6 +884,7 @@ export class GameCore {
   devSetMissileLevel = devSetMissileLevel.bind(this);
   devSetDomainLevel = devSetDomainLevel.bind(this);
   clearDomainTransient() { clearDomainTransient(this); }
+  clearArenaObjects() { this.arena.clearOnRest(this); }
   missileDash = missileDash.bind(this);
   clearMissileTransient(clearInventory = false) { clearMissileTransient(this, clearInventory); }
   /** 返回开始页的 Boss 清理命令，UI 不直接改危险区或敌人字段。 */
@@ -912,6 +915,7 @@ export class GameCore {
     this.victory = false;
     this.endlessMode = false;
     this.runId = undefined;
+    this.arena.clearOnRest(this);
     this.runTech = createRunTech();
     this.pendingVictoryRecord = null;
     this.runRecordTimestamp = null;
@@ -1573,6 +1577,7 @@ export class GameCore {
   /** WP-07：标准模式通关第 30 波后触发胜利结算（保留构筑供无缝切入无尽）。 */
   triggerVictory(): void {
     if (this.state === "over" || this.victory) return;
+    this.arena.clearOnRest(this);
     clearDomainTransient(this, true);
     this.clearBossEncounter();
     clearMissileTransient(this, false, true);
@@ -2026,6 +2031,7 @@ export class GameCore {
   }
 
   gameOver() {
+    this.arena.clearOnRest(this);
     clearDomainTransient(this);
     this.clearBossEncounter();
     clearMissileTransient(this, true);

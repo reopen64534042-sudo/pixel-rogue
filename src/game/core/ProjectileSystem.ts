@@ -8,8 +8,14 @@ import {
 import { KNOCK } from "../data/knockback";
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import type { GameCore } from "./GameCore";
+import type { Bullet } from "./types";
 import { HOSTILE_ATTACK_PROFILES as HA, PLAYER_ATTACK_PROFILES as PA, withDamageType } from "../data/attackProfiles";
 import { projectileTrailDamage, projectileHitDamage, projectilePierceDamage, ricochetDamage, reflectedProjectileDamage } from "./DamageMath";
+
+// 在每个接触点读取当前强化，不改变穿透弹命中敌人后才获得升级的顺序。
+function isTrueBullet(core: GameCore, b: Bullet): boolean {
+  return (b.special === true && core.specialUpgrades.includes("trueDamage")) || b.inheritTrue === true;
+}
 
 export function updateProjectiles(this: GameCore, dt: number) {
   const p = this.player;
@@ -52,6 +58,13 @@ export function updateProjectiles(this: GameCore, dt: number) {
     b.x += b.vx * travelTime;
     b.y += b.vy * travelTime;
     b.life -= travelTime;
+    if (this.arena.acceptsHits) {
+      const profile = b.attackProfile ?? (b.special ? PA.chargedBullet : PA.bullet);
+      const isTrue = isTrueBullet(this, b);
+      this.arena.sweep(this, {
+        source: "player", once: b, profile: isTrue ? withDamageType(profile, "true") : profile,
+      }, b.x - b.vx * travelTime, b.y - b.vy * travelTime, b, b.size);
+    }
     // S2「贯穿轨迹」：沿路径投放能量线节点（节流 0.05s，寿命 0.6s）。
     // 用节点而不是连续几何，是为了让结算保持 O(节点数 × 敌人数) 的简单上界。
     if (b.trail && b.trail > 0) {
@@ -88,9 +101,7 @@ export function updateProjectiles(this: GameCore, dt: number) {
             ? { ...b.stats, critChance: b.stats.critChance + b.critBonus }
             : b.stats;
         const special = b.special === true;
-        const isTrue =
-          (special && this.specialUpgrades.includes("trueDamage")) ||
-          b.inheritTrue === true;
+        const isTrue = isTrueBullet(this, b);
         const hitDmg = projectileHitDamage(b.dmg, e.hp, e.maxhp,
           special && this.specialUpgrades.includes("currentHpDamage"),
           special && this.specialUpgrades.includes("maxHpDamage"), isTrue);

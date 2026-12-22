@@ -36,6 +36,7 @@
 - 状态覆盖 start/play/levelup/stats/pause/report/over：底部面板与模式并行，以 core.phase 读取。波次 fight→collect→rest；收球和升级未完成不能开下一波；熔炉与置换系统已于 v190（WP-01）彻底删除。
 - 天赋/敌人配置集中，不暗改概率、上限、速度、伤害、碰撞、世界范围。原版缺陷的修复必须独立记录复现/期望/差异。
 - 战绩键 pixelrogue_records 与旧 v1 数组格式兼容，当前写入 v2 战绩（可选扩展 v/prof/weapon/difficulty/victory/totalDamage/eliteKills/bossKills）。StorageService/CodexStore/keybindings/AudioSettings/DisplaySettings/tutorialState/RunSaveService/TechStore 通过 SaveBackend 持久化，损坏或不兼容数据不得覆盖并记录 lastError。
+- ArenaObjectSystem 在 Simulation 玩家移动后调度每局机关，core/arena/ 按机制实现插件，data/arenaObjects 持有交互参数。ArenaObjectRenderer 与 OffscreenIndicators 仅读取状态。进入收球时移除机关，不计入敌人或刷怪配额。
 - src/game/meta/techTree 定义开局机关选择与实际清场里程碑。TechStore 用 pixelrogue_tech_v1 同键保存余额、解锁、偏好及同局同波领取记录。旧断点无机关，续玩不重读开关。科技不写入永久战斗属性。
 - 局内断点由 RunSaveService 管理（pixelrogue_active_run_v1）。自动清档用 clearIfValid，休整候选、刷新状态及本波战果随断点恢复。标准胜利且尚未进入无尽时恢复结算页，不重复写入战绩。主菜单练习结束后回主菜单，首次开局教程结束后进入正式战斗。
 - e2e 开发控制接口只允许 import.meta.env.DEV && MODE==='e2e'，生产不得暴露。
