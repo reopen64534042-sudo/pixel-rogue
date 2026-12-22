@@ -4,6 +4,65 @@ import { currentHealingEfficiency } from "./CombatSystem";
 import type { GameCore } from "./GameCore";
 import { tutorialGemStep } from "./TutorialSystem";
 
+/** 经验球和满额奖励共用升级结算，避免波末已满经验却要等到下一颗球。 */
+export function grantPlayerXp(core: GameCore, amount: number) {
+  const p = core.player;
+  p.xp += amount;
+  let gained = 0;
+  while (p.xp >= p.xpNext) {
+    p.xp -= p.xpNext;
+    p.lvl++;
+    p.xpNext = Math.ceil(p.xpNext * 1.13);
+    gained++;
+    // v139：等级是属性点来源，但只在休整期消费；升级不打断战斗。
+    core.attributePoints += 2;
+  }
+  if (gained > 0) {
+    // v149：等级自动成长走权威属性投影；重算后把本次升级的生命成长
+    // 同步加到当前生命，保持「上限 +1、当前生命 +1」。
+    core.recompute();
+    p.hp = Math.min(
+      p.maxhp,
+      p.hp + (levelGrowthFor(core.prof, core.mageWeapon)?.maxHp ?? 0) * gained,
+    );
+    core.addText(
+      p.x,
+      p.y - 20,
+      `升级 · 属性点 +${gained * 2}`,
+      "#ffd24a",
+    );
+    core.addText(
+      p.x,
+      p.y - 34,
+      `等级成长 · ${levelGrowthSummary(core.prof, gained, core.mageWeapon)}`,
+      "#57e6ff",
+      false,
+      false,
+      true,
+    );
+  }
+}
+
+function consumePotion(core: GameCore) {
+  const p = core.player;
+  const before = p.hp;
+  const healEff = currentHealingEfficiency(core);
+  p.hp = Math.min(p.maxhp, p.hp + potionHealAmount(core.waveN) * healEff);
+  const healed = Math.round(p.hp - before);
+  if (healed > 0) {
+    core.addText(p.x, p.y - 10, "+" + healed, "#4dff88");
+    core.audio.beep(700, 0.12, "triangle", 0.06, 200);
+  }
+}
+
+/** 战斗中保留脚下掉落；收球或休整时直接兑现，避免存档早于下一帧拾取。 */
+export function grantOverflowReward(core: GameCore) {
+  grantPlayerXp(core, 8);
+  if (core.wavePhase === "fight")
+    core.potions.push({ x: core.player.x, y: core.player.y });
+  else consumePotion(core);
+}
+
 export function updateProgression(this: GameCore, dt: number) {
   const p = this.player;
   // ---- 宝石 & 药水 ----
@@ -16,11 +75,11 @@ export function updateProgression(this: GameCore, dt: number) {
     const dx = p.x - g.x,
       dy = p.y - g.y,
       d = Math.hypot(dx, dy);
-    if (g.auto) {
+    if (g.auto && d >= 6) {
       g.x += (dx / d) * 260 * dt;
       g.y += (dy / d) * 260 * dt;
     } // 休整清场后自动飞向玩家
-    else if (d < p.magnet) {
+    else if (d >= 6 && d < p.magnet) {
       const s = 160 + (p.magnet - d) * 4;
       g.x += (dx / d) * s * dt;
       g.y += (dy / d) * s * dt;
@@ -32,42 +91,9 @@ export function updateProgression(this: GameCore, dt: number) {
           tutorialGemStep(this.tutorialProf ?? this.prof, this.mageWeapon)
       )
         this.tutorialGemPicked = true;
-      p.xp += g.v;
       this.gems.splice(i, 1);
       this.audio.beep(920 + Math.random() * 120, 0.05, "sine", 0.04);
-      let gained = 0;
-      while (p.xp >= p.xpNext) {
-        p.xp -= p.xpNext;
-        p.lvl++;
-        p.xpNext = Math.ceil(p.xpNext * 1.13);
-        gained++;
-        // v139：等级是属性点来源，但只在休整期消费；升级不打断战斗。
-        this.attributePoints += 2;
-      }
-      if (gained > 0) {
-        // v149：等级自动成长走权威属性投影；重算后把本次升级的生命成长
-        // 同步加到当前生命，保持「上限 +1、当前生命 +1」。
-        this.recompute();
-        p.hp = Math.min(
-          p.maxhp,
-          p.hp + (levelGrowthFor(this.prof, this.mageWeapon)?.maxHp ?? 0) * gained,
-        );
-        this.addText(
-          p.x,
-          p.y - 20,
-          `升级 · 属性点 +${gained * 2}`,
-          "#ffd24a",
-        );
-        this.addText(
-          p.x,
-          p.y - 34,
-          `等级成长 · ${levelGrowthSummary(this.prof, gained, this.mageWeapon)}`,
-          "#57e6ff",
-          false,
-          false,
-          true,
-        );
-      }
+      grantPlayerXp(this, g.v);
     }
   }
   // v148：满血时不吸附，但踩上去仍会拾取并消耗，回复 0 且不显示数字——随意走位会浪费血瓶。
@@ -83,14 +109,7 @@ export function updateProgression(this: GameCore, dt: number) {
       o.y += (dy / d) * s * dt;
     }
     if (dx * dx + dy * dy < 36) {
-      const before = p.hp;
-      const healEff = currentHealingEfficiency(this);
-      p.hp = Math.min(p.maxhp, p.hp + potionHealAmount(this.waveN) * healEff);
-      const healed = Math.round(p.hp - before);
-      if (healed > 0) {
-        this.addText(p.x, p.y - 10, "+" + healed, "#4dff88");
-        this.audio.beep(700, 0.12, "triangle", 0.06, 200);
-      }
+      consumePotion(this);
       this.potions.splice(i, 1);
     }
   }
@@ -121,12 +140,11 @@ export function updateProgression(this: GameCore, dt: number) {
             "#57e6ff",
           );
         else {
-          this.player.xp += 8;
-          this.potions.push({ x: p.x, y: p.y });
+          grantOverflowReward(this);
           this.addText(
             p.x,
             p.y - 14,
-            "本波额度已满 · 转经验 + 血包",
+            "额度已满 · 经验 +8 · 血包",
             "#9aa3c7",
           );
         }
@@ -148,12 +166,11 @@ export function updateProgression(this: GameCore, dt: number) {
             "#ffd24a",
           );
         } else {
-          this.player.xp += 8;
-          this.potions.push({ x: p.x, y: p.y });
+          grantOverflowReward(this);
           this.addText(
             p.x,
             p.y - 14,
-            `宝箱祝福已满 · 转经验 + 血包${healText}`,
+            `祝福已满 · 经验 +8 · 血包${healText}`,
             "#9aa3c7",
           );
         }

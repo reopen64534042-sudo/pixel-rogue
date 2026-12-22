@@ -32,6 +32,8 @@ export function startNextWave(this: GameCore) {
     this.mageElementPickPending
   )
     return false;
+  // 使用最后一次休整状态重打本波。DEV 复活没有报告，不能写入这个断点。
+  if (this.bpMode === "rest") this.saveRunCheckpoint();
   this.bpMode = null;
   clearBossTransient(this);
   this.enemyVisualEvents = [];
@@ -202,6 +204,9 @@ export function updateWave(this: GameCore, dt: number) {
       clearBossTransient(this);
       // 本波怪清空 → 收尾: 先吸经验球、选完升级，再收宝箱，最后休整
       this.wavePhase = "collect";
+      // 战斗已结束，敌方在途攻击不应命中正在收球或选卡的玩家。
+      this.ebullets = [];
+      this.webZones = [];
       if (this.prof==='mage' && this.mageWeapon==='domain') clearDomainTransient(this,true);
       if (this.prof === "shooter" && this.shooterWeapon === "missile") clearMissileTransient(this, false, true);
       this.gems.forEach((g) => (g.auto = true));
@@ -209,7 +214,10 @@ export function updateWave(this: GameCore, dt: number) {
       this.audio.beep(520, 0.2, "triangle", 0.06, 180);
     }
   } else if (this.wavePhase === "collect") {
-    // Issue #67：经验球与宝箱收齐即进休整（升级/宝箱面板在休整中依次执行）
-    if (this.gems.length === 0 && this.boxes.length === 0) this.enterRest();
+    // 已经锁定的最后一次施法仍会获得法杖经验，可能排入一次元素选择。
+    // 等冲刺或跃击结尾结算完毕，再一起保存武器进度与待选面板。
+    if (this.gems.length || this.boxes.length || this.player.dashT > 0 || this.warriorLeapState) return;
+    if (this.prof === "mage" && this.mageWeapon === "arcane" && this.castPhase !== "idle") return;
+    this.enterRest();
   }
 }

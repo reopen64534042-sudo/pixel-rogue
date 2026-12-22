@@ -75,9 +75,11 @@ import {
   updateMageCasting,
 } from "./MageSystem";
 import { meleeSwing } from "./MeleeSystem";
+import { grantOverflowReward, grantPlayerXp } from "./ProgressionSystem";
 import { devSetSpecialLevel, gainSpecialXp } from "./SpecialSystem";
 import {
   warriorDashDamage,
+  warriorIaiCap,
   warriorLeap,
   warriorLianShanDash,
 } from "./WarriorSystem";
@@ -259,8 +261,7 @@ export class GameCore {
   drainBoxPicks() {
     while (this.boxPicks > 0) {
       this.boxPicks--;
-      this.player.xp += 8;
-      this.potions.push({ x: this.player.x, y: this.player.y });
+      grantOverflowReward(this);
     }
     this.addText(
       this.player.x,
@@ -1160,6 +1161,8 @@ export class GameCore {
   }
   togglePause() {
     if (this.state === "play") {
+      // 休整仍在回血、积势和回盾，返回主菜单前保留暂停时的进度。
+      if (this.wavePhase === "rest") this.saveRunCheckpoint();
       this.state = "pause";
       this.view.paused(true);
     } else if (this.state === "pause") {
@@ -1241,6 +1244,8 @@ export class GameCore {
 
   /** 只在进入休整或结清一轮选择后调用。已有候选的断点直接复用，不走重抽。 */
   advanceRestChoices(): void {
+    // 旧断点可能已经攒满经验。结清现有卡片后再补发，避免替换已保存的选择。
+    if (this.player.xp >= this.player.xpNext) grantPlayerXp(this, 0);
     this.bpMode = null;
     this.attrChoices = [];
     this.slots = [];
@@ -1558,6 +1563,7 @@ export class GameCore {
           staffXp: this.mageStaffXp,
           wheelIndex: this.mageWheelIndex,
           castsInPhase: this.mageCastsInPhase,
+          charge: this.mageCharge,
           suit: this.mageSuit,
           mainElement: this.mageMainElement,
           subOrder: [...this.mageSubOrder],
@@ -1568,6 +1574,17 @@ export class GameCore {
           elementPickPending: this.mageElementPickPending,
           elementPickQueue: [...this.mageElementPickQueue],
         },
+        ...(this.prof === "warrior" && {
+          warrior: {
+            swingCount: this.warriorSwingCount,
+            chainCount: this.warriorChainCount,
+            iaiStacks: this.warriorIaiStacks,
+            iaiDist: this.warriorIaiDist,
+            triDashStage: this.warriorTriDashStage,
+            shield: this.player.shield,
+            shieldCd: Math.max(0, this.player.shieldCd),
+          },
+        }),
         domain: {
           level: this.domain.level,
           xp: this.domain.xp,
@@ -1685,7 +1702,7 @@ export class GameCore {
       value: point.value,
     }));
 
-    // 7 武器独立成长（太刀/大剑由 picks/upCounts + recompute 恢复，瞬态已清零）
+    // 先恢复职业成长。依赖天赋上限的资源在重算完成后恢复，不重放获得时效果。
     this.specialLevel = snap.weapons.special.level;
     this.specialXp = snap.weapons.special.xp;
     this.specialUpgrades = [...snap.weapons.special.upgrades];
@@ -1713,6 +1730,8 @@ export class GameCore {
     this.mageStaffXp = snap.weapons.mage.staffXp;
     this.mageWheelIndex = snap.weapons.mage.wheelIndex;
     this.mageCastsInPhase = snap.weapons.mage.castsInPhase;
+    if (this.prof === "mage" && this.mageWeapon === "arcane")
+      this.mageCharge = snap.weapons.mage.charge ?? 0;
     this.mageSuit = snap.weapons.mage.suit;
     this.mageMainElement = snap.weapons.mage.mainElement;
     this.mageSubOrder = [...snap.weapons.mage.subOrder];
@@ -1742,7 +1761,23 @@ export class GameCore {
     this.runBossKills = snap.stats.runBossKills;
 
     this.recompute();
-    this.player.hp = Math.max(1, Math.min(snap.player.hp, this.player.maxhp));
+    this.player.hp = Math.min(snap.player.hp, this.player.maxhp);
+    const warrior = snap.weapons.warrior;
+    if (this.prof === "warrior" && warrior) {
+      if (this.warriorStyle === "katana") {
+        const cap = warriorIaiCap(this);
+        this.warriorIaiStacks = Math.min(cap, warrior.iaiStacks);
+        if (this.warriorIaiStacks < cap) this.warriorIaiDist = warrior.iaiDist;
+        if (this.player.upCounts["连斩"]) this.warriorChainCount = warrior.chainCount;
+      } else {
+        this.warriorSwingCount = warrior.swingCount;
+        if (this.player.upCounts["三段斩"]) this.warriorTriDashStage = warrior.triDashStage;
+        if (this.player.shieldMax > 0) {
+          this.player.shield = Math.min(this.player.shieldMax, warrior.shield);
+          this.player.shieldCd = warrior.shieldCd;
+        }
+      }
+    }
 
     // 恢复休整期队列与刷新状态
     this.pendingLevels = snap.rest.pendingLevels;
@@ -1821,7 +1856,7 @@ export class GameCore {
       this.view.level();
       return true;
     }
-    if (this.boxPicks > 0) {
+    if (this.boxPicks > 0 || this.player.xp >= this.player.xpNext) {
       this.advanceRestChoices();
       return true;
     }

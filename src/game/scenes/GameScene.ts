@@ -214,19 +214,19 @@ export class GameScene extends Phaser.Scene {
           "#9aa3c7",
         );
       }
-      if (
-        this.core.state === "play" &&
-        this.core.bpMode === "level" &&
-        ["1", "2", "3"].includes(key)
-      )
-        this.ui.choose(Number(key) - 1);
-      // S1：属性面板是四选一，所以多一个键位
-      if (
-        this.core.state === "play" &&
-        this.core.bpMode === "attr" &&
-        ["1", "2", "3", "4"].includes(key)
-      )
-        this.core.chooseAttr(Number(key) - 1);
+      // 一次按键只选择当前面板。天赋耗尽后可能立即切到属性面板。
+      if (this.core.state === "play" && !this.ui.hasOverlay()) {
+        if (this.core.bpMode === "level" && ["1", "2", "3"].includes(key)) {
+          event.preventDefault();
+          this.ui.choose(Number(key) - 1);
+          return;
+        }
+        if (this.core.bpMode === "attr" && ["1", "2", "3", "4"].includes(key)) {
+          event.preventDefault();
+          this.core.chooseAttr(Number(key) - 1);
+          return;
+        }
+      }
       if (
         this.core.state === "play" &&
         this.core.bpMode === "attr" &&

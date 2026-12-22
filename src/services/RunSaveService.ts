@@ -41,6 +41,8 @@ import {
   type MageSuit,
   type MageUpgradeId,
 } from "../game/data/elementalMage";
+import { MAGE_BALANCE } from "../game/data/mageBalance";
+import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
 import { LASER_UPGRADES, LASER_XP, type LaserUpgradeId } from "../game/data/laser";
 import {
   MISSILE,
@@ -163,6 +165,7 @@ export interface ActiveRunSnapshot {
       staffXp: number;
       wheelIndex: number;
       castsInPhase: number;
+      charge?: number;
       suit: MageSuit | null;
       mainElement: MageElement | null;
       subOrder: MageElement[];
@@ -172,6 +175,16 @@ export interface ActiveRunSnapshot {
       upgrades: MageUpgradeId[];
       elementPickPending: MageElementPickKind | null;
       elementPickQueue: MageElementQueueKind[];
+    };
+    /** 非限时的挥刀、积势、三段斩和护盾进度。早期 v1 断点没有此组。 */
+    warrior?: {
+      swingCount: number;
+      chainCount: number;
+      iaiStacks: number;
+      iaiDist: number;
+      triDashStage: number;
+      shield: number;
+      shieldCd: number;
     };
     domain: {
       level: number;
@@ -515,7 +528,9 @@ function isValidSummaryFields(data: Record<string, unknown>): boolean {
 export function isActiveRunSnapshot(value: unknown): value is ActiveRunSnapshot {
   if (!isPlainObject(value)) return false;
   if (!isValidSummaryFields(value)) return false;
-  if (value.runRecordTimestamp !== null && !isNonNegNumber(value.runRecordTimestamp)) return false;
+  // 只有通关后续玩才允许更新同一条战绩，普通局不应引用过往记录。
+  if (value.runRecordTimestamp !== null &&
+      (!value.victory || !isIntInRange(value.runRecordTimestamp, 1))) return false;
   if (!isNonNegNumber(value.time)) return false;
   if (!isIntInRange(value.kills, 0)) return false;
   if (!isValidKillLog(value.killLog)) return false;
@@ -573,6 +588,7 @@ export function isActiveRunSnapshot(value: unknown): value is ActiveRunSnapshot 
   if (!isNonNegNumber(mage.staffXp)) return false;
   if (!isIntInRange(mage.wheelIndex, 0)) return false;
   if (!isIntInRange(mage.castsInPhase, 0, MAGE_CASTS_PER_ELEMENT - 1)) return false;
+  if (mage.charge !== undefined && !isIntInRange(mage.charge, 0, MAGE_BALANCE.chargeFull - 1)) return false;
   if (mage.suit !== null && !hasKey(VALID_MAGE_SUITS, mage.suit)) return false;
   if (mage.mainElement !== null && (typeof mage.mainElement !== "string" || !MAGE_ELEMENT_SET.has(mage.mainElement))) {
     return false;
@@ -605,6 +621,19 @@ export function isActiveRunSnapshot(value: unknown): value is ActiveRunSnapshot 
   }
   if (!Array.isArray(mage.elementPickQueue) || !mage.elementPickQueue.every((k) => hasKey(VALID_ELEMENT_QUEUE, k))) {
     return false;
+  }
+
+  if (weapons.warrior !== undefined) {
+    const w = weapons.warrior;
+    if (!isPlainObject(w) || value.prof !== "warrior") return false;
+    if (!isIntInRange(w.swingCount, 0, WARRIOR_BALANCE.heavyEvery - 1)) return false;
+    if (!isIntInRange(w.chainCount, 0, WARRIOR_BALANCE.lianZhanMaxChain)) return false;
+    const iai = WARRIOR_BALANCE.iai;
+    if (!isIntInRange(w.iaiStacks, 0, iai.cap + iai.capBonus)) return false;
+    // 升级使每层所需距离变短，历史余量可能大于当前步长。
+    if (!isNonNegNumber(w.iaiDist) || w.iaiDist >= iai.stepLv1) return false;
+    if (!isIntInRange(w.triDashStage, 0, 2)) return false;
+    if (!isIntInRange(w.shield, 0) || !isNonNegNumber(w.shieldCd)) return false;
   }
 
   if (!isPlainObject(weapons.domain)) return false;

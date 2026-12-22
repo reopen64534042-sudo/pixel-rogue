@@ -30,6 +30,7 @@ export function update(this: GameCore, dt: number) {
   updateMelee.call(this, dt);
   if (updateProjectiles.call(this, dt)) return;
   updateWave.call(this, dt);
+  if (this.state !== "play") return; // 通关已完成结算，不在同帧继续更新拾取与状态。
   if (updateHostileHazards(this, dt)) return;
   if (updateBosses(this, dt)) return;
   if (updateEnemies.call(this, dt)) return;
