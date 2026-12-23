@@ -90,6 +90,7 @@ export const COMBAT_BALANCE: CombatBalance = {
 export const LASER_DAMAGE = {
   // v137：先提升单束基本盘，三联与聚焦在此基础上成长。
   dpsPerAttack: 1.8,
+  lifesteal: 0.3,
   dpsPerLevel: 0.08,
   focusBonus: 0.5,
   pierce: 0.8,
@@ -148,6 +149,8 @@ export const CONDITIONAL_DAMAGE = {
   specialMarkPerStack: 0.15,
   executionCritBonus: 0.4,
   gambleIncoming: 1.25,
+  /** 余韵：下一次强化弹直击的伤害倍率。 */
+  dodgeNextHit: 1.3,
   armorBreakStackCap: 3,
   armorBreakBurstMul: 1.8,
   armorBreakPct: 0.2,

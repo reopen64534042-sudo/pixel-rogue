@@ -1,7 +1,30 @@
-import type { WarriorStyle } from "../game/core/types";
+import { resolveEnemySpawnStats } from "../game/core/EnemyStatSources";
+import type { GameCore } from "../game/core/GameCore";
+import type { ObeliskReward, Talent, WarriorStyle } from "../game/core/types";
+import { eliteQuotaForWave } from "../game/core/WaveSystem";
+import { BOSS, isBossWave, THREE_HEADED_BEAST } from "../game/data/boss";
+import { ABYSS_START_WAVE, difficultyPercent, resolveDifficulty } from "../game/data/difficulty";
+import { OVERFLOW_REWARD_XP } from "../game/data/constants";
+import { waveTheme } from "../game/data/enemies";
+import { UPGRADES, chainDisplayLayer, displayTalentTier } from "../game/data/talents";
 import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
 import { element } from "./dom";
-import { esc, renderSourceIcon } from "./icons";
+import { esc, renderSourceIcon, renderTalentIcon } from "./icons";
+
+/** 七把武器共用选卡的显示颜色与进阶层级，天赋等级另计。 */
+export function renderTalentBadge(u: Talent, level: number): string {
+  const layer = chainDisplayLayer(u, UPGRADES);
+  const tier = displayTalentTier(u, UPGRADES);
+  const pip = u.max > 1 ? `Lv.${level}` : layer ? `L${layer}` : "";
+  const domain = u.mageWeapon === "domain" ? ' data-domain-talent="1"' : "";
+  return `<span class="talent-badge px-card px-card-r${tier} t${tier}" data-n="${esc(u.n)}"${domain} tabindex="0" role="button" aria-label="${esc(u.n)}${pip ? ` ${esc(pip)}` : ""}">` +
+    (pip ? `<span class="tb-pip">${esc(pip)}</span>` : "") +
+    `<span class="tb-ico" aria-hidden="true">${renderTalentIcon(u.ico, "22px")}</span><span class="tb-name">${esc(u.n)}</span></span>`;
+}
+
+export function obeliskRewardLabel(reward: ObeliskReward): string {
+  return reward === "choice" ? "选择额度 +1" : `本波新增额度已满，经验 +${OVERFLOW_REWARD_XP} 和血包`;
+}
 
 export const DMG_NAMES: Record<string, string> = {
   bullet: "魔弹",
@@ -44,14 +67,52 @@ export function renderDamageLabel(
 export const show = (id: string) => element(id).classList.remove("hidden");
 export const hide = (id: string) => element(id).classList.add("hidden");
 
+/** 休整选卡已经影响下一波。这里只预告敌人和环境，玩家当前回复仍取本波。 */
+export function waveInfo(core: GameCore) {
+  const preview = core.wavePhase === "rest" && !core.tutorialMode;
+  const wave = core.waveN + (preview ? 1 : 0);
+  const boss = !core.tutorialMode && isBossWave(wave);
+  const diff = resolveDifficulty(wave, core.qualityScore, { tier: core.difficultyTier, fateTax: core.fateTax });
+  const name = boss ? `首领 ${BOSS.name}` : waveTheme(wave).name;
+  const title = core.tutorialMode ? "练习场" : `W${wave} · ${name}`;
+  const quota = preview ? core.waveQuota(wave) : core.quota;
+  const objective = core.tutorialMode ? "不推进波次" : boss ? "清除首领与随从" : `配额 ${quota}`;
+  const tier = `T${diff.tier} ${diff.tierName}${core.endlessMode ? " · 无尽" : ""}${diff.fateTax ? " · 命运税" : ""}`;
+  const rules: string[] = [];
+  if (boss) {
+    // 与 spawnBoss 一样，本体生命按首领生成路径解析，起始速度覆盖普通怪倍率与抖动。
+    const hp = resolveEnemySpawnStats(THREE_HEADED_BEAST, {
+      wave, boss: true, elite: false, speedJitter: 1, hpMul: diff.hpMul,
+    }).maxHp;
+    rules.push(`本体生命 ${Math.ceil(hp)} · 基础移速 ${THREE_HEADED_BEAST.speed}`);
+  }
+  const mul = (n: number) => `×${Number(n.toFixed(4))}`;
+  if (diff.hpMul !== 1 || diff.speedMul !== 1) {
+    rules.push(`${boss ? "随从" : "敌方"}生命${mul(diff.hpMul)} · 移速${mul(diff.speedMul)}`);
+  }
+  if (eliteQuotaForWave(wave) && diff.eliteHpMul > 1) rules.push(`精英生命额外${mul(diff.eliteHpMul)}`);
+  if (diff.attackMul !== 1 || diff.armorAdd !== 0) {
+    rules.push(`敌方攻击${mul(diff.attackMul)} · 护甲+${Number(diff.armorAdd.toFixed(1))}`);
+  }
+  if (diff.totalDr > 0) rules.push(`总韧性 ${difficultyPercent(diff.totalDr)}`);
+  rules.push(diff.inAbyss ? `深渊治疗效率 ${difficultyPercent(diff.healingEfficiency)}` :
+    `治疗 100% · W${ABYSS_START_WAVE} 进入深渊`);
+  return {
+    preview, boss, diff, tier,
+    label: preview ? `下波 ${title}` : title,
+    waveText: `${title} · ${objective}`,
+    rules: core.tutorialMode ? "练习不计入冒险战绩" : rules.join(" · "),
+  };
+}
+
 /** 连闪是共享卡，但锐势/重斩就绪互斥；面板与卡面只展示当前流派。 */
 export function lianShanDesc(style: WarriorStyle): string {
   const base =
-    `冲刺充能 +1 次（上限 2 次），冷却降至 ${WARRIOR_BALANCE.lianShan.cdTarget.toFixed(1)} 秒；` +
+    `冲刺充能 +1 次（上限 2 次），基础冷却 ${WARRIOR_BALANCE.lianShan.cdTarget.toFixed(1)} 秒${style === "greatsword" ? `（跃击另加 ${WARRIOR_BALANCE.leapRechargeExtra} 秒）` : ""}；` +
     "冲刺穿过敌人时每个返还 10% 冷却（每次最多 30%）并减速 30%/1.5 秒。";
   const branch =
     style === "katana"
       ? "太刀：冲刺后 2 秒暴击率与暴击伤害 +30%。"
-      : "大剑：冲刺后 2 秒内下一次挥砍视为重斩（不推进重斩计数）。";
+      : "大剑：冲刺结束或跃击落地后 2 秒内，下一次挥砍视为重斩（不推进重斩计数）。";
   return base + branch + "与「三段斩」互斥。";
 }

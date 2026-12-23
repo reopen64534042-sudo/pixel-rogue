@@ -13,12 +13,20 @@ import { updatePlayer } from "./PlayerSystem";
 import { updateProgression } from "./ProgressionSystem";
 import { updateProjectiles } from "./ProjectileSystem";
 import { updateWave } from "./WaveSystem";
+
+/** 重建玩家后立即对齐视野，后续每步在移动和机关交互后跟随。 */
+export function syncPlayerCamera(core: GameCore): void {
+  core.cam.x = clamp(core.player.x - VIEW.w / 2, 0, WORLD.w - VIEW.w);
+  core.cam.y = clamp(core.player.y - VIEW.h / 2, 0, WORLD.h - VIEW.h);
+}
+
 /** Original update order is significant (projectiles → waves → AI → pickups). */
 export function update(this: GameCore, dt: number) {
   this.time += dt;
   updatePlayer.call(this, dt);
-  this.cam.x = clamp(this.player.x - VIEW.w / 2, 0, WORLD.w - VIEW.w);
-  this.cam.y = clamp(this.player.y - VIEW.h / 2, 0, WORLD.h - VIEW.h);
+  // 以移动后的真实位置判定机关，传送等位移在相机、出手和敌人行动前完成。
+  this.arena.update(this, dt);
+  syncPlayerCamera(this);
   updateAttacks.call(this, dt);
   // S3 法师：施法状态机（射手路径直接返回）与元素印记推进。
   // 位置在自动攻击之后、弹丸之前——法阵伤害走 hurtEnemy，与弹丸伤害
@@ -30,6 +38,7 @@ export function update(this: GameCore, dt: number) {
   updateMelee.call(this, dt);
   if (updateProjectiles.call(this, dt)) return;
   updateWave.call(this, dt);
+  if (this.state !== "play") return; // 通关已完成结算，不在同帧继续更新拾取与状态。
   if (updateHostileHazards(this, dt)) return;
   if (updateBosses(this, dt)) return;
   if (updateEnemies.call(this, dt)) return;

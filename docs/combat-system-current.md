@@ -4,7 +4,7 @@
 >
 > 开发入口：[Agent 接入指南](combat-numerics-agent-guide.md) · [新增内容 skill](../.agents/skills/pixel-rogue-combat/SKILL.md) · [怪物数值表](monster-numerics.md)
 
-> 全量现有路径见 [源码生成的覆盖清单](combat-coverage.md)：75 个攻击声明、40 个实际受击调用点、17 份怪物配置/18 条图鉴。静态覆盖完整与运行时验收是不同结论。
+> 当前攻击声明、实际受击调用点与怪物配置以[源码生成的覆盖清单](combat-coverage.md)为准。静态覆盖完整与运行时验收是不同结论。
 
 ## 1. 先区分六个概念
 
@@ -110,6 +110,7 @@ StatModel **已经用于运行时**的玩家投影和敌人生成；StatSheets �
 - 真实伤害只绕过 DamageSystem 的 armor/resistance/tough，仍可能被无敌、闪避、盾或免死挡住。
 - `hurtCd / dashT` 等门禁有一部分在攻击调用方；不能以为直接调用 damagePlayer 就具备完整命中门禁。
 - 冻结、眩晕、定身、牵引、击退与元素抗性相互独立。当前不存在统一的“控制抗性属性”自动覆盖各系统；Boss、精英、领域递减等规则由各自系统判定。
+- A1 方尖碑的 `arena:obeliskPulse` 以 physical / other 登记。进入光环并蓄满后，经 CombatSystem.applyArenaControl 对碑心 104px 内存活的地面非首领敌人施加 1.2 秒眩晕（与已有 stunT 取较长者），打断常规行动及角兽冲锋。免击退或霜牢目标不移动，其余向外击退 18px。首领本体、地下目标和练习木桩跳过。脉冲不走伤害命中，不触发元素、吸血、命中被动、经验或伤害统计。掉落的成长徽记另走原拾取逻辑。
 - 领域的共享控制递减是领域路径自己的状态，不应描述为全游戏所有硬控统一递减。
 
 ## 5. 七种武器 / 流派现在如何接入

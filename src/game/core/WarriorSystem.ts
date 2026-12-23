@@ -1,9 +1,11 @@
 import {
   WARRIOR_BALANCE as WB,
+  dashRechargeSeconds,
   warriorTriDashCd,
 } from "../data/warriorBalance";
 import { WORLD, clamp } from "../data/constants";
 import { KNOCK, KNOCK_DAMP } from "../data/knockback";
+import { currentHealingEfficiency } from "./CombatSystem";
 import type { GameCore } from "./GameCore";
 import type { Enemy, Point } from "./types";
 import type { MeleeSwingOptions } from "./MeleeSystem";
@@ -77,6 +79,8 @@ function landWarriorLeap(core: GameCore, leap: WarriorLeapState) {
   core.player.y = leap.y;
   // Clear before settling damage: impact is grounded and cannot resolve twice.
   core.warriorLeapState = null;
+  // 普通跃击替代冲刺，先按落地前的敌人位置结算穿越，再处理坠击击退。
+  if (!leap.triStage3) core.warriorLianShanDash(leap.fromX, leap.fromY);
   const hits = core.meleeSwing(leap.impact);
   if (leap.triStage3) {
     for (const e of hits)
@@ -279,7 +283,7 @@ export function warriorLeap(
     const dchMax = 1 + p.dashChargeLv;
     p.dashCharges = Math.max(0, p.dashCharges - 1);
     if (p.dashCharges < dchMax && p.dashRe <= 0)
-      p.dashRe = p.dashMax + WB.leapRechargeExtra;
+      p.dashRe = dashRechargeSeconds(p);
   }
   if (this.tutorialMode) this.tutorialDashed = true;
   const style = WB.styles[this.warriorStyle];
@@ -517,6 +521,8 @@ export function warriorLianShanDash(
   } else {
     this.warriorLianShanT = WB.lianShan.critWindow;
   }
+  // 原地跃击也准备重斩，但没有穿越路径，不能减速或返还冷却。
+  if (fromX === p.x && fromY === p.y) return;
   let hits = 0;
   for (const e of this.enemies) {
     if (e.dead) continue;
@@ -532,7 +538,19 @@ export function warriorLianShanDash(
     hits * WB.lianShan.refundPerHit,
   );
   if (p.dashRe > 0)
-    p.dashRe = Math.max(0, p.dashRe - p.dashMax * refund);
+    p.dashRe = Math.max(0, p.dashRe - dashRechargeSeconds(p) * refund);
+}
+
+/** 常规挥砍频率。重斩后摇、连斩重置在命中结算时单独处理。 */
+export function warriorSwingRate(core: GameCore): number {
+  const p = core.player;
+  const flowSpeed = (p.upCounts["流·续"] || 0) > 0
+    ? 1 + WB.flow.atkSpeedPerStack * core.warriorFlowStacks
+    : 1;
+  const haste =
+    (core.warriorLeapHasteT > 0 ? 1 + WB.leapHasteMul : 1) *
+    (core.warriorIaiHasteT > 0 ? 1 + WB.iai.hasteMul : 1);
+  return p.fireRate * flowSpeed * haste;
 }
 
 /**
@@ -736,7 +754,10 @@ function resolveWarriorSwing(
           0,
           this.warriorFlowStacks - WB.flow.iaiConsumeStacks,
         );
-        p.hp = Math.min(p.maxhp, p.hp + p.maxhp * WB.flow.iaiConsumeHeal);
+        p.hp = Math.min(
+          p.maxhp,
+          p.hp + p.maxhp * WB.flow.iaiConsumeHeal * currentHealingEfficiency(this),
+        );
         this.warriorFlowT = flowDuration(this);
       }
       if (flowOwned(this)) {
@@ -783,7 +804,7 @@ function resolveWarriorSwing(
     this.warriorChainCount < WB.lianZhanMaxChain &&
     Math.random() < WB.lianZhanChance
   ) {
-    const heal = p.maxhp * WB.lianZhanHeal;
+    const heal = p.maxhp * WB.lianZhanHeal * currentHealingEfficiency(this);
     p.hp = Math.min(p.maxhp, p.hp + heal);
     this.warriorChainCount++;
     resetCd = true;
@@ -800,16 +821,8 @@ function resolveWarriorSwing(
   )
     this.tutorialProfDone = true;
 
-  const flowSpeed =
-    (p.upCounts["流·续"] || 0) > 0
-      ? 1 + WB.flow.atkSpeedPerStack * this.warriorFlowStacks
-      : 1;
-  // 攻速加成：强袭（跃击落地）与居合命中后的攻速窗口各自独立相乘
-  const haste =
-    (this.warriorLeapHasteT > 0 ? 1 + WB.leapHasteMul : 1) *
-    (this.warriorIaiHasteT > 0 ? 1 + WB.iai.hasteMul : 1);
   p.fireCd = resetCd
     ? 0
-    : Math.max(0, (1 / (p.fireRate * flowSpeed * haste)) *
+    : Math.max(0, (1 / warriorSwingRate(this)) *
       (heavy ? WB.heavyIntervalMul : 1) - elapsed);
 }

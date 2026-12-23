@@ -39,6 +39,9 @@ export type DamageCause =
   | "unknown";
 export interface DamageTakenEvent {
   t: number;
+  wave?: number;
+  skillId?: string;
+  viaSummon?: boolean;
   amount: number;
   hpBefore: number;
   cause: DamageCause;
@@ -61,6 +64,11 @@ export interface RunSummary {
   highestHit: { amount: number; source: DamageSource };
   eliteKills: number;
   bossKills: number;
+  /** WP-07：标准通关与难度契约快照（可选以兼容旧夹具）。 */
+  victory?: boolean;
+  endless?: boolean;
+  difficulty?: number;
+  fateTax?: boolean;
   talents: string[];
   upCounts: Record<string, number>;
   attributePicks: ReadonlyArray<{ stat: string; key?: string; value: number }>;
@@ -298,12 +306,14 @@ export interface Talent {
   // ---- S2 职业池 / 链 / 互斥 ----
   /** 职业池归属。不填视为「不属于任何职业池」（旧版通用卡）。 */
   prof?: Profession;
-  /** 槽位轴名。同一槽位内的卡构成一条链，槽位由门控推导而来。 */
+  /** 槽位是用途标签。是否构成递进链取决于层级和前置关系。 */
   slot?: string;
   /** 链的层级：1 开通（从无到有）、2 放大（从有到强）、3 转向（从强到变）。 */
   layer?: 1 | 2 | 3;
   /** 前置卡名：未持有该卡时本卡不进抽取池（混合式抽取的依赖侧）。 */
   requires?: string;
+  /** 由 req 判定的多选一前置，用于展示跨变体的进阶关系。 */
+  chainAlternatives?: readonly string[];
   /** 互斥卡名：持有其中任意一张时本卡不进池，反之亦然。 */
   excludes?: string[];
   /** 战士流派归属：另一流派的卡不进本局池。 */
@@ -550,6 +560,8 @@ export interface Enemy extends Point {
   ky?: number;
   /** 教程木桩：免疫击退（不因子弹 kx/ky 被推远）。 */
   noKnock?: boolean;
+  /** 练习场木桩不触发接触伤害、受击冷却或施法打断。 */
+  tutorialDummy?: true;
   /** 战士重斩「破甲」：剩余护甲削减时间与比例。 */
   armorBreakT?: number;
   armorBreakPct?: number;
@@ -636,6 +648,8 @@ export interface Missile extends Point {
 
 export interface EnemyBullet extends Point {
   attackProfile?: Readonly<AttackProfile>;
+  /** 命中时射手可能已死亡，仅供战报识别，不参与反伤或攻击快照解析。 */
+  firedBy?: Readonly<Pick<Enemy, "type" | "elite">>;
   vx: number;
   vy: number;
   dmg: number;
@@ -662,10 +676,14 @@ export interface BurnZone extends Point {
   R: number;
   t: number;
 }
+/** 方尖碑徽记的实际领取结果，只用于本波提示。 */
+export type ObeliskReward = "choice" | "overflow";
 export interface Box extends Point {
+  /** 机关掉落与普通成长徽记共用结算，拾取时据此标记来源。 */
+  source?: "obelisk";
   /** 波次结束后自动飞向玩家 */
   auto?: boolean;
-  /** token=普通怪成长徽记；chest=精英普通宝箱；缺省按 chest 兼容。 */
+  /** token=成长徽记；chest=普通宝箱；缺省按 chest 兼容。 */
   kind?: "token" | "chest";
   /** 历史特殊宝箱标记；强化宝箱留给后续 Boss，当前不再投放。 */
   special?: boolean;
@@ -677,6 +695,13 @@ export interface Particle extends Point {
   c: string;
 }
 export interface FloatingText extends Point {
+  /** 机关说明使用原生像素字号，不套用伤害数字样式。 */
+  arenaNotice?: boolean;
+  /** 只合并尚未消失的同波提示，不参与升级、奖励或断点结算。 */
+  progressNotice?:
+    | { kind: "level"; levels: number }
+    | { kind: "growth" }
+    | { kind: "reward"; label: string; count: number };
   s: string;
   c: string;
   life: number;
@@ -824,6 +849,10 @@ export interface PlayerHitOptions {
   kind?: "hit" | "dot";
   melee?: boolean;
   src?: Enemy;
+  /** 远程弹幕只携带发射者身份，不建立对存活实体的依赖。 */
+  firedBy?: EnemyBullet["firedBy"];
+  /** 贯雷锁链通过随从跳跃命中。 */
+  viaSummon?: boolean;
   /** 死亡总结用的受击来源分类；缺省按 melee/unknown 推断。 */
   cause?: DamageCause;
   /** Combat Foundation S2（§5）：伤害属性，缺省 physical（接触=physical/melee、弹幕=physical/ranged、自爆=fire/other） */
@@ -849,6 +878,12 @@ export interface GameView {
   attr(): void;
   rest(): void;
   over(): void;
+  /** WP-07：从 W30 胜利结算无缝进入无尽模式休整。 */
+  endless?(): void;
+  /** WP-08：从休整断点存档恢复本局（收起菜单与覆盖层，不触发开局选天赋）。 */
+  resumed?(): void;
+  /** 断点在其他窗口发生变化，撤销当前开局操作并回主菜单重新选择。 */
+  checkpointChanged?(): void;
 }
 export const silentView: GameView = {
   reset() {},

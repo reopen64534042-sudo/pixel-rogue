@@ -3,11 +3,11 @@ import {
   BURROWER,
   CHARGER_CHARGE,
   DRUMMER_AURA,
-  ELITE_AFFIX_FROM,
   ELITE_AFFIXES,
   ELITE_NOVA,
   WEB_ZONE,
   enemyWeight,
+  ordinaryEnemyPool,
   ETYPES,
   BULWARK_GUARD,
   ELITE_DRUMMER_AURA,
@@ -63,9 +63,7 @@ export function spawnEnemy(
   let type = forceType;
   if (!type) {
     // 按波次解锁 + 权重抽取
-    const unlocked = Object.keys(ETYPES).filter(
-      (k) => !ETYPES[k].eliteOnly && this.waveN >= ETYPES[k].w0 && enemyWeight(k, this.waveN) > 0,
-    );
+    const unlocked = ordinaryEnemyPool(this.waveN);
     let total = 0;
     for (const k of unlocked) total += enemyWeight(k, this.waveN);
     let roll = Math.random() * total;
@@ -80,11 +78,10 @@ export function spawnEnemy(
   }
   const T = ETYPES[type];
   elite ||= T.eliteOnly === true;
-  const difficulty = resolveDifficulty(
-    this.prof,
-    this.waveN,
-    this.qualityScore,
-  );
+  const difficulty = resolveDifficulty(this.waveN, this.qualityScore, {
+    tier: this.difficultyTier,
+    fateTax: this.fateTax,
+  });
   // 防御属性只在生成时解析一次；伤害/快照路径继续读取实体字段。
   const defenseStats = resolveEnemyDefense(
     T,
@@ -107,7 +104,9 @@ export function spawnEnemy(
     speedJitter,
     ...(type === "boss_three" ? { boss: true } : {}),
     hpMul: difficulty.hpMul,
+    eliteHpMul: difficulty.eliteHpMul,
     attackMul: difficulty.attackMul,
+    speedMul: difficulty.speedMul,
   });
   this.enemies.push({
     type,
@@ -159,7 +158,7 @@ export function spawnEnemy(
   if (T.behavior === "bulwark") spawned.guard = {
     angle: Math.atan2(this.player.y - sy, this.player.x - sx), ...BULWARK_GUARD, downT: 0,
   };
-  if (elite && this.waveN >= ELITE_AFFIX_FROM) {
+  if (elite && this.waveN >= difficulty.eliteAffixFrom) {
     // 用生成 seed 做确定性抽取，避免多消耗一次 Math.random 打乱既有序列。
     const roll = hash01(spawned.seed, this.waveN + 0.37);
     const used = new Set(this.waveEliteAffixes);
@@ -297,8 +296,7 @@ export function updateEnemies(this: GameCore, dt: number) {
     // ElementSystem.updateMageElements 推进，这里只判定。
     if (isFrozen(e)) continue;
     if (isFrostLocked(e)) continue;
-    // v128 大剑三段斩：通用眩晕。可选字段只在被震地命中时物化，
-    // 射手/法师路径不出现该键；眩晕期间跳过整段 AI（仍可受击）。
+    // 大剑震地与方尖碑等共用眩晕。期间跳过整段 AI，仍可受击。
     if (e.stunT !== undefined) {
       if (e.stunT > 0) {
         e.stunT -= dt;
@@ -362,12 +360,14 @@ export function updateEnemies(this: GameCore, dt: number) {
             emitEnemyVisual(this, e, "nova", e, ELITE_NOVA.radius);
             const hit =
               Math.hypot(p.x - e.x, p.y - e.y) < ELITE_NOVA.radius;
-            if (hit)
-              this.damagePlayer(enemyAttackDamage(e.dmg, aura.dmg, ELITE_NOVA.damageMul), {
+            if (hit && p.hurtCd <= 0 && p.dashT <= 0) {
+              const result = this.damagePlayer(enemyAttackDamage(e.dmg, aura.dmg, ELITE_NOVA.damageMul), {
                 ...HA.eliteNova,
                 src: e,
                 cause: "explosion",
               });
+              if (result.killed) return true;
+            }
             for (let i = 0; i < 18; i++) {
               const na = (i / 18) * Math.PI * 2;
               this.parts.push({
@@ -445,6 +445,7 @@ export function updateEnemies(this: GameCore, dt: number) {
         e.shootCd = 2.0 * paraActionMul(e);
         this.ebullets.push({
           attackProfile: HA.projectile,
+          firedBy: { type: e.type, elite: e.elite },
           x: e.x,
           y: e.y,
           vx: Math.cos(a) * 95,
@@ -478,13 +479,15 @@ export function updateEnemies(this: GameCore, dt: number) {
             p.dashT <= 0 &&
             this.warriorLeapInvulnT <= 0 &&
             this.warriorLeapState?.triStage3 !== true
-          )
-            this.damagePlayer(enemyAttackDamage(e.dmg, aura.dmg), {
+          ) {
+            const result = this.damagePlayer(enemyAttackDamage(e.dmg, aura.dmg), {
               ...HA.bomber,
               src: e,
               cause: "explosion",
               attackerStats: getEnemyCombatStats(e),
             });
+            if (result.killed) return true;
+          }
           for (let j = 0; j < 12; j++) {
             const an = Math.random() * Math.PI * 2;
             this.parts.push({
@@ -649,6 +652,7 @@ export function updateEnemies(this: GameCore, dt: number) {
         e.chargeT = (e.chargeT ?? 0) - dt;
         if (e.chargeT <= 0) {
           e.chargeState = "dash";
+          if (this.arena.acceptsHits) this.arena.beginSweep(e);
           e.chargeT = CHARGER_CHARGE.dash;
           this.audio.beep(90, 0.18, "sawtooth", 0.06, 80);
         }
@@ -663,6 +667,10 @@ export function updateEnemies(this: GameCore, dt: number) {
           nx < 20 || nx > WORLD.w - 20 || ny < 20 || ny > WORLD.h - 20;
         e.x = clamp(nx, 20, WORLD.w - 20);
         e.y = clamp(ny, 20, WORLD.h - 20);
+        if (this.arena.acceptsHits) {
+          this.arena.sweep(this, { source: "enemy", once: e, profile: HA.chargeContact },
+            moveX0, moveY0, e, e.r);
+        }
         if (hitWall || e.chargeT <= 0) {
           e.chargeState = "stun";
           emitEnemyVisual(this, e, "charge", e, 24, Math.atan2(e.chargeDy ?? 0, e.chargeDx ?? 1));
@@ -713,6 +721,8 @@ export function updateEnemies(this: GameCore, dt: number) {
       e.vx = (e.x - moveX0) / dt;
       e.vy = (e.y - moveY0) / dt;
     }
+    // 零伤也会触发受击与打断，练习木桩不发起接触攻击。
+    if (this.tutorialMode && e.tutorialDummy) continue;
     // 接触伤害
     const dx = p.x - e.x,
       dy = p.y - e.y,

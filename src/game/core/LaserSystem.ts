@@ -7,19 +7,20 @@ import {
   laserAuxDps, laserDps, laserEscapeDamage, laserExposureDamage,
   laserFocusMultiplier, laserLaneDamage, laserPierceMultiplier, laserPierceRetention, laserPulseDamage,
 } from "./DamageMath";
+import { currentHealingEfficiency } from "./CombatSystem";
 import type { GameCore } from "./GameCore";
 import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
 import type { CombatStatsSnapshot, Enemy } from "./types";
 
 const has = (core: GameCore, name: string) => (core.player.upCounts[name] ?? 0) > 0;
 const upgraded = (core: GameCore, id: LaserUpgradeId) => core.laserUpgrades.includes(id);
-export const laserRange = (core: GameCore) => core.player.attackRange * (upgraded(core, "long") ? 1.25 : 1);
+export const laserRange = (core: GameCore, p = core.player) => p.attackRange * (upgraded(core, "long") ? 1.25 : 1);
 export const laserDuration = (core: GameCore) => upgraded(core, "capacitor") ? 1.3 : LB.duration;
 /** 击杀回收先扣时间，再按累加效率缩短回充；最短回充在此统一限制。 */
-export const laserRecharge = (core: GameCore, recovered = 0) => Math.max(
+export const laserRecharge = (core: GameCore, recovered = 0, p = core.player) => Math.max(
   LB.minRecharge,
   ((upgraded(core, "cooling") ? 0.2 : LB.recharge) - recovered) /
-    (1 + (core.player.laserRechargeEfficiency ?? 0)),
+    (1 + (p.laserRechargeEfficiency ?? 0)),
 );
 export const laserBeamCount = (core: GameCore) => upgraded(core, "triple") ? 3 : 1;
 export const laserWidth = (core: GameCore) => LB.width * core.player.area * (upgraded(core, "wide") ? 1.5 : 1);
@@ -137,9 +138,9 @@ function settleExposure(core: GameCore) {
       });
     if (!result) continue;
     recordDamage(core, e, result.effectiveHpLoss, result.isCritical);
-    // 实际 HP 损失决定吸血；整把武器共享 2% 最大生命/秒预算，多目标不能突破。
+    // 实际 HP 损失决定吸血；整把武器共享 2% 最大生命/秒预算（随深渊腐化衰减），多目标不能突破。
     const heal = Math.min(l.healBudget, Math.max(0, p.maxhp - p.hp),
-      result.effectiveHpLoss * p.lifesteal * 0.3);
+      result.effectiveHpLoss * p.lifesteal * LD.lifesteal * currentHealingEfficiency(core));
     p.hp = Math.min(p.maxhp, p.hp + heal);
     l.healBudget -= heal;
     healed += heal;
@@ -287,7 +288,7 @@ export function updateLaser(this: GameCore, dt: number) {
   l.contacts = [];
   l.escapeCd = Math.max(0, l.escapeCd - dt);
   l.heals = l.heals.filter(entry => this.time - entry.at < 1);
-  l.healBudget = Math.max(0, p.maxhp * LB.lifeStealHpPerSecond -
+  l.healBudget = Math.max(0, p.maxhp * LB.lifeStealHpPerSecond * currentHealingEfficiency(this) -
     l.heals.reduce((sum, entry) => sum + entry.amount, 0));
   const auxiliary = l.aux.map(line => ({ line, dt: Math.min(dt, line.t) }));
   for (const line of l.aux) line.t -= dt;
@@ -360,7 +361,6 @@ export function updateLaser(this: GameCore, dt: number) {
     if (targets.size) gainLaserXp(this, active);
     if (this.tutorialMode && focused && this.tutorialStep === 3) {
       this.tutorialSpecialHits += active;
-      if (this.tutorialSpecialHits >= 2) this.tutorialProfDone = true;
     }
     if (upgraded(this, "afterglow")) {
       l.afterglowT -= active;

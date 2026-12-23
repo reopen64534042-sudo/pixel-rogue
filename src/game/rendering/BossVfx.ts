@@ -1,14 +1,33 @@
 import { BOSS, BOSS_ATTACKS, BOSS_PHASES, BOSS_STOMP_RADIUS } from "../data/boss";
 import { PALETTE_HEX as P } from "../data/palette";
-import { bossLineContains } from "../core/BossSystem";
+import { BOSS_DAMAGE } from "../data/combatBalance";
+import { ETYPES } from "../data/enemies";
+import { bossChainRelay, bossSummonPoint, pendingBossSummon } from "../core/BossSystem";
 import type { GameCore } from "../core/GameCore";
-import type { BossImpact, Point } from "../core/types";
+import type { BossImpact, BossState, Point } from "../core/types";
 import type { PixelPainter } from "./PixelPainter";
 import { BOSS_ATLAS, BOSS_FRAME, bossPose } from "./BossAnimation";
 import { generatedBossHeadPosition } from "./BossGeneratedAssets";
 import { drawGeneratedBreath, drawGeneratedImpact } from "./BossGeneratedVfx";
 
 export type BossView = Pick<GameCore, "bossState" | "bossHazards" | "bossStrikes" | "bossImpacts" | "time" | "state" | "player" | "enemies">;
+export const BOSS_STAGGER_LABEL = `易伤 +${Math.round((BOSS_DAMAGE.vulnerability - 1) * 100)}%`;
+
+export function breathPulsesPending(s: BossState): boolean {
+  return s.action === "cast" && s.attack === "breath" && s.castRepeats > 0;
+}
+
+/** 落点圈按出生时接触距离绘制，不预测出生后的走位。 */
+export function forEachSummonWarning(s: BossState, playerRadius: number, draw: (x: number, y: number, radius: number) => void): void {
+  const type = pendingBossSummon(s);
+  if (!type) return;
+  const radius = ETYPES[type].r + playerRadius;
+  for (let i = 0; i < BOSS.summons; i++) {
+    const { x, y } = bossSummonPoint(s, i);
+    draw(x, y, radius);
+  }
+}
+
 const TAU = Math.PI * 2;
 const sat = (n: number) => Math.max(0, Math.min(1, n));
 const noise = (n: number) => Math.sin(n * 127.1 + 311.7) * 0.5 + 0.5;
@@ -45,13 +64,18 @@ function bolt(ctx: PixelPainter, from: Point, to: Point, time: number, alpha: nu
   }
 }
 
-function lane(ctx: PixelPainter, origin: Point, angle: number, length: number, width: number, alpha: number): void {
+function lane(ctx: PixelPainter, origin: Point, angle: number, length: number, width: number, alpha: number, kind: "charge" | "chain"): void {
+  const chain = kind === "chain";
   const c = Math.cos(angle), s = Math.sin(angle);
   const x = origin.x + c * length, y = origin.y + s * length;
   ctx.polygon([origin.x - s * width / 2, origin.y + c * width / 2, x - s * width / 2, y + c * width / 2,
-    x + s * width / 2, y - c * width / 2, origin.x + s * width / 2, origin.y - c * width / 2], P.danger, alpha * 0.08);
+    x + s * width / 2, y - c * width / 2, origin.x + s * width / 2, origin.y - c * width / 2], chain ? P.iceDeep : P.danger, alpha * 0.08);
   for (const side of [-1, 1]) ctx.beam(origin.x + s * width / 2 * side, origin.y - c * width / 2 * side,
-    x + s * width / 2 * side, y - c * width / 2 * side, 1, P.danger, alpha);
+    x + s * width / 2 * side, y - c * width / 2 * side, 1, chain ? P.iceCyan : P.danger, alpha);
+  if (chain) {
+    ctx.beam(origin.x, origin.y, x, y, 1, P.iceCyan, alpha);
+    return;
+  }
   for (let d = 22; d < length; d += 28) {
     const px = origin.x + c * d, py = origin.y + s * d;
     ctx.beam(px - c * 7 - s * 4, py - s * 7 + c * 4, px, py, 1, P.fireOrange, alpha);
@@ -181,6 +205,13 @@ export function drawBossWorld(core: BossView, ctx: PixelPainter): void {
       const a = i / 16 * TAU, r = 26 + k * 80;
       shard(ctx, e.x + Math.cos(a) * r, e.y + Math.sin(a) * r, 2, 5, a, (1 - k) * 0.4, s.phase === 1);
     }
+    forEachSummonWarning(s, core.player.r, (x, y, radius) => {
+      ring(ctx, x, y, radius, P.danger, 0.85);
+      ring(ctx, x, y, radius * (1 - k), P.bone, 0.8);
+      // 向下的箭头区别于本体无伤害的扩散光环。
+      const tip = y - radius - 2 - (1 - k) * 6;
+      for (const side of [-1, 1]) ctx.beam(x + side * 3, tip - 3, x, tip, 2, P.fireYellow, 0.95);
+    });
   }
   if (s.action === "windup" && s.attack) {
     const progress = sat(1 - s.actionT / BOSS_ATTACKS[s.attack].windup), alpha = 0.35 + progress * 0.4;
@@ -189,24 +220,27 @@ export function drawBossWorld(core: BossView, ctx: PixelPainter): void {
       ring(ctx, e.x, e.y, BOSS_STOMP_RADIUS * progress, P.sand, alpha * 0.45);
     } else if (s.attack === "charge") lane(ctx,
       { x: e.x - Math.cos(s.angle) * e.r, y: e.y - Math.sin(s.angle) * e.r }, s.angle,
-      BOSS.charge.speed * BOSS.charge.duration + e.r * 2, (e.r + core.player.r) * 2, alpha);
+      BOSS.charge.speed * BOSS.charge.duration + e.r * 2, (e.r + core.player.r) * 2, alpha, "charge");
     else if (s.attack === "breath") cone(ctx, e, s.angle, alpha);
     else if (s.attack === "nova") {
       ring(ctx, e.x, e.y, BOSS.nova.innerRadius, P.iceDeep, alpha);
       ring(ctx, e.x, e.y, BOSS.nova.radius, P.iceCyan, alpha);
       ring(ctx, e.x, e.y, BOSS.nova.innerRadius + (BOSS.nova.radius - BOSS.nova.innerRadius) * progress, P.iceCyan, alpha * 0.4);
     } else if (s.attack === "chain") {
-      const end = { x: e.x + Math.cos(s.angle) * BOSS.chain.length, y: e.y + Math.sin(s.angle) * BOSS.chain.length };
-      ctx.beam(e.x, e.y, end.x, end.y, BOSS.chain.width, P.iceDeep, alpha * 0.12);
-      ctx.beam(e.x, e.y, end.x, end.y, 1, P.iceCyan, alpha);
-      for (const o of core.enemies) if (!o.dead && o.bossSummon && bossLineContains(e, s.angle, o, BOSS.chain.length, BOSS.chain.width + o.r * 2))
-        ring(ctx, o.x, o.y, BOSS.chain.jumpRange, P.iceDeep, 0.4);
+      lane(ctx, e, s.angle, BOSS.chain.length, BOSS.chain.width, alpha, "chain");
+      for (const o of core.enemies) if (bossChainRelay(s, o)) {
+        ring(ctx, o.x, o.y, o.r + 3, P.fireYellow, 0.9);
+        ring(ctx, o.x, o.y, BOSS.chain.jumpRange, P.iceCyan, alpha);
+      }
     }
   }
   for (const v of core.bossImpacts) {
     if (v.attack !== "breath" || s.action !== "cast") impactGround(ctx, v, t);
   }
-  if (s.action === "cast" && s.attack === "breath") fireStream(ctx, e, s.angle, t, Math.min(1, s.actionT / 0.15));
+  if (s.action === "cast" && s.attack === "breath") {
+    fireStream(ctx, e, s.angle, t, Math.min(1, s.actionT / 0.15));
+    if (breathPulsesPending(s)) cone(ctx, e, s.angle, 0.85);
+  }
   ctx.globalAlpha = 1;
 }
 
@@ -241,7 +275,7 @@ export function drawAnimatedBoss(core: BossView, ctx: PixelPainter): boolean {
   }
   const font = ctx.font, align = ctx.textAlign;
   ctx.font = '8px "Press Start 2P", monospace'; ctx.textAlign = "center";
-  if (s.action === "stagger") { ctx.fillStyle = P.gold; ctx.fillText("硬直 · 易伤 +15%", e.x, y - BOSS_FRAME.height / 2 - 6); }
+  if (s.action === "stagger") { ctx.fillStyle = P.gold; ctx.fillText(`硬直 · ${BOSS_STAGGER_LABEL}`, e.x, y - BOSS_FRAME.height / 2 - 6); }
   else if (s.action === "windup" && s.attack) { ctx.fillStyle = color; ctx.fillText(BOSS_ATTACKS[s.attack].name, e.x, y - BOSS_FRAME.height / 2 - 6); }
   ctx.font = font; ctx.textAlign = align; ctx.globalAlpha = 1;
   return true;

@@ -10,11 +10,11 @@
 - src/game/data/：常量、初始属性、射手/法师/战士职业池与通用卡（talents/ 分文件；旧表已于 v165 删除）、元素法师 v2 规则（elementalMage.ts）、首领配置（boss.ts）、敌人配置及伤害类型注册与战斗基准。
 - src/game/rendering/：像素纹理、Phaser绘制和对象复用；MonsterAnimation采样17套204帧，MonsterVfx使用MonsterFxRecipes，只读真实enemyVisualEvents及AI阶段。BossAnimation/BossArt/BossVfx/BossGeneratedVfx继续使用原版Boss八姿态和技能图集。动态预览见docs/monster-animation-and-vfx.md。vfx/laser桥接器与播放器由Scene按固定步采集；MissileRenderer只读飞行和引爆，复用PixelPainter深度与对象池。
 - src/game/rendering/characters/：职业人物表现；KatanaCharacter / GreatswordCharacter / ShooterCharacter / MageCharacter 由 Scene 只读模拟状态取帧，射手身体与独立瞄准的武器分层、折光剪影复用同套素材，法师接入魔女人物本体；MageVfx 按 Core 的只读 mageVisualEvents 绘制法阵/状态/棱镜/反应爆发，缺失素材回退原程序化表现，不修改战斗状态。
-- DomainSystem / data/domain 管理法师独立坍缩领域武器；Simulation 调度，DamageMath 形成分量，CombatSystem 同次应用主爆发/真伤/生命压缩。DomainRenderer / DomainCharacter 只读实际状态；AudioService 缓存领域 WAV 并在暂停/清理时停播，见 docs/domain-weapon-design.md 与 docs/domain-character-art.md。
+- DomainSystem / data/domain 管理法师独立坍缩领域武器；Simulation 调度，DamageMath 形成分量，CombatSystem 同次应用主爆发/真伤/生命压缩。DomainRenderer / DomainCharacter 只读实际状态；AudioService 缓存领域 OGG（兼容 WAV）并在暂停/清理时停播，见 docs/domain-weapon-design.md 与 docs/domain-character-art.md。
 - 领域保留三场合成，收拢中心锁定并跟随目标（范围内可攻击Boss→捕获目标→最近敌人），仅失效重选、无目标保留最后位置；捕获名单仍独立快照。W/M独立增强场/洞伤害，全域连斩去重，无量真实过载，形成后黑洞按实际位置向怪群巡游。V2四次强化已撤回。
 - codex/weaponCodex提供七武器归属与只读资料；升级/元素/反应从现有配置派生。CodexUI职业页合并武器资料和天赋、按武器分组；资料数量独立于v1天赋/敌人收藏进度。
-- TutorialSystem复用练习场提供领域八步教程，data/domainTutorial拥有步骤与观察状态；法杖/领域已看记录独立，教程不授领域经验、结束重置演示构筑。
-- src/ui/：DOM 显示及命令适配（GameUI 薄门面协调 StartMenuUI / RestAndLevelUI / StatsPanelUI / GameOverUI / SettingsUI / uiShared，另有 icons / CodexUI / AudioSettingsUI / DomainStats / DevPanel / TouchControls / OrientationGate / dom；icons.ts 维护复用 palette.ts 的 16×16 crispEdges SVG 像素图标库）；src/services/：统一存档后端 SaveBackend（Web 默认 localStorage，预留 registerSaveBackend 给 WP-14）、音频（AudioService / AudioSettings）与战绩（StorageService）；src/styles/：样式（game.css 首行 @import tokens.css，定义 Fusion Pixel 12px 字体、色阶与像素面板/键帽通用类，其后按层叠顺序引入 base / start-menu / rest-and-level / stats-panel / settings / game-over，另有 codex.css / touch.css）。
+- TutorialSystem复用练习场提供领域八步教程，data/domainTutorial拥有步骤与观察状态；七武器已看记录独立，兼容原有职业记录，教程不授武器经验、结束重置演示构筑。
+- src/ui/：DOM 显示及命令适配（GameUI 薄门面协调 StartMenuUI（含 TechTreeUI） / RestAndLevelUI / StatsPanelUI / GameOverUI / SettingsUI / uiShared，另有 icons / CodexUI / AudioSettingsUI / DomainStats / DevPanel / TouchControls / OrientationGate / dom；icons.ts 维护复用 palette.ts 的 16×16 crispEdges SVG 像素图标库）；src/services/：统一存档后端 SaveBackend（Web 默认 localStorage，预留 registerSaveBackend 给 WP-14）、音频（AudioService / AudioSettings）与战绩（StorageService）；src/styles/：样式（game.css 首行 @import tokens.css，定义 Fusion Pixel 12px 字体、色阶与像素面板/键帽通用类，其后按层叠顺序引入 base / start-menu / tech-tree / rest-and-level / stats-panel / settings / game-over，另有 codex.css / touch.css）。
 - public/：随产物发布的字体、许可证与第三方说明（boss-preview / laser-vfx-preview / missile-vfx-preview 仅用于 npm run dev，生产构建由 vite.config.ts 剥离）。
 - tests/：规则、原版对照及 browser 冒烟；docs/migration.md：阶段记录。
 - legacy/：保护的原版与 M0 脚本快照；scripts/：历史迁移辅助工具，禁止在最终工程上直接重跑覆盖文件。
@@ -35,7 +35,10 @@
 - Scene 管理相机、键盘、固定 60 Hz 更新及监听清理；禁止重复 RAF/输入监听。暂停和属性冻结整个模拟，升级/报告仍非暂停。
 - 状态覆盖 start/play/levelup/stats/pause/report/over：底部面板与模式并行，以 core.phase 读取。波次 fight→collect→rest；收球和升级未完成不能开下一波；熔炉与置换系统已于 v190（WP-01）彻底删除。
 - 天赋/敌人配置集中，不暗改概率、上限、速度、伤害、碰撞、世界范围。原版缺陷的修复必须独立记录复现/期望/差异。
-- 战绩键 pixelrogue_records 与旧 v1 数组格式兼容；当前写入 v2 战绩（可选扩展 v/prof/weapon/difficulty/victory/totalDamage/eliteKills/bossKills），不是局内存档。5 个持久化模块（StorageService/CodexStore/keybindings/AudioSettings/tutorialState）已收口至 SaveBackend，均遵循损坏或不兼容数据绝不覆盖并记录 lastError。
+- 战绩键 pixelrogue_records 与旧 v1 数组格式兼容，当前写入 v2 战绩（可选扩展 v/prof/weapon/difficulty/victory/totalDamage/eliteKills/bossKills）。StorageService/CodexStore/keybindings/AudioSettings/DisplaySettings/tutorialState/RunSaveService/TechStore 通过 SaveBackend 持久化，损坏或不兼容数据不得覆盖并记录 lastError。
+- ArenaObjectSystem 在 Simulation 玩家移动后调度每局机关，core/arena/ 按机制实现插件，data/arenaObjects 持有交互参数。ArenaObjectRenderer 与 OffscreenIndicators 仅读取状态。进入收球时移除机关，不计入敌人或刷怪配额。
+- src/game/meta/techTree 定义开局机关选择与实际清场里程碑。TechStore 用 pixelrogue_tech_v1 同键保存余额、解锁、偏好及同局同波领取记录。旧断点无机关，续玩不重读开关。科技不写入永久战斗属性。
+- 局内断点由 RunSaveService 管理（pixelrogue_active_run_v1）。自动清档用 clearIfValid，休整候选、刷新状态及本波战果随断点恢复。标准胜利且尚未进入无尽时恢复结算页，不重复写入战绩。阵亡的待补发结算可在原槽保存为 pending-defeat，仅用于补记战绩和残片，不可续玩。主菜单练习结束后回主菜单，首次开局教程结束后进入正式战斗。
 - e2e 开发控制接口只允许 import.meta.env.DEV && MODE==='e2e'，生产不得暴露。
 
 ## 开发与验证命令
@@ -62,7 +65,7 @@
 - node scripts/build-missile-vfx-preview.mjs：导出导弹完整周期的自包含 HTML 与原速／慢放 GIF；预览为独立素材编排，正式游戏使用相同图集与采样器，见 docs/missile-vfx-assets.md。
 - node scripts/build-katana-character-assets.mjs：重建太刀人物 32 帧精灵表与来源 / 锚点检查记录；python scripts/export-katana-character-preview.py 导出离线 GIF（不代表实机验收），见 docs/character-art-upgrade.md。
 - node scripts/build-greatsword-character-assets.mjs：重建大剑人物 64 帧精灵表；python scripts/export-greatsword-character-preview.py 导出动作 / 跃击离线 GIF（不代表实机验收），见 docs/greatsword-character-art.md。
-- node scripts/build-domain-character-assets.mjs：重建领域师B的64帧身体与独立牌；node scripts/publish-domain-assets.mjs发布领域纹理/字形/56WAV；人物GIF为离线预览。武器Lv.4固定斩击、Lv.5固定无量，其余九项在Lv.2–3/6–12获得；DOMAIN_UNLOCK_LEVELS拥有解锁等级。经验仅由黑洞形成爆发实际命中发放，每次黑洞最多1点，普通场和后续伤害不提供；本次黑洞保留结算前快照。
+- node scripts/build-domain-character-assets.mjs：重建领域师B的64帧身体与独立牌；node scripts/publish-domain-assets.mjs发布领域纹理/字形/56个OGG（通过环境变量 FFMPEG_PATH 指定 ffmpeg，默认 PATH 中的 ffmpeg，源 WAV 保留在 assets/audio/domain/）；人物GIF为离线预览。武器Lv.4固定斩击、Lv.5固定无量，其余九项在Lv.2–3/6–12获得；DOMAIN_UNLOCK_LEVELS拥有解锁等级。经验仅由黑洞形成爆发实际命中发放，每次黑洞最多1点，普通场和后续伤害不提供；本次黑洞保留结算前快照。
 - 领域实际绘制器对照（仅DEV）：`/assets/vfx/domain/live-preview.html`，左连斩/右叠加无量，可慢放/逐帧/导出图与WebM；`python assets/vfx/domain/export-live-preview.py` 转为GIF/MP4。使用正式Core/Phaser/Renderer的受控高生命目标，不写战绩，不作为自然玩法验收。
 - node scripts/build-shooter-character-assets.mjs：重建射手身体 / 武器精灵表；python scripts/export-shooter-character-preview.py 导出三武器合成 GIF 与瞄准方向示例，见 docs/shooter-character-art.md。
 - node scripts/build-mage-character-assets.mjs：重建 48 帧魔女帽人物；python scripts/export-mage-character-preview.py / scripts/export-mage-walk-preview.py 导出动作和步态对比，见 docs/mage-character-art.md。

@@ -6,6 +6,7 @@ import { PLAYER_KNOCK_TIME } from "../data/knockback";
 import { MAGE_BALANCE } from "../data/mageBalance";
 import {
   WARRIOR_BALANCE as WB,
+  dashRechargeSeconds,
   shieldRebuildSeconds,
   warriorTriDashCd,
 } from "../data/warriorBalance";
@@ -15,6 +16,7 @@ import {
   warriorIaiCap,
   warriorIaiStep,
 } from "./WarriorSystem";
+import { currentHealingEfficiency } from "./CombatSystem";
 import type { GameCore } from "./GameCore";
 
 /**
@@ -158,7 +160,7 @@ export function updatePlayer(this: GameCore, dt: number) {
     p.dashRe -= dt;
     if (p.dashRe <= 0) {
       p.dashCharges++;
-      if (p.dashCharges < dchMax) p.dashRe = p.dashMax;
+      if (p.dashCharges < dchMax) p.dashRe = dashRechargeSeconds(p);
     }
   }
   const triSlotReady =
@@ -207,7 +209,7 @@ export function updatePlayer(this: GameCore, dt: number) {
       } else {
         p.dashCharges--;
         if (p.dashCharges === dchMax - 1 && p.dashRe <= 0)
-          p.dashRe = p.dashMax;
+          p.dashRe = dashRechargeSeconds(p);
       }
       if (this.tutorialMode) this.tutorialDashed = true;
       this.warriorTriDashActive = triOwned;
@@ -298,7 +300,11 @@ export function updatePlayer(this: GameCore, dt: number) {
   p.x = clamp(p.x, 24, WORLD.w - 24);
   p.y = clamp(p.y, 24, WORLD.h - 24);
   p.hurtCd -= dt;
-  if (p.regen) p.hp = Math.min(p.maxhp, p.hp + p.regen * dt);
+  if (p.regen)
+    p.hp = Math.min(
+      p.maxhp,
+      p.hp + p.regen * dt * currentHealingEfficiency(this),
+    );
   // 护盾回复
   if (p.shieldMax && p.shield < p.shieldMax) {
     p.shieldCd -= dt;

@@ -2,6 +2,9 @@ import type { MageWeapon, Profession, ShooterWeapon, WarriorStyle } from "./type
 import type { GameCore } from "./GameCore";
 import { WORLD, clamp } from "../data/constants";
 import { WARRIOR_BALANCE } from "../data/warriorBalance";
+import { createLaserState } from "../data/laser";
+import { laserRange } from "./LaserSystem";
+import { missileRange } from "./MissileSystem";
 import { DOMAIN_UNLOCK_LEVELS, createDomainState } from "../data/domain";
 import { DOMAIN_TUTORIAL_STEPS as DS, createDomainTutorialProgress } from "../data/domainTutorial";
 import { clearDomainTransient, isDomain } from "./DomainSystem";
@@ -37,7 +40,14 @@ export function startTutorial(
   shooterWeapon: ShooterWeapon = "charged",
   mageWeapon: MageWeapon = "arcane",
 ) {
-  this.resetGame(prof, warriorStyle, shooterWeapon, mageWeapon);
+  this.resetGame(
+    prof,
+    warriorStyle,
+    shooterWeapon,
+    mageWeapon,
+    this.difficultyTier,
+    this.fateTax,
+  );
   this.tutorialMode = true;
   this.tutorialStep = 0;
   this.tutorialStepReady = false;
@@ -71,12 +81,13 @@ export function startTutorial(
   this.gems = [];
   this.boxes = [];
   this.potions = [];
-  // 战士教程临时给本流派 L1 核心卡，用来演示流/重斩链；正式开局会重置。
-  // 大剑的重斩是基础机制，教程改为给 L1「破甲」。
+  // 太刀演示先走位积势，再叠流强化居合。大剑自带重斩。正式开局重置。
   if (prof === "warrior") {
-    const core = warriorStyle === "katana" ? "流·初" : "破甲";
-    this.player.upCounts[core] = 1;
-    this.player.picks.push(core);
+    const lessons = warriorStyle === "katana" ? ["居合", "流·初"] : ["破甲"];
+    for (const name of lessons) {
+      this.player.upCounts[name] = 1;
+      this.player.picks.push(name);
+    }
   }
   // 法师教程临时给火元素：正式开局会重置并要求选择第一元素。
   // 否则练习场没有可施放元素，命中/法阵教学步骤永远无法完成。
@@ -97,23 +108,35 @@ export function startTutorial(
   }
   if (isDomain(this)) this.audio.warmDomain();
   this.view.started();
-  // 领域教程先练移动/冲刺；进入输出课时再放木桩，避免提前演完机制。
-  if (isDomain(this)) return;
-  const p = this.player;
-  if (prof === "mage") {
-    // 三只木桩靠在一起，方便教「法阵落最近目标 + 一次命中多个」。
-    spawnDummy.call(this, p.x + 60, p.y);
-    spawnDummy.call(this, p.x + 55, p.y - 16);
-    spawnDummy.call(this, p.x + 55, p.y + 16);
-  } else if (prof === "warrior") {
-    // 三只木桩围在近战范围边缘，方便教「扇形一次打多个」。
-    spawnDummy.call(this, p.x + 26, p.y);
-    spawnDummy.call(this, p.x + 16, p.y - 18);
-    spawnDummy.call(this, p.x + 16, p.y + 18);
-  } else {
-    // 射手：目标放在远距离，先教「保持距离」。
-    spawnDummy.call(this, p.x + 90, p.y);
+}
+
+/** 移动与冲刺结束后再布置练习目标，每课从玩家当前位置开始。 */
+function prepareWeaponLesson(core: GameCore): void {
+  const step = core.tutorialStep;
+  if (step < 2) return;
+  const p = core.player;
+  core.enemies = [];
+  core.bullets = [];
+  core.texts = [];
+  p.dashT = -1;
+  if (core.prof === "shooter") {
+    if (core.shooterWeapon === "missile") core.clearMissileTransient();
+    if (core.shooterWeapon === "laser") core.laser = createLaserState();
+  } else if (core.prof === "mage") {
+    core.castPhase = "idle";
+    core.castT = core.castCd = 0;
   }
+  if (step >= tutorialGemStep(core.prof, core.mageWeapon)) return;
+  const direction = p.x < WORLD.w / 2 ? 1 : -1;
+  if (core.prof === "shooter") {
+    spawnDummy.call(core, p.x + direction * lessonRange(core) * 0.7, p.y);
+    return;
+  }
+  const warrior = core.prof === "warrior";
+  const x = p.x + direction * (warrior ? 26 : 55);
+  const dy = warrior ? 14 : 16;
+  const y = clamp(p.y, 20 + dy, WORLD.h - 20 - dy);
+  for (const offset of [0, -dy, dy]) spawnDummy.call(core, x, y + offset);
 }
 
 function spawnDummy(this: GameCore, x: number, y: number) {
@@ -128,6 +151,7 @@ function spawnDummy(this: GameCore, x: number, y: number) {
   e.xp = 0;
   e.noDrop = true;
   e.noKnock = true;
+  e.tutorialDummy = true;
   e.defense = 0;
   e.resistances = {};
 }
@@ -152,9 +176,10 @@ function prepareDomainLesson(core: GameCore): void {
   }
   if (step < DS.field || step > DS.void) return;
   const p = core.player;
-  const direction = p.x + 110 < WORLD.w - 20 ? 1 : -1;
+  const direction = p.x < WORLD.w / 2 ? 1 : -1;
+  const y = clamp(p.y, 48, WORLD.h - 48);
   for (const [dx, dy] of [[65, 0], [95, -28], [95, 28]])
-    spawnDummy.call(core, clamp(p.x + direction * dx, 20, WORLD.w - 20), clamp(p.y + dy, 20, WORLD.h - 20));
+    spawnDummy.call(core, p.x + direction * dx, y + dy);
 }
 
 /** Both keyboard and pause-menu entry count; progression waits until play resumes. */
@@ -163,9 +188,29 @@ export function noteTutorialStatsOpened(core: GameCore): void {
     core.tutorialDomain.statsOpened = true;
 }
 
+function lessonRange(core: GameCore): number {
+  if (core.shooterWeapon === "laser") return laserRange(core);
+  if (core.shooterWeapon === "missile") return missileRange(core);
+  return core.player.attackRange;
+}
+
+/** 练习场仅有一个射手木桩。索敌边界与三把武器各自的判定一致。 */
+export function shooterLessonProgress(core: GameCore) {
+  const p = core.player;
+  const goal = core.shooterWeapon === "laser" ? 2 : 3;
+  const current = Math.min(goal, core.tutorialSpecialHits);
+  const range = lessonRange(core);
+  const target = core.enemies.find((e) => !e.dead && e.tutorialDummy);
+  const distance = target ? Math.hypot(target.x - p.x, target.y - p.y) : Infinity;
+  const tooFar = core.shooterWeapon === "charged" ? distance >= range : distance > range;
+  return { current, goal, tooFar, atRange: !tooFar && distance >= range * 0.6 };
+}
+
 /** 每帧检查教程条件；满足后置 ready，等玩家点「下一步」。 */
 export function updateTutorial(this: GameCore, dt: number) {
   if (!this.tutorialMode) return;
+  // 等待阅读和「下一步」期间仍有自动攻击，木桩只承受本步真实命中，不会被耗尽。
+  for (const e of this.enemies) if (e.tutorialDummy && !e.dead) e.hp = e.maxhp;
   const prof = this.tutorialProf ?? this.prof;
   const total = tutorialTotalSteps(prof, this.mageWeapon);
   if (this.tutorialStep >= total || this.tutorialStepReady) return;
@@ -194,14 +239,8 @@ export function updateTutorial(this: GameCore, dt: number) {
     done = this.tutorialHit;
   } else if (step === 3) {
     if (this.tutorialProf === "shooter") {
-      // 保持 60% 射程外，并打出 3 发强化弹（默认每 4 发自动替换 1 发；
-      // 快速装填只提升穿透/衰减，不再改变节奏）。
-      const atRange = this.enemies.some(
-        (e) =>
-          !e.dead &&
-          Math.hypot(e.x - p.x, e.y - p.y) >= p.attackRange * 0.6,
-      );
-      done = atRange && (this.shooterWeapon === "laser" ? this.tutorialProfDone : this.tutorialSpecialHits >= 3);
+      const progress = shooterLessonProgress(this);
+      done = progress.atRange && progress.current >= progress.goal;
     } else {
       done = this.tutorialProfDone;
     }
@@ -214,9 +253,10 @@ export function updateTutorial(this: GameCore, dt: number) {
   } else if (step === gemStep) {
     if (!this.tutorialGemSpawned) {
       this.tutorialGemSpawned = true;
-      // 放在磁吸范围（36px）之外：让玩家真的走过去捡，而不是生成即被吸走。
+      // 朝场内放，贴墙时仍需主动靠近。
+      const direction = p.x < WORLD.w / 2 ? 1 : -1;
       this.gems.push({
-        x: clamp(p.x - 64, 16, WORLD.w - 16),
+        x: p.x + direction * Math.max(64, p.magnet + 16),
         y: clamp(p.y, 16, WORLD.h - 16),
         vx: 0,
         vy: 0,
@@ -250,6 +290,7 @@ export function advanceTutorial(this: GameCore) {
     this.warriorSwingCount = 0;
   }
   if (isDomain(this)) prepareDomainLesson(this);
+  else prepareWeaponLesson(this);
   if (step === tutorialGemStep(prof, this.mageWeapon)) this.tutorialGemPicked = false;
   return true;
 }
@@ -258,5 +299,12 @@ export function advanceTutorial(this: GameCore) {
 export function finishTutorial(this: GameCore) {
   if (!this.tutorialMode) return;
   const prof = this.tutorialProf ?? this.prof;
-  this.startGame(prof, this.warriorStyle, this.shooterWeapon, this.mageWeapon);
+  this.startGame(
+    prof,
+    this.warriorStyle,
+    this.shooterWeapon,
+    this.mageWeapon,
+    this.difficultyTier,
+    this.fateTax,
+  );
 }

@@ -43,6 +43,7 @@ export const BOSS = {
   hazard: { radius: 30, duration: 4, tick: 1, max: 4, slow: 0.4 },
   slowDuration: 3,
   summons: 2,
+  summonDistance: 48,
   reward: { xpMul: 8, chests: 2, potions: 1 },
 } as const;
 

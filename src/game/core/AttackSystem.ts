@@ -9,6 +9,7 @@ import {
   PIERCE_FLOOR_OVERLOAD,
   getSpecialLevelStats,
 } from "../data/specialShot";
+import { currentHealingEfficiency } from "./CombatSystem";
 import { getPlayerCombatStats } from "./CombatStats";
 import {
   fireSpecialLaser,
@@ -18,6 +19,7 @@ import {
 import { professionPierce } from "./AttributeSources";
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import {
+  laserOutputRate,
   shooterBaseDamage,
   shooterLaunchDamage,
   chargedShotDamage,
@@ -30,6 +32,11 @@ import {
 } from "./DamageMath";
 import { updateWarriorCombat } from "./WarriorSystem";
 import { KNOCK } from "../data/knockback";
+
+/** 强化弹普通射击频率，包含狂热、战意与冲刺加速。 */
+export function chargedFireRate(core: GameCore): number {
+  return laserOutputRate(core.player) * (core.dashFireBoostT > 0 ? 1.2 : 1);
+}
 
 export function updateAttacks(this: GameCore, dt: number) {
   const p = this.player;
@@ -45,11 +52,7 @@ export function updateAttacks(this: GameCore, dt: number) {
     // S1：射程改为玩家属性（base 130）；索敌半径与弹道 life 共用同一值
     const tgt = this.nearestEnemy(p.x, p.y, p.attackRange);
     if (tgt) {
-      p.fireCd =
-        1 /
-        (p.fireRate *
-          (1 + p.haste * 0.1 + (p.rageT > 0 ? 0.2 * p.rageLv : 0)) *
-          (this.dashFireBoostT > 0 ? 1.2 : 1));
+      p.fireCd = 1 / chargedFireRate(this);
       const base = Math.atan2(tgt.y - (p.y - 3), tgt.x - p.x);
       // S2「距离即收益」：按目标距离占射程的比例分档，发射时固化到这一发。
       // 为什么按比例而不是固定 px：射程会随长弓/属性成长，固定 px 档位在后期
@@ -212,7 +215,7 @@ export function updateAttacks(this: GameCore, dt: number) {
           if (warriorBlades && (p.upCounts["刃轮"] || 0) > 0)
             p.hp = Math.min(
               p.maxhp,
-              p.hp + p.maxhp * cfg.healPct,
+              p.hp + p.maxhp * cfg.healPct * currentHealingEfficiency(this),
             );
         }
       }

@@ -5,6 +5,7 @@ import {
   domainFieldDamage,
   domainWeaponMultiplier,
 } from "../game/core/DamageMath";
+import { currentHealingEfficiency } from "../game/core/CombatSystem";
 import { domainSnapshot } from "../game/core/DomainSystem";
 import { playerMoveSpeed } from "../game/core/PlayerSystem";
 import {
@@ -14,10 +15,12 @@ import {
 import { COMBAT_BALANCE, DOMAIN_DAMAGE } from "../game/data/combatBalance";
 import { fmtHp } from "../game/data/constants";
 import { DAMAGE_TYPES, RESISTANCE_TYPES } from "../game/data/damageTypes";
+import { difficultyPercent } from "../game/data/difficulty";
 import {
   DOMAIN,
   DOMAIN_UNLOCK_LEVELS,
   DOMAIN_UPGRADES,
+  domainCastInterval,
   domainHas,
   domainUpgrade,
 } from "../game/data/domain";
@@ -28,9 +31,10 @@ import {
   esc,
   renderIcon,
   renderTalentIcon,
-  replaceEmojisWithIcons,
   type IconId,
 } from "./icons";
+
+import { renderTalentBadge, waveInfo } from "./uiShared";
 
 type Row = readonly [string, string | number];
 
@@ -56,6 +60,7 @@ const icons: Readonly<Record<string, IconId>> = {
   引力护盾: "shield",
   护盾剩余: "hourglass",
   生命回复: "heart",
+  当前治疗效率: "heart",
   吸血属性: "fang",
   爆发吸血效率: "blood",
   单次吸血上限: "blood",
@@ -69,6 +74,10 @@ const icons: Readonly<Record<string, IconId>> = {
   收拢时长: "clock",
   人物等级: "chart",
   当前波次: "wave",
+  下一波: "wave",
+  难度阶层: "shield",
+  本波规则: "tornado",
+  下波规则: "tornado",
   场内领域: "orb",
   当前阶段: "refresh",
   收拢锁定: "target",
@@ -170,28 +179,8 @@ const show = (id: string) => {
 const f = (n: number) => n.toFixed(1);
 const pct = (n: number) => `${f(n * 100)}%`;
 
-/** Render fixed detail card content for a learned Collapse Domain talent badge. */
-export function renderDomainTalentDetail(name: string): string | null {
-  const u = DOMAIN_TALENTS.find((item) => item.n === name);
-  if (!u) return null;
-  const catColor = CAT_COLOR[u.cat] || "#c8afff";
-  return `
-    <div class="td-header">
-      <span class="td-ico" aria-hidden="true">${renderTalentIcon(u.ico, "22px")}</span>
-      <div class="td-title-wrap">
-        <div class="td-name t0">${esc(u.n)}</div>
-        <div class="td-sub">
-          <span class="td-tier t0">领域天赋</span>
-          <span class="td-cat" style="color:${catColor}">[${esc(u.cat)}${u.layer ? `·L${u.layer}` : ""}]</span>
-        </div>
-      </div>
-    </div>
-    <div class="td-desc">${replaceEmojisWithIcons(compactSep(u.d))}</div>
-  `;
-}
-
 /** C panel consumes the same pure formula/snapshots as live Domain settlement. */
-export function buildDomainStats(c: GameCore) {
+export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
   const p = c.player;
   const d = c.domain;
   const next = domainSnapshot(c);
@@ -201,6 +190,7 @@ export function buildDomainStats(c: GameCore) {
   const voidActive = domainUpgrade(next, "void");
   const holeSlash = domainUpgrade(s, "slash");
   const shield = domainHas(next, "引力护盾");
+  const healing = currentHealingEfficiency(c);
 
   put("stat-combat", [
     ["基础伤害", f(p.damage)],
@@ -210,9 +200,9 @@ export function buildDomainStats(c: GameCore) {
     ["全局增伤", pct(p.globalDamageBonus ?? 0)],
     [
       "施法间隔",
-      `${Math.max(DOMAIN.deploy, DOMAIN.castInterval / (p.fireRate / DOMAIN.baseFireRate)).toFixed(2)}s`,
+      `${domainCastInterval(p.fireRate).toFixed(2)}s`,
     ],
-    ["暴击率", pct(p.crit)],
+    ["暴击率", pct(Math.min(1, p.crit))],
     ["暴击伤害", `×${p.critMul.toFixed(2)}`],
   ]);
 
@@ -249,11 +239,12 @@ export function buildDomainStats(c: GameCore) {
   ]);
 
   put("stat-sustain", [
-    ["生命回复", `${f(p.regen)}/s`],
+    ["生命回复", `${(p.regen * healing).toFixed(2)}/s`],
+    ["当前治疗效率", difficultyPercent(healing)],
     ["吸血属性", pct(p.lifesteal)],
     ["爆发吸血效率", pct(DOMAIN_DAMAGE.lifesteal)],
-    ["单次吸血上限", `${f(p.maxhp * DOMAIN_DAMAGE.lifestealCap)} HP`],
-    ["单次总回复上限", `${f(p.maxhp * DOMAIN_DAMAGE.healingCap)} HP`],
+    ["单次吸血上限", `${f(p.maxhp * DOMAIN_DAMAGE.lifestealCap * healing)} HP`],
+    ["单次总回复上限", `${f(p.maxhp * DOMAIN_DAMAGE.healingCap * healing)} HP`],
     ["质量虹吸", domainHas(next, "质量虹吸") ? "已学习" : "未学习"],
   ]);
 
@@ -268,7 +259,9 @@ export function buildDomainStats(c: GameCore) {
 
   put("stat-info", [
     ["人物等级", p.lvl],
-    ["当前波次", c.waveN],
+    [wave.preview ? "下一波" : "当前波次", wave.waveText],
+    ["难度阶层", wave.tier],
+    [wave.preview ? "下波规则" : "本波规则", wave.rules],
     ["场内领域", `${d.fields.length}/3`],
     [
       "当前阶段",
@@ -414,7 +407,7 @@ export function buildDomainStats(c: GameCore) {
     ],
     [
       "吸血与虹吸",
-      `只有形成主爆发按吸血属性的${pct(DOMAIN_DAMAGE.lifesteal)}效率回复，每次最多${pct(DOMAIN_DAMAGE.lifestealCap)}最大生命；与质量虹吸合计最多${pct(DOMAIN_DAMAGE.healingCap)}最大生命。`,
+      `只有形成主爆发按吸血属性的${pct(DOMAIN_DAMAGE.lifesteal)}效率回复，每次最多${pct(DOMAIN_DAMAGE.lifestealCap)}最大生命；与质量虹吸合计最多${pct(DOMAIN_DAMAGE.healingCap)}最大生命。回复量与这两项上限均受腐化影响。`,
     ],
     [
       "武器经验",
@@ -471,12 +464,7 @@ export function buildDomainStats(c: GameCore) {
             `<div class="talent-cat-group">` +
             `<div class="talent-cat-header" style="color:${catColor}">${catIco ? `${catIco} ` : ""}${esc(cat)} <span class="talent-cat-count">${items.length}</span></div>` +
             `<div class="talent-badge-grid">` +
-            items
-              .map(
-                (u) =>
-                  `<span class="talent-badge px-card px-card-r0 t0" data-n="${esc(u.n)}" data-domain-talent="1" tabindex="0" role="button" aria-label="${esc(u.n)}">${u.layer ? `<span class="tb-pip">L${u.layer}</span>` : ""}<span class="tb-ico" aria-hidden="true">${renderTalentIcon(u.ico, "22px")}</span><span class="tb-name">${esc(u.n)}</span></span>`,
-              )
-              .join("") +
+            items.map((u) => renderTalentBadge(u, p.upCounts[u.n] ?? 1)).join("") +
             `</div></div>`
           );
         })

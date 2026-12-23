@@ -159,7 +159,7 @@ export const DRUMMER_AURA = {
 /** Shared geometry/timing for simulation and telegraphs. Width means full corridor width. */
 export const MONSTER_SKILLS = {
   lob: { windup: 0.8, cooldown: 3.5, range: 280, radius: 50, groundRadius: 24, groundLife: 3, tick: 0.25 },
-  thrust: { windup: 0.6, cooldown: 4.5, range: 110, length: 110, width: 30, distance: 80, duration: 0.25, guardDown: 0.8 },
+  thrust: { windup: 0.6, cooldown: 4.5, range: 110, width: 30, distance: 80, duration: 0.25, guardDown: 0.8 },
   tether: { windup: 0.8, cooldown: 5, range: 260, length: 240, width: 20, duration: 1.2, tick: 0.3, ticks: 4 },
   stomp: { windup: 0.7, cooldown: 6, range: 120, radius: 80, knock: 80 },
   gaze: { windup: 0.8, cooldown: 5, range: 280, length: 280, width: 24 },
@@ -198,7 +198,7 @@ export const BURROWER = {
   rangeMax: 300,
 } as const;
 
-/** 精英词缀从第 8 波开始出现；每次生成用 seed 确定性抽取，不额外推进随机序列。 */
+/** 历史标准阶层起点。实际开始波次由 difficultyTierConfig.eliteAffixFrom 决定。 */
 export const ELITE_AFFIX_FROM = 8;
 export const ELITE_AFFIXES: readonly EliteAffix[] = [
   "split",
@@ -227,7 +227,7 @@ export const ELITE_NOVA = {
 } as const;
 
 // 波次主题：同一批怪按主题换权重，避免后期所有怪均匀稀释成同一锅。
-// from 为生效起始波（降序查找）；signature 是该主题首次出现时保证刷出的怪。
+// from 为生效起始波。该主题每个非首领波的首个普通怪槽位都保证刷出 signature。
 export interface WaveTheme {
   readonly from: number;
   readonly name: string;
@@ -366,4 +366,10 @@ export function waveTheme(wave: number): WaveTheme {
 
 export function enemyWeight(type: string, wave: number): number {
   return waveTheme(wave).weights[type] ?? 0;
+}
+
+/** 普通槽位的候选表，保持 ETYPES 原有顺序。精英、首领与主题保底另行处理。 */
+export function ordinaryEnemyPool(wave: number): string[] {
+  return Object.keys(ETYPES).filter((key) =>
+    !ETYPES[key].eliteOnly && wave >= ETYPES[key].w0 && enemyWeight(key, wave) > 0);
 }

@@ -1,8 +1,9 @@
-import { ATTRIBUTE_CAPS, DOMAIN_VALUE_GAINS, lifestealCap } from "../data/attributeBalance";
+import { ATTRIBUTE_CAPS, DODGE_OFFER_LIMIT, DOMAIN_VALUE_GAINS, lifestealCap } from "../data/attributeBalance";
 import { statBase } from "../data/stats";
 import { TIERS } from "../data/talents";
 import type { MageWeapon, Player, Profession, ShooterWeapon, WarriorStyle } from "./types";
 import type { GameCore } from "./GameCore";
+import { showReward } from "./ProgressNotices";
 import type { AttributePoint } from "./AttributeSources";
 import type { ModifierStage, StatId } from "./StatModel";
 
@@ -131,7 +132,7 @@ export const ATTR_DEFS: readonly AttrDef[] = [
   // v139：生命 +10 → +9，护甲 +6 → +5。
   { group: "defense", label: "生命", stat: "maxHp", stage: "flat", base: 9, kind: "int" },
   { group: "defense", label: "护甲", stat: "defense", stage: "flat", base: 5, kind: "int" },
-  // S5：闪避（完全免伤）。上限 60%；v139 白档 +3% → +4%，金约 11.6%。
+  // S5：闪避（完全免伤）。达到 60% 后停止出卡；v139 白档 +3% → +4%，金约 11.6%。
   // 来源迁移：旧卡「闪避本能」已进 TalentStatSources，投影不会互相抹。
   {
     group: "defense",
@@ -140,7 +141,7 @@ export const ATTR_DEFS: readonly AttrDef[] = [
     stage: "flat",
     base: 0.04,
     kind: "pct",
-    capped: (p) => p.dodge >= 0.6,
+    capped: (p) => p.dodge >= DODGE_OFFER_LIMIT,
   },
 
   // ================= 续航 =================
@@ -168,7 +169,7 @@ export const ATTR_DEFS: readonly AttrDef[] = [
   },
 
   // ================= 功能 =================
-  { group: "utility", label: "移速", stat: "moveSpeed", stage: "percent", base: 0.035, kind: "pct", capped: (p, prof, style) => p.speed >= statBase(prof, style).speed * ATTRIBUTE_CAPS.moveSpeedMul },
+  { group: "utility", label: "移速", stat: "moveSpeed", stage: "percent", base: 0.035, kind: "pct", capped: (p, prof, style, mageWeapon) => p.speed >= statBase(prof, style, mageWeapon).speed * ATTRIBUTE_CAPS.moveSpeedMul },
   // v137：移除「拾取范围」属性候选。magnet 仍保留给旧卡「磁力护符」
   // 与 ProgressionSystem 的吸附逻辑，但不再作为升级选项投放。
   { group: "utility", label: "射程", labels: { mage: "施法距离", warrior: "近战范围" }, hints: { missile: "延长导弹索敌与可追踪距离" }, stat: "attackRange", stage: "percent", base: 0.045, kind: "pct" },
@@ -209,7 +210,7 @@ export function expectedRarity(lvl: number): number {
   return row.reduce((sum, p, idx) => sum + (p / total) * RARITY_MUL[idx], 0);
 }
 
-/** 每波给几次属性选择：1-10 波各 1 次，11-20 波 2 次，21 波起 3 次（一局 60 次） */
+
 /**
  * 每波**新增**属性选择次数的硬上限（#134 方案 B）。
  *
@@ -260,10 +261,10 @@ function quantize(def: AttrDef, raw: number): number {
   return Math.round(raw * 1000) / 1000;
 }
 
-function textOf(def: AttrDef, value: number): string {
+export function formatAttrDelta(def: AttrDef, value: number): string {
   if (def.kind === "int") return `+${value}${def.unit ?? ""}`;
   if (def.kind === "dec") return `+${value.toFixed(1)}${def.unit ?? ""}`;
-  return `+${Math.round(value * 1000) / 10}%`;
+  return `+${Math.round(value * 10000) / 100}%`;
 }
 
 function makeChoice(
@@ -281,7 +282,7 @@ function makeChoice(
     def,
     rarity,
     value,
-    text: textOf(def, value),
+    text: formatAttrDelta(def, value),
     label: def.labels?.[presentation] ?? def.labels?.[prof] ?? def.label,
     ...(hint ? { hint } : {}),
   };
@@ -339,7 +340,21 @@ export function boostAttrChoice(choice: AttrChoice): AttrChoice {
   if (choice.rarity >= 3) return choice;
   const rarity = choice.rarity + 1;
   const value = choice.def.stat==='domainValue' ? DOMAIN_VALUE_GAINS[rarity] : quantize(choice.def, choice.def.base * RARITY_MUL[rarity]);
-  return { ...choice, rarity, value, text: textOf(choice.def, value) };
+  return { ...choice, rarity, value, text: formatAttrDelta(choice.def, value) };
+}
+
+/** 预览和实际选取共用。只计算本次选择，不消耗祝福或改变玩家。 */
+export function resolveAttrChoice(core: GameCore, offered: AttrChoice) {
+  const blessed = core.attrQualityBoosts > 0 && offered.rarity < 3;
+  let choice = blessed ? boostAttrChoice(offered) : offered;
+  if (choice.def.stat === "domainValue") {
+    const value = Math.min(choice.value, ATTRIBUTE_CAPS.domainValue - (core.player.domainValue ?? 100));
+    choice = { ...choice, value, text: formatAttrDelta(choice.def, value) };
+  }
+  const qualityDelta = choice.def.group === "utility"
+    ? 0
+    : RARITY_MUL[choice.rarity] - expectedRarity(core.player.lvl);
+  return { choice, blessed, qualityDelta };
 }
 
 /** 稀有度显示名（与天赋共用四档命名，便于玩家把两套系统对起来） */
@@ -384,6 +399,7 @@ export function openAttrPanel(this: GameCore) {
   this.bpMode = "attr";
   this.attrChoices = rollAttrChoices(this.player, this.prof, this.warriorStyle, this.shooterWeapon, this.mageWeapon);
   this.attrRefreshUsed = false;
+  if (this.wavePhase === "rest") this.saveRunCheckpoint();
   this.view.attr();
 }
 
@@ -393,6 +409,7 @@ export function refreshAttr(this: GameCore) {
     return false;
   this.attrChoices = rollAttrChoices(this.player, this.prof, this.warriorStyle, this.shooterWeapon, this.mageWeapon);
   this.attrRefreshUsed = true;
+  if (this.wavePhase === "rest") this.saveRunCheckpoint();
   this.view.attr();
   return true;
 }
@@ -400,22 +417,14 @@ export function refreshAttr(this: GameCore) {
 export function chooseAttr(this: GameCore, index: number) {
   this.ensurePlay();
   if (this.state !== "play" || this.bpMode !== "attr") return false;
-  let choice = this.attrChoices[index];
-  if (!choice) return false;
-  if (this.attrQualityBoosts > 0 && choice.rarity < 3) {
-    choice = boostAttrChoice(choice);
+  const offered = this.attrChoices[index];
+  if (!offered) return false;
+  const { choice, blessed, qualityDelta } = resolveAttrChoice(this, offered);
+  if (blessed) {
     this.attrQualityBoosts--;
-    this.addText(this.player.x, this.player.y - 16, "宝箱祝福!", "#ffd24a");
+    showReward(this, "已用宝箱祝福");
   }
-  // 动态难度：只把战斗属性计入品质偏离；功能属性不提高难度。
-  if (choice.def.stat==='domainValue') {
-    const value=Math.min(choice.value,ATTRIBUTE_CAPS.domainValue-(this.player.domainValue??100));
-    choice={...choice,value,text:textOf(choice.def,value)};
-  }
-  const qualityWeight = choice.def.group === "utility" ? 0 : 1;
-  this.qualityScore +=
-    qualityWeight *
-    (RARITY_MUL[choice.rarity] - expectedRarity(this.player.lvl));
+  this.qualityScore += qualityDelta;
   // 选「生命」时保持选择前的血量百分比：只加上限会让非满血玩家越选越虚。
   const hpBefore = this.player.hp;
   const maxBefore = this.player.maxhp;
@@ -433,15 +442,14 @@ export function chooseAttr(this: GameCore, index: number) {
       ),
     );
   }
-  if (this.attrPicks > 0 && this.attributePoints > 0) {
-    // 还有额度与升级点：就地换一组新的，刷新额度重置
-    this.attrChoices = rollAttrChoices(this.player, this.prof, this.warriorStyle, this.shooterWeapon, this.mageWeapon);
-    this.attrRefreshUsed = false;
-  } else {
-    this.attrChoices = [];
-    this.bpMode = null;
+  if (this.wavePhase === "rest") {
+    this.advanceRestChoices();
+    return true;
   }
-  this.view.attr();
+  this.bpMode = null;
+  this.attrChoices = [];
+  if (this.attrPicks > 0 && this.attributePoints > 0) this.openAttrPanel();
+  else this.view.attr();
   return true;
 }
 

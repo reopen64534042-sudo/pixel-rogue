@@ -109,10 +109,16 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  opacity: 1;
   min-width: 40px;
   min-height: 40px;
   padding: 0 5px;
   font-size: 12px;
+}
+
+/* 休整和选卡层最高占下半屏。把暂停键移到面板上方，保留其原本的点击区。 */
+#stage:has(> :is(.level-panel, .rest-panel):not(.hidden)) #btn-pause {
+  bottom: calc(50% + 14px);
 }
 
 #ov-input {

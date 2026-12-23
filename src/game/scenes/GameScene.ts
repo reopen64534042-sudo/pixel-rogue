@@ -5,7 +5,11 @@ import { preloadMissileVfx } from "../rendering/vfx/missile/MissileVfxPhaser";
 import { clearMissileTransient } from "../core/MissileSystem";
 import { DomainCharacter, DOMAIN_CHARACTER, registerDomainCharacter } from '../rendering/characters/DomainCharacter';
 import { DomainNumbers, preloadDomainArt } from '../rendering/DomainRenderer';
-import type { Enemy, FloatingText } from '../core/types';
+import type { BossPhase, Enemy, FloatingText } from '../core/types';
+import type { DomainWeaponState } from "../data/domain";
+import { resolveBgmScene } from "../data/audioCatalog";
+import { getDisplayPreferences } from "../../services/DisplaySettings";
+import { HITSTOP_EVENTS, Hitstop } from "../rendering/Hitstop";
 import { LaserV137Bridge } from "../rendering/vfx/laser/LaserV137Bridge";
 import { LaserVfxPlayer, type LaserVfxCommand } from "../rendering/vfx/laser/LaserVfxPlayer";
 import { drawLaserVfxPainter } from "../rendering/vfx/laser/LaserVfxPainter";
@@ -81,6 +85,8 @@ export class GameScene extends Phaser.Scene {
   /** 开发者作弊面板：仅 DEV 构建存在（生产包无入口、无控制桥） */
   private dev?: DevPanel;
   private clock = new FixedClock();
+  /** 尚未经过固定步采样的按键。值记录采样后还应不应保持按下。 */
+  private readonly unsampledKeys = new Map<string, boolean>();
   private readonly laserBridge = new LaserV137Bridge();
   private readonly laserPlayer = new LaserVfxPlayer();
   private readonly katanaCharacter = new KatanaCharacter();
@@ -92,6 +98,13 @@ export class GameScene extends Phaser.Scene {
   private readonly mageCharacter = new MageCharacter();
   private readonly mageVfx = new MageVfx();
   private readonly monsterAnimation = new MonsterAnimation();
+  private readonly hitstop = new Hitstop();
+  private seenTexts = new WeakSet<FloatingText>();
+  private lastDomainRef: DomainWeaponState | null = null;
+  private lastBlackHoleId: number | null = null;
+  private lastBossEnemy: Enemy | null = null;
+  private lastBossPhase: BossPhase | null = null;
+  private hasRenderedPlayFrame = false;
   private readonly drawMonster = (e: Enemy) => this.monsterAnimation.draw(this.painter, e);
   private readonly drawCharacter = (x: number, y: number) =>
     this.domainCharacter.draw(this.painter, x, y) || this.katanaCharacter.draw(this.painter, x, y) || this.greatswordCharacter.draw(this.painter, x, y) || this.shooterCharacter.drawBody(this.painter, x, y) || this.mageCharacter.draw(this.painter, x, y);
@@ -131,21 +144,45 @@ export class GameScene extends Phaser.Scene {
     for (const [key, canvas] of Object.entries(SPR))
       this.textures.addCanvas(key, canvas);
     registerBossPortrait(this);
-    this.painter = new PixelPainter(this);    this.ui = new GameUI(this.core);
+    this.painter = new PixelPainter(this);
+    // Phaser 在 POST_STEP 才清空键盘队列，同一帧后续事件可能再次分发前一个对象。
+    const handled = new WeakSet<KeyboardEvent>();
+    const heldKeys = new Map<string, string>();
+    const clearInput = () => {
+      heldKeys.clear();
+      this.unsampledKeys.clear();
+      this.core.keys = {};
+      this.touch?.reset();
+      this.clock.reset();
+    };
+    this.ui = new GameUI(this.core, clearInput);
     if (import.meta.env.DEV) this.dev = new DevPanel(this.core);
     this.touch = new TouchControls(this.core, this.game.canvas);
     // 与触控层共用判定结果：桌面拖窄窗口不该弹横屏提示
-    this.orient = new OrientationGate(this.core, this.touch.active);
+    this.orient = new OrientationGate(this.core, this.touch.active, () => this.ui.cancelResumeCountdown());
     this.cameras.main.setBounds(0, 0, WORLD.w, WORLD.h).setRoundPixels(true);
     const down = (event: KeyboardEvent) => {
-      // v79：设置面板/改键捕获优先；返回 true 时游戏不处理本事件。
-      if (this.ui.handleSettingsKey(event)) return;
+      if (handled.has(event) || event.defaultPrevented || event.isComposing) return;
+      handled.add(event);
       const key = event.key.toLowerCase();
-      if (
-        [" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)
-      )
+      const activate = key === "enter" || key === " ";
+      const control = activate && event.target instanceof Element &&
+        event.target.closest("button, input, select, textarea, summary, [role=button]");
+      // Ctrl+R 等系统组合键不能重开胜利断点或改选卡。保留单独按修饰键时的自定义绑定。
+      if ((event.ctrlKey && key !== "control") || (event.altKey && key !== "alt") ||
+          (event.metaKey && key !== "meta")) {
+        if (control && control.matches("button, summary, [role=button]")) event.preventDefault();
+        return;
+      }
+      if (this.orient?.blocked || (event.repeat && (activate || key === "escape"))) {
+        if (activate || key === "tab" || key === "escape") event.preventDefault();
+        return;
+      }
+      if (this.ui.handleMenuKey(event)) return;
+      // 聚焦按钮时优先让浏览器激活它，不能同时冲刺、推进教程或开波。
+      if (control) return;
+      if (this.core.state === "play" && [" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key))
         event.preventDefault();
-      this.core.keys[key] = true;
       if (event.repeat) return;
       // 教程快捷键优先于普通输入；F 下一步 / 开始正式战斗，X 跳过。
       if (this.ui.handleTutorialKey(key)) {
@@ -172,6 +209,7 @@ export class GameScene extends Phaser.Scene {
       }
       // 覆盖层优先：图鉴打开时暂停键 / Esc 只关闭图鉴，不恢复游戏（Issue #78 / #81）
       if (key === this.core.keybinds.pause || key === "escape") {
+        event.preventDefault();
         if (this.ui.dismissOverlay()) return;
         // 恢复倒数期间再按暂停：取消倒数并回到暂停界面，不直接开打
         if (this.ui.cancelResumeCountdown()) return;
@@ -182,9 +220,21 @@ export class GameScene extends Phaser.Scene {
       }
       // 倒数期间只接受暂停键，避免 C / 下一波等快捷键绕过倒数
       if (this.ui.isResumeCounting()) return;
-      // 图鉴打开时不响应属性面板，避免两层 overlay 互相遮挡
-      if (key === this.core.keybinds.stats && !this.ui.hasOverlay())
+      if (key !== "m" && this.ui.hasOverlay()) return;
+      if (key === this.core.keybinds.stats) {
+        event.preventDefault();
         this.core.toggleStats();
+        return;
+      }
+      // 只在可操控时记录按住状态。恢复时不补发暂停期间按下的移动与冲刺。
+      const kb = this.core.keybinds;
+      if (this.core.state === "play" && [kb.up, kb.down, kb.left, kb.right, kb.dash,
+          "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
+        this.core.keys[key] = true;
+        // 首张天赋确认前冻结模拟，期间已经松开的键不能带到战斗。
+        if (!this.core.startTalentPending) this.unsampledKeys.set(key, true);
+        if (event.code) heldKeys.set(event.code, key);
+      }
       // v128：休整面板「下一波」快捷键（默认 F，可在设置中改）。
       if (
         key === this.core.keybinds.nextWave &&
@@ -203,54 +253,72 @@ export class GameScene extends Phaser.Scene {
           "#9aa3c7",
         );
       }
-      if (
-        this.core.state === "play" &&
-        this.core.bpMode === "level" &&
-        ["1", "2", "3"].includes(key)
-      )
-        this.ui.choose(Number(key) - 1);
-      // S1：属性面板是四选一，所以多一个键位
+      // 一次按键只选择当前面板。天赋耗尽后可能立即切到属性面板。
+      if (this.core.state === "play") {
+        if (this.core.bpMode === "level" && ["1", "2", "3"].includes(key)) {
+          event.preventDefault();
+          this.ui.choose(Number(key) - 1);
+          return;
+        }
+        if (this.core.bpMode === "attr" && ["1", "2", "3", "4"].includes(key)) {
+          event.preventDefault();
+          this.core.chooseAttr(Number(key) - 1);
+          return;
+        }
+      }
       if (
         this.core.state === "play" &&
         this.core.bpMode === "attr" &&
-        ["1", "2", "3", "4"].includes(key)
-      )
-        this.core.chooseAttr(Number(key) - 1);
-      if (
-        this.core.state === "play" &&
-        this.core.bpMode === "attr" &&
-        key === "r" &&
-        !this.ui.hasOverlay()
+        key === "r"
       ) {
         event.preventDefault();
         this.core.refreshAttr();
         return;
       }
-      if (this.core.state === "over" && key === "r")
-        this.core.startGame(this.core.prof, this.core.warriorStyle, this.core.shooterWeapon, this.core.mageWeapon);
+      if (this.core.state === "over" && key === "r" && this.core.canRetry)
+        this.core.startGame(
+          this.core.prof,
+          this.core.warriorStyle,
+          this.core.shooterWeapon,
+          this.core.mageWeapon,
+          this.core.difficultyTier,
+          this.core.fateTax,
+        );
     };
     const up = (event: KeyboardEvent) => {
-      this.core.keys[event.key.toLowerCase()] = false;
+      if (handled.has(event)) return;
+      handled.add(event);
+      // 按住期间切换 Shift 或输入布局，keyup 的 key 可能已与按下时不同。
+      const key = heldKeys.get(event.code) ?? event.key.toLowerCase();
+      heldKeys.delete(event.code);
+      if ([...heldKeys.values()].includes(key)) return;
+      // 极短的按下和抬起可在同一个 1/60 秒间隙中发生，移动和冲刺要一起采样。
+      if (this.unsampledKeys.has(key)) this.unsampledKeys.set(key, false);
+      else this.core.keys[key] = false;
     };
-    const clear = () => {
-      this.core.keys = {};
-      // Issue #95：触控方向同样必须清零，否则失焦回来后角色会继续走
-      this.touch?.reset();
-      this.clock.reset();
-    };
-    const hidden = () => {
-      clear();
-      if (!document.hidden) return;
-      // 切后台时取消恢复倒数并保持暂停，回来不会凭空开打
+    const onBlur = () => {
+      clearInput();
+      this.core.audio.setWindowFocused(false);
+      // 并排窗口失焦不一定触发 visibilitychange，两个事件都要能中断倒数。
       if (this.ui.cancelResumeCountdown()) return;
       if (this.core.state === "play") this.core.togglePause();
     };
+    const onFocus = () => {
+      if (!document.hidden && document.hasFocus()) this.core.audio.setWindowFocused(true);
+    };
+    const hidden = () => {
+      if (document.hidden) onBlur();
+      else onFocus();
+    };
     this.input.keyboard?.on("keydown", down).on("keyup", up);
-    window.addEventListener("blur", clear);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", hidden);
+    this.core.audio.setWindowFocused(!document.hidden && document.hasFocus());
     this.events.once("shutdown", () => {
       this.input.keyboard?.off("keydown", down).off("keyup", up);
-      window.removeEventListener("blur", clear);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", hidden);
       this.touch?.dispose();
       this.orient?.dispose();
@@ -267,6 +335,7 @@ export class GameScene extends Phaser.Scene {
       this.mageCharacter.reset();
       this.mageVfx.reset();
       this.monsterAnimation.reset();
+      this.resetHitstopTracking();
       if (import.meta.env.DEV) delete window.__PIXEL_ROGUE__;
     });
     // Explicit test mode only; production bundles contain no control bridge.
@@ -729,6 +798,88 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private resetHitstopTracking() {
+    this.hitstop.reset();
+    this.seenTexts = new WeakSet<FloatingText>();
+    this.lastDomainRef = null;
+    this.lastBlackHoleId = null;
+    this.lastBossEnemy = null;
+    this.lastBossPhase = null;
+    this.hasRenderedPlayFrame = false;
+  }
+
+  /**
+   * 只读观测本帧高光事件并同步水位线（不修改 GameCore 任何数组或状态字段）。
+   * 仅在 play 状态下调用；allowTrigger 为 false 时仅同步水位线，不触发顿帧。
+   */
+  private observeHitstopEvents(allowTrigger: boolean): boolean {
+    const core = this.core;
+    if (core.domain !== this.lastDomainRef) {
+      this.hitstop.reset();
+      this.seenTexts = new WeakSet<FloatingText>();
+      this.lastDomainRef = core.domain;
+      this.lastBlackHoleId = core.domain.blackHole?.id ?? null;
+      this.lastBossEnemy = core.bossState?.enemy ?? null;
+      this.lastBossPhase = core.bossState?.phase ?? null;
+      this.hasRenderedPlayFrame = false;
+      for (const text of core.texts) this.seenTexts.add(text);
+      return false;
+    }
+
+    let bossPhaseUp = false;
+    const bossState = core.bossState;
+    if (bossState) {
+      if (
+        bossState.enemy === this.lastBossEnemy &&
+        this.lastBossPhase !== null &&
+        bossState.phase > this.lastBossPhase
+      ) {
+        bossPhaseUp = true;
+      }
+      this.lastBossEnemy = bossState.enemy;
+      this.lastBossPhase = bossState.phase;
+    } else {
+      this.lastBossEnemy = null;
+      this.lastBossPhase = null;
+    }
+
+    const holeId = core.domain.blackHole?.id ?? null;
+    const blackHoleLanded = holeId !== null && holeId !== this.lastBlackHoleId;
+    this.lastBlackHoleId = holeId;
+
+    let iaiHit = false;
+    let triHit = false;
+    for (const text of core.texts) {
+      if (this.seenTexts.has(text)) continue;
+      this.seenTexts.add(text);
+      if (text.triDmg) triHit = true;
+      else if (text.iaiDmg) iaiHit = true;
+    }
+
+    if (!allowTrigger) return false;
+    if (bossPhaseUp) {
+      const cfg = HITSTOP_EVENTS.bossPhase;
+      return this.hitstop.trigger(cfg.durationMs, cfg.cooldownMs, "bossPhase");
+    }
+    if (blackHoleLanded) {
+      const cfg = HITSTOP_EVENTS.domainBlackHole;
+      return this.hitstop.trigger(
+        cfg.durationMs,
+        cfg.cooldownMs,
+        "domainBlackHole",
+      );
+    }
+    if (triHit) {
+      const cfg = HITSTOP_EVENTS.triSlash;
+      return this.hitstop.trigger(cfg.durationMs, cfg.cooldownMs, "triSlash");
+    }
+    if (iaiHit) {
+      const cfg = HITSTOP_EVENTS.iaiSlash;
+      return this.hitstop.trigger(cfg.durationMs, cfg.cooldownMs, "iaiSlash");
+    }
+    return false;
+  }
+
   update(_now: number, delta: number) {
     if (!this.painter) return;
     // Issue #95：输入在模拟推进前落盘，否则摇杆方向会晚一帧生效
@@ -736,6 +887,12 @@ export class GameScene extends Phaser.Scene {
     if (this.core.state === "play")
       this.clock.advance(delta / 1000, (dt) => {
         this.core.step(dt);
+        // 每次短按只保留至下一步，冷却中按下不会等到充能后补发。
+        if (this.unsampledKeys.size) {
+          for (const [key, held] of this.unsampledKeys)
+            if (!held) this.core.keys[key] = false;
+          this.unsampledKeys.clear();
+        }
         this.katanaCharacter.capture(this.core);
         this.greatswordCharacter.capture(this.core);
         this.domainCharacter.capture(this.core);
@@ -755,34 +912,58 @@ export class GameScene extends Phaser.Scene {
     const d=this.core.domain;
     this.core.audio.syncDomainAudio(this.core.state==='play' && !this.core.audio.muted,
       this.core.prof==='mage' && this.core.mageWeapon==='domain' ? d.blackHole?'blackhole-loop':d.remnant?'remnant-loop':null : null);
+    const bgmScene = resolveBgmScene({
+      state: this.core.state,
+      wavePhase: this.core.wavePhase,
+      waveN: this.core.waveN,
+      hasBoss: this.core.bossState !== null,
+      victory: this.core.victory && !this.core.endlessMode,
+    });
+    const bgmDucked = this.core.state === "pause" || this.core.state === "stats";
+    this.core.audio.syncBgm(bgmScene, bgmDucked);
     this.shooterCharacter.capture(this.core);
     this.mageCharacter.capture(this.core);
     this.mageVfx.capture(this.core);
     this.monsterAnimation.capture(this.core);
-    this.painter.begin();
-    this.domainNumbers.begin(this.core.texts);
-    if (this.core.state === "start") {
-      this.cameras.main.setScroll(0, 0);
-      this.painter.fillStyle = "#0b0c14";
-      this.painter.fillRect(0, 0, W, H);
-      for (const s of this.stars) {
-        s.y += s.v * Math.min(delta / 1000, 0.033);
-        if (s.y > H) {
-          s.y = -2;
-          s.x = Math.random() * W;
-        }
-        this.painter.fillStyle = s.s > 2 ? "#57e6ff" : "#3d4a7a";
-        this.painter.fillRect(Math.round(s.x), Math.round(s.y), 1, 1);
-      }
+    let holdFrame = false;
+    if (this.core.state === "play") {
+      const triggered = this.observeHitstopEvents(true);
+      holdFrame = triggered
+        ? false
+        : this.hitstop.update(delta) && this.hasRenderedPlayFrame;
     } else {
-      const shake = Math.min(this.core.shake, SHAKE_MAX);
-      // 震屏偏移必须取整：小数滚动会让画布做亚像素采样，整屏的字和精灵一起发糊。
-      // 高攻速时多次命中叠加震屏，不取整会糊成「屏幕全花、看不清怪」（用户实机反馈）。
-      this.cameras.main.setScroll(
-        Math.round(this.core.cam.x + (shake ? (Math.random() - 0.5) * shake : 0)),
-        Math.round(this.core.cam.y + (shake ? (Math.random() - 0.5) * shake : 0)),
-      );
-      draw.call(this.core, this.painter, this.drawLaserAnimation, this.drawCharacter, this.drawShooterWeapon, this.drawShooterEcho, this.mageVfx, this.drawDomainNumber, this.drawMonster);
+      this.hitstop.reset();
+      this.observeHitstopEvents(false);
+      this.hasRenderedPlayFrame = false;
+    }
+    if (!holdFrame) {
+      this.painter.begin();
+      this.domainNumbers.begin(this.core.texts);
+      if (this.core.state === "start") {
+        this.cameras.main.setScroll(0, 0);
+        this.painter.fillStyle = "#0b0c14";
+        this.painter.fillRect(0, 0, W, H);
+        for (const s of this.stars) {
+          s.y += s.v * Math.min(delta / 1000, 0.033);
+          if (s.y > H) {
+            s.y = -2;
+            s.x = Math.random() * W;
+          }
+          this.painter.fillStyle = s.s > 2 ? "#57e6ff" : "#3d4a7a";
+          this.painter.fillRect(Math.round(s.x), Math.round(s.y), 1, 1);
+        }
+      } else {
+        const shakeScale = getDisplayPreferences().shakeStrength;
+        const shake = Math.min(this.core.shake, SHAKE_MAX) * shakeScale;
+        // 震屏偏移必须取整：小数滚动会让画布做亚像素采样，整屏的字和精灵一起发糊。
+        // 高攻速时多次命中叠加震屏，不取整会糊成「屏幕全花、看不清怪」（用户实机反馈）。
+        this.cameras.main.setScroll(
+          Math.round(this.core.cam.x + (shake ? (Math.random() - 0.5) * shake : 0)),
+          Math.round(this.core.cam.y + (shake ? (Math.random() - 0.5) * shake : 0)),
+        );
+        draw.call(this.core, this.painter, this.drawLaserAnimation, this.drawCharacter, this.drawShooterWeapon, this.drawShooterEcho, this.mageVfx, this.drawDomainNumber, this.drawMonster);
+        if (this.core.state === "play") this.hasRenderedPlayFrame = true;
+      }
     }
     // v77：低血量屏幕边缘提示（DOM 覆盖层；只改 opacity，不碰画布）
     this.ui.syncLowHp();

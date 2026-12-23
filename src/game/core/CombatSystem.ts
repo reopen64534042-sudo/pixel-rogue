@@ -1,11 +1,12 @@
 import { BOSS } from "../data/boss";
-import { enemyCodexKey, ETYPES } from "../data/enemies";
+import { CHARGER_CHARGE, enemyCodexKey, ETYPES } from "../data/enemies";
+import { ARENA_CONTROLS } from "../data/arenaObjects";
 import { enemyGuardMultiplier } from "./DamageMath";
 import { interruptEnemyAction } from "./EnemyBehaviors";
 import { emitEnemyVisual } from "./EnemyVisualEvents";
 import { bossInvulnerable, clearBossTransient, syncBossPhase } from "./BossSystem";
 import { CONDITIONAL_DAMAGE as CD } from "../data/combatBalance";
-import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
+import { PLAYER_ATTACK_PROFILES as PA, type ARENA_ATTACK_PROFILES } from "../data/attackProfiles";
 import { applyEnemyDotDamage, applyEnemyHpDamage, resolveEnemyHitDamage } from "./EnemyDamageApplication";
 import type { GameCore } from "./GameCore";
 import {
@@ -13,11 +14,13 @@ import {
   BOX_DROP_RATE,
   ELITE_BOX_DROP_RATE,
   ELITE_XP_STEP,
+  RECENT_HIT_LIMIT,
   WORLD,
   clamp,
   hash01,
 } from "../data/constants";
 import { DAMAGE_TYPES } from "../data/damageTypes";
+import { resolveHealingEfficiency } from "../data/difficulty";
 import { MAGE_ELEMENTS } from "../data/elementalMage";
 import { KNOCK } from "../data/knockback";
 import {
@@ -37,6 +40,7 @@ import type {
   Enemy,
   HitOptions,
   PlayerHitOptions,
+  Point,
 } from "./types";
 import { hasteCap } from "../data/talents";
 import {
@@ -66,6 +70,11 @@ import {
 const TRUE_DAMAGE_COLOR = "#eaf7ff";
 export const TRUE_DAMAGE_OUTLINE = "#38bdf8";
 
+/** WP-07：当前波次与难度阶层下的有效治疗/吸血效率（1.0 → 0.70，高难最低 0.50）。 */
+export function currentHealingEfficiency(core: GameCore): number {
+  return resolveHealingEfficiency(core.waveN, core.difficultyTier);
+}
+
 /** §3.5：被闪避/护盾完全抵挡的命中——未进入数值计算，结算与实际损失均为 0 */
 function blockedHit(
   raw: number,
@@ -82,6 +91,34 @@ function blockedHit(
     preventedDeath: false,
     ...blocked,
   };
+}
+
+/** 场景纯控制入口。没有 HP 分量，不投递零伤命中，也不触发武器被动或消耗随机数。 */
+export function applyArenaControl(
+  core: GameCore,
+  origin: Readonly<Point>,
+  profile: typeof ARENA_ATTACK_PROFILES.obeliskPulse,
+): void {
+  const effect = ARENA_CONTROLS[profile.skillId];
+  for (const e of core.enemies) {
+    if (e.dead || e.boss || e.tutorialDummy || e.burrowState === "under") continue;
+    const dx = e.x - origin.x, dy = e.y - origin.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance > effect.radius) continue;
+    if (e.action) interruptEnemyAction(e);
+    // 强行打断冲锋，避免眩晕结束后从新位置无预警地继续冲撞。
+    if (e.chargeState === "windup" || e.chargeState === "dash") {
+      e.chargeState = undefined;
+      e.chargeT = 0;
+      e.chargeCd = CHARGER_CHARGE.cooldown;
+    }
+    e.stunT = Math.max(e.stunT ?? 0, effect.stunSeconds);
+    if (e.noKnock || isFrostLocked(e)) continue;
+    // 同心时按该敌人的稳定方向分散。带眩晕的敌人会跳过 AI 的末尾钳位。
+    const angle = distance > 0 ? Math.atan2(dy, dx) : e.seed * Math.PI * 2;
+    e.x = clamp(e.x + Math.cos(angle) * effect.knock, 20, WORLD.w - 20);
+    e.y = clamp(e.y + Math.sin(angle) * effect.knock, 20, WORLD.h - 20);
+  }
 }
 
 export function hurtEnemy(
@@ -101,7 +138,8 @@ export function hurtEnemy(
   // S2：必暴来源统一在这里裁决——冷读（闪避后一次性）、赌命（闪避后窗口内全部）、
   // 处决（低血标记目标）。三者都只把 critChance 抬到 1，**掷骰次数不变**，
   // 因此不改变随机序列（parity 的种子 LCG 依赖调用次数恒定）。
-  const forcedByDodge = this.dodgeNextCrit || this.dodgeProcT > 0;
+  const coldRead = opts.specialHit === true && this.dodgeNextCrit;
+  const forcedByDodge = coldRead || this.dodgeProcT > 0;
   const executing =
     opts.specialHit === true &&
     (p.upCounts["处决"] || 0) > 0 &&
@@ -133,8 +171,8 @@ export function hurtEnemy(
     this.warriorBloodDebtStacks > 0
   )
     dmg = bloodDebtDamage(dmg, this.warriorBloodDebtStacks);
-  // 冷读是「下一次命中」，命中即消费；赌命是窗口，不消费
-  if (crit && this.dodgeNextCrit) this.dodgeNextCrit = false;
+  // 冷读只消费一次强化弹直击。在途普通弹即使自然暴击也不消耗它。
+  if (crit && coldRead) this.dodgeNextCrit = false;
   // Issue #42 灼热易伤：灼烧目标受伤增加——条件天赋增伤折叠进 rawAmount
   //（§3.1：D_raw 已包含天赋效果）。该天赋不在 v8 严格对照集内（NOT_IN_V8），
   // 乘法顺序变化不影响 parity
@@ -371,7 +409,11 @@ export function hurtEnemy(
   if (this.player.lifesteal && !opts.noLifesteal)
     this.player.hp = Math.min(
       this.player.maxhp,
-      this.player.hp + dealtHpLoss * this.player.lifesteal * (opts.lifestealMul ?? 1),
+      this.player.hp +
+        dealtHpLoss *
+          this.player.lifesteal *
+          (opts.lifestealMul ?? 1) *
+          currentHealingEfficiency(this),
     );
   if ((kx || ky) && !e.noKnock && !e.boss && !isFrostLocked(e)) {
     e.x += kx;
@@ -701,7 +743,7 @@ export function addText(
   if (!small) {
     for (let i = 0; i < 4; i++) {
       const clash = this.texts.some(
-        (t) => Math.abs(t.x - x) < 18 && Math.abs(t.y - ny) < 8,
+        (t) => !t.progressNotice && Math.abs(t.x - x) < 18 && Math.abs(t.y - ny) < 8,
       );
       if (!clash) break;
       ny -= 9;
@@ -774,7 +816,7 @@ export function damagePlayer(
     // 冷读/滞空都装填下一发强化弹；余韵只是放大这一发。
     if ((p.upCounts["冷读"] || 0) > 0 || (p.upCounts["滞空"] || 0) > 0)
       this.specialLoaded = true;
-    if ((p.upCounts["余韵"] || 0) > 0) this.dodgeNextDmg = 1.3;
+    if ((p.upCounts["余韵"] || 0) > 0) this.dodgeNextDmg = CD.dodgeNextHit;
     if ((p.upCounts["赌命"] || 0) > 0)
       this.dodgeProcT = p.hp <= p.maxhp * 0.3 ? 4 : 2;
     return blockedHit(dmg, { dodged: true, shieldUsed: "none" });
@@ -876,20 +918,24 @@ export function damagePlayer(
   // 死亡总结：只记录实际掉血；护盾/闪避/无敌在上方已提前返回。
   const cause: DamageCause =
     opts.cause ?? (opts.melee ? "contact" : "unknown");
+  const source = opts.src ?? opts.firedBy;
   const hitEvent: DamageTakenEvent = {
     t: this.time,
+    wave: this.waveN,
+    skillId: opts.skillId,
+    ...(opts.viaSummon ? { viaSummon: true } : {}),
     amount: dmg,
     hpBefore,
     cause,
-    sourceType: opts.src?.type,
-    sourceElite: opts.src?.elite === true,
+    sourceType: source?.type,
+    sourceElite: source?.elite === true,
     type: opts.type ?? "physical",
     form: opts.form ?? "other",
   };
   this.runDamageTaken += dmg;
   this.runDamageTakenByCause[cause] += dmg;
   this.runRecentHits.push(hitEvent);
-  if (this.runRecentHits.length > 5) this.runRecentHits.shift();
+  if (this.runRecentHits.length > RECENT_HIT_LIMIT) this.runRecentHits.shift();
   // 血偿：实际掉血后叠层并刷新 3 秒窗口。
   if (
     this.prof === "warrior" &&

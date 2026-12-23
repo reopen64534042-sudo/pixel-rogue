@@ -3,18 +3,45 @@ import { createLaserState, type LaserUpgradeId } from "../data/laser";
 import { createMissileState } from "../data/missile";
 import { createDomainState } from '../data/domain';
 import { createDomainTutorialProgress } from '../data/domainTutorial';
+import { MISSILE } from "../data/missile";
 import { clearDomainTransient, devSetDomainLevel } from './DomainSystem';
 import { clearMissileTransient, devSetMissileLevel, missileDash } from "./MissileSystem";
 import { devSetLaserLevel, laserDash } from "./LaserSystem";
 import { AudioService } from "../../services/AudioService";
 import {
+  ACTIVE_RUN_VERSION,
+  RunSaveService,
+  checkpointRunId,
+  cloneCleanRecord,
+  cloneDamageTotals,
+  cloneMageDamage,
+  deserializeAttrChoices,
+  deserializeTalentSlots,
+  serializeAttrChoices,
+  serializeSlots,
+  type ActiveRunSnapshot,
+  type ActiveRunSummary,
+} from "../../services/RunSaveService";
+import {
   RUN_RECORD_VERSION,
   StorageService,
+  createRunId,
+  isPendingDefeat,
+  type PendingDefeat,
+  type RunRecord,
   type RunRecordWeapon,
 } from "../../services/StorageService";
 import { CodexStore, type CodexStorage } from "../codex/CodexStore";
 import { CodexSystem } from "../codex/CodexSystem";
+import { TechStore, type TechCommand, type TechProfile } from "../meta/TechStore";
+import { ArenaObjectSystem } from "./ArenaObjectSystem";
+import { SHARD_MILESTONES, copyRunTech, createRunTech, shardTotal } from "../meta/techTree";
+import { CONDITIONAL_DAMAGE } from "../data/combatBalance";
 import { WORLD } from "../data/constants";
+import {
+  normalizeDifficultyTier,
+  type DifficultyTier,
+} from "../data/difficulty";
 import { DEFAULT_KEYBINDS, type KeyBindings } from "../data/keybindings";
 import { statBase } from "../data/stats";
 import type { SpecialUpgradeId } from "../data/specialShot";
@@ -46,6 +73,7 @@ import { updateMageElements } from "./ElementSystem";
 import {
   devConfigureElementalMage,
   devSetStaffLevel,
+  mageElementPickSlots,
   swapMageSubOrder as swapMageSubOrderCommand,
 } from "./MageProgressionSystem";
 import {
@@ -55,9 +83,11 @@ import {
   updateMageCasting,
 } from "./MageSystem";
 import { meleeSwing } from "./MeleeSystem";
+import { grantOverflowReward, grantPlayerXp } from "./ProgressionSystem";
 import { devSetSpecialLevel, gainSpecialXp } from "./SpecialSystem";
 import {
   warriorDashDamage,
+  warriorIaiCap,
   warriorLeap,
   warriorLianShanDash,
 } from "./WarriorSystem";
@@ -69,10 +99,11 @@ import {
   startTutorial,
   updateTutorial,
 } from "./TutorialSystem";
-import { update } from "./Simulation";
+import { syncPlayerCamera, update } from "./Simulation";
 import {
   availTalents,
   canOffer,
+  hasTalentReplacement,
   chooseSlot,
   learnTalent,
   openBoxPanel,
@@ -110,6 +141,7 @@ import type {
   Meteor,
   Missile,
   Mode,
+  ObeliskReward,
   Panel,
   Particle,
   Player,
@@ -206,11 +238,11 @@ export class GameCore {
    * 或者被迫进 RuntimeStateProtection 白名单——两者都会让「闪避后下一击」
    * 这类一次性语义在重算时产生歧义。
    */
-  /** 「冷读」：闪避后的一次性必暴，命中即消费。 */
+  /** 「冷读」：闪避后的一次性必暴，只在强化弹直击时消费。 */
   dodgeNextCrit = false;
   /** 「余韵」：闪避后的一次性伤害倍率，用掉即重置为 1。 */
   dodgeNextDmg = 1;
-  /** 「赌命」：闪避后的全必暴窗口剩余秒数（2s；生命 <30% 时为 4s）。 */
+  /** 「赌命」：闪避后的全必暴窗口剩余秒数（2s；生命 ≤30% 时为 4s）。 */
   dodgeProcT = 0;
   /** 「滞空」：闪避后的移速加成剩余秒数。 */
   dodgeBoostT = 0;
@@ -238,8 +270,7 @@ export class GameCore {
   drainBoxPicks() {
     while (this.boxPicks > 0) {
       this.boxPicks--;
-      this.player.xp += 8;
-      this.potions.push({ x: this.player.x, y: this.player.y });
+      grantOverflowReward(this);
     }
     this.addText(
       this.player.x,
@@ -274,10 +305,50 @@ export class GameCore {
    */
   attributePicks: AttributePoint[] = [];
   /**
-   * 射手动态难度：本局属性选择相对同级期望品质的累计偏离。
-   * 永久累计，可为负；难度档案只把正偏离转成 DR，低于期望不返利。
+   * 本局属性选择相对同级期望品质的累计偏离。
+   * 未勾选「命运税」时完全不参与任何难度计算；勾选后正向偏离透明转化为敌人强化。
    */
   qualityScore = 0;
+  /** WP-07：开局选择的显性难度阶层（0–5）与可选挑战词条「命运税」。 */
+  difficultyTier: DifficultyTier = 0;
+  fateTax = false;
+  /** WP-07：本局是否已达成标准 30 波通关（继续无尽后阵亡仍保持 true）。 */
+  victory = false;
+  /** WP-07：玩家在 W30 胜利结算后选择「继续无尽模式（W31+）」。 */
+  endlessMode = false;
+  /** 局标识独立于登记时间。即使断点或战绩只有一个写入成功，重试也能识别同一局。 */
+  private runId: string | undefined;
+  runTech = createRunTech();
+  readonly arena = new ArenaObjectSystem();
+
+  get earnedShards(): number {
+    return shardTotal(this.runTech.paid, this.fateTax);
+  }
+
+  get pendingShards(): number {
+    return shardTotal(this.runTech.pending, this.fateTax);
+  }
+  private pendingVictoryRecord: (RunRecord & { runId: string }) | null = null;
+  private runRecordTimestamp: number | null = null;
+  lastRunRecordError: string | null = null;
+
+  get victoryRecordPending(): boolean {
+    return this.victory && this.runRecordTimestamp === null;
+  }
+
+  /** 阵亡后若仍有残片或通关认证待补记，先返回菜单重试，R 不能直接覆盖。 */
+  get pendingDefeat(): boolean {
+    return (!this.victory || this.endlessMode) && !!this.lastRunRecordError &&
+      (this.runTech.pending.length > 0 || this.victoryRecordPending);
+  }
+
+  get canRetry(): boolean {
+    return !this.runSave.conflicted && !this.victoryRecordPending && !this.pendingDefeat;
+  }
+
+  /** WP-08：最近一次休整期自动存档是否成功 / 错误信息（供 UI 展示克制提示）。 */
+  hasSavedCheckpoint = false;
+  lastRunSaveError: string | null = null;
   /**
    * S3：当前职业池。
    *
@@ -611,7 +682,7 @@ export class GameCore {
   waveN = 1;
   quota = 20;
   spawnedThisWave = 0;
-  /** 本波主题首次出现时的保底怪；消费一次后清空。 */
+  /** 本波首个普通槽位的主题保底怪；消费一次后清空。 */
   themeGuarantee: string | null = null;
   /** 本波已由满血血包转化的最大生命点数（换波清零，加成本身永久保留） */
   potionGrow = 0;
@@ -672,7 +743,18 @@ export class GameCore {
     laser: 0,
     missileMain: 0, missileSwarm: 0, missileArc: 0, missileBurn: 0,
   };
+  private waveStartTotals = { time: 0, kills: 0, damageTaken: 0 };
+  waveResult: ActiveRunSnapshot["stats"]["waveResult"];
+  /** 按实际拾取记账，未拾取时不能推断徽记会增加额度还是触发满额补偿。 */
+  obeliskReward?: ObeliskReward;
+
   beginWaveReport() {
+    // DEV 工具可保留构筑并回跳波次。未来波的受击不能写入更早的断点。
+    if (import.meta.env.DEV && this.runRecentHits.some((hit) => (hit.wave ?? 0) > this.waveN))
+      this.runRecentHits = this.runRecentHits.filter((hit) => (hit.wave ?? 0) <= this.waveN);
+    this.waveStartTotals = { time: this.time, kills: this.kills, damageTaken: this.runDamageTaken };
+    this.waveResult = undefined;
+    this.obeliskReward = undefined;
     this.mageDelayedBlasts = [];
     this.mageGroundZones = [];
     this.mageBridgeFx = null;
@@ -680,6 +762,16 @@ export class GameCore {
     this.mageWaveStartDmgBy = {
       ...this.mageDmgBy,
       reaction: { ...this.mageDmgBy.reaction },
+    };
+  }
+  /** 首次进入休整时固定战果，之后选卡、续玩或转入无尽均不重新计时。 */
+  finishWaveReport() {
+    const start = this.waveStartTotals;
+    this.waveResult ??= {
+      elapsed: Math.max(0, this.time - start.time),
+      kills: Math.max(0, this.kills - start.kills),
+      damageTaken: Math.max(0, this.runDamageTaken - start.damageTaken),
+      ...(this.obeliskReward && { obeliskReward: this.obeliskReward }),
     };
   }
   waveDamage(): DamageTotals {
@@ -743,6 +835,8 @@ export class GameCore {
     public audio = new AudioService(),
     public storage = new StorageService(),
     codexStore?: CodexStorage,
+    public runSave = new RunSaveService(),
+    private readonly techStore = new TechStore(),
   ) {
     this.codex = new CodexSystem(new CodexStore(codexStore));
     this.codex.load();
@@ -752,6 +846,7 @@ export class GameCore {
   pickTier = pickTier.bind(this);
   availTalents = availTalents.bind(this);
   canOffer = canOffer.bind(this);
+  hasTalentReplacement = hasTalentReplacement.bind(this);
   recompute = recompute.bind(this);
   rollPicks = rollPicks.bind(this);
   rollBoxPicks = rollBoxPicks.bind(this);
@@ -782,7 +877,11 @@ export class GameCore {
   updateMageElements = updateMageElements.bind(this);
   devSetStaffLevel = devSetStaffLevel.bind(this);
   devConfigureElementalMage = devConfigureElementalMage.bind(this);
-  swapMageSubOrder = () => swapMageSubOrderCommand(this);
+  swapMageSubOrder = () => {
+    const changed = swapMageSubOrderCommand(this);
+    if (changed && this.wavePhase === "rest") this.saveRunCheckpoint();
+    return changed;
+  };
   interruptMageCast = interruptMageCast.bind(this);
   triggerPhaseEscape = triggerPhaseEscape.bind(this);
   triggerMirrorDecoy = triggerMirrorDecoy.bind(this);
@@ -798,6 +897,7 @@ export class GameCore {
   devSetMissileLevel = devSetMissileLevel.bind(this);
   devSetDomainLevel = devSetDomainLevel.bind(this);
   clearDomainTransient() { clearDomainTransient(this); }
+  clearArenaObjects() { this.arena.clearOnRest(this); }
   missileDash = missileDash.bind(this);
   clearMissileTransient(clearInventory = false) { clearMissileTransient(this, clearInventory); }
   /** 返回开始页的 Boss 清理命令，UI 不直接改危险区或敌人字段。 */
@@ -817,10 +917,24 @@ export class GameCore {
     warriorStyle: WarriorStyle = "katana",
     shooterWeapon: ShooterWeapon = "charged",
     mageWeapon: MageWeapon = 'arcane',
+    difficultyTier: DifficultyTier = 0,
+    fateTax = false,
   ) {
     // S3：职业必须在重建 Player 之前确定——属性投影以 statBase(prof) 重建，
     // 法师的施法速度/施法距离与战士的武器形态来自职业 base。
     this.prof = prof;
+    this.difficultyTier = normalizeDifficultyTier(difficultyTier);
+    this.fateTax = fateTax;
+    this.victory = false;
+    this.endlessMode = false;
+    this.runId = undefined;
+    this.arena.clearOnRest(this);
+    this.runTech = createRunTech();
+    this.pendingVictoryRecord = null;
+    this.runRecordTimestamp = null;
+    this.lastRunRecordError = null;
+    this.hasSavedCheckpoint = false;
+    this.lastRunSaveError = null;
     this.audio.stopDomainAudio();
     this.mageWeapon = prof === 'mage' ? mageWeapon : 'arcane';
     this.domain = createDomainState();
@@ -891,7 +1005,8 @@ export class GameCore {
     this.bolts = [];
     this.slashes = [];
     this.ebullets = [];
-    this.cam = { x: 0, y: 0 };
+    // 首卡选定前模拟冻结，场景也要立即显示角色所在区域。
+    syncPlayerCamera(this);
     this.time = 0;
     this.kills = 0;
     this.killLog = {};
@@ -1061,13 +1176,43 @@ export class GameCore {
    * 卡池，职业必须先定，否则第一批卡是按上一个职业抽的；Player 的
    * 施法速度/施法距离 base 也随职业重建。
    */
+  setDifficulty(tier: DifficultyTier, fateTax: boolean) {
+    this.difficultyTier = normalizeDifficultyTier(tier);
+    this.fateTax = fateTax;
+  }
   startGame(
     prof?: Profession,
     warriorStyle?: WarriorStyle,
     shooterWeapon?: ShooterWeapon,
     mageWeapon?: MageWeapon,
+    difficultyTier: DifficultyTier = this.difficultyTier,
+    fateTax: boolean = this.fateTax,
   ) {
-    this.resetGame(prof ?? "shooter", warriorStyle, shooterWeapon, mageWeapon);
+    // 选职业、武器或自动教程期间可能已经换档。清档前核对，避免先重建新局再发现冲突。
+    if (this.state === "over" && !this.canRetry) return;
+    // 选人或自动引导期间存储可能恢复，替换断点前再尝试一次未到账的残片。
+    const previous = this.runSave.getSummary();
+    if (previous?.tech?.pending.length) this.creditSavedShards(previous);
+    else if (!previous) this.retryPendingDefeat();
+    if (this.state === "over" && this.victory && !this.endlessMode) {
+      this.leaveVictory();
+    } else {
+      this.clearSavedRun();
+    }
+    if (this.runSave.conflicted) {
+      this.view.checkpointChanged?.();
+      return;
+    }
+    this.resetGame(
+      prof ?? "shooter",
+      warriorStyle,
+      shooterWeapon,
+      mageWeapon,
+      difficultyTier,
+      fateTax,
+    );
+    this.runTech = createRunTech(this.techStore.load());
+    this.lastRunSaveError = this.runSave.lastError;
     if (this.prof === 'mage' && this.mageWeapon === 'domain') this.audio.warmDomain();
     this.state = "play";
     // S2 修订（用户反馈）：开局送 1 次天赋，让第 1 波起就有一次成长。
@@ -1084,6 +1229,8 @@ export class GameCore {
   }
   togglePause() {
     if (this.state === "play") {
+      // 休整仍在回血、积势和回盾，返回主菜单前保留暂停时的进度。
+      if (this.wavePhase === "rest") this.saveRunCheckpoint();
       this.state = "pause";
       this.view.paused(true);
     } else if (this.state === "pause") {
@@ -1154,6 +1301,30 @@ export class GameCore {
     )
       this.update(dt);
   }
+  skipBoxChoices() {
+    if (this.state !== "play" || this.bpMode !== "box") return;
+    this.drainBoxPicks();
+    this.slots = [];
+    this.bpMode = null;
+    if (this.wavePhase === "rest") this.advanceRestChoices();
+    else this.view.level();
+  }
+
+  /** 只在进入休整或结清一轮选择后调用。已有候选的断点直接复用，不走重抽。 */
+  advanceRestChoices(): void {
+    // 旧断点可能已经攒满经验。结清现有卡片后再补发，避免替换已保存的选择。
+    if (this.player.xp >= this.player.xpNext) grantPlayerXp(this, 0);
+    this.bpMode = null;
+    this.attrChoices = [];
+    this.slots = [];
+    if (this.attributePoints > 0 && this.attrPicks > 0) return this.openAttrPanel();
+    if (this.mageElementPickPending || this.pendingLevels > 0) return this.openLevelPanel();
+    if (this.boxPicks > 0) return this.openBoxPanel();
+    this.bpMode = "rest";
+    this.saveRunCheckpoint();
+    this.showRestBar();
+  }
+
   showRestBar() {
     this.view.rest();
   }
@@ -1231,6 +1402,10 @@ export class GameCore {
     p.hasteT = 0;
     this.dashFireBoostT = 0;
     this.specialLoaded = false;
+    this.dodgeNextCrit = false;
+    this.dodgeNextDmg = 1;
+    this.dodgeBoostT = 0;
+    this.dodgeProcT = 0;
     this.castPhase = "idle";
     this.castT = 0;
     this.castCd = 0;
@@ -1271,7 +1446,642 @@ export class GameCore {
     this.addText(p.x, p.y - 26, "已清空天赋", "#ffd24a", true);
   }
 
+  private buildRunSummary(death: RunSummary["death"]): RunSummary {
+    const p = this.player;
+    const totalDamage = Object.values(this.dmgBy).reduce(
+      (sum, value) => sum + value,
+      0,
+    );
+    return {
+      time: this.time,
+      wave: this.waveN,
+      level: p.lvl,
+      kills: this.kills,
+      totalDamage,
+      damageBySource: { ...this.dmgBy },
+      damageTaken: this.runDamageTaken,
+      damageTakenByCause: { ...this.runDamageTakenByCause },
+      recentHits: this.runRecentHits.slice(),
+      death,
+      highestHit: { ...this.runHighestHit },
+      eliteKills: this.runEliteKills,
+      bossKills: this.runBossKills,
+      victory: this.victory,
+      endless: this.endlessMode,
+      difficulty: this.difficultyTier,
+      fateTax: this.fateTax,
+      talents: p.picks.slice(),
+      upCounts: { ...p.upCounts },
+      attributePicks: this.attributePicks.map(({ stat, key, value }) => ({
+        stat,
+        ...(key !== undefined ? { key } : {}),
+        value,
+      })),
+    };
+  }
+
+  private runChanged(): boolean {
+    if (this.runSave.hasChanged()) return true;
+    if (!this.runId || !this.storage.isSettled(this.runId)) return false;
+    this.runSave.markSettled();
+    return true;
+  }
+
+  /** 只有自然收球完毕才产生凭据。W30 进入无尽再次 enterRest 不经过这里。 */
+  completeShardMilestone(): void {
+    if (this.tutorialMode || this.prof === "common" || this.wavePhase !== "collect" ||
+        this.endlessMode || this.state !== "play") return;
+    const stage = SHARD_MILESTONES.find(({ wave }) => wave === this.waveN);
+    if (!stage || this.runTech.paid.includes(stage.wave) || this.runTech.pending.includes(stage.wave)) return;
+    this.runTech.pending.push(stage.wave);
+  }
+
+  /** 先落科技账，再将凭据从待发移到已领。断点写失败时靠同一 runId + 实际波次去重。 */
+  private retryRunShards(): void {
+    const tech = this.runTech;
+    if (!tech.pending.length || this.tutorialMode || this.runChanged() || this.runSave.lastError) return;
+    this.runId ??= createRunId();
+    if (this.techStore.claim(this.runId, { waves: tech.pending, fateTax: this.fateTax })) {
+      tech.paid.push(...tech.pending);
+      tech.pending = [];
+    }
+  }
+
+  private creditSavedShards(summary: ActiveRunSummary): boolean {
+    if (!summary.tech?.pending.length) return true;
+    if (this.runSave.hasChanged() || this.runSave.lastError) return false;
+    return this.techStore.claim(summary.runId, {
+      waves: summary.tech.pending, fateTax: summary.fateTax,
+    });
+  }
+
+  /** 主菜单只修改下一局的偏好，不写回 runTech 或当前断点。 */
+  readTechProfile(): TechProfile | null {
+    return this.state === "start" ? this.techStore.load() : null;
+  }
+
+  configureTech(command: TechCommand): TechProfile | null {
+    return this.state === "start" ? this.techStore.configure(command) : null;
+  }
+
+  /** 战绩和残片独立恢复。即使残片先到账，也要留住未登记的通关认证。 */
+  private retryPendingDefeat(): { checkpoint: boolean; recordPending: boolean } {
+    const record = this.runSave.getPendingDefeat();
+    if (!record) return {
+      checkpoint: !this.runSave.hasHeldShards, recordPending: this.runSave.hasHeldDefeat,
+    };
+    const paid = !record.pendingShards || this.techStore.claim(record.runId, record.pendingShards);
+    const result: PendingDefeat = { ...record };
+    if (paid) delete result.pendingShards;
+    const saved = this.storage.saveRunResult(result) !== null;
+    this.lastRunRecordError = this.storage.lastError;
+    // 同局已有通关记录时有可能保留原成绩，登记时间本身不能证明待发凭据已转存。
+    const checkpoint = paid || (saved && this.storage.hasShardClaim(record));
+    if (saved && checkpoint) this.clearSavedRun();
+    else if (paid && record.pendingShards) this.runSave.savePendingDefeat(result);
+    else this.runSave.retryHeldDefeat();
+    return { checkpoint, recordPending: !saved };
+  }
+
+  /** 主菜单只重放已校验的凭据，不从战绩波数、死亡或旧档推测已达阶段。 */
+  recoverShardClaims(summary: ActiveRunSummary | null) {
+    if (this.state !== "start") return { history: false, checkpoint: false, recordPending: false };
+    const recovery = summary
+      ? { checkpoint: this.creditSavedShards(summary), recordPending: false }
+      : this.retryPendingDefeat();
+    const history = this.storage.retryShardClaims((id, claim) => this.techStore.claim(id, claim));
+    return { history, ...recovery };
+  }
+
+  /** 正式局才写入图鉴。仅同步天赋时不消费包含在旧断点中的待记击杀。 */
+  syncRunCodex(scope: "all" | "talents" = "all"): void {
+    if (this.tutorialMode || this.runChanged()) return;
+    if (scope === "all" && this.codex.syncEnemies(this.killLog)) this.killLog = {};
+    this.codex.syncTalents(this.player.upCounts);
+  }
+
+  private writeRunRecord(
+    totalDamage: number, settled: boolean, recordedAt = Date.now(),
+  ): (RunRecord & { runId: string }) | undefined {
+    this.retryRunShards();
+    if (this.runChanged()) return;
+    const p = this.player;
+    const weapon: RunRecordWeapon | undefined =
+      this.prof === "shooter"
+        ? this.shooterWeapon
+        : this.prof === "mage"
+          ? this.mageWeapon
+          : this.prof === "warrior"
+            ? this.warriorStyle
+            : undefined;
+    const record: RunRecord & { runId: string } = {
+      v: RUN_RECORD_VERSION,
+      runId: this.runId ??= createRunId(),
+      ...(settled ? { settled: true } : {}),
+      ...(this.runTech.pending.length ? {
+        pendingShards: { waves: [...this.runTech.pending], fateTax: this.fateTax },
+      } : {}),
+      d: this.runRecordTimestamp ?? this.pendingVictoryRecord?.d ?? recordedAt,
+      t: Math.round(this.time),
+      k: this.kills,
+      lv: p.lvl,
+      w: this.waveN,
+      up: { ...p.upCounts },
+      dmg: { ...this.dmgBy },
+      prof: this.prof,
+      ...(weapon !== undefined ? { weapon } : {}),
+      difficulty: this.difficultyTier,
+      victory: this.victory,
+      totalDamage,
+      eliteKills: this.runEliteKills,
+      bossKills: this.runBossKills,
+    };
+    this.persistRunRecord(record);
+    return record;
+  }
+
+  private persistRunRecord(record: RunRecord & { runId: string }): void {
+    const savedAt = this.storage.saveRunResult(record);
+    this.lastRunRecordError = this.storage.lastError;
+    if (savedAt !== null) {
+      this.runRecordTimestamp = savedAt;
+      this.pendingVictoryRecord = null;
+    } else if (!record.settled) {
+      this.pendingVictoryRecord = record;
+    }
+  }
+
+  /** 只有通关战绩已经落盘才清理胜利断点。未能清理时标记已结算，避免恢复旧局。 */
+  leaveVictory(): void {
+    if (this.state !== "over" || !this.victory || this.endlessMode || this.runSave.conflicted) return;
+    if (this.victoryRecordPending) {
+      if (!this.hasSavedCheckpoint) this.persistCheckpoint();
+      return;
+    }
+    if (!this.clearSavedRun() && !this.runSave.conflicted && this.runSummary) {
+      this.writeRunRecord(this.runSummary.totalDamage, true);
+    }
+  }
+
+  /** WP-07：标准模式通关第 30 波后触发胜利结算（保留构筑供无缝切入无尽）。 */
+  triggerVictory(): void {
+    if (this.state === "over" || this.victory) return;
+    this.arena.clearOnRest(this);
+    clearDomainTransient(this, true);
+    this.clearBossEncounter();
+    clearMissileTransient(this, false, true);
+    this.laser = createLaserState();
+    this.warriorLeapState = null;
+    this.victory = true;
+    this.wavePhase = "rest";
+    this.state = "over";
+    this.bpMode = null;
+    this.enemyVisualEvents = [];
+    this.runSummary = this.buildRunSummary(null);
+    this.syncRunCodex();
+    this.writeRunRecord(this.runSummary.totalDamage, false);
+    // 保留尚未选择无尽的胜利结算，包含刚写入的战绩时间戳。
+    this.persistCheckpoint();
+    this.view.over();
+    this.audio.victoryCue();
+  }
+
+  /** WP-07：从 W30 胜利结算无缝进入 W31 无尽休整流程，保留本次已达成的通关认证。 */
+  continueEndless(): boolean {
+    if (this.state !== "over" || !this.victory || this.endlessMode) return false;
+    if (this.runChanged()) {
+      this.view.checkpointChanged?.();
+      return false;
+    }
+    if (this.victoryRecordPending && !this.hasSavedCheckpoint) this.persistCheckpoint();
+    this.audio.cancelCues();
+    this.endlessMode = true;
+    this.state = "play";
+    this.wavePhase = "rest";
+    this.runSummary = null;
+    this.view.endless?.();
+    this.enterRest();
+    return true;
+  }
+
+  /** WP-08：构建当前休整期可持久化快照；非正式职业或非休整期返回 null。 */
+  buildActiveRunSnapshot(): (ActiveRunSnapshot & { runId: string }) | null {
+    if (this.tutorialMode || this.wavePhase !== "rest" || this.prof === "common") {
+      return null;
+    }
+    return {
+      v: ACTIVE_RUN_VERSION,
+      runId: this.runId ??= createRunId(),
+      tech: copyRunTech(this.runTech),
+      savedAt: Date.now(),
+      prof: this.prof,
+      warriorStyle: this.warriorStyle,
+      shooterWeapon: this.shooterWeapon,
+      mageWeapon: this.mageWeapon,
+      difficultyTier: this.difficultyTier,
+      fateTax: this.fateTax,
+      victory: this.victory,
+      endlessMode: this.endlessMode,
+      runRecordTimestamp: this.runRecordTimestamp,
+      waveN: this.waveN,
+      time: this.time,
+      kills: this.kills,
+      killLog: cloneCleanRecord(this.killLog),
+      qualityScore: this.qualityScore,
+      potionMaxHpGrow: this.potionMaxHpGrow,
+      attrMilestoneWave: this.attrMilestoneWave,
+      attrGrantedThisWave: this.attrGrantedThisWave,
+      waveTalentGiven: this.waveTalentGiven,
+      player: {
+        hp: this.player.hp,
+        lvl: this.player.lvl,
+        xp: this.player.xp,
+        xpNext: this.player.xpNext,
+        picks: [...this.player.picks],
+        upCounts: cloneCleanRecord(this.player.upCounts),
+      },
+      attributePicks: this.attributePicks.map((point) => ({
+        stat: point.stat,
+        ...(point.key !== undefined ? { key: point.key } : {}),
+        stage: point.stage,
+        value: point.value,
+      })),
+      rest: {
+        bpMode: this.bpMode,
+        pendingLevels: this.pendingLevels,
+        attributePoints: this.attributePoints,
+        attrPicks: this.attrPicks,
+        attrQualityBoosts: this.attrQualityBoosts,
+        boxPicks: this.boxPicks,
+        attrChoices: serializeAttrChoices(this.attrChoices),
+        attrRefreshUsed: this.attrRefreshUsed,
+        slots: serializeSlots(this.slots),
+      },
+      weapons: {
+        special: {
+          level: this.specialLevel,
+          xp: this.specialXp,
+          upgrades: [...this.specialUpgrades],
+          shotCounter: this.shotCounter,
+          specialShotCount: this.specialShotCount,
+          specialLoaded: this.specialLoaded,
+          coldReadReady: this.dodgeNextCrit,
+          aftertoneReady: this.dodgeNextDmg > 1,
+        },
+        laser: {
+          level: this.laserLevel,
+          xp: this.laserXp,
+          upgrades: [...this.laserUpgrades],
+        },
+        missile: {
+          level: this.missile.level,
+          xp: this.missile.xp,
+          upgrades: [...this.missile.upgrades],
+          rounds: this.missile.rounds,
+          ammo: Math.min(MISSILE.ammoCap, Math.max(0, Math.floor(this.missile.ammo))),
+        },
+        mage: {
+          elements: [...this.mageElements],
+          staffLevel: this.mageStaffLevel,
+          staffXp: this.mageStaffXp,
+          wheelIndex: this.mageWheelIndex,
+          castsInPhase: this.mageCastsInPhase,
+          charge: this.mageCharge,
+          suit: this.mageSuit,
+          mainElement: this.mageMainElement,
+          subOrder: [...this.mageSubOrder],
+          reactionIds: [...this.mageReactionIds],
+          reactionUnlockLevels: [...this.mageReactionUnlockLevels],
+          elementPickLevels: [...this.mageElementPickLevels],
+          upgrades: [...this.mageUpgrades],
+          elementPickPending: this.mageElementPickPending,
+          elementPickQueue: [...this.mageElementPickQueue],
+        },
+        ...(this.prof === "warrior" && {
+          warrior: {
+            swingCount: this.warriorSwingCount,
+            chainCount: this.warriorChainCount,
+            iaiStacks: this.warriorIaiStacks,
+            iaiDist: this.warriorIaiDist,
+            triDashStage: this.warriorTriDashStage,
+            shield: this.player.shield,
+            shieldCd: Math.max(0, this.player.shieldCd),
+          },
+        }),
+        domain: {
+          level: this.domain.level,
+          xp: this.domain.xp,
+          upgrades: [...this.domain.upgrades],
+        },
+      },
+      stats: {
+        ...(this.waveResult && { waveResult: { ...this.waveResult } }),
+        dmgBy: cloneDamageTotals(this.dmgBy),
+        waveStartDamage: cloneDamageTotals(this.waveStartDamage),
+        mageDmgBy: cloneMageDamage(this.mageDmgBy),
+        mageWaveStartDmgBy: cloneMageDamage(this.mageWaveStartDmgBy),
+        runDamageTaken: this.runDamageTaken,
+        runDamageTakenByCause: { ...this.runDamageTakenByCause },
+        runRecentHits: this.runRecentHits.map((hit) => ({ ...hit })),
+        runHighestHit: { ...this.runHighestHit },
+        runEliteKills: this.runEliteKills,
+        runBossKills: this.runBossKills,
+      },
+    };
+  }
+
+  /** WP-08：保存当前休整期断点存档（教程局或非休整期直接跳过）。 */
+  saveRunCheckpoint(): boolean {
+    if (
+      this.tutorialMode ||
+      this.wavePhase !== "rest" ||
+      this.state === "start" ||
+      this.state === "over"
+    ) {
+      return false;
+    }
+    return this.persistCheckpoint();
+  }
+
+  private persistCheckpoint(): boolean {
+    this.retryRunShards();
+    if (this.endlessMode && this.pendingVictoryRecord && !this.runChanged()) {
+      // 战绩库不可用也能挑战无尽。先重试原始 W30 成绩，成功前保留通关断点。
+      this.persistRunRecord(this.pendingVictoryRecord);
+      if (this.victoryRecordPending) {
+        this.lastRunSaveError = "通关战绩待登记，暂不保存无尽进度";
+        return false;
+      }
+    }
+    const snapshot = this.buildActiveRunSnapshot();
+    if (!snapshot) return false;
+    if (this.storage.isSettled(snapshot.runId)) this.runSave.markSettled();
+    const saved = this.runSave.save(snapshot);
+    this.hasSavedCheckpoint = saved;
+    this.lastRunSaveError = this.runSave.lastError;
+    return saved;
+  }
+
+  /** WP-08：清理断点存档（开新局、死亡、W30 胜利离开本局）。 */
+  clearSavedRun(): boolean {
+    const ok = this.runSave.clearIfValid();
+    this.hasSavedCheckpoint = false;
+    this.lastRunSaveError = this.runSave.lastError;
+    return ok;
+  }
+
+  /** WP-08：从断点存档恢复至休整期（不触发开局选天赋、不重播获得时治疗/赠盾）。 */
+  resumeSavedRun(): boolean {
+    const snap = this.runSave.load();
+    if (!snap) {
+      this.lastRunSaveError = this.runSave.lastError;
+      return false;
+    }
+    const runId = checkpointRunId(snap);
+    if (this.storage.isSettled(runId)) {
+      this.runSave.markSettled();
+      this.lastRunSaveError = this.runSave.lastError;
+      return false;
+    }
+    let restoredAttrChoices = this.attrChoices;
+    let restoredTalentSlots = this.slots;
+    const isElementSlotState =
+      snap.rest.bpMode === "level" && snap.weapons.mage.elementPickPending !== null;
+    try {
+      restoredAttrChoices = snap.rest.attrChoices.length
+        ? deserializeAttrChoices(snap.rest.attrChoices)
+        : [];
+      restoredTalentSlots =
+        !isElementSlotState && snap.rest.slots.length
+          ? deserializeTalentSlots(snap.rest.slots)
+          : [];
+    } catch (error) {
+      this.lastRunSaveError = error instanceof Error ? error.message : String(error);
+      return false;
+    }
+
+    // 先重建整局并清零全部战斗瞬态，位置回到世界中央。
+    this.resetGame(
+      snap.prof,
+      snap.warriorStyle,
+      snap.shooterWeapon,
+      snap.mageWeapon,
+      snap.difficultyTier,
+      snap.fateTax,
+    );
+    if (this.prof === "mage" && this.mageWeapon === "domain") {
+      this.audio.warmDomain();
+    }
+    this.victory = snap.victory;
+    this.endlessMode = snap.endlessMode;
+    this.runId = runId;
+    this.runTech = snap.tech ? copyRunTech(snap.tech) : createRunTech();
+    this.runRecordTimestamp = snap.runRecordTimestamp;
+    this.waveN = snap.waveN;
+    this.time = snap.time;
+    this.kills = snap.kills;
+    this.killLog = cloneCleanRecord(snap.killLog);
+    this.qualityScore = snap.qualityScore;
+    this.potionMaxHpGrow = snap.potionMaxHpGrow;
+    this.attrMilestoneWave = snap.attrMilestoneWave;
+    this.attrGrantedThisWave = snap.attrGrantedThisWave;
+    this.waveTalentGiven = snap.waveTalentGiven;
+    this.quota = this.waveQuota(snap.waveN);
+    this.spawnedThisWave = this.quota;
+    this.wavePhase = "rest";
+    this.startTalentPending = false;
+
+    // 先写入角色与属性来源数组，再调用一次 recompute() 重建标量与键控属性，最后恢复并夹紧 HP。
+    this.player.lvl = snap.player.lvl;
+    this.player.xp = snap.player.xp;
+    this.player.xpNext = snap.player.xpNext;
+    this.player.picks = [...snap.player.picks];
+    this.player.upCounts = cloneCleanRecord(snap.player.upCounts);
+    this.attributePicks = snap.attributePicks.map((point) => ({
+      stat: point.stat,
+      ...(point.key !== undefined ? { key: point.key } : {}),
+      stage: point.stage,
+      value: point.value,
+    }));
+
+    // 先恢复职业成长。依赖天赋上限的资源在重算完成后恢复，不重放获得时效果。
+    this.specialLevel = snap.weapons.special.level;
+    this.specialXp = snap.weapons.special.xp;
+    this.specialUpgrades = [...snap.weapons.special.upgrades];
+    this.shotCounter = snap.weapons.special.shotCounter;
+    this.specialShotCount = snap.weapons.special.specialShotCount;
+    this.specialLoaded = snap.weapons.special.specialLoaded;
+    if (this.prof === "shooter" && this.shooterWeapon === "charged") {
+      this.dodgeNextCrit = !!snap.weapons.special.coldReadReady && this.player.picks.includes("冷读");
+      this.dodgeNextDmg = snap.weapons.special.aftertoneReady && this.player.picks.includes("余韵")
+        ? CONDITIONAL_DAMAGE.dodgeNextHit : 1;
+    }
+    this.laserLevel = snap.weapons.laser.level;
+    this.laserXp = snap.weapons.laser.xp;
+    this.laserUpgrades = [...snap.weapons.laser.upgrades];
+    this.missile = {
+      ...createMissileState(),
+      level: snap.weapons.missile.level,
+      xp: snap.weapons.missile.xp,
+      upgrades: [...snap.weapons.missile.upgrades],
+      rounds: snap.weapons.missile.rounds,
+      ammo: snap.weapons.missile.ammo ?? 0,
+    };
+    this.mageElements = [...snap.weapons.mage.elements];
+    this.mageStaffLevel = snap.weapons.mage.staffLevel;
+    this.mageStaffXp = snap.weapons.mage.staffXp;
+    this.mageWheelIndex = snap.weapons.mage.wheelIndex;
+    this.mageCastsInPhase = snap.weapons.mage.castsInPhase;
+    if (this.prof === "mage" && this.mageWeapon === "arcane")
+      this.mageCharge = snap.weapons.mage.charge ?? 0;
+    this.mageSuit = snap.weapons.mage.suit;
+    this.mageMainElement = snap.weapons.mage.mainElement;
+    this.mageSubOrder = [...snap.weapons.mage.subOrder];
+    this.mageReactionIds = [...snap.weapons.mage.reactionIds];
+    this.mageReactionUnlockLevels = [...snap.weapons.mage.reactionUnlockLevels];
+    this.mageElementPickLevels = [...snap.weapons.mage.elementPickLevels];
+    this.mageUpgrades = [...snap.weapons.mage.upgrades];
+    this.mageElementPickPending = snap.weapons.mage.elementPickPending;
+    this.mageElementPickQueue = [...snap.weapons.mage.elementPickQueue];
+    this.domain = {
+      ...createDomainState(),
+      level: snap.weapons.domain.level,
+      xp: snap.weapons.domain.xp,
+      upgrades: [...snap.weapons.domain.upgrades],
+    };
+
+    // 统计数据
+    this.waveResult = snap.stats.waveResult && { ...snap.stats.waveResult };
+    this.obeliskReward = this.waveResult?.obeliskReward;
+    this.dmgBy = cloneDamageTotals(snap.stats.dmgBy);
+    this.waveStartDamage = cloneDamageTotals(snap.stats.waveStartDamage);
+    this.mageDmgBy = cloneMageDamage(snap.stats.mageDmgBy);
+    this.mageWaveStartDmgBy = cloneMageDamage(snap.stats.mageWaveStartDmgBy);
+    this.runDamageTaken = snap.stats.runDamageTaken;
+    this.runDamageTakenByCause = { ...snap.stats.runDamageTakenByCause };
+    this.runRecentHits = (snap.stats.runRecentHits ?? []).map((hit) => ({ ...hit }));
+    this.runHighestHit = { ...snap.stats.runHighestHit };
+    this.runEliteKills = snap.stats.runEliteKills;
+    this.runBossKills = snap.stats.runBossKills;
+
+    this.recompute();
+    this.player.hp = Math.min(snap.player.hp, this.player.maxhp);
+    const warrior = snap.weapons.warrior;
+    if (this.prof === "warrior" && warrior) {
+      if (this.warriorStyle === "katana") {
+        const cap = warriorIaiCap(this);
+        this.warriorIaiStacks = Math.min(cap, warrior.iaiStacks);
+        if (this.warriorIaiStacks < cap) this.warriorIaiDist = warrior.iaiDist;
+        if (this.player.upCounts["连斩"]) this.warriorChainCount = warrior.chainCount;
+      } else {
+        this.warriorSwingCount = warrior.swingCount;
+        if (this.player.upCounts["三段斩"]) this.warriorTriDashStage = warrior.triDashStage;
+        if (this.player.shieldMax > 0) {
+          this.player.shield = Math.min(this.player.shieldMax, warrior.shield);
+          this.player.shieldCd = warrior.shieldCd;
+        }
+      }
+    }
+
+    // 恢复休整期队列与刷新状态
+    this.pendingLevels = snap.rest.pendingLevels;
+    this.attributePoints = snap.rest.attributePoints;
+    this.attrPicks = snap.rest.attrPicks;
+    this.attrQualityBoosts = snap.rest.attrQualityBoosts;
+    this.boxPicks = snap.rest.boxPicks;
+    this.attrRefreshUsed = snap.rest.attrRefreshUsed;
+    this.hasSavedCheckpoint = true;
+    this.lastRunSaveError = null;
+    this.state = "play";
+
+    this.retryRunShards();
+    this.syncRunCodex("talents");
+    this.view.resumed?.();
+
+    if (this.victory && !this.endlessMode) {
+      // 不重复发放 W30 休整奖励。此前未登记成功才按同一局标识补写。
+      this.state = "over";
+      this.runSummary = this.buildRunSummary(null);
+      if (this.victoryRecordPending) {
+        this.writeRunRecord(this.runSummary.totalDamage, false, snap.savedAt);
+        if (!this.victoryRecordPending && !this.persistCheckpoint() && !this.runSave.conflicted) {
+          // 元数据更新失败也不影响先前可读的胜利断点，下次仍可按 runId 查到对应成绩。
+          this.hasSavedCheckpoint = true;
+        }
+      }
+      this.view.over();
+      return true;
+    }
+
+    if (
+      snap.rest.bpMode === "attr" &&
+      this.attrPicks > 0 &&
+      this.attributePoints > 0 &&
+      restoredAttrChoices.length > 0
+    ) {
+      this.bpMode = "attr";
+      this.attrChoices = restoredAttrChoices;
+      this.slots = [];
+      this.view.attr();
+      return true;
+    }
+    if (this.attributePoints > 0 && this.attrPicks > 0) {
+      this.advanceRestChoices();
+      return true;
+    }
+    if (isElementSlotState && this.mageElementPickPending) {
+      const liveSlots = mageElementPickSlots(this);
+      if (liveSlots.length > 0) {
+        const ordered = snap.rest.slots
+          .map((saved) => liveSlots.find((slot) => slot.u.n === saved.name))
+          .filter((slot): slot is typeof liveSlots[number] => slot !== undefined);
+        this.bpMode = "level";
+        this.attrChoices = [];
+        this.slots = ordered.length > 0 ? ordered : liveSlots;
+        this.view.level();
+        return true;
+      }
+      this.mageElementPickPending = null;
+    }
+    if (
+      snap.rest.bpMode === "level" &&
+      this.pendingLevels > 0 &&
+      restoredTalentSlots.length > 0
+    ) {
+      this.bpMode = "level";
+      this.attrChoices = [];
+      this.slots = restoredTalentSlots;
+      this.view.level();
+      return true;
+    }
+    if (this.mageElementPickPending || this.pendingLevels > 0) {
+      this.advanceRestChoices();
+      return true;
+    }
+    if (
+      snap.rest.bpMode === "box" &&
+      this.boxPicks > 0 &&
+      restoredTalentSlots.length > 0
+    ) {
+      this.bpMode = "box";
+      this.attrChoices = [];
+      this.slots = restoredTalentSlots;
+      this.view.level();
+      return true;
+    }
+    if (this.boxPicks > 0 || this.player.xp >= this.player.xpNext) {
+      this.advanceRestChoices();
+      return true;
+    }
+    this.bpMode = "rest";
+    this.attrChoices = [];
+    this.slots = [];
+    this.showRestBar();
+    return true;
+  }
+
   gameOver() {
+    this.arena.clearOnRest(this);
     clearDomainTransient(this);
     this.clearBossEncounter();
     clearMissileTransient(this, true);
@@ -1284,63 +2094,21 @@ export class GameCore {
     }
     this.state = "over";
     this.enemyVisualEvents = [];
-    const p = this.player;
-    const totalDamage = Object.values(this.dmgBy).reduce(
-      (sum, value) => sum + value,
-      0,
-    );
-    this.runSummary = {
-      time: this.time,
-      wave: this.waveN,
-      level: p.lvl,
-      kills: this.kills,
-      totalDamage,
-      damageBySource: { ...this.dmgBy },
-      damageTaken: this.runDamageTaken,
-      damageTakenByCause: { ...this.runDamageTakenByCause },
-      recentHits: this.runRecentHits.slice(),
-      death: this.runRecentHits.length
-        ? { ...this.runRecentHits[this.runRecentHits.length - 1] }
-        : null,
-      highestHit: { ...this.runHighestHit },
-      eliteKills: this.runEliteKills,
-      bossKills: this.runBossKills,
-      talents: p.picks.slice(),
-      upCounts: { ...p.upCounts },
-      attributePicks: this.attributePicks.map(({ stat, key, value }) => ({
-        stat,
-        ...(key !== undefined ? { key } : {}),
-        value,
-      })),
-    };
-    const weapon: RunRecordWeapon | undefined =
-      this.prof === "shooter"
-        ? this.shooterWeapon
-        : this.prof === "mage"
-          ? this.mageWeapon
-          : this.prof === "warrior"
-            ? this.warriorStyle
-            : undefined;
-    this.storage.append({
-      v: RUN_RECORD_VERSION,
-      d: Date.now(),
-      t: Math.round(this.time),
-      k: this.kills,
-      lv: p.lvl,
-      w: this.waveN,
-      up: { ...p.upCounts },
-      dmg: { ...this.dmgBy },
-      prof: this.prof,
-      ...(weapon !== undefined ? { weapon } : {}),
-      difficulty: 0,
-      victory: false,
-      totalDamage,
-      eliteKills: this.runEliteKills,
-      bossKills: this.runBossKills,
-    });
-    // 局末同步图鉴：与战绩写入同一收口，放在 append 之后避免影响其行为。
-    if (this.codex.syncEnemies(this.killLog)) this.killLog = {};
-    this.codex.syncTalents(this.player.upCounts);
+    const death = this.runRecentHits.length
+      ? { ...this.runRecentHits[this.runRecentHits.length - 1] }
+      : null;
+    this.runSummary = this.buildRunSummary(death);
+    this.syncRunCodex();
+    const record = this.writeRunRecord(this.runSummary.totalDamage, true);
+    if (record) {
+      if (this.pendingDefeat) {
+        this.hasSavedCheckpoint = false;
+        if (isPendingDefeat(record)) {
+          this.runSave.savePendingDefeat(record);
+          this.lastRunSaveError = this.runSave.lastError;
+        } else this.lastRunSaveError = "无法核对阵亡时的残片凭据，已保留原断点";
+      } else this.clearSavedRun();
+    }
     this.view.over();
     this.audio.overCue();
   }

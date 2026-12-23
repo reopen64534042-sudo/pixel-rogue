@@ -19,6 +19,10 @@ export const DOMAIN={
   remnantLife:1.2,echoPerKill:.08,echoCap:.4,
   maxLevel:12,
 } as const;
+export function domainCastInterval(fireRate: number): number {
+  return Math.max(DOMAIN.deploy, DOMAIN.castInterval / (fireRate / DOMAIN.baseFireRate));
+}
+
 /** Per-level successful black-hole formation hits, not cumulative totals. */
 export const DOMAIN_XP=[8,12,18,24,32,42,54,68,84,102,122] as const;
 export const DOMAIN_UNLOCK_LEVELS={slash:4,void:5} as const;

@@ -1,4 +1,7 @@
+import { professionPierce } from "../../core/AttributeSources";
 import type { Talent } from "../../core/types";
+
+const DODGE_OPENERS = ["冷读", "滞空"] as const;
 
 /**
  * 射手池（S2）。
@@ -26,12 +29,12 @@ export const SHOOTER_TALENTS: Talent[] = [
     slot: "核心",
     layer: 1,
     prof: "shooter",
-    d: "强化弹穿透 +1，穿透伤害 50% → 80%",
+    d: "普通弹和强化弹穿透 +1，每次穿透保留伤害 50% → 80%",
     max: 1,
-    pv: () => "穿透 +1 · 穿透伤害 80%",
+    pv: () => "全弹穿透 +1 · 每次保留 80%",
     f: () => {},
     cur: (p) =>
-      `当前穿透 ${p.pierce} 次 · 穿透伤害 ${(p.pierceFalloff * 100).toFixed(0)}%`,
+      `基础穿透 ${p.pierce + professionPierce("shooter")} 次 · 每次保留 ${(p.pierceFalloff * 100).toFixed(0)}%`,
   },
   {
     n: "超载装填",
@@ -42,12 +45,12 @@ export const SHOOTER_TALENTS: Talent[] = [
     layer: 2,
     prof: "shooter",
     requires: "快速装填",
-    d: "强化弹穿透再 +1，穿透后伤害最低保留 30%",
+    d: "普通弹和强化弹穿透再 +1。常规射击的强化弹和强化普通弹穿透后至少保留初始伤害的 30%",
     max: 1,
-    pv: () => "穿透 +1 · 穿透伤害 ≥30%",
+    pv: () => "穿透 +1 · 强化类保底 30%（逆矢除外）",
     f: () => {},
     cur: (p) =>
-      `当前穿透 ${p.pierce} 次 · 穿透伤害 ≥30%`,
+      `基础穿透 ${p.pierce + professionPierce("shooter")} 次 · 强化类保底 30%（逆矢除外）`,
   },
   {
     n: "贯穿轨迹",
@@ -187,11 +190,13 @@ export const SHOOTER_TALENTS: Talent[] = [
     layer: 1,
     prof: "shooter",
     variant: "shooter-dodge",
-    d: "闪避成功后，下一发为强化弹且必定暴击",
+    req: (p) => p.dodge > 0,
+    reqHint: "需闪避率大于 0",
+    d: "属性闪避成功后装填一发强化弹，下一次强化弹直击必暴。冲刺不触发。",
     max: 1,
-    pv: () => "闪避 → 下一发强化弹必暴",
+    pv: () => "闪避 → 装填 · 下次强化弹直击必暴",
     f: () => {},
-    cur: () => "闪避后下一发强化弹必暴",
+    cur: () => "闪避后下次强化弹直击必暴",
   },
   {
     n: "滞空",
@@ -202,7 +207,9 @@ export const SHOOTER_TALENTS: Talent[] = [
     layer: 1,
     prof: "shooter",
     variant: "shooter-dodge",
-    d: "闪避成功后 0.5 秒无敌、移速 +20%，并装填一发强化弹",
+    req: (p) => p.dodge > 0,
+    reqHint: "需闪避率大于 0",
+    d: "属性闪避成功后装填一发强化弹，获得 0.5 秒无敌和 20% 移速加成。冲刺不触发。",
     max: 1,
     pv: () => "闪避 → 0.5 秒无敌 + 20% 移速 + 装填强化弹",
     f: () => {},
@@ -216,13 +223,13 @@ export const SHOOTER_TALENTS: Talent[] = [
     slot: "生存",
     layer: 2,
     prof: "shooter",
-    req: (p) =>
-      (p.upCounts["冷读"] || 0) > 0 || (p.upCounts["滞空"] || 0) > 0,
-    d: "闪避成功后 1.5 秒内，下一发强化弹伤害 +30%",
+    chainAlternatives: DODGE_OPENERS,
+    req: (p) => DODGE_OPENERS.some((name) => (p.upCounts[name] || 0) > 0),
+    d: "属性闪避成功后，下一次强化弹直击伤害 +30%",
     max: 1,
-    pv: () => "闪避 → 1.5 秒内下一发强化弹 +30%",
+    pv: () => "闪避 → 下次强化弹直击 +30%",
     f: () => {},
-    cur: () => "闪避后下一发强化弹 +30%",
+    cur: () => "闪避后下次强化弹直击 +30%",
   },
   {
     n: "赌命",
@@ -233,7 +240,7 @@ export const SHOOTER_TALENTS: Talent[] = [
     layer: 3,
     prof: "shooter",
     requires: "余韵",
-    d: "闪避后 2 秒内所有射击变为强化弹且必定暴击，但受到伤害 +25%；生命低于 30% 时窗口延长至 4 秒",
+    d: "闪避后 2 秒内所有射击变为强化弹且必定暴击，但受到伤害 +25%；生命不高于 30% 时窗口延长至 4 秒",
     max: 1,
     pv: () => "2 秒全强化弹必暴（低血 4 秒）· 受伤 +25%",
     f: () => {},

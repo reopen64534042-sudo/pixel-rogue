@@ -1,9 +1,10 @@
-import { DOMAIN as C, DOMAIN_UPGRADE_STATS as U, DOMAIN_TALENT_NAMES, DOMAIN_MILESTONES, DOMAIN_RANDOM_UPGRADES, createDomainState, domainHas, domainUpgrade, domainXpNext,
+import { DOMAIN as C, DOMAIN_UPGRADE_STATS as U, DOMAIN_TALENT_NAMES, DOMAIN_MILESTONES, DOMAIN_RANDOM_UPGRADES, createDomainState, domainCastInterval, domainHas, domainUpgrade, domainXpNext,
   type DomainEffect, type DomainHole, type DomainSnapshot, type DomainTalentName, type GravityField } from '../data/domain';
 import { DOMAIN_UPGRADE_AUDIO, type DomainSoundId } from '../data/domainAudio';
 import { DOMAIN_DAMAGE } from '../data/combatBalance';
 import { PLAYER_ATTACK_PROFILES as PA } from '../data/attackProfiles';
 import { WORLD, clamp } from '../data/constants';
+import { currentHealingEfficiency } from './CombatSystem';
 import { getPlayerCombatStats } from './CombatStats';
 import { bossInvulnerable } from './BossSystem';
 import { domainBlackHoleMultiplier, domainCurrentHpDamage, domainDamage, domainTickDamage, domainFieldDamage, domainFieldPower, domainWeaponMultiplier, domainAttackPower,
@@ -295,9 +296,10 @@ function birth(c:GameCore) {
     bossHit ||=!!e.boss && result.effectiveHpLoss>0;
     critical ||=result.isCritical;echo(c,h,result.killed);
   }
-  const steal=domainPrimaryHealing(primaryLoss,c.player.lifesteal,c.player.maxhp);
-  const siphon=count && domainHas(s,'质量虹吸')?domainSiphonHealing(s,count,c.player.maxhp):0;
-  const heal=Math.min(domainHealingCap(c.player.maxhp),steal+siphon,c.player.maxhp-c.player.hp);
+  const healEff=currentHealingEfficiency(c);
+  const steal=domainPrimaryHealing(primaryLoss,c.player.lifesteal,c.player.maxhp)*healEff;
+  const siphon=count && domainHas(s,'质量虹吸')?domainSiphonHealing(s,count,c.player.maxhp)*healEff:0;
+  const heal=Math.min(domainHealingCap(c.player.maxhp)*healEff,steal+siphon,c.player.maxhp-c.player.hp);
   if (heal>0) {c.player.hp+=heal;if (siphon) {effect(c,'siphon',c.player,20,.4);domainSound(c,'mass-siphon');}}
   effect(c,'birth',h,s.holeR,.45);c.shake=Math.min(6,c.shake+3);
   announceVoid(c,h,s,s.holeR);
@@ -491,7 +493,7 @@ export function updateDomain(this:GameCore,dt:number) {
     if (!d.deployment && d.fields.length===3 && this.time>=d.collapseLockedUntil) startCollapse(this,cc);
     if (!d.collapse && !d.deployment && d.castCd<=0) {
       const point=selectLanding(this);
-      if (point) {d.deployment={...point,age:0};d.castCd=Math.max(C.deploy,C.castInterval/(this.player.fireRate/C.baseFireRate));domainSound(this,'field-deploy');}
+      if (point) {d.deployment={...point,age:0};d.castCd=domainCastInterval(this.player.fireRate);domainSound(this,'field-deploy');}
     }
     pullEnemies(this,dt);
   }

@@ -1,3 +1,4 @@
+import { chargedFireRate } from "../game/core/AttackSystem";
 import { professionPierce } from "../game/core/AttributeSources";
 import {
   boltDamage,
@@ -6,6 +7,8 @@ import {
   laserOutputRate,
   laserPierceRetention,
   mageBeatDamageMul,
+  mageDirectHitDamage,
+  mageElementDamageBase,
 } from "../game/core/DamageMath";
 import { isDomain } from "../game/core/DomainSystem";
 import type { GameCore } from "../game/core/GameCore";
@@ -19,14 +22,15 @@ import {
 import {
   mageBeatKind,
   mageBeatLabel,
-  mageCastSpeedMul,
   mageCurrentElement,
   mageDirectDamageMul,
   mageIsGrandmaster,
   magePrismTier,
   mageReactionIcd,
 } from "../game/core/MageProgressionSystem";
-import { mageCircleRadius, mageWardShieldAmount } from "../game/core/MageSystem";
+import {
+  mageBodyDirectMul, mageCircleRadius, mageInterval, mageWardShieldAmount, mageWindup,
+} from "../game/core/MageSystem";
 import {
   missileDamage,
   missileRadius,
@@ -34,15 +38,17 @@ import {
   missileReload,
 } from "../game/core/MissileSystem";
 import { playerMoveSpeed } from "../game/core/PlayerSystem";
-import { warriorIaiCap, warriorSwingDamage } from "../game/core/WarriorSystem";
-import { BOSS, isBossWave } from "../game/data/boss";
-import { COMBAT_BALANCE, MISSILE_DAMAGE } from "../game/data/combatBalance";
+import { warriorIaiCap, warriorSwingDamage, warriorSwingRate } from "../game/core/WarriorSystem";
+import { currentHealingEfficiency } from "../game/core/CombatSystem";
+import { COMBAT_BALANCE, LASER_DAMAGE, MISSILE_DAMAGE } from "../game/data/combatBalance";
 import { fmtHp } from "../game/data/constants";
 import { DAMAGE_TYPES, RESISTANCE_TYPES } from "../game/data/damageTypes";
-import { resolveDifficulty } from "../game/data/difficulty";
+import { difficultyPercent } from "../game/data/difficulty";
 import { DOMAIN, domainXpNext } from "../game/data/domain";
 import {
   ELEMENTAL_MAGE,
+  MAGE_REACTION_SOURCES,
+  PRISM_TARGETS,
   MAGE_BUILD,
   MAGE_CASTS_PER_ELEMENT,
   MAGE_ELEMENTS,
@@ -52,7 +58,6 @@ import {
   elementOrderLabel,
   mageUpgradeInfo,
 } from "../game/data/elementalMage";
-import { waveTheme } from "../game/data/enemies";
 import { keyLabel } from "../game/data/keybindings";
 import { KNOCK, knockLevel } from "../game/data/knockback";
 import { LASER, LASER_UPGRADES, LASER_XP } from "../game/data/laser";
@@ -70,11 +75,12 @@ import {
   CAT_ICO,
   TIERS,
   UPGRADES,
-  chainDisplayLayer,
+  talentChain,
+  talentRequirement,
   displayTalentTier,
 } from "../game/data/talents";
-import { WARRIOR_BALANCE, warriorTriDashCd } from "../game/data/warriorBalance";
-import { buildDomainStats, renderDomainTalentDetail } from "./DomainStats";
+import { WARRIOR_BALANCE, dashRechargeSeconds, warriorTriDashCd } from "../game/data/warriorBalance";
+import { buildDomainStats } from "./DomainStats";
 import { element } from "./dom";
 import {
   WEAPON_ICON_ID,
@@ -84,7 +90,7 @@ import {
   replaceEmojisWithIcons,
   type IconId,
 } from "./icons";
-import { hide, lianShanDesc, show } from "./uiShared";
+import { hide, lianShanDesc, renderTalentBadge, show, waveInfo } from "./uiShared";
 
 const compactSep = (value: string | number): string =>
   String(value)
@@ -164,7 +170,6 @@ export class StatsPanelUI {
   private rightPaneEl: HTMLElement | null = null;
   private scrollTargets: HTMLElement[] = [];
   private talentFocusCleanups: (() => void)[] = [];
-  private activeDomainForFocus = false;
   private focusBound = false;
   private resizeObserver: ResizeObserver | null = null;
   private portraitImages = new Map<string, HTMLImageElement>();
@@ -193,6 +198,15 @@ export class StatsPanelUI {
     this.syncCloseButton();
     this.buildStats();
     show("ov-stats");
+    const body = element("ov-stats").querySelector<HTMLElement>(".stats-container");
+    if (body) {
+      body.scrollTop = 0;
+      for (const panel of this.scrollTargets) panel.scrollTop = 0;
+      // 短屏共用一个滚动区，桌面版从属性明细开始键盘阅读。
+      const shared = body.scrollHeight > body.clientHeight + 2;
+      body.tabIndex = shared ? 0 : -1;
+      (shared ? body : element("stat-grid")).focus({ preventScroll: true });
+    }
     this.updateAllScrollHints();
   }
 
@@ -239,19 +253,24 @@ export class StatsPanelUI {
     const statClose = document.getElementById("btn-statclose");
     const fromPause = this.core.statsFrom === "pause";
     const keyText = keyLabel(this.core.keybinds.stats);
+    const touch = element("stage").classList.contains("touch-mode");
+    const back = this.core.tutorialMode ? "返回练习"
+      : this.core.wavePhase === "rest" ? "返回休整" : "返回战斗";
     if (statClose) {
       if (fromPause) {
         statClose.textContent = "返 回";
+      } else if (touch) {
+        statClose.textContent = back;
       } else {
         statClose.innerHTML =
-          `返回战斗 <span class="px-keycap">${esc(keyText)}</span>`;
+          `${back} <span class="px-keycap">${esc(keyText)}</span>`;
       }
     }
     if (this.keyBadgeEl) {
       if (fromPause) {
         this.keyBadgeEl.hidden = true;
       } else {
-        this.keyBadgeEl.hidden = false;
+        this.keyBadgeEl.hidden = touch;
         this.keyBadgeEl.innerHTML =
           `<span class="stats-key-hint">开关</span><span class="px-keycap">${esc(keyText)}</span>`;
       }
@@ -293,7 +312,9 @@ export class StatsPanelUI {
       banner.id = "stats-hero-banner";
       banner.className = "px-panel stats-hero";
       banner.setAttribute("aria-label", "角色总览");
-      overlay.insertBefore(banner, containerEl);
+      containerEl.setAttribute("role", "region");
+      containerEl.setAttribute("aria-label", "角色总览、属性与天赋");
+      containerEl.prepend(banner);
       this.heroBannerEl = banner;
     }
 
@@ -301,6 +322,8 @@ export class StatsPanelUI {
     const leftCol = document.getElementById("stat-grid");
     if (leftCol && leftCol.parentElement) {
       this.leftPaneEl = this.wrapScrollPane(leftCol, "stats-pane-left");
+      leftCol.tabIndex = 0;
+      leftCol.setAttribute("aria-label", "属性明细");
       leftCol.classList.toggle("fold-dim", this.foldDim);
 
       const toolbar = document.createElement("div");
@@ -412,6 +435,7 @@ export class StatsPanelUI {
         upgradesEl?.addEventListener("toggle", () =>
           this.updateAllScrollHints(),
         );
+        weaponEl.tabIndex = 0;
         this.registerScrollTarget(weaponEl);
       }
 
@@ -448,6 +472,8 @@ export class StatsPanelUI {
           slot.id = "talent-detail-slot";
           slot.className = "talent-detail-slot";
           slot.setAttribute("aria-live", "polite");
+          slot.setAttribute("aria-label", "天赋效果");
+          slot.tabIndex = 0;
           talentSection.appendChild(slot);
           this.detailSlotEl = slot;
         }
@@ -672,7 +698,7 @@ export class StatsPanelUI {
     ctx.drawImage(off, 23, 32, 18, 28, dx, dy, dw, dh);
   }
 
-  private renderHeroBanner(domain: boolean): void {
+  private renderHeroBanner(domain: boolean, wave: ReturnType<typeof waveInfo>): void {
     const banner = this.heroBannerEl;
     if (!banner) return;
     const p = this.core.player;
@@ -683,10 +709,7 @@ export class StatsPanelUI {
       this.core.prof === "shooter" && this.core.shooterWeapon === "laser";
     const isMissile =
       this.core.prof === "shooter" && this.core.shooterWeapon === "missile";
-    const isBoss = isBossWave(this.core.waveN);
-    const waveLabel = isBoss
-      ? `W${this.core.waveN} · 首领 ${BOSS.name}`
-      : `W${this.core.waveN} · ${waveTheme(this.core.waveN).name}`;
+    const { boss: isBoss, label: waveLabel, diff } = wave;
 
     // Real weapon progress (zero fake values for warrior styles without weapon XP)
     let progressHtml = "";
@@ -767,10 +790,10 @@ export class StatsPanelUI {
       (1 - COMBAT_BALANCE.armorK / (COMBAT_BALANCE.armorK + Math.max(0, defVal))) *
         100,
     );
-    const armorSub =
-      p.tough > 0
-        ? `护甲 ${defVal}·减伤 ${Math.round(p.tough * 100)}%`
-        : `护甲 ${defVal}`;
+    const armorText = `护甲 ${Number(defVal.toFixed(1))}`;
+    const armorSub = p.tough > 0
+      ? `${armorText}·减伤 ${Math.round(p.tough * 100)}%`
+      : armorText;
 
     const lianShanActive = isWarrior && this.core.warriorLianShanT > 0;
     const critEff = Math.min(
@@ -782,16 +805,16 @@ export class StatsPanelUI {
       : critMultiplier(p) +
         (lianShanActive ? WARRIOR_BALANCE.lianShan.critBonus : 0);
 
-    const diff = resolveDifficulty(
-      this.core.prof,
-      this.core.waveN,
-      this.core.qualityScore,
-    );
-    const hasDiff =
-      diff.hpMul !== 1 ||
-      diff.attackMul !== 1 ||
-      diff.armorAdd !== 0 ||
-      diff.totalDr > 0.0001;
+    const tierPill = `<span class="hero-pill${diff.tier > 0 ? " is-diff" : ""}">${renderIcon("shield", "1em")} T${diff.tier} ${esc(diff.tierName)}</span>`;
+    const taxPill = diff.fateTax
+      ? `<span class="hero-pill is-diff">${renderIcon("diamond", "1em")} 命运税</span>`
+      : "";
+    const endlessPill = this.core.endlessMode
+      ? `<span class="hero-pill is-endless">${renderIcon("crown", "1em")} 无尽</span>`
+      : "";
+    const abyssPill = diff.inAbyss
+      ? `<span class="hero-pill is-abyss">${renderIcon("tornado", "1em")} ${wave.preview ? "下波" : "深渊"} 韧${esc(difficultyPercent(diff.totalDr))} · 腐${esc(difficultyPercent(diff.healingDecay))}</span>`
+      : "";
 
     banner.innerHTML = `
       <div class="stats-hero-id">
@@ -806,7 +829,7 @@ export class StatsPanelUI {
           </div>
           <div class="stats-hero-chips">
             <span class="hero-pill${isBoss ? " is-boss" : " is-wave"}">${isBoss ? renderIcon("warning", "1em") + " " : ""}${esc(waveLabel)}</span>
-            ${hasDiff ? `<span class="hero-pill is-diff">${renderIcon("tornado", "1em")} 减伤${(diff.totalDr * 100).toFixed(0)}%</span>` : ""}
+            ${tierPill}${taxPill}${endlessPill}${abyssPill}
           </div>
         </div>
       </div>
@@ -922,11 +945,12 @@ export class StatsPanelUI {
 
     if (this.warriorStyleCard) this.warriorStyleCard.hidden = true;
 
+    const wave = waveInfo(this.core);
     if (domain) {
-      buildDomainStats(this.core);
-      this.renderHeroBanner(true);
+      buildDomainStats(this.core, wave);
+      this.renderHeroBanner(true, wave);
       this.syncDimBadges();
-      this.bindTalentGrid(true);
+      this.bindTalentGrid();
       this.updateAllScrollHints();
       return;
     }
@@ -957,6 +981,14 @@ export class StatsPanelUI {
             : 0
       : 0;
     const currentElement = isMage ? mageCurrentElement(this.core) : null;
+    const bodyDamage = currentElement
+      ? mageDirectHitDamage(
+          mageElementDamageBase(p.damage) * mageBeatDamageMul(mageBeatKind(this.core)),
+          mageDirectDamageMul(this.core),
+          currentElement,
+          mageBodyDirectMul(this.core),
+        )
+      : 0;
     const iaiCap =
       isWarrior && this.core.warriorStyle === "katana"
         ? warriorIaiCap(this.core)
@@ -991,16 +1023,7 @@ export class StatsPanelUI {
         ? ([
             [
               lbl("meteor", "法阵直伤"),
-              currentElement
-                ? (
-                    p.damage *
-                    MAGE_BALANCE.elementBaseMul *
-                    MAGE_BALANCE.directDamageMul *
-                    mageDirectDamageMul(this.core) *
-                    MAGE_ELEMENTS[currentElement].damageMul *
-                    mageBeatDamageMul(mageBeatKind(this.core))
-                  ).toFixed(1)
-                : "—",
+              currentElement ? bodyDamage.toFixed(1) : "—",
             ],
             [
               lbl("starburst", "状态/反应基准"),
@@ -1011,6 +1034,9 @@ export class StatsPanelUI {
           ? this.core.warriorStyle === "greatsword"
             ? ([
                 [lbl("axe", "重斩"), "每3下 · 250% · 范围+50%"],
+                ...(triLeapOwned && !p.upCounts["三段斩"]
+                  ? [[lbl("leap", "跃击回充"), `${dashRechargeSeconds(p).toFixed(1)} 秒 / 格`] as [string, string]]
+                  : []),
                 ...((p.upCounts["三段斩"] || 0) > 0
                   ? ([
                       [
@@ -1096,15 +1122,9 @@ export class StatsPanelUI {
         ? [
             lbl("lightning", "施法速度"),
             (() => {
-              const castRate =
-                p.fireRate *
-                mageCastSpeedMul(this.core) *
-                MAGE_BALANCE.castCycle;
-              const rate =
-                castRate /
-                (MAGE_BALANCE.castWindup + MAGE_BALANCE.castInterval);
-              const windup = MAGE_BALANCE.castWindup / castRate;
-              const interval = MAGE_BALANCE.castInterval / castRate;
+              const windup = mageWindup(this.core);
+              const interval = mageInterval(this.core);
+              const rate = 1 / (windup + interval);
               return `${rate.toFixed(2)}/秒 · 周期 ${(1 / rate).toFixed(2)}s（前摇${windup.toFixed(2)}/间隔${interval.toFixed(2)}）`;
             })(),
           ]
@@ -1119,10 +1139,10 @@ export class StatsPanelUI {
                 "×" + (laserOutputRate(p) / statBase("shooter").fireRate).toFixed(2),
               ]
             : [
-                lbl("lightning", "攻速"),
-                (p.fireRate * (1 + p.haste * 0.1)).toFixed(2) +
+                lbl("lightning", isWarrior ? "常规挥砍" : "当前攻速"),
+                (isWarrior ? warriorSwingRate(this.core) : chargedFireRate(this.core)).toFixed(2) +
                   "/秒" +
-                  (p.haste ? `（狂热+${p.haste * 10}%）` : ""),
+                  (!isWarrior && p.haste ? `（狂热+${p.haste * 10}%）` : ""),
               ],
       [
         lbl("explosion", "暴击"),
@@ -1259,7 +1279,7 @@ export class StatsPanelUI {
       [lbl("heart", "生命"), fmtHp(p.hp, p.maxhp)],
       [
         lbl("armor", "护甲"),
-        p.defense ? `${p.defense}（物理/引力 -${physMit(p.defense)}%）` : "—",
+        p.defense ? `${Number(p.defense.toFixed(1))}（物理/引力 -${physMit(p.defense)}%）` : "—",
       ],
       ...(isMage || RESISTANCE_TYPES.some((type) => (resist[type] ?? 0) !== 0)
         ? RESISTANCE_TYPES.map((type): [string, string | number] => {
@@ -1285,13 +1305,17 @@ export class StatsPanelUI {
             ];
           })
         : []),
-      [lbl("swirl", "闪避"), p.dodge ? (p.dodge * 100).toFixed(0) + "%" : "—"],
+      [lbl("swirl", "闪避"), p.dodge ? (p.dodge * 100).toFixed(1) + "%" : "—"],
     ];
 
+    const healing = currentHealingEfficiency(this.core);
     const sustainRows: [string, string | number][] = [
-      [lbl("fang", "吸血"), p.lifesteal ? (p.lifesteal * 100).toFixed(1) + "%" : "—"],
-      [lbl("sparkle", "生命回复"), p.regen ? p.regen.toFixed(1) + "/秒" : "—"],
+      [lbl("fang", "吸血"), p.lifesteal ? Number((p.lifesteal * 100).toFixed(2)) + "%" : "—"],
+      [lbl("sparkle", "生命回复"), p.regen ? (p.regen * healing).toFixed(2) + "/秒" : "—"],
     ];
+    if (healing < 1 || wave.preview) {
+      sustainRows.push([lbl("tornado", "当前治疗效率"), difficultyPercent(healing)]);
+    }
 
     const utilityRows: [string, string | number][] = [
       [lbl("boot", "移动速度"), Math.round(playerMoveSpeed(this.core))],
@@ -1324,11 +1348,6 @@ export class StatsPanelUI {
             : []),
     ];
 
-    const dynamicDifficulty = resolveDifficulty(
-      this.core.prof,
-      this.core.waveN,
-      this.core.qualityScore,
-    );
     const infoRows: [string, string | number][] = [
       [lbl("chart", "等级"), p.lvl],
       [lbl("book", "下级所需经验"), p.xpNext],
@@ -1346,21 +1365,9 @@ export class StatsPanelUI {
             )
           : "—",
       ],
-      [
-        lbl("wave", "当前波次"),
-        `${this.core.waveN} · ${isBossWave(this.core.waveN) ? `首领 · ${BOSS.name}` : waveTheme(this.core.waveN).name}（配额${this.core.quota}）`,
-      ],
-      ...(dynamicDifficulty.hpMul === 1 &&
-      dynamicDifficulty.attackMul === 1 &&
-      dynamicDifficulty.armorAdd === 0 &&
-      dynamicDifficulty.totalDr <= 0.0001
-        ? []
-        : ([
-            [
-              lbl("tornado", "动态难度"),
-              `减伤${(dynamicDifficulty.totalDr * 100).toFixed(0)}% · 生命×${dynamicDifficulty.hpMul.toFixed(2)} · 护甲+${Math.round(dynamicDifficulty.armorAdd)} · 攻击×${dynamicDifficulty.attackMul.toFixed(2)}`,
-            ],
-          ] as [string, string | number][])),
+      [lbl("wave", wave.preview ? "下一波" : "当前波次"), wave.waveText],
+      [lbl("shield", "难度阶层"), wave.tier],
+      [lbl("tornado", wave.preview ? "下波规则" : "本波规则"), wave.rules],
     ];
 
     const isDimRow = (rawLabel: string, v: string | number): boolean => {
@@ -1518,12 +1525,13 @@ export class StatsPanelUI {
             ],
             [
               "回充",
-              "常规回充已计效率；击杀回收先扣时间再按效率缩短，进入回充最低 0.05 秒；冲刺可再将当轮剩余时间减半",
+              "「余能回收」按主束击杀缩短回充，再计算回充效率，最低 0.05 秒。「冷却滑行」使回充期间首次冲刺将剩余时间减半。",
             ],
+            ["聚焦", "学会「锁相」后持续照射同一目标积累焦点，回充期间保留焦点。"],
             ["成长", "主束最多 1 经验/秒，每轮最多 1；多束共享，附属束不计"],
             [
               "吸血",
-              "主束按吸血属性的 30% 效率、实际生命损失计算，全武器每秒最多回复 2% 最大生命",
+              `主束按吸血属性的 ${pct(LASER_DAMAGE.lifesteal)} 效率和实际生命损失计算，每秒最多回复 ${pct(LASER.lifeStealHpPerSecond)} 最大生命，受腐化影响`,
             ],
             ["暴击与命中", "每个目标每 0.4 秒最多一次判定，多束共享时间窗"],
           ]);
@@ -1648,7 +1656,7 @@ export class StatsPanelUI {
             ],
             [
               "吸血",
-              "主爆炸按吸血属性的 30% 效率、实际生命损失计算，全武器每秒最多回复 2% 最大生命",
+              `主爆炸按吸血属性的 ${pct(MISSILE_DAMAGE.lifesteal)} 效率和实际生命损失计算，每秒最多回复 ${pct(MISSILE.healHpPerSecond)} 最大生命，受腐化影响`,
             ],
             [
               "成长与派生",
@@ -1688,15 +1696,7 @@ export class StatsPanelUI {
         const beatKind = mageBeatKind(this.core);
         const beatMul = mageBeatDamageMul(beatKind);
         const grandmaster = mageIsGrandmaster(this.core);
-        const direct = el
-          ? p.damage *
-            MAGE_BALANCE.elementBaseMul *
-            MAGE_BALANCE.directDamageMul *
-            mageDirectDamageMul(this.core) *
-            MAGE_ELEMENTS[el].damageMul *
-            beatMul
-          : 0;
-        const base = p.damage * MAGE_BALANCE.elementBaseMul;
+        const base = mageElementDamageBase(p.damage);
         const mainName = this.core.mageMainElement
           ? MAGE_ELEMENTS[this.core.mageMainElement].name
           : "—";
@@ -1743,7 +1743,7 @@ export class StatsPanelUI {
                 ] as [string, string][])
               : []),
             [wheelLabel, wheel],
-            [lbl("meteor", "法阵直伤"), direct.toFixed(1)],
+            [lbl("meteor", "法阵直伤"), el ? bodyDamage.toFixed(1) : "—"],
             [lbl("starburst", "状态/反应基准"), base.toFixed(1)],
             [lbl("globe", "法阵半径"), mageCircleRadius(this.core).toFixed(0) + " px"],
             [reactionLabel, reactionNames],
@@ -1775,7 +1775,7 @@ export class StatsPanelUI {
             lbl("puzzle", "棱镜特化"),
             prismTier > 0
               ? this.core.mageSuit === "A"
-                ? "A · 分裂2点"
+                ? "A · 最多两处"
                 : this.core.mageSuit === "B"
                   ? "B · 集火主点"
                   : "套装未定"
@@ -1840,8 +1840,12 @@ export class StatsPanelUI {
             [
               "反应触发",
               grandmaster
-                ? "六反应全解锁，按目标附着取第一条成立反应；已拥有专精优先，其次 融化>裂焰、急淬>霜缚、超载>超导；本体与分影可触发，链/DoT/棱镜不触发；每怪每发最多一次"
-                : "目标带匹配元素附着即可触发，不要求冻结/叠满；层数只提高反应强度；A/B 套装按当前元素唯一决定；本体与分影可触发，链/DoT/棱镜不触发；每怪每发最多一次",
+                ? "六反应全解锁，按目标附着取第一条成立反应；已拥有专精优先，其次 融化>裂焰、急淬>霜缚、超载>超导"
+                : "目标带匹配元素附着即可触发，不要求冻结/叠满；层数只提高反应强度；A/B 套装按当前元素唯一决定",
+            ],
+            [
+              "反应来源",
+              MAGE_REACTION_SOURCES,
             ],
             [
               "反应后",
@@ -1861,15 +1865,16 @@ export class StatsPanelUI {
             ],
             [
               "当前数值",
-              grandmaster
-                ? "法阵直伤 = 基准 ×0.65 × 元素倍率 × 拍倍率（副0.8 / 主1.3 / 主强1.6）；反应使用拍后基准；灼烧 DoT 按完整基准"
-                : "法阵直伤 = 基准 ×0.65 × 元素倍率；咏唱调律不再加直伤，只加施法速度与法阵范围；状态/链/反应使用完整基准",
+              `法阵直伤 = 基准 ×${MAGE_BALANCE.directDamageMul} × 元素倍率` +
+                (grandmaster ? ` × 当前拍倍率 ${beatMul.toFixed(2)}` : "") +
+                (p.upCounts["第四拍"] ? `。第四拍本体另 ×${MAGE_BALANCE.fourthBeatDirectMul}，反应不受该天赋加成` : "") +
+                (grandmaster ? "。反应使用拍后基准，灼烧按完整基准。" : "。咏唱调律只加施法速度与法阵范围。"),
             ],
             ...(prismTier > 0
               ? ([
                   [
                     "棱镜",
-                    "第 4 次成功施法留下 6 秒；基础 60%/2 发、史诗 80%/2 发；A 分裂到两个目标点，B 集中主落点；折射按当前法阵元素结算；不触发链/不吸血/不给经验；棱镜终极已移除",
+                    `每 ${MAGE_CASTS_PER_ELEMENT} 次施法留下棱镜，持续 ${ELEMENTAL_MAGE.prism.life} 秒。${PRISM_TARGETS}折射沿用当前元素，不触发连锁、吸血或额外经验。`,
                   ],
                 ] as [string, string][])
               : []),
@@ -1903,7 +1908,7 @@ export class StatsPanelUI {
           if (!def) return [];
           const prismCurrent =
             (id === "prismRare" || id === "prismEpic") && this.core.mageSuit
-              ? `；当前套装：${this.core.mageSuit === "A" ? "A · 分裂两个目标点" : "B · 集火主落点"}`
+              ? `；当前套装：${this.core.mageSuit === "A" ? "A · 最多两个落点" : "B · 集火主落点"}`
               : "";
           return [{ ...def, desc: def.desc + prismCurrent }];
         });
@@ -1933,9 +1938,16 @@ export class StatsPanelUI {
           return found ? [found] : [];
         });
         const rows: [string, string][] = [
+          [lbl("sprout", "武器成长"), "强化弹每次直击 +1 经验"],
           [lbl("trident", "强化穿透"), `+${specialStats.pierceBonus}`],
           [lbl("bird", "飞行"), specialStats.infiniteFlight ? "无限" : "有限"],
         ];
+        if (this.core.specialLoaded) rows.push([lbl("arrowUp", "下一发"), "已装填强化弹"]);
+        const effects = [
+          this.core.dodgeNextCrit ? "必暴" : "",
+          this.core.dodgeNextDmg > 1 ? `伤害 +${pct(this.core.dodgeNextDmg - 1)}` : "",
+        ].filter(Boolean);
+        if (effects.length) rows.push([lbl("lightning", "下次强化弹直击"), effects.join(" · ")]);
         specialEl.innerHTML = renderRows(rows);
         if (specialUpgradesTitle)
           specialUpgradesTitle.textContent =
@@ -1978,8 +1990,10 @@ export class StatsPanelUI {
           const u = UPGRADES.find((item) => item.n === n);
           return u && u.cat === cat;
         });
-        const tierOf = (n: string) =>
-          UPGRADES.find((item) => item.n === n)?.t ?? 0;
+        const tierOf = (n: string) => {
+          const u = UPGRADES.find((item) => item.n === n);
+          return u ? displayTalentTier(u, UPGRADES) : 0;
+        };
         inCat.sort((x, y) => tierOf(x[0]) - tierOf(y[0]) || y[1] - x[1]);
         if (!inCat.length) continue;
         const catIco = CAT_ICO[cat] ? renderTalentIcon(CAT_ICO[cat], "1.05em") : "";
@@ -1989,38 +2003,22 @@ export class StatsPanelUI {
         html += `<div class="talent-badge-grid">`;
         for (const [n, lv] of inCat) {
           const u = UPGRADES.find((item) => item.n === n)!;
-          const chainLayer = chainDisplayLayer(u, UPGRADES);
-          const displayTier = displayTalentTier(u, UPGRADES);
-          const pip =
-            u.max > 1
-              ? `Lv.${lv}`
-              : chainLayer
-                ? `L${chainLayer}`
-                : "";
-          html += `<span class="talent-badge px-card px-card-r${displayTier} t${displayTier}" data-n="${esc(n)}" tabindex="0" role="button" aria-label="${esc(n)}${pip ? ` ${esc(pip)}` : ""}">${pip ? `<span class="tb-pip">${esc(pip)}</span>` : ""}<span class="tb-ico" aria-hidden="true">${renderTalentIcon(u.ico, "22px")}</span><span class="tb-name">${esc(n)}</span></span>`;
+          html += renderTalentBadge(u, lv);
         }
         html += `</div></div>`;
       }
       tl.innerHTML = html;
     }
 
-    this.renderHeroBanner(false);
+    this.renderHeroBanner(false, wave);
     this.syncDimBadges();
-    this.bindTalentGrid(false);
+    this.bindTalentGrid();
     this.updateAllScrollHints();
   }
 
-  private renderTalentDetail(name: string, domain: boolean): void {
+  private renderTalentDetail(name: string): void {
     const slot = this.detailSlotEl;
     if (!slot) return;
-    if (domain) {
-      const html = renderDomainTalentDetail(name);
-      slot.className = "talent-detail-slot tt-t0";
-      slot.innerHTML =
-        html ??
-        '<div class="td-empty">悬停、点击或键盘聚焦任意天赋徽章查看效果</div>';
-      return;
-    }
 
     const p = this.core.player;
     const u = UPGRADES.find((item) => item.n === name);
@@ -2046,10 +2044,12 @@ export class StatsPanelUI {
           ? u.cur(p)
           : desc;
     const catColor = CAT_COLOR[u.cat] || "#57e6ff";
-    const chainLayer = chainDisplayLayer(u, UPGRADES);
+    const chain = talentChain(u, UPGRADES);
+    const requirement = talentRequirement(u);
     const displayTier = displayTalentTier(u, UPGRADES);
     const showLevel = u.max > 1;
 
+    slot.scrollTop = 0;
     slot.className = `talent-detail-slot tt-t${displayTier}`;
     slot.innerHTML = `
       <div class="td-header">
@@ -2058,7 +2058,8 @@ export class StatsPanelUI {
           <div class="td-name t${displayTier}">${esc(u.n)}</div>
           <div class="td-sub">
             <span class="td-tier t${displayTier}">${esc(TIERS[displayTier])}</span>
-            <span class="td-cat" style="color:${catColor}">[${esc(u.cat)}${chainLayer ? `·L${chainLayer}` : ""}]</span>
+            <span class="td-cat" style="color:${catColor}">[${esc(u.cat)}${chain ? `·L${chain.current}/${chain.max}` : ""}]</span>
+            ${requirement ? `<span class="td-lvl">${esc(requirement)}</span>` : ""}
             ${showLevel ? `<span class="td-lvl">Lv.${lv}/${u.max}</span>` : ""}
           </div>
         </div>
@@ -2077,7 +2078,7 @@ export class StatsPanelUI {
     `;
   }
 
-  private bindTalentGrid(domain: boolean): void {
+  private bindTalentGrid(): void {
     const tl = document.getElementById("talent-list");
     const slot = this.detailSlotEl;
     if (!tl || !slot) return;
@@ -2103,7 +2104,7 @@ export class StatsPanelUI {
       if (target && target.dataset.n) {
         this.selectedTalent = target.dataset.n;
         setActiveBadge(target);
-        this.renderTalentDetail(target.dataset.n, domain);
+        this.renderTalentDetail(target.dataset.n);
       } else {
         this.selectedTalent = null;
         slot.className = "talent-detail-slot";
@@ -2112,14 +2113,13 @@ export class StatsPanelUI {
       }
     };
 
-    this.activeDomainForFocus = domain;
     showPinned();
 
     tl.onmouseover = (e) => {
       const sp = tagOf(e.target);
       if (!sp?.dataset.n) return;
       setActiveBadge(sp);
-      this.renderTalentDetail(sp.dataset.n, this.activeDomainForFocus);
+      this.renderTalentDetail(sp.dataset.n);
     };
 
     tl.onmouseleave = () => {
@@ -2134,7 +2134,7 @@ export class StatsPanelUI {
         for (const el of tl.querySelectorAll<HTMLElement>("span[data-n]"))
           el.classList.remove("is-active", "active");
         sp.classList.add("is-active", "active");
-        this.renderTalentDetail(sp.dataset.n, this.activeDomainForFocus);
+        this.renderTalentDetail(sp.dataset.n);
       };
       const onFocusOut = (e: FocusEvent) => {
         const next = e.relatedTarget;
@@ -2150,7 +2150,7 @@ export class StatsPanelUI {
           el.classList.remove("is-active", "active");
         if (pinned?.dataset.n) {
           pinned.classList.add("is-active", "active");
-          this.renderTalentDetail(pinned.dataset.n, this.activeDomainForFocus);
+          this.renderTalentDetail(pinned.dataset.n);
         }
       };
       tl.addEventListener("focusin", onFocusIn);
@@ -2161,22 +2161,24 @@ export class StatsPanelUI {
       );
     }
 
+    const pinBadge = (badge: HTMLElement) => {
+      if (!badge.dataset.n) return;
+      this.selectedTalent = badge.dataset.n;
+      setActiveBadge(badge);
+      this.renderTalentDetail(badge.dataset.n);
+      // 短屏共用滚动区，点击列表前排的天赋后也要能看到下方说明。
+      slot.scrollIntoView({ block: "nearest" });
+    };
     tl.onclick = (e) => {
-      const sp = tagOf(e.target);
-      if (!sp?.dataset.n) return;
-      this.selectedTalent = sp.dataset.n;
-      setActiveBadge(sp);
-      this.renderTalentDetail(sp.dataset.n, this.activeDomainForFocus);
+      const badge = tagOf(e.target);
+      if (badge) pinBadge(badge);
     };
 
     tl.onkeydown = (e) => {
-      const sp = tagOf(e.target);
-      if (!sp?.dataset.n) return;
-      if (e.key === "Enter" || e.key === " ") {
+      const badge = tagOf(e.target);
+      if (badge && (e.key === "Enter" || e.key === " ")) {
         e.preventDefault();
-        this.selectedTalent = sp.dataset.n;
-        setActiveBadge(sp);
-        this.renderTalentDetail(sp.dataset.n, this.activeDomainForFocus);
+        pinBadge(badge);
       }
     };
 

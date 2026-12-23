@@ -1,16 +1,20 @@
 import type { GameCore } from "../game/core/GameCore";
+import { ARENA_OBJECTS } from "../game/data/arenaObjects";
+import { isBossWave } from "../game/data/boss";
 import { CURRENT_VERSION } from "../game/data/changelog";
 import { fmtTime } from "../game/data/constants";
 import { keyLabel, loadKeyBindings } from "../game/data/keybindings";
+import { getDisplayPreferences } from "../services/DisplaySettings";
 import { CodexUI } from "./CodexUI";
-import { element } from "./dom";
+import { element, trapTabFocus } from "./dom";
 import { GameOverUI } from "./GameOverUI";
 import { esc, ICON_IDS, renderIcon, type IconId } from "./icons";
 import { RestAndLevelUI } from "./RestAndLevelUI";
 import { SettingsUI } from "./SettingsUI";
 import { StartMenuUI } from "./StartMenuUI";
 import { StatsPanelUI } from "./StatsPanelUI";
-import { hide, show } from "./uiShared";
+import { techLoadoutLabel } from "./TechTreeUI";
+import { hide, obeliskRewardLabel, show } from "./uiShared";
 
 /** 低血量红边阈值：与 HUD 血条变红阈值一致（draw.ts 的 <0.45）。 */
 const LOW_HP_RATIO = 0.45;
@@ -22,10 +26,12 @@ const MODAL_OVERLAY_IDS = [
   "ov-pause",
   "ov-settings",
   "ov-audio",
+  "ov-display",
   "ov-keybinds",
   "ov-input",
   "ov-codex",
   "ov-changelog",
+  "ov-tech-tree",
   "ov-over",
   "ov-prof-pick",
   "ov-tutorial-pick",
@@ -34,6 +40,8 @@ const MODAL_OVERLAY_IDS = [
   "ov-warrior-style",
   "ov-orient",
 ] as const;
+
+const COUNTDOWN_BLOCKED_IDS = ["bp-level", "bp-attr", "bp-rest", "tutorial-hud", "btn-dash"] as const;
 
 export class GameUI {
   /** 图鉴面板：开始界面与暂停界面共用同一实例（Issue #78） */
@@ -54,17 +62,20 @@ export class GameUI {
   /** 监听模态层 class 切换，统一维护 #stage.modal-open 状态。 */
   private modalObserver: MutationObserver | null = null;
 
-  constructor(public core: GameCore) {
+  constructor(public core: GameCore, clearInput: () => void) {
     this.codex = new CodexUI(core);
     this.settings = new SettingsUI(core, () => this.syncKeyLabels());
-    this.startMenu = new StartMenuUI(core, () => this.settings.open());
+    this.startMenu = new StartMenuUI(core, () => this.settings.open(), () => this.returnToStart());
     this.restAndLevel = new RestAndLevelUI(core, () => this.hasOverlay());
     this.statsPanel = new StatsPanelUI(core);
     this.gameOver = new GameOverUI(core, () => this.returnToStart());
 
     core.keybinds = loadKeyBindings();
     core.view = {
-      reset: () => this.reset(),
+      reset: () => {
+        clearInput();
+        this.reset();
+      },
       started: () => {
         this.settings.resetState();
         this.startMenu.hideStart();
@@ -84,11 +95,27 @@ export class GameUI {
         // "level"，而此刻还是 null，于是直接返回、面板永远不出现。
         if (this.core.pendingLevels > 0) this.core.openLevelPanel();
       },
+      checkpointChanged: () => this.returnToStart(),
+      resumed: () => {
+        this.settings.resetState();
+        this.startMenu.hideStart();
+        this.gameOver.hide();
+        hide("ov-pause");
+        this.statsPanel.hide();
+        this.startMenu.hideOverlays();
+        this.startMenu.resetState();
+        this.clearResumeCountdown();
+        this.restAndLevel.hideAll();
+        if (this.lowHpEl) this.lowHpEl.style.opacity = "0";
+        this.syncModalState();
+      },
       paused: (p) => {
         if (p) {
+          clearInput();
           this.renderPause();
           show("ov-pause");
         } else {
+          if (this.core.wavePhase === "rest") this.restAndLevel.syncCheckpoint();
           // 防御：恢复游戏时若图鉴/设置仍开着，一并收起，避免盖住战斗画面
           this.codex.close();
           if (this.settings.isOpen) this.settings.close();
@@ -97,8 +124,10 @@ export class GameUI {
         this.syncModalState();
       },
       stats: (open) => {
-        if (open) this.statsPanel.open();
-        else this.statsPanel.close();
+        if (open) {
+          clearInput();
+          this.statsPanel.open();
+        } else this.statsPanel.close();
         this.syncModalState();
       },
       level: () => this.openLevelPanel(),
@@ -108,6 +137,11 @@ export class GameUI {
         this.clearResumeCountdown();
         this.restAndLevel.hideAll();
         this.gameOver.open();
+        this.syncModalState();
+      },
+      endless: () => {
+        this.clearResumeCountdown();
+        this.gameOver.hide();
         this.syncModalState();
       },
     };
@@ -220,6 +254,10 @@ export class GameUI {
       this.lowHpEl ??
       (this.lowHpEl = document.getElementById("low-hp-vignette"));
     if (!overlay) return;
+    if (!getDisplayPreferences().lowHpVignette) {
+      if (overlay.style.opacity !== "0") overlay.style.opacity = "0";
+      return;
+    }
     const p = this.core.player;
     const ratio = p.maxhp > 0 ? p.hp / p.maxhp : 0;
     const active =
@@ -238,6 +276,7 @@ export class GameUI {
   dispose(): void {
     this.modalObserver?.disconnect();
     this.modalObserver = null;
+    this.disarmRestart();
     this.startMenu.dispose();
     this.settings.dispose();
     this.clearResumeCountdown();
@@ -302,13 +341,28 @@ export class GameUI {
     this.startMenu.syncTutorial();
   }
 
-  handleSettingsKey(event: KeyboardEvent): boolean {
-    return this.settings.handleKey(event);
+  handleMenuKey(event: KeyboardEvent): boolean {
+    // 设置负责自己的按键捕获和子窗口。其余弹层只在最上层循环 Tab。
+    if (this.settings.handleKey(event)) return true;
+    if (event.key !== "Tab") return false;
+    const id = [...MODAL_OVERLAY_IDS].reverse().find((id) => !element(id).classList.contains("hidden"));
+    if (id && id !== "ov-start") trapTabFocus(event, element(id));
+    if (!id && this.core.state === "play" && this.core.bpMode) {
+      // 从主菜单或已移除的卡片按 Tab 时，浏览器可能越过整块面板而使游戏失焦暂停。
+      const stage = element("stage");
+      const mode = this.core.bpMode === "box" ? "level" : this.core.bpMode;
+      trapTabFocus(event, stage.contains(document.activeElement) ? stage : element("bp-" + mode));
+    }
+    return true;
   }
 
   /** 关闭最上层覆盖面板；返回是否关闭了某层（键位路由据此决定是否继续处理）。 */
   dismissOverlay(): boolean {
     if (this.settings.dismissAudio()) {
+      this.syncModalState();
+      return true;
+    }
+    if (this.settings.dismissDisplay()) {
       this.syncModalState();
       return true;
     }
@@ -347,6 +401,8 @@ export class GameUI {
     this.codex.close();
     if (this.settings.isOpen) this.settings.close();
     hide("ov-pause");
+    // 倒数需要露出战场，但不能让指针或 Tab 操作底下的卡片、教程与触屏冲刺。
+    for (const id of COUNTDOWN_BLOCKED_IDS) element(id).inert = true;
     this.setResumeCount(3);
     show("resume-countdown");
     this.resumeTimer = window.setInterval(() => {
@@ -397,6 +453,7 @@ export class GameUI {
     if (this.resumeTimer !== undefined) {
       window.clearInterval(this.resumeTimer);
       this.resumeTimer = undefined;
+      for (const id of COUNTDOWN_BLOCKED_IDS) element(id).inert = false;
     }
     this.resumeCount = 0;
     hide("resume-countdown");
@@ -407,9 +464,46 @@ export class GameUI {
     this.disarmRestart();
     const core = this.core;
     const talentCount = Object.keys(core.player.upCounts).length;
-    element("pause-stats").textContent =
-      `第 ${core.waveN} 波 · ${fmtTime(core.time)} · Lv.${core.player.lvl} ｜ 击杀 ${core.kills} · 天赋 ${talentCount}`;
+    const stats = [`第 ${core.waveN} 波 · ${fmtTime(core.time)} · Lv.${core.player.lvl} ｜ 击杀 ${core.kills} · 天赋 ${talentCount}`];
+    if (!core.tutorialMode) {
+      const spec = ARENA_OBJECTS.obelisk;
+      const obelisk = core.arena.objects.find((object) => object.kind === "obelisk" && object.activatedAt === null);
+      let detail = "";
+      if (core.obeliskReward) {
+        detail = " · 本波已激活 · " + obeliskRewardLabel(core.obeliskReward);
+      } else if (core.boxes.some((box) => box.source === "obelisk")) {
+        detail = " · 已激活，成长徽记待拾取，清场自动回收";
+      } else if (obelisk) {
+        detail = ` · 蓄能 ${Math.floor(obelisk.progress * 100 + 1e-8)}%（圈内累计 ${spec.holdSeconds} 秒，离圈回退）`;
+      } else if (core.wavePhase === "fight" && core.runTech.enabled.includes(spec.node)) {
+        const when = isBossWave(core.waveN) ? "首领半血" : "半数敌人登场";
+        detail = ` · ${when}时出现，圈内累计 ${spec.holdSeconds} 秒激活`;
+      }
+      stats.push(`本局 · ${techLoadoutLabel(core.runTech)}${detail}`);
+    }
+    element("pause-stats").textContent = stats.join("\n");
     element("pause-version").textContent = `Pixel Rogue · ${CURRENT_VERSION}`;
+    const notice = element("pause-checkpoint");
+    const saved = core.tutorialMode ? null : core.runSave.getSummary();
+    notice.classList.toggle("accent", !core.tutorialMode && !saved);
+    if (core.tutorialMode) {
+      notice.textContent = "离开练习场不会改动冒险存档。";
+    } else if (core.runSave.conflicted) {
+      notice.textContent = "另一窗口已更改存档。本窗口的进度不会保存，请返回主菜单查看。";
+    } else if (core.victoryRecordPending && saved?.victory && !saved.endlessMode) {
+      notice.textContent = "通关战绩待登记。返回后可从通关结算继续，本次无尽进度暂未保存。";
+    } else if (core.lastRunSaveError || core.runSave.lastError || (core.hasSavedCheckpoint && !saved)) {
+      notice.textContent = "存档异常，返回主菜单可能丢失未保存的进度。";
+    } else if (!saved) {
+      notice.textContent = "首次休整时自动保存。现在返回需从头开始。";
+    } else {
+      notice.textContent = core.wavePhase === "rest"
+        ? `已保存至第 ${saved.waveN} 波休整，返回后可继续。`
+        : `已保存至第 ${saved.waveN} 波休整。现在返回需重打本波。`;
+    }
+    if (core.pendingShards && !core.runSave.conflicted) {
+      notice.textContent += ` 星渊残片 ${core.pendingShards} 枚待补发。`;
+    }
   }
 
   /**
@@ -419,15 +513,24 @@ export class GameUI {
    * 职业重建一次再被覆盖。
    */
   private returnToStart(): void {
+    const leavingVictory =
+      this.core.state === "over" && this.core.victory && !this.core.endlessMode;
     this.disarmRestart();
     this.clearResumeCountdown();
     this.codex.close();
     this.core.clearTouchInput();
+    if (leavingVictory) this.core.leaveVictory();
     this.core.resetMissileWeapon();
     this.core.clearDomainTransient();
     this.core.clearBossEncounter();
+    this.core.clearArenaObjects();
     this.core.state = "start";
-    this.core.view.reset();
+    if (this.core.tutorialMode) {
+      const g = this.core;
+      g.resetGame(g.prof, g.warriorStyle, g.shooterWeapon, g.mageWeapon, g.difficultyTier, g.fateTax);
+    } else {
+      this.core.view.reset();
+    }
     if (this.settings.isOpen) this.settings.close();
     hide("ov-pause");
     this.gameOver.hide();

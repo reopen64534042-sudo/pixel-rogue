@@ -7,6 +7,10 @@ export const WORLD = { w: 1392, h: 1040 };
  * 后期必须让玩家看清画面，所有来源统一受此上限约束。
  */
 export const SHAKE_MAX = 4;
+/** 结算页与波末断点共用的最近受击记录上限。 */
+export const RECENT_HIT_LIMIT = 5;
+/** 天赋候选耗尽时，每次选择机会折算为属性点。 */
+export const TALENT_FALLBACK_POINTS = 2;
 /** 历史基线：满血血包转生命上限已移除；保留给旧测试编译，运行时不再消费。 */
 export const POTION_GROW_CAP = 10;
 /** 血瓶回复：1 级 10 点，每 4 波 +4，封顶 30。 */
@@ -22,6 +26,8 @@ export function potionHealAmount(wave: number): number {
 }
 /** 宝箱拾取回血：普通与精英宝箱相同（v79 用户裁定） */
 export const CHEST_HEAL = 10;
+/** 成长徽记或宝箱奖励已满时，补发这份经验和一个血包。 */
+export const OVERFLOW_REWARD_XP = 8;
 /** 每波普通怪成长徽记掉落上限；精英普通宝箱不占此名额 */
 export const BOX_DROP_CAP = 2;
 /** 普通怪单只掉成长徽记概率 */

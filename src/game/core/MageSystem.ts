@@ -44,21 +44,29 @@ import { mageElementDamageBase, mageDirectHitDamage, mageRefractedBase, mageBeat
  */
 
 /** 施法速度倍率：1 = 职业基础速度。 */
-function castRate(core: GameCore): number {
-  return Math.max(0.05, core.player.fireRate * MB.castCycle * mageCastSpeedMul(core));
+function castRate(core: GameCore, fireRate: number): number {
+  return Math.max(0.05, fireRate * MB.castCycle * mageCastSpeedMul(core));
 }
 
-/** 有效前摇时长（第四拍：每阶段第 4 发 −40%；施法速度同比缩放）。 */
-export function mageWindup(core: GameCore): number {
-  const fourth =
-    core.mageCastsInPhase + 1 >= MAGE_CASTS_PER_ELEMENT &&
+function fourthBeatActive(core: GameCore): boolean {
+  return core.mageCastsInPhase + 1 >= MAGE_CASTS_PER_ELEMENT &&
     (core.player.upCounts["第四拍"] || 0) > 0;
-  return (MB.castWindup * (fourth ? MB.fourthBeatWindupMul : 1)) / castRate(core);
+}
+
+/** 只增强本体直伤，棱镜、分影和反应使用原基准。 */
+export function mageBodyDirectMul(core: GameCore): number {
+  return fourthBeatActive(core) ? MB.fourthBeatDirectMul : 1;
+}
+
+/** 当前拍的有效前摇。属性预览可以传入选择后的攻速。 */
+export function mageWindup(core: GameCore, fireRate = core.player.fireRate): number {
+  return (MB.castWindup * (fourthBeatActive(core) ? MB.fourthBeatWindupMul : 1)) /
+    castRate(core, fireRate);
 }
 
 /** 有效施法间隔（施法速度同比缩放）。 */
-export function mageInterval(core: GameCore): number {
-  return MB.castInterval / castRate(core);
+export function mageInterval(core: GameCore, fireRate = core.player.fireRate): number {
+  return MB.castInterval / castRate(core, fireRate);
 }
 
 /** 护咒壁护盾量：最大生命百分比 + 固定值 + 法杖等级成长。 */
@@ -71,8 +79,7 @@ export function mageWardShieldAmount(core: GameCore): number {
 }
 
 /** 法阵半径：属性范围 × 咏唱调律范围。 */
-export function mageCircleRadius(core: GameCore): number {
-  const p = core.player;
+export function mageCircleRadius(core: GameCore, p = core.player): number {
   return MB.circleRadius * p.area * mageCircleRangeMul(core);
 }
 
@@ -627,11 +634,7 @@ function detonate(core: GameCore) {
   const base = mageElementBase(core) * mageBeatDamageMul(beatKind);
   const R = mageCircleRadius(core);
   const reactionBudget = new Set<Enemy>();
-  const directMul =
-    (p.upCounts["第四拍"] || 0) > 0 &&
-    core.mageCastsInPhase + 1 >= MAGE_CASTS_PER_ELEMENT
-      ? MB.fourthBeatDirectMul
-      : 1;
+  const directMul = mageBodyDirectMul(core);
   const body = explodeCircle(
     core,
     core.castX,

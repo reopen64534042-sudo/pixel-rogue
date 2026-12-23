@@ -1,0 +1,1048 @@
+import type { AttributePoint } from "../game/core/AttributeSources";
+import {
+  ATTR_DEFS,
+  type AttrChoice,
+  type AttrDef,
+  type AttrGroup,
+} from "../game/core/AttributeSystem";
+import {
+  KEYED_STAT_FAMILIES,
+  STAT_IDS,
+  type ModifierStage,
+  type StatId,
+} from "../game/core/StatModel";
+import type {
+  DamageCause,
+  DamageSource,
+  DamageTakenEvent,
+  DamageTotals,
+  MageWeapon,
+  ObeliskReward,
+  Panel,
+  Profession,
+  ShooterWeapon,
+  Slot,
+  Talent,
+  WarriorStyle,
+} from "../game/core/types";
+import {
+  BOSS_ATTACK_PROFILES,
+  ENEMY_ATTACK_PROFILES,
+  HOSTILE_ATTACK_PROFILES,
+} from "../game/data/attackProfiles";
+import { RECENT_HIT_LIMIT } from "../game/data/constants";
+import { DAMAGE_TYPES } from "../game/data/damageTypes";
+import { ETYPES } from "../game/data/enemies";
+import {
+  MAX_DIFFICULTY_TIER,
+  STANDARD_VICTORY_WAVE,
+  type DifficultyTier,
+} from "../game/data/difficulty";
+import { DOMAIN, DOMAIN_UPGRADES, type DomainUpgradeId } from "../game/data/domain";
+import {
+  MAGE_CASTS_PER_ELEMENT,
+  MAGE_ELEMENT_ORDER,
+  MAGE_REACTIONS,
+  MAGE_STAFF_UPGRADES,
+  STAFF_LEVELS,
+  elementOfChoice,
+  type MageElement,
+  type MageReactionId,
+  type MageSuit,
+  type MageUpgradeId,
+} from "../game/data/elementalMage";
+import { MAGE_BALANCE } from "../game/data/mageBalance";
+import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
+import { LASER_UPGRADES, LASER_XP, type LaserUpgradeId } from "../game/data/laser";
+import {
+  MISSILE,
+  MISSILE_UPGRADES,
+  MISSILE_XP,
+  type MissileUpgradeId,
+} from "../game/data/missile";
+import {
+  SPECIAL_LEVELS,
+  SPECIAL_UPGRADES,
+  type SpecialUpgradeId,
+} from "../game/data/specialShot";
+import { UPGRADES } from "../game/data/talents";
+import {
+  getSaveBackend,
+  saveErrorMessage,
+  type SyncSaveStore,
+} from "./SaveBackend";
+import { isPendingDefeat, isRunId, type PendingDefeat } from "./StorageService";
+import { copyRunTech, isRunTech, type RunTech } from "../game/meta/techTree";
+
+export const ACTIVE_RUN_KEY = "pixelrogue_active_run_v1";
+export const ACTIVE_RUN_VERSION = 1 as const;
+
+/** 同一存档槽在结算失败时只保留终局凭据。此类型不含可供继续冒险的玩家状态。 */
+interface DefeatSlot {
+  v: typeof ACTIVE_RUN_VERSION;
+  kind: "pending-defeat";
+  record: PendingDefeat;
+}
+
+type RunSlot = ActiveRunSnapshot | DefeatSlot;
+
+export type PlayableProfession = Exclude<Profession, "common">;
+export type MageElementPickKind = "first" | "second" | "third" | "grandmaster";
+export type MageElementQueueKind = Exclude<MageElementPickKind, "first">;
+
+export interface SavedMageDamage {
+  body: number;
+  refract: number;
+  reaction: Record<MageReactionId, number>;
+}
+
+export interface SavedAttrChoice {
+  stat: StatId;
+  key?: string;
+  group: AttrGroup;
+  stage: ModifierStage;
+  prof?: Profession;
+  shooterWeapon?: ShooterWeapon;
+  mageWeapon?: MageWeapon;
+  rarity: number;
+  value: number;
+  text: string;
+  label: string;
+  hint?: string;
+}
+
+export interface SavedSlot {
+  name: string;
+  used: boolean;
+}
+
+export interface ActiveRunSnapshot {
+  v: typeof ACTIVE_RUN_VERSION;
+  runId?: string;
+  /** 旧断点缺省时禁用机关，不推算过去阶段的残片。 */
+  tech?: RunTech;
+  savedAt: number;
+  prof: PlayableProfession;
+  warriorStyle: WarriorStyle;
+  shooterWeapon: ShooterWeapon;
+  mageWeapon: MageWeapon;
+  difficultyTier: DifficultyTier;
+  fateTax: boolean;
+  victory: boolean;
+  endlessMode: boolean;
+  runRecordTimestamp: number | null;
+  waveN: number;
+  time: number;
+  kills: number;
+  killLog: Record<string, number>;
+  qualityScore: number;
+  potionMaxHpGrow: number;
+  attrMilestoneWave: number;
+  attrGrantedThisWave: number;
+  waveTalentGiven: boolean;
+  player: {
+    hp: number;
+    lvl: number;
+    xp: number;
+    xpNext: number;
+    picks: string[];
+    upCounts: Record<string, number>;
+  };
+  attributePicks: AttributePoint[];
+  rest: {
+    bpMode: Panel;
+    pendingLevels: number;
+    attributePoints: number;
+    attrPicks: number;
+    attrQualityBoosts: number;
+    boxPicks: number;
+    attrChoices: SavedAttrChoice[];
+    attrRefreshUsed: boolean;
+    slots: SavedSlot[];
+  };
+  weapons: {
+    special: {
+      level: number;
+      xp: number;
+      upgrades: SpecialUpgradeId[];
+      shotCounter: number;
+      specialShotCount: number;
+      specialLoaded: boolean;
+      coldReadReady?: boolean;
+      aftertoneReady?: boolean;
+    };
+    laser: {
+      level: number;
+      xp: number;
+      upgrades: LaserUpgradeId[];
+    };
+    missile: {
+      level: number;
+      xp: number;
+      upgrades: MissileUpgradeId[];
+      rounds: number;
+      ammo?: number;
+    };
+    mage: {
+      elements: MageElement[];
+      staffLevel: number;
+      staffXp: number;
+      wheelIndex: number;
+      castsInPhase: number;
+      charge?: number;
+      suit: MageSuit | null;
+      mainElement: MageElement | null;
+      subOrder: MageElement[];
+      reactionIds: MageReactionId[];
+      reactionUnlockLevels: number[];
+      elementPickLevels: number[];
+      upgrades: MageUpgradeId[];
+      elementPickPending: MageElementPickKind | null;
+      elementPickQueue: MageElementQueueKind[];
+    };
+    /** 非限时的挥刀、积势、三段斩和护盾进度。早期 v1 断点没有此组。 */
+    warrior?: {
+      swingCount: number;
+      chainCount: number;
+      iaiStacks: number;
+      iaiDist: number;
+      triDashStage: number;
+      shield: number;
+      shieldCd: number;
+    };
+    domain: {
+      level: number;
+      xp: number;
+      upgrades: DomainUpgradeId[];
+    };
+  };
+  stats: {
+    /** 早期 v1 断点只有整局累计值。 */
+    waveResult?: { elapsed: number; kills: number; damageTaken: number; obeliskReward?: ObeliskReward };
+    dmgBy: DamageTotals;
+    waveStartDamage: DamageTotals;
+    mageDmgBy: SavedMageDamage;
+    mageWaveStartDmgBy: SavedMageDamage;
+    runDamageTaken: number;
+    runDamageTakenByCause: Record<DamageCause, number>;
+    runRecentHits?: DamageTakenEvent[];
+    runHighestHit: { amount: number; source: DamageSource };
+    runEliteKills: number;
+    runBossKills: number;
+  };
+}
+
+/** 旧存档没有局标识。区分已有战绩的通关时间与普通休整点，确保再次读取同一旧档可认回战绩。 */
+export function checkpointRunId(snapshot: ActiveRunSnapshot): string {
+  if (snapshot.runId) return snapshot.runId;
+  return snapshot.runRecordTimestamp === null
+    ? `legacy-s${Math.trunc(snapshot.savedAt)}`
+    : `legacy-r${snapshot.runRecordTimestamp}`;
+}
+
+export interface ActiveRunSummary {
+  tech?: RunTech;
+  runId: string;
+  savedAt: number;
+  waveN: number;
+  lvl: number;
+  prof: PlayableProfession;
+  warriorStyle: WarriorStyle;
+  shooterWeapon: ShooterWeapon;
+  mageWeapon: MageWeapon;
+  difficultyTier: DifficultyTier;
+  fateTax: boolean;
+  endlessMode: boolean;
+  victory: boolean;
+}
+
+const VALID_PLAYABLE_PROFESSIONS: Record<PlayableProfession, true> = {
+  shooter: true,
+  mage: true,
+  warrior: true,
+};
+
+const VALID_PROFESSIONS: Record<Profession, true> = {
+  shooter: true,
+  mage: true,
+  warrior: true,
+  common: true,
+};
+
+const VALID_WARRIOR_STYLES: Record<WarriorStyle, true> = {
+  katana: true,
+  greatsword: true,
+};
+
+const VALID_SHOOTER_WEAPONS: Record<ShooterWeapon, true> = {
+  charged: true,
+  laser: true,
+  missile: true,
+};
+
+const VALID_MAGE_WEAPONS: Record<MageWeapon, true> = {
+  arcane: true,
+  domain: true,
+};
+
+const VALID_ATTR_GROUPS: Record<AttrGroup, true> = {
+  offense: true,
+  defense: true,
+  special: true,
+  utility: true,
+};
+
+const VALID_MODIFIER_STAGES: Record<ModifierStage, true> = {
+  flat: true,
+  percent: true,
+  final: true,
+};
+
+const VALID_PANELS: Record<Exclude<Panel, null>, true> = {
+  level: true,
+  rest: true,
+  box: true,
+  attr: true,
+};
+
+const VALID_ELEMENT_PICKS: Record<MageElementPickKind, true> = {
+  first: true,
+  second: true,
+  third: true,
+  grandmaster: true,
+};
+
+const VALID_ELEMENT_QUEUE: Record<MageElementQueueKind, true> = {
+  second: true,
+  third: true,
+  grandmaster: true,
+};
+
+const VALID_MAGE_SUITS: Record<MageSuit, true> = {
+  A: true,
+  B: true,
+};
+
+const VALID_DAMAGE_CAUSES: Record<DamageCause, true> = {
+  contact: true,
+  projectile: true,
+  explosion: true,
+  dot: true,
+  unknown: true,
+};
+
+const DAMAGE_SOURCE_MAP: Record<DamageSource, true> = {
+  bullet: true,
+  reflect: true,
+  shock: true,
+  orbit: true,
+  chain: true,
+  meteor: true,
+  explode: true,
+  thorns: true,
+  burn: true,
+  melee: true,
+  cast: true,
+  element: true,
+  reaction: true,
+  laser: true,
+  missileMain: true,
+  missileSwarm: true,
+  missileArc: true,
+  missileBurn: true,
+  iai: true,
+  qi: true,
+  fissure: true,
+  tri: true,
+  domain: true,
+};
+
+const REQUIRED_DAMAGE_SOURCES = (Object.keys(DAMAGE_SOURCE_MAP) as DamageSource[]).filter(
+  (key): key is Exclude<DamageSource, "domain"> => key !== "domain",
+);
+const DAMAGE_CAUSE_KEYS = Object.keys(VALID_DAMAGE_CAUSES) as DamageCause[];
+const INCOMING_SKILL_IDS = new Set<string>([
+  ...Object.values(ENEMY_ATTACK_PROFILES),
+  ...Object.values(HOSTILE_ATTACK_PROFILES),
+  ...Object.values(BOSS_ATTACK_PROFILES),
+].map((profile) => profile.skillId));
+const MAGE_ELEMENT_SET: ReadonlySet<string> = new Set(MAGE_ELEMENT_ORDER);
+const MAGE_REACTION_KEYS = Object.keys(MAGE_REACTIONS) as MageReactionId[];
+const MAGE_REACTION_SET: ReadonlySet<string> = new Set(MAGE_REACTION_KEYS);
+const MAGE_UPGRADE_SET: ReadonlySet<string> = new Set(MAGE_STAFF_UPGRADES.map((u) => u.id));
+const SPECIAL_UPGRADE_SET: ReadonlySet<string> = new Set(SPECIAL_UPGRADES.map((u) => u.id));
+const LASER_UPGRADE_SET: ReadonlySet<string> = new Set(LASER_UPGRADES.map((u) => u.id));
+const MISSILE_UPGRADE_SET: ReadonlySet<string> = new Set(MISSILE_UPGRADES.map((u) => u.id));
+const DOMAIN_UPGRADE_SET: ReadonlySet<string> = new Set(DOMAIN_UPGRADES.map((u) => u.id));
+const STAT_ID_SET: ReadonlySet<string> = new Set([...STAT_IDS, ...KEYED_STAT_FAMILIES]);
+const KEYED_STAT_SET: ReadonlySet<string> = new Set(KEYED_STAT_FAMILIES);
+const TALENT_BY_NAME: ReadonlyMap<string, Talent> = new Map(UPGRADES.map((u) => [u.n, u]));
+
+function attrDefKey(def: {
+  group: AttrGroup;
+  stat: StatId;
+  key?: string;
+  prof?: Profession;
+  shooterWeapon?: ShooterWeapon;
+  mageWeapon?: MageWeapon;
+}): string {
+  return [
+    def.group,
+    def.stat,
+    def.key ?? "",
+    def.prof ?? "",
+    def.shooterWeapon ?? "",
+    def.mageWeapon ?? "",
+  ].join("|");
+}
+
+const ATTR_DEF_BY_KEY: ReadonlyMap<string, AttrDef> = new Map(
+  ATTR_DEFS.map((def) => [attrDefKey(def), def]),
+);
+
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasKey<T extends string>(
+  map: Record<T, true>,
+  value: unknown,
+): value is T {
+  return typeof value === "string" && Object.hasOwn(map, value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isNonNegNumber(value: unknown): value is number {
+  return isFiniteNumber(value) && value >= 0;
+}
+
+function isPosNumber(value: unknown): value is number {
+  return isFiniteNumber(value) && value > 0;
+}
+
+function isIntInRange(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): value is number {
+  return isFiniteNumber(value) && Number.isInteger(value) && value >= min && value <= max;
+}
+
+function isUniqueStringArrayInSet(value: unknown, set: ReadonlySet<string>, maxLen?: number): boolean {
+  if (!Array.isArray(value)) return false;
+  if (maxLen !== undefined && value.length > maxLen) return false;
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== "string" || !set.has(item) || seen.has(item)) return false;
+    seen.add(item);
+  }
+  return true;
+}
+
+function isValidDamageTotals(value: unknown): value is DamageTotals {
+  if (!isPlainObject(value)) return false;
+  for (const key of REQUIRED_DAMAGE_SOURCES) {
+    if (!isNonNegNumber(value[key])) return false;
+  }
+  if (value.domain !== undefined && !isNonNegNumber(value.domain)) return false;
+  return true;
+}
+
+function isValidMageDamage(value: unknown): value is SavedMageDamage {
+  if (!isPlainObject(value)) return false;
+  if (!isNonNegNumber(value.body) || !isNonNegNumber(value.refract)) return false;
+  if (!isPlainObject(value.reaction)) return false;
+  for (const id of MAGE_REACTION_KEYS) {
+    if (!isNonNegNumber(value.reaction[id])) return false;
+  }
+  return true;
+}
+
+function isValidDamageByCause(value: unknown): value is Record<DamageCause, number> {
+  if (!isPlainObject(value)) return false;
+  for (const cause of DAMAGE_CAUSE_KEYS) {
+    if (!isNonNegNumber(value[cause])) return false;
+  }
+  return true;
+}
+
+function isValidRecentHits(value: unknown, time: number, wave: number): value is DamageTakenEvent[] {
+  if (!Array.isArray(value) || value.length > RECENT_HIT_LIMIT) return false;
+  let previousTime = 0;
+  for (const hit of value) {
+    if (!isPlainObject(hit) || !isNonNegNumber(hit.t) || hit.t < previousTime || hit.t > time) return false;
+    previousTime = hit.t;
+    if (hit.wave !== undefined && !isIntInRange(hit.wave, 1, wave)) return false;
+    if (!isNonNegNumber(hit.amount) || !isPosNumber(hit.hpBefore)) return false;
+    if (!hasKey(VALID_DAMAGE_CAUSES, hit.cause)) return false;
+    if (typeof hit.type !== "string" || !Object.hasOwn(DAMAGE_TYPES, hit.type)) return false;
+    if (hit.form !== "melee" && hit.form !== "ranged" && hit.form !== "other") return false;
+    if (hit.sourceType !== undefined &&
+        (typeof hit.sourceType !== "string" || !Object.hasOwn(ETYPES, hit.sourceType))) return false;
+    if (hit.sourceElite !== undefined && typeof hit.sourceElite !== "boolean") return false;
+    if (hit.skillId !== undefined &&
+        (typeof hit.skillId !== "string" || !INCOMING_SKILL_IDS.has(hit.skillId))) return false;
+    if (hit.viaSummon !== undefined &&
+        (typeof hit.viaSummon !== "boolean" || hit.skillId !== BOSS_ATTACK_PROFILES.chain.skillId)) return false;
+  }
+  return true;
+}
+
+function isValidAttributePoint(value: unknown): value is AttributePoint {
+  if (!isPlainObject(value)) return false;
+  if (typeof value.stat !== "string" || !STAT_ID_SET.has(value.stat)) return false;
+  if (!hasKey(VALID_MODIFIER_STAGES, value.stage)) return false;
+  if (!isFiniteNumber(value.value)) return false;
+  if (value.stage === "percent" && value.value <= -1) return false;
+  if (value.stage === "final" && value.value <= 0) return false;
+  const keyed = KEYED_STAT_SET.has(value.stat);
+  if (keyed) {
+    if (typeof value.key !== "string" || value.key.length === 0) return false;
+  } else if (value.key !== undefined) {
+    return false;
+  }
+  return true;
+}
+
+function isValidSavedAttrChoice(value: unknown): value is SavedAttrChoice {
+  if (!isPlainObject(value)) return false;
+  if (typeof value.stat !== "string" || !STAT_ID_SET.has(value.stat)) return false;
+  if (!hasKey(VALID_ATTR_GROUPS, value.group)) return false;
+  if (!hasKey(VALID_MODIFIER_STAGES, value.stage)) return false;
+  if (value.key !== undefined && (typeof value.key !== "string" || value.key.length === 0)) {
+    return false;
+  }
+  if (value.prof !== undefined && !hasKey(VALID_PROFESSIONS, value.prof)) return false;
+  if (value.shooterWeapon !== undefined && !hasKey(VALID_SHOOTER_WEAPONS, value.shooterWeapon)) {
+    return false;
+  }
+  if (value.mageWeapon !== undefined && !hasKey(VALID_MAGE_WEAPONS, value.mageWeapon)) {
+    return false;
+  }
+  if (!isIntInRange(value.rarity, 0, 3)) return false;
+  if (!isNonNegNumber(value.value)) return false;
+  if (value.stage === "final" && value.value <= 0) return false;
+  if (typeof value.text !== "string" || typeof value.label !== "string") return false;
+  if (value.hint !== undefined && typeof value.hint !== "string") return false;
+  const lookupKey = attrDefKey({
+    group: value.group,
+    stat: value.stat as StatId,
+    ...(value.key !== undefined ? { key: value.key } : {}),
+    ...(value.prof !== undefined ? { prof: value.prof } : {}),
+    ...(value.shooterWeapon !== undefined ? { shooterWeapon: value.shooterWeapon } : {}),
+    ...(value.mageWeapon !== undefined ? { mageWeapon: value.mageWeapon } : {}),
+  });
+  return ATTR_DEF_BY_KEY.has(lookupKey);
+}
+
+function isValidSavedSlot(
+  value: unknown,
+  allowElementChoice: boolean,
+): value is SavedSlot {
+  if (!isPlainObject(value)) return false;
+  if (typeof value.name !== "string" || typeof value.used !== "boolean") return false;
+  if (allowElementChoice) return elementOfChoice(value.name) !== null;
+  return TALENT_BY_NAME.has(value.name);
+}
+
+function isValidKillLog(value: unknown): value is Record<string, number> {
+  if (!isPlainObject(value)) return false;
+  for (const [k, v] of Object.entries(value)) {
+    if (FORBIDDEN_KEYS.has(k) || !isIntInRange(v, 0)) return false;
+  }
+  return true;
+}
+
+function isValidUpCounts(value: unknown): value is Record<string, number> {
+  if (!isPlainObject(value)) return false;
+  for (const [name, count] of Object.entries(value)) {
+    if (FORBIDDEN_KEYS.has(name)) return false;
+    const talent = TALENT_BY_NAME.get(name);
+    if (!talent) return false;
+    if (!isIntInRange(count, 0, talent.max)) return false;
+  }
+  return true;
+}
+
+function isValidSummaryFields(data: Record<string, unknown>): data is Record<string, unknown> & { tech?: RunTech } {
+  if (data.v !== ACTIVE_RUN_VERSION) return false;
+  if (data.runId !== undefined && !isRunId(data.runId)) return false;
+  if (!isPosNumber(data.savedAt)) return false;
+  if (!hasKey(VALID_PLAYABLE_PROFESSIONS, data.prof)) return false;
+  if (!hasKey(VALID_WARRIOR_STYLES, data.warriorStyle)) return false;
+  if (!hasKey(VALID_SHOOTER_WEAPONS, data.shooterWeapon)) return false;
+  if (!hasKey(VALID_MAGE_WEAPONS, data.mageWeapon)) return false;
+  if (!isIntInRange(data.difficultyTier, 0, MAX_DIFFICULTY_TIER)) return false;
+  if (typeof data.fateTax !== "boolean") return false;
+  if (typeof data.victory !== "boolean") return false;
+  if (typeof data.endlessMode !== "boolean") return false;
+  if (!isIntInRange(data.waveN, 1)) return false;
+  if (data.endlessMode && !data.victory) return false;
+  if (data.tech !== undefined &&
+      (!isRunId(data.runId) || !isRunTech(data.tech, data.waveN, data.victory))) return false;
+  if (data.victory && data.waveN < STANDARD_VICTORY_WAVE) return false;
+  if (!isPlainObject(data.player) || !isIntInRange(data.player.lvl, 1)) return false;
+  return true;
+}
+
+export function isActiveRunSnapshot(value: unknown): value is ActiveRunSnapshot {
+  if (!isPlainObject(value)) return false;
+  if (!isValidSummaryFields(value)) return false;
+  // 只有通关后续玩才允许更新同一条战绩，普通局不应引用过往记录。
+  if (value.runRecordTimestamp !== null &&
+      (!value.victory || !isIntInRange(value.runRecordTimestamp, 1))) return false;
+  if (!isNonNegNumber(value.time)) return false;
+  if (!isIntInRange(value.kills, 0)) return false;
+  if (!isValidKillLog(value.killLog)) return false;
+  if (!isFiniteNumber(value.qualityScore)) return false;
+  if (!isNonNegNumber(value.potionMaxHpGrow)) return false;
+  if (!isIntInRange(value.attrMilestoneWave, 0)) return false;
+  if (!isIntInRange(value.attrGrantedThisWave, 0)) return false;
+  if (typeof value.waveTalentGiven !== "boolean") return false;
+
+  const player = value.player as Record<string, unknown>;
+  if (!isPosNumber(player.hp)) return false;
+  if (!isNonNegNumber(player.xp)) return false;
+  if (!isPosNumber(player.xpNext)) return false;
+  if (!Array.isArray(player.picks) || !player.picks.every((n) => typeof n === "string" && TALENT_BY_NAME.has(n))) {
+    return false;
+  }
+  if (!isValidUpCounts(player.upCounts)) return false;
+
+  if (!Array.isArray(value.attributePicks) || !value.attributePicks.every(isValidAttributePoint)) {
+    return false;
+  }
+
+  if (!isPlainObject(value.weapons)) return false;
+  const weapons = value.weapons;
+
+  if (!isPlainObject(weapons.special)) return false;
+  const special = weapons.special;
+  if (!isIntInRange(special.level, 1, SPECIAL_LEVELS.length)) return false;
+  if (!isNonNegNumber(special.xp)) return false;
+  if (!isUniqueStringArrayInSet(special.upgrades, SPECIAL_UPGRADE_SET)) return false;
+  if (!isIntInRange(special.shotCounter, 0)) return false;
+  if (!isIntInRange(special.specialShotCount, 0)) return false;
+  if (typeof special.specialLoaded !== "boolean") return false;
+  if (special.coldReadReady !== undefined && typeof special.coldReadReady !== "boolean") return false;
+  if (special.aftertoneReady !== undefined && typeof special.aftertoneReady !== "boolean") return false;
+
+  if (!isPlainObject(weapons.laser)) return false;
+  const laser = weapons.laser;
+  if (!isIntInRange(laser.level, 1, LASER_XP.length)) return false;
+  if (!isNonNegNumber(laser.xp)) return false;
+  if (!isUniqueStringArrayInSet(laser.upgrades, LASER_UPGRADE_SET)) return false;
+
+  if (!isPlainObject(weapons.missile)) return false;
+  const missile = weapons.missile;
+  if (!isIntInRange(missile.level, 1, MISSILE_XP.length)) return false;
+  if (!isNonNegNumber(missile.xp)) return false;
+  if (!isUniqueStringArrayInSet(missile.upgrades, MISSILE_UPGRADE_SET)) return false;
+  if (!isIntInRange(missile.rounds, 0)) return false;
+  if (missile.ammo !== undefined && !isIntInRange(missile.ammo, 0, MISSILE.ammoCap)) return false;
+
+  if (!isPlainObject(weapons.mage)) return false;
+  const mage = weapons.mage;
+  if (!isUniqueStringArrayInSet(mage.elements, MAGE_ELEMENT_SET, 3)) return false;
+  if (!isIntInRange(mage.staffLevel, 1, STAFF_LEVELS.length)) return false;
+  if (!isNonNegNumber(mage.staffXp)) return false;
+  if (!isIntInRange(mage.wheelIndex, 0)) return false;
+  if (!isIntInRange(mage.castsInPhase, 0, MAGE_CASTS_PER_ELEMENT - 1)) return false;
+  if (mage.charge !== undefined && !isIntInRange(mage.charge, 0, MAGE_BALANCE.chargeFull - 1)) return false;
+  if (mage.suit !== null && !hasKey(VALID_MAGE_SUITS, mage.suit)) return false;
+  if (mage.mainElement !== null && (typeof mage.mainElement !== "string" || !MAGE_ELEMENT_SET.has(mage.mainElement))) {
+    return false;
+  }
+  if (
+    !Array.isArray(mage.subOrder) ||
+    (mage.subOrder.length !== 0 && mage.subOrder.length !== 2) ||
+    !isUniqueStringArrayInSet(mage.subOrder, MAGE_ELEMENT_SET, 2)
+  ) {
+    return false;
+  }
+  if (!isUniqueStringArrayInSet(mage.reactionIds, MAGE_REACTION_SET, MAGE_REACTION_KEYS.length)) {
+    return false;
+  }
+  if (
+    !Array.isArray(mage.reactionUnlockLevels) ||
+    !mage.reactionUnlockLevels.every((lv) => isIntInRange(lv, 0, STAFF_LEVELS.length))
+  ) {
+    return false;
+  }
+  if (
+    !Array.isArray(mage.elementPickLevels) ||
+    !mage.elementPickLevels.every((lv) => isIntInRange(lv, 0, STAFF_LEVELS.length))
+  ) {
+    return false;
+  }
+  if (!isUniqueStringArrayInSet(mage.upgrades, MAGE_UPGRADE_SET)) return false;
+  if (mage.elementPickPending !== null && !hasKey(VALID_ELEMENT_PICKS, mage.elementPickPending)) {
+    return false;
+  }
+  if (!Array.isArray(mage.elementPickQueue) || !mage.elementPickQueue.every((k) => hasKey(VALID_ELEMENT_QUEUE, k))) {
+    return false;
+  }
+
+  if (weapons.warrior !== undefined) {
+    const w = weapons.warrior;
+    if (!isPlainObject(w) || value.prof !== "warrior") return false;
+    if (!isIntInRange(w.swingCount, 0, WARRIOR_BALANCE.heavyEvery - 1)) return false;
+    if (!isIntInRange(w.chainCount, 0, WARRIOR_BALANCE.lianZhanMaxChain)) return false;
+    const iai = WARRIOR_BALANCE.iai;
+    if (!isIntInRange(w.iaiStacks, 0, iai.cap + iai.capBonus)) return false;
+    // 升级使每层所需距离变短，历史余量可能大于当前步长。
+    if (!isNonNegNumber(w.iaiDist) || w.iaiDist >= iai.stepLv1) return false;
+    if (!isIntInRange(w.triDashStage, 0, 2)) return false;
+    if (!isIntInRange(w.shield, 0) || !isNonNegNumber(w.shieldCd)) return false;
+  }
+
+  if (!isPlainObject(weapons.domain)) return false;
+  const domain = weapons.domain;
+  if (!isIntInRange(domain.level, 1, DOMAIN.maxLevel)) return false;
+  if (!isNonNegNumber(domain.xp)) return false;
+  if (!isUniqueStringArrayInSet(domain.upgrades, DOMAIN_UPGRADE_SET)) return false;
+
+  if (!isPlainObject(value.rest)) return false;
+  const rest = value.rest;
+  if (rest.bpMode !== null && !hasKey(VALID_PANELS, rest.bpMode)) return false;
+  if (!isIntInRange(rest.pendingLevels, 0)) return false;
+  if (!isIntInRange(rest.attributePoints, 0)) return false;
+  if (!isIntInRange(rest.attrPicks, 0)) return false;
+  if (!isIntInRange(rest.attrQualityBoosts, 0, 2)) return false;
+  if (!isIntInRange(rest.boxPicks, 0)) return false;
+  if (!Array.isArray(rest.attrChoices) || !rest.attrChoices.every(isValidSavedAttrChoice)) {
+    return false;
+  }
+  if (typeof rest.attrRefreshUsed !== "boolean") return false;
+  const allowElementSlot = rest.bpMode === "level" && mage.elementPickPending !== null;
+  if (!Array.isArray(rest.slots) || !rest.slots.every((s) => isValidSavedSlot(s, allowElementSlot))) {
+    return false;
+  }
+
+  if (!isPlainObject(value.stats)) return false;
+  const stats = value.stats;
+  const result = stats.waveResult;
+  if (result !== undefined && (
+    !isPlainObject(result) ||
+    !isNonNegNumber(result.elapsed) ||
+    !isIntInRange(result.kills, 0) ||
+    !isNonNegNumber(result.damageTaken) ||
+    (result.obeliskReward !== undefined && (
+      !value.tech?.enabled.includes("A1") ||
+      (result.obeliskReward !== "choice" && result.obeliskReward !== "overflow")
+    ))
+  )) return false;
+  if (!isValidDamageTotals(stats.dmgBy)) return false;
+  if (!isValidDamageTotals(stats.waveStartDamage)) return false;
+  if (!isValidMageDamage(stats.mageDmgBy)) return false;
+  if (!isValidMageDamage(stats.mageWaveStartDmgBy)) return false;
+  if (!isNonNegNumber(stats.runDamageTaken)) return false;
+  if (!isValidDamageByCause(stats.runDamageTakenByCause)) return false;
+  if (stats.runRecentHits !== undefined &&
+      (!isIntInRange(value.waveN, 1) || !isValidRecentHits(stats.runRecentHits, value.time, value.waveN))) return false;
+  if (!isPlainObject(stats.runHighestHit)) return false;
+  if (!isNonNegNumber(stats.runHighestHit.amount) || !hasKey(DAMAGE_SOURCE_MAP, stats.runHighestHit.source)) {
+    return false;
+  }
+  if (!isIntInRange(stats.runEliteKills, 0)) return false;
+  if (!isIntInRange(stats.runBossKills, 0)) return false;
+
+  return true;
+}
+
+export function serializeAttrChoices(choices: readonly AttrChoice[]): SavedAttrChoice[] {
+  return choices.map((choice) => ({
+    stat: choice.def.stat,
+    ...(choice.def.key !== undefined ? { key: choice.def.key } : {}),
+    group: choice.def.group,
+    stage: choice.def.stage,
+    ...(choice.def.prof !== undefined ? { prof: choice.def.prof } : {}),
+    ...(choice.def.shooterWeapon !== undefined ? { shooterWeapon: choice.def.shooterWeapon } : {}),
+    ...(choice.def.mageWeapon !== undefined ? { mageWeapon: choice.def.mageWeapon } : {}),
+    rarity: choice.rarity,
+    value: choice.value,
+    text: choice.text,
+    label: choice.label,
+    ...(choice.hint !== undefined ? { hint: choice.hint } : {}),
+  }));
+}
+
+export function deserializeAttrChoices(saved: readonly SavedAttrChoice[]): AttrChoice[] {
+  return saved.map((item) => {
+    const def = ATTR_DEF_BY_KEY.get(attrDefKey(item));
+    if (!def) {
+      throw new Error(`未知属性候选定义: ${item.stat}`);
+    }
+    return {
+      def,
+      rarity: item.rarity,
+      value: item.value,
+      text: item.text,
+      label: item.label,
+      ...(item.hint !== undefined ? { hint: item.hint } : {}),
+    };
+  });
+}
+
+export function serializeSlots(slots: readonly Slot[]): SavedSlot[] {
+  return slots.map((slot) => ({ name: slot.u.n, used: slot.used }));
+}
+
+export function deserializeTalentSlots(saved: readonly SavedSlot[]): Slot[] {
+  return saved.map((slot) => {
+    const talent = TALENT_BY_NAME.get(slot.name);
+    if (!talent) {
+      throw new Error(`未知天赋槽位: ${slot.name}`);
+    }
+    return { u: talent, used: slot.used };
+  });
+}
+
+export function cloneDamageTotals(src: DamageTotals): DamageTotals {
+  return { ...src };
+}
+
+export function cloneMageDamage(src: SavedMageDamage): SavedMageDamage {
+  return {
+    body: src.body,
+    refract: src.refract,
+    reaction: { ...src.reaction },
+  };
+}
+
+export function cloneCleanRecord<T extends number>(src: Record<string, T>): Record<string, T> {
+  const out: Record<string, T> = {};
+  for (const [k, v] of Object.entries(src)) {
+    if (!FORBIDDEN_KEYS.has(k)) out[k] = v;
+  }
+  return out;
+}
+
+export function formatRunBuildLabel(
+  summary: Pick<ActiveRunSummary, "prof" | "warriorStyle" | "shooterWeapon" | "mageWeapon">,
+): string {
+  if (summary.prof === "warrior") {
+    return summary.warriorStyle === "greatsword" ? "战士·大剑" : "战士·太刀";
+  }
+  if (summary.prof === "mage") {
+    return summary.mageWeapon === "domain" ? "法师·坍缩领域" : "法师·元素使";
+  }
+  return summary.shooterWeapon === "laser"
+    ? "射手·激光"
+    : summary.shooterWeapon === "missile"
+      ? "射手·导弹"
+      : "射手·强化弹";
+}
+
+/**
+ * 波次休整断点续玩存档服务（WP-08）。
+ *
+ * 契约：
+ * - 经由 SaveBackend 持久化（键名 pixelrogue_active_run_v1，格式版本 v: 1）；
+ * - load / getSummary 严格校验结构，遇到损坏或不兼容数据时记录 lastError 且绝不覆写/删除原数据；
+ * - save 和 clearIfValid 均保护无法解析的旧数据。局内生命周期不得直接调用无条件 clear()。
+ */
+export class RunSaveService {
+  lastError: string | null = null;
+  // 每个窗口只认领自己看到或成功写入的原文，同毫秒、同波次换档也能识别。
+  // undefined 表示尚未读取，null 表示空槽。SyncSaveStore 没有跨窗口原子比较写入。
+  private expectedRaw: string | null | undefined;
+  private stale = false;
+  // 本窗口在写入被拒绝时仍保留终局。其他窗口替换原文后不得据此遮住新冒险。
+  private heldDefeat: { original: string | null; slot: DefeatSlot } | null = null;
+
+  get conflicted(): boolean {
+    return this.stale;
+  }
+
+  constructor(private readonly store?: SyncSaveStore) {}
+
+  /** 同局终局记录仍在，但断点清理失败时，也不能再写这局。 */
+  markSettled(): void {
+    this.stale = true;
+    this.lastError = "本局已结算，旧断点不可继续";
+  }
+
+  private get storage(): SyncSaveStore {
+    return this.store ?? getSaveBackend();
+  }
+
+  private parseSlot(raw: string): RunSlot {
+    const parsed: unknown = JSON.parse(raw);
+    if (isPlainObject(parsed) && "kind" in parsed) {
+      if (parsed.kind !== "pending-defeat" || parsed.v !== ACTIVE_RUN_VERSION ||
+          Object.keys(parsed).length !== 3 || !isPendingDefeat(parsed.record)) {
+        throw new Error("待补发结算记录损坏或不兼容，保留原数据");
+      }
+      return { v: ACTIVE_RUN_VERSION, kind: "pending-defeat", record: parsed.record };
+    }
+    if (!isActiveRunSnapshot(parsed)) {
+      throw new Error("断点存档格式损坏或不兼容，保留原数据");
+    }
+    return parsed;
+  }
+
+  /** 只有回到主菜单、重新展示断点并撤销新局确认时，才允许接受别处的新进度。 */
+  refreshMenuSummary(): ActiveRunSummary | null {
+    this.stale = false;
+    this.expectedRaw = undefined;
+    return this.getSummary();
+  }
+
+  getSummary(): ActiveRunSummary | null {
+    const data = this.load();
+    if (!data) return null;
+    return {
+      runId: checkpointRunId(data),
+      ...(data.tech ? { tech: copyRunTech(data.tech) } : {}),
+      savedAt: data.savedAt,
+      waveN: data.waveN,
+      lvl: data.player.lvl,
+      prof: data.prof,
+      warriorStyle: data.warriorStyle,
+      shooterWeapon: data.shooterWeapon,
+      mageWeapon: data.mageWeapon,
+      difficultyTier: data.difficultyTier,
+      fateTax: data.fateTax,
+      endlessMode: data.endlessMode,
+      victory: data.victory,
+    };
+  }
+
+  private readRaw(): string | null {
+    const raw = this.storage.getItem(ACTIVE_RUN_KEY) || null;
+    if (this.stale || (this.expectedRaw !== undefined && raw !== this.expectedRaw)) {
+      this.stale = true;
+      throw new Error("另一窗口已更改存档，本窗口不会覆盖它");
+    }
+    this.expectedRaw = raw;
+    return raw;
+  }
+
+  private readCurrent(): RunSlot | null {
+    const raw = this.readRaw();
+    if (this.heldDefeat?.original === raw) return this.heldDefeat.slot;
+    this.heldDefeat = null;
+    return raw ? this.parseSlot(raw) : null;
+  }
+
+  private loadSlot(): RunSlot | null {
+    this.lastError = null;
+    try {
+      return this.readCurrent();
+    } catch (error) {
+      // 首次读取被拒绝时，恢复访问后不能直接覆盖玩家没见过的非空存档。
+      if (this.expectedRaw === undefined) this.expectedRaw = null;
+      this.lastError = saveErrorMessage(error);
+      return null;
+    }
+  }
+
+  load(): ActiveRunSnapshot | null {
+    const slot = this.loadSlot();
+    return slot && !("kind" in slot) ? slot : null;
+  }
+
+  getPendingDefeat(): PendingDefeat | null {
+    const slot = this.loadSlot();
+    return slot && "kind" in slot ? slot.record : null;
+  }
+
+  /** 残片与战绩均失败，或无尽阵亡但通关战绩尚未登记时，保留同局终局而非可游玩的旧进度。 */
+  savePendingDefeat(record: PendingDefeat): boolean {
+    this.lastError = null;
+    try {
+      if (!isPendingDefeat(record)) throw new Error("待补发的终局记录无效");
+      // 即使此刻失去读权限，也可先保留同一原文的凭据。写入前仍须读取并核对实际槽位。
+      const original = this.expectedRaw === undefined ? this.readRaw() : this.expectedRaw;
+      const previous = original ? this.parseSlot(original) : null;
+      if (previous && ("kind" in previous ? previous.record.runId : checkpointRunId(previous)) !== record.runId) {
+        throw new Error("存档槽属于其他冒险，已保留原数据");
+      }
+      const slot: DefeatSlot = { v: ACTIVE_RUN_VERSION, kind: "pending-defeat", record };
+      this.heldDefeat = { original, slot };
+      this.writeSlot(slot);
+      return true;
+    } catch (error) {
+      this.lastError = saveErrorMessage(error);
+      return false;
+    }
+  }
+
+  get hasHeldDefeat(): boolean { return this.heldDefeat !== null; }
+  get hasHeldShards(): boolean { return !!this.heldDefeat?.slot.record.pendingShards; }
+
+  retryHeldDefeat(): void {
+    if (this.heldDefeat) this.savePendingDefeat(this.heldDefeat.slot.record);
+  }
+
+  private writeSlot(slot: RunSlot): void {
+    const raw = JSON.stringify(slot);
+    this.readRaw();
+    this.storage.setItem(ACTIVE_RUN_KEY, raw);
+    this.expectedRaw = raw;
+    this.heldDefeat = null;
+  }
+
+  /** 战绩使用独立的键。只有确认断点易主时，才禁止本窗口继续结算。 */
+  hasChanged(): boolean {
+    this.load();
+    return this.stale;
+  }
+
+  save(snapshot: ActiveRunSnapshot): boolean {
+    this.lastError = null;
+    try {
+      if (!isActiveRunSnapshot(snapshot)) {
+        throw new Error("待保存的断点存档校验未通过");
+      }
+      const current = this.readCurrent();
+      if (current && "kind" in current) throw new Error("仍有待补发的终局记录");
+      this.writeSlot(snapshot);
+      return true;
+    } catch (error) {
+      this.lastError = saveErrorMessage(error);
+      return false;
+    }
+  }
+
+  /** 未存档时无需写入。读失败时保留原始数据和错误信息。 */
+  clearIfValid(): boolean {
+    if (!this.loadSlot()) return this.lastError === null;
+    if (this.clear()) return true;
+    // 部分后端拒绝 removeItem 却允许写空值。只在旧档仍完全一致时使用兼容退路。
+    if (typeof this.storage.removeItem !== "function" || !this.loadSlot()) return false;
+    try {
+      this.storage.setItem(ACTIVE_RUN_KEY, "");
+      this.expectedRaw = null;
+      this.heldDefeat = null;
+      return true;
+    } catch (error) {
+      this.lastError = saveErrorMessage(error);
+      return false;
+    }
+  }
+
+  clear(): boolean {
+    this.lastError = null;
+    try {
+      if (typeof this.storage.removeItem === "function") {
+        this.storage.removeItem(ACTIVE_RUN_KEY);
+      } else {
+        this.storage.setItem(ACTIVE_RUN_KEY, "");
+      }
+      this.expectedRaw = null;
+      this.heldDefeat = null;
+      this.stale = false;
+      return true;
+    } catch (error) {
+      this.lastError = saveErrorMessage(error);
+      return false;
+    }
+  }
+}

@@ -64,6 +64,28 @@
   display: none !important;
 }
 
+/* 短屏换卡时标题会滚出视野。异常提示独立放在 HUD 下方，随选卡面板一起隐藏。 */
+#choice-save-warning {
+  display: none;
+  position: absolute;
+  top: 12%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  width: max-content;
+  max-width: 94%;
+  padding: 4px 9px;
+  color: #ffce97;
+  border: 1px solid var(--px-accent-orange);
+  background: var(--px-surface-l1);
+  font-size: clamp(12px, 1.65vmin, 16px);
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: none;
+}
+#stage:not(.modal-open) .level-panel:not(.hidden) ~ #choice-save-warning:not(:empty) {
+  display: block;
+}
 .level-header {
   display: flex;
   flex-wrap: wrap;
@@ -142,6 +164,7 @@
 }
 .card {
   position: relative;
+  scroll-margin-block: 5px;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -328,6 +351,22 @@
   overflow: hidden;
 }
 
+#attr-tax {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.attr-tax-change {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--px-text-secondary);
+}
+.attr-tax-change.is-up {
+  color: #ff9eb1;
+}
+.attr-tax-change.is-down {
+  color: var(--px-accent-positive);
+}
 .attr-delta-row {
   display: flex;
   flex-wrap: wrap;
@@ -592,6 +631,10 @@
     color 0.1s ease,
     background-color 0.1s ease;
 }
+#bp-cards .card .refr:focus-visible {
+  outline: 2px solid var(--px-accent-gold);
+  outline-offset: 1px;
+}
 @media (pointer: coarse) {
   #bp-cards .card .refr {
     min-height: 24px;
@@ -673,6 +716,20 @@
   display: none !important;
 }
 
+#rest-details {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+}
+#rest-details > * {
+  flex: none;
+}
+#rest-details:focus-visible {
+  outline: 2px solid var(--px-accent-gold);
+  outline-offset: 1px;
+}
 .rest-header {
   display: flex;
   flex-wrap: wrap;
@@ -681,6 +738,13 @@
   gap: 6px 12px;
   padding-bottom: 6px;
   border-bottom: 1px solid var(--px-border-ridge);
+}
+.rest-title-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
 }
 .rest-title {
   display: inline-flex;
@@ -692,8 +756,33 @@
   text-shadow: 0 2px 0 var(--px-bg-void);
   min-width: 0;
 }
+.rest-autosave-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--px-accent-positive);
+  background: rgba(77, 255, 136, 0.08);
+  border: 1px solid rgba(77, 255, 136, 0.35);
+  white-space: nowrap;
+}
+.rest-autosave-chip.hidden {
+  display: none !important;
+}
+#rest-shards {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.rest-autosave-chip.is-error {
+  color: var(--px-accent-danger);
+  background: rgba(255, 91, 91, 0.12);
+  border-color: rgba(255, 91, 91, 0.55);
+}
 
-/* 3 枚紧凑战果徽章 */
+/* 战果、留存额度与机关收益 */
 .rest-badges {
   display: flex;
   flex-wrap: wrap;
@@ -726,6 +815,17 @@
 }
 .rest-badge.is-flawless .badge-v {
   color: var(--px-accent-positive);
+}
+.rest-badge.is-carry {
+  color: var(--px-accent-cyan);
+  padding-inline: 5px;
+  white-space: normal;
+}
+.rest-badge.is-obelisk {
+  color: var(--px-accent-cyan);
+  border-color: rgba(87, 230, 255, 0.5);
+  white-space: normal;
+  padding-block: 2px;
 }
 .rest-badge.is-hurt {
   border-color: rgba(255, 91, 91, 0.65);
@@ -774,9 +874,6 @@
   flex-direction: column;
   gap: 5px;
   width: 100%;
-  max-height: 132px;
-  overflow-y: auto;
-  scrollbar-width: thin;
 }
 .dmg-empty {
   color: var(--px-text-secondary);
@@ -876,6 +973,11 @@
   border-left-color: var(--px-accent-danger);
   box-shadow: inset 0 1px 0 rgba(255, 210, 74, 0.25);
 }
+.next-wave-intel.is-abyss {
+  background: linear-gradient(90deg, rgba(143, 76, 224, 0.28), rgba(24, 18, 42, 0.96));
+  border-color: rgba(176, 92, 255, 0.72);
+  border-left-color: #b05cff;
+}
 .intel-main {
   display: inline-flex;
   flex-wrap: wrap;
@@ -918,10 +1020,16 @@
   border-color: rgba(255, 91, 91, 0.65);
   background: rgba(255, 91, 91, 0.16);
 }
+.intel-chip.is-abyss {
+  color: #dfc0ff;
+  border-color: rgba(176, 92, 255, 0.65);
+  background: rgba(143, 76, 224, 0.2);
+}
 
 /* 休整操作按钮行 */
 .bp-actions {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;

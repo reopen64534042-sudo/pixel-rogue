@@ -3,7 +3,7 @@ import { SPECIAL_LEVELS, SPECIAL_UPGRADES } from "../data/specialShot";
 import { LASER, LASER_UPGRADES, LASER_XP } from "../data/laser";
 import { MISSILE, MISSILE_UPGRADES, MISSILE_XP } from "../data/missile";
 import { MAGE_ELEMENTS, MAGE_REACTIONS, MAGE_STAFF_UPGRADES, STAFF_LEVELS, MAGE_CASTS_PER_ELEMENT,
-  reactionLabel } from "../data/elementalMage";
+  MAGE_REACTION_SOURCES, reactionLabel } from "../data/elementalMage";
 import { MAGE_BALANCE } from "../data/mageBalance";
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 
@@ -34,14 +34,14 @@ const firstSpecialUpgradeLevel = SPECIAL_LEVELS.findIndex(level => level.grantsU
 /** Public reference data; these entries never become collectible talent save keys. */
 export const OTHER_WEAPON_ENTRIES: readonly CodexEntry[] = [
   reference("charged", "", "强化弹",
-    `射手开局可选主武器。普通自动攻击中每4发出现1发强化弹；强化弹命中积累独立武器经验。满级Lv.${SPECIAL_LEVELS.length}，Lv.${firstSpecialUpgradeLevel}起每级获得一项升级，穿透与伤害随等级提升。升级效果与强化弹专属天赋分别成长。`, "overview", "主武器"),
+    `射手开局可选主武器。普通自动攻击中每4发出现1发强化弹；强化弹每直击一个目标获得 1 点武器经验，穿透可连续获得经验。满级Lv.${SPECIAL_LEVELS.length}，Lv.${firstSpecialUpgradeLevel}起每级获得一项升级，穿透与伤害随等级提升。升级效果与强化弹专属天赋分别成长。`, "overview", "主武器"),
   reference("charged", "growth", "强化弹成长",
     `每级所需武器经验：${xpText(SPECIAL_LEVELS.map(l => l.xpToNext))}。Lv.3起无限飞行，穿透耗尽或越过世界边界消失；基础形态首抽开放，进阶效果第二抽开放，完全追踪与完全真实伤害第八抽起开放。`),
   ...SPECIAL_UPGRADES.map(u => reference("charged", `upgrade-${u.id}`, u.name, u.desc,
     "upgrade", `Lv.${firstSpecialUpgradeLevel + u.minPick - 1} 起进入升级池`)),
 
   reference("laser", "", "激光",
-    `自动锁定并持续照射，可边移动边输出。基础照射${LASER.duration}秒、回充${LASER.recharge}秒；同一目标持续照射积累焦点，回充效率缩短回充。三联升级让三束各自索敌，目标不足时可集火。`, "overview", "主武器"),
+    `自动锁定并持续照射，可边移动边输出。基础照射${LASER.duration}秒、回充${LASER.recharge}秒；学习「锁相」后持续照射同一目标积累焦点，回充期间保留焦点，回充效率缩短回充。三联升级让三束各自索敌，目标不足时可集火。`, "overview", "主武器"),
   reference("laser", "growth", "激光成长",
     `武器经验按主束有效照射时间累计，每轮最多${LASER.xpPerCycle}经验，多目标与三束共用预算；余辉、残像与脉冲不加速成长。每级所需：${xpText(LASER_XP)}。Lv.4起每级获得一项升级。`),
   ...LASER_UPGRADES.map(u => reference("laser", `upgrade-${u.id}`, u.name, u.desc, "upgrade", `Lv.${u.minLevel} 起进入升级池`)),
@@ -49,17 +49,17 @@ export const OTHER_WEAPON_ENTRIES: readonly CodexEntry[] = [
   reference("missile", "", "导弹",
     `独立装填、出舱、制导与爆破的主武器，可移动发射。基础装填${MISSILE.reload}秒，每第${MISSILE.cycle}轮按持有天赋加入蜂群或离子机制。主弹、蜂群、电弧和余烬分别结算伤害，双联主弹共享每轮经验与派生预算。`, "overview", "主武器"),
   reference("missile", "growth", "导弹成长",
-    `每轮主弹爆炸实际命中最多获得1点经验；蜂群、电弧、余烬与其他派生伤害不计。每级所需：${xpText(MISSILE_XP)}。Lv.4起每级获得一项硬件升级，专属天赋发展信标、蜂群与离子打法。`),
+    `主弹爆炸造成生命损失时获得 1 点经验，每轮限一次；蜂群、电弧、余烬与其他派生伤害不计。每级所需：${xpText(MISSILE_XP)}。Lv.4起每级获得一项硬件升级，专属天赋发展信标、蜂群与离子打法。`),
   ...MISSILE_UPGRADES.map(u => reference("missile", `upgrade-${u.id}`, u.name, u.desc, "upgrade", `Lv.${u.minLevel} 起进入升级池`)),
 
   reference("arcane", "", "元素使",
     `自动法阵攻击最近目标，移动也能施法；每${MAGE_CASTS_PER_ELEMENT}次成功施法轮换元素，Lv.12进阶元素大法师后改为4拍循环。Lv.1/4/7选择第一、第二、第三元素，元素顺序决定A/B套装与反应方向。法杖升级、人物升级和专属天赋分别成长。`, "overview", "主武器"),
   reference("arcane", "growth", "法杖成长与反应",
-    `本体法阵实际命中至少一个敌人获得1点法杖经验，空放、打断和派生攻击不给经验。每级所需：${xpText(STAFF_LEVELS.map(l => l.xpToNext))}。Lv.2固定咏唱调律，Lv.3基础棱镜，Lv.4第二元素与R1，Lv.5/8/9反应专精，Lv.6棱镜史诗，Lv.7第三元素并补齐R2/R3，Lv.10分影，Lv.11双影协奏，Lv.12元素大法师。反应需先领悟；本体法阵与分影残影可触发，链/DoT/棱镜折射不触发；目标带对应元素附着即可触发，层数只提高反应强度；反应后留 1 层触发附着。元素大法师选择主元素后，每4拍 副1→副2→主基础→主强，副0.8×、主1.3×、主强1.6×，并解锁全部六反应（专精仍只保留本局三条）。`),
+    `锁定目标并完成施法获得 1 点法杖经验，目标在前摇中死亡仍计入。无目标、被打断或派生攻击不计。每级所需：${xpText(STAFF_LEVELS.map(l => l.xpToNext))}。Lv.2固定咏唱调律，Lv.3基础棱镜，Lv.4第二元素与R1，Lv.5/8/9反应专精，Lv.6棱镜史诗，Lv.7第三元素并补齐R2/R3，Lv.10分影，Lv.11双影协奏，Lv.12元素大法师。反应需先领悟。${MAGE_REACTION_SOURCES}目标带对应元素附着即可触发，层数只提高反应强度；反应后留 1 层触发附着。元素大法师选择主元素后，每4拍 副1→副2→主基础→主强，副0.8×、主1.3×、主强1.6×，并解锁全部六反应（专精仍只保留本局三条）。`),
   ...Object.values(MAGE_ELEMENTS).map(e => reference("arcane", `element-${e.id}`, `${e.name}元素 · ${e.statusName}`,
     `${e.desc}。上述元素倍率以完整元素基准为单位；本体法阵直伤另乘${MAGE_BALANCE.directDamageMul}，状态与链使用完整基准。`, "mechanic", "Lv.1 / 4 / 7 可选择", e.ico)),
   ...Object.values(MAGE_REACTIONS).map(r => reference("arcane", `reaction-${r.id}`, reactionLabel(r.id),
-    `${r.desc}。所属套装：${r.suit}；先领悟此反应后，目标带对应附着时由本体元素命中触发，不要求冻结/叠满。`, "mechanic", `元素反应 · 套装 ${r.suit}`, "☯️")),
+    `${r.desc}。所属套装：${r.suit}；先领悟此反应后，目标带对应附着时可由本体、棱镜或分影触发，不要求冻结/叠满。`, "mechanic", `元素反应 · 套装 ${r.suit}`, "☯️")),
   ...MAGE_STAFF_UPGRADES.map(u => reference("arcane", `upgrade-${u.id}`, u.name, u.desc, "upgrade", "Lv.2–12 等级成长", u.ico)),
 
   reference("katana", "", "太刀",
@@ -69,5 +69,5 @@ export const OTHER_WEAPON_ENTRIES: readonly CodexEntry[] = [
   reference("greatsword", "", "大剑",
     `战士重型近战流派，基础攻击${WB.styles.greatsword.damage}、攻速${WB.styles.greatsword.fireRate}/秒、范围${WB.styles.greatsword.range}px。自带重斩，破甲、剑气、裂地及三段斩等能力通过天赋获得；没有独立武器经验等级。`, "overview", "近战流派"),
   reference("greatsword", "heavy", "重斩",
-    `每第${WB.heavyEvery}次普通挥砍触发重斩，基础伤害×${WB.heavyDamageMul}、攻击范围×${WB.heavyRangeMul}。破甲→剑气→裂地按天赋前置发展；三段斩与跃击另行强化冲刺入场，具体规则见专属天赋。`),
+    `每第${WB.heavyEvery}次普通挥砍触发重斩，基础伤害×${WB.heavyDamageMul}、攻击范围×${WB.heavyRangeMul}。破甲→剑气→裂地按天赋前置发展；跃击可搭配连闪，落地后 2 秒内下一刀重斩，不推进自然重斩计数。三段斩与连闪互斥。`),
 ];

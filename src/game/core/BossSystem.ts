@@ -76,15 +76,29 @@ export function syncBossPhase(core: GameCore, e: Enemy): void {
   core.audio.beep(85, 0.35, "sawtooth", 0.07, 45);
 }
 
+/** 预警与生成共用同一阶段、朝向和边界裁剪。跨过两个阈值时只落下最终阶段随从。 */
+export function pendingBossSummon(s: BossState): "bat" | "charger" | null {
+  if (s.action !== "transition" || s.phase <= s.summonedThrough) return null;
+  return s.phase === 2 ? "bat" : "charger";
+}
+
+export function bossSummonPoint(s: BossState, index: number): Point {
+  const a = s.angle + (index === 0 ? -Math.PI / 2 : Math.PI / 2);
+  return {
+    x: clamp(s.enemy.x + Math.cos(a) * BOSS.summonDistance, BOSS.margin, WORLD.w - BOSS.margin),
+    y: clamp(s.enemy.y + Math.sin(a) * BOSS.summonDistance, BOSS.margin, WORLD.h - BOSS.margin),
+  };
+}
+
 function summon(core: GameCore, s: BossState): void {
-  // 跨越两个阈值只进入最终阶段，只召唤最终阶段的随从。
-  if (s.phase <= s.summonedThrough) return;
+  const type = pendingBossSummon(s);
+  if (!type) return;
   s.summonedThrough = s.phase;
   for (let i = 0; i < BOSS.summons; i++) {
-    const e = core.spawnEnemy(s.phase === 2 ? "bat" : "charger");
-    const a = s.angle + (i === 0 ? -Math.PI / 2 : Math.PI / 2);
-    e.x = clamp(s.enemy.x + Math.cos(a) * 48, BOSS.margin, WORLD.w - BOSS.margin);
-    e.y = clamp(s.enemy.y + Math.sin(a) * 48, BOSS.margin, WORLD.h - BOSS.margin);
+    const e = core.spawnEnemy(type);
+    const at = bossSummonPoint(s, i);
+    e.x = at.x;
+    e.y = at.y;
     e.noDrop = true;
     e.xp = 0;
     e.bossSummon = true;
@@ -155,13 +169,19 @@ export function bossLineContains(origin: Point, angle: number, point: Point, len
   return along >= 0 && along <= length && across <= width / 2;
 }
 
+/** 仅在贯雷主线碰到存活随从时，才可能从该随从向玩家跳电。 */
+export function bossChainRelay(s: BossState, o: Enemy): boolean {
+  return !o.dead && !!o.bossSummon &&
+    bossLineContains(s.enemy, s.angle, o, BOSS.chain.length, BOSS.chain.width + o.r * 2);
+}
+
 /** 所有 Boss 伤害先通过同一受击门禁，再委托现有 damagePlayer。 */
-function hitPlayer(core: GameCore, s: BossState, damage: number, attack: BossAttackId): boolean {
+function hitPlayer(core: GameCore, s: BossState, damage: number, attack: BossAttackId, viaSummon = false): boolean {
   const p = core.player;
   if (core.state !== "play" || core.bossState !== s || s.enemy.dead || s.action === "transition" || p.hurtCd > 0 || p.dashT > 0) return false;
   const profile = BOSS_ATTACK_PROFILES[attack];
   const hit = core.damagePlayer(damage, {
-    ...profile, src: s.enemy,
+    ...profile, src: s.enemy, viaSummon,
     melee: profile.form === "melee",
     cause: "explosion", kind: "hit",
   });
@@ -218,6 +238,7 @@ function resolveAttack(core: GameCore, s: BossState): void {
     s.action = "dash";
     s.actionT = BOSS.charge.duration;
     s.dashHit = false;
+    if (core.arena.acceptsHits) core.arena.beginSweep(e);
     core.audio.beep(70, 0.25, "sawtooth", 0.06, 40);
     return;
   }
@@ -249,12 +270,11 @@ function resolveAttack(core: GameCore, s: BossState): void {
     if (bossLineContains(e, s.angle, p, BOSS.chain.length, BOSS.chain.width)) {
       hitPlayer(core, s, bossAttackDamage(e.dmg, "chain"), "chain");
     } else {
-      const relay = core.enemies.find((o) => !o.dead && o.bossSummon &&
-        bossLineContains(e, s.angle, o, BOSS.chain.length, BOSS.chain.width + o.r * 2) &&
+      const relay = core.enemies.find((o) => bossChainRelay(s, o) &&
         Math.hypot(o.x - p.x, o.y - p.y) <= BOSS.chain.jumpRange);
       if (relay) {
         points = [{ x: relay.x, y: relay.y }, { x: p.x, y: p.y }];
-        hitPlayer(core, s, bossAttackDamage(e.dmg, "chainJump"), "chain");
+        hitPlayer(core, s, bossAttackDamage(e.dmg, "chainJump"), "chain", true);
       }
     }
     impact(core, s, "chain", e, BOSS.chain.length, 0, points);
@@ -349,6 +369,10 @@ export function updateBosses(core: GameCore, dt: number): boolean {
     const step = BOSS.charge.speed * Math.min(dt, Math.max(0, s.actionT + dt));
     e.x = clamp(x0 + Math.cos(s.angle) * step, BOSS.margin, WORLD.w - BOSS.margin);
     e.y = clamp(y0 + Math.sin(s.angle) * step, BOSS.margin, WORLD.h - BOSS.margin);
+    if (core.arena.acceptsHits) {
+      core.arena.sweep(core, { source: "enemy", once: e, profile: BOSS_ATTACK_PROFILES.charge },
+        x0, y0, e, e.r);
+    }
     if (!s.dashHit && bossLineContains({ x: x0 - Math.cos(s.angle) * e.r, y: y0 - Math.sin(s.angle) * e.r },
       s.angle, core.player, step + e.r * 2, (e.r + core.player.r) * 2)) {
       s.dashHit = true;

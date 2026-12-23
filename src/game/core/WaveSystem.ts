@@ -4,8 +4,14 @@ import { clearMissileTransient } from "./MissileSystem";
 import { clearDomainTransient } from './DomainSystem';
 import { eliteSpeciesForSlot, waveTheme } from "../data/enemies";
 import { shieldRebuildSeconds } from "../data/warriorBalance";
-import { resolveDifficulty } from "../data/difficulty";
+import {
+  ABYSS_START_WAVE,
+  STANDARD_VICTORY_WAVE,
+  difficultyPercent,
+  resolveDifficulty,
+} from "../data/difficulty";
 import { attrPicksPerWave } from "./AttributeSystem";
+import { showReward } from "./ProgressNotices";
 import type { GameCore } from "./GameCore";
 export function waveQuota(this: GameCore, n: number) {
   return isBossWave(n) ? 1 : Math.min(150, 20 + (n - 1) * 10);
@@ -16,18 +22,38 @@ export function eliteQuotaForWave(n: number): number {
   return isBossWave(n) ? 0 : n >= 20 ? 3 : n >= 12 ? 2 : n % 4 === 0 ? 1 : 0;
 }
 
+/** 标准局和无尽沿用同一节奏，候选耗尽的补偿由 TalentSystem 发放。 */
+export function isTalentWave(wave: number): boolean {
+  return wave % 4 === 3;
+}
+
 export function startNextWave(this: GameCore) {
   this.ensurePlay(); // Issue #34
   if (
     this.state !== "play" ||
     this.wavePhase !== "rest" ||
+    this.bpMode === "attr" ||
+    this.bpMode === "box" ||
+    this.bpMode === "level" ||
     this.pendingLevels > 0 ||
     this.mageElementPickPending
   )
     return false;
+  // 使用最后一次休整状态重打本波。DEV 复活没有报告，不能写入这个断点。
+  if (this.bpMode === "rest") {
+    const wasConflicted = this.runSave.conflicted;
+    const hadError = Boolean(this.lastRunSaveError);
+    if (!this.saveRunCheckpoint() && (!hadError || (!wasConflicted && this.runSave.conflicted))) {
+      // 新出现的失败先停在报告，给玩家看到风险的机会。再次确认仍可离线游玩。
+      this.showRestBar();
+      return false;
+    }
+  }
   this.bpMode = null;
   clearBossTransient(this);
   this.enemyVisualEvents = [];
+  this.texts = this.texts.filter(t => !t.progressNotice);
+  this.arena.clearOnRest(this);
   this.waveN++;
   const theme = waveTheme(this.waveN);
   this.themeGuarantee = isBossWave(this.waveN) ? null : theme.signature ?? null;
@@ -61,19 +87,33 @@ export function startNextWave(this: GameCore) {
   this.player.ndUsed = false; // 不屈战魂: 每波重置
   this.warriorBloodDebtStacks = 0;
   this.warriorBloodDebtT = 0;
-  const difficulty = resolveDifficulty(
-    this.prof,
-    this.waveN,
-    this.qualityScore,
-  );
-  const difficultyText =
-    difficulty.totalDr > 0.001
-      ? ` · 难度减伤 ${Math.round(difficulty.totalDr * 100)}%`
-      : "";
+  const difficulty = resolveDifficulty(this.waveN, this.qualityScore, {
+    tier: this.difficultyTier,
+    fateTax: this.fateTax,
+  });
+  const difficultyParts: string[] = [];
+  if (difficulty.tier > 0 || difficulty.fateTax) {
+    difficultyParts.push(`T${difficulty.tier}${difficulty.fateTax ? "·命运税" : ""}`);
+  }
+  if (difficulty.inAbyss) {
+    difficultyParts.push(
+      `${this.waveN === ABYSS_START_WAVE ? "深渊开启" : "深渊"} 总韧性${difficultyPercent(difficulty.totalDr)} 腐化${difficultyPercent(difficulty.healingDecay)}`,
+    );
+  } else if (difficulty.totalDr > 0) {
+    difficultyParts.push(`总韧性${difficultyPercent(difficulty.totalDr)}`);
+  }
+  const difficultyText = difficultyParts.length
+    ? ` · ${difficultyParts.join(" · ")}`
+    : "";
+  const waveTitle = isBossWave(this.waveN)
+    ? this.waveN === STANDARD_VICTORY_WAVE && !this.endlessMode
+      ? `终极首领 · ${BOSS.name}`
+      : `首领 · ${BOSS.name}`
+    : theme.name;
   this.addText(
     this.player.x,
     this.player.y - 18,
-    `WAVE ${this.waveN} · ${isBossWave(this.waveN) ? `首领 · ${BOSS.name}` : theme.name}${difficultyText}`,
+    `WAVE ${this.waveN} · ${waveTitle}${difficultyText}`,
     "#ff5b5b",
     true,
   );
@@ -82,22 +122,24 @@ export function startNextWave(this: GameCore) {
 }
 
 export function enterRest(this: GameCore) {
-  // 图鉴同步：放在两个早退之前，保证升级 / 宝箱面板还没走完时，本次进度也已记录。
-  // 击杀记录只在消费成功后才清空；存储损坏时保留原数据，待下次同步重试。
-  if (this.codex.syncEnemies(this.killLog)) this.killLog = {};
-  this.codex.syncTalents(this.player.upCounts);
+  this.finishWaveReport();
+  if (
+    this.waveN >= STANDARD_VICTORY_WAVE &&
+    !this.endlessMode &&
+    !this.victory
+  ) {
+    this.triggerVictory();
+    return;
+  }
+  // W30 由 triggerVictory 同步。普通波在发卡前同步，失败则保留待记击杀。
+  this.syncRunCodex();
   this.wavePhase = "rest";
   this.bpMode = "rest";
-  // S2 修订（用户反馈）：天赋改在**精英波的前一波结束**时发放。
-  // 精英波是 4/8/12/16/20/24/28，所以在 3/7/11/15/19/23/27 波末给，
-  // 让玩家**带着新天赋去打精英**（原实现是打死精英才给，奖励落在苦战之后）。
-  // 开局另送 1 次（GameCore.startGame），一局仍是 8 次。
-  // waveTalentGiven 防止 enterRest 因面板链早退后再次进入时重复发放
-  //（waveN 在波末期间不变，没有这个开关会无限发）。
-  if (this.waveN % 4 === 3 && !this.waveTalentGiven) {
+  // 标准局开局一次，加上 W3/7/11/15/19/23/27 共八次，无尽从 W31 起继续。
+  if (isTalentWave(this.waveN) && !this.waveTalentGiven) {
     this.waveTalentGiven = true;
     this.pendingLevels++;
-    this.addText(this.player.x, this.player.y - 26, "天赋 +1", "#ffd24a");
+    showReward(this, "天赋选择 +1");
   }
   // S2：宝箱改为「属性选择次数」。
   // 天赋已是一次性获得（max=1），原来的「宝箱强化已学天赋」没有对象可强化，
@@ -108,12 +150,7 @@ export function enterRest(this: GameCore) {
     // #134：宝箱也走统一入口，受单波额度约束（基础 + 宝箱合计 ≤ 3）
     const granted = this.grantAttrPicks(this.boxPicks);
     const lost = this.boxPicks - granted;
-    this.addText(
-      this.player.x,
-      this.player.y - 20,
-      lost > 0 ? `宝箱 +${granted} 次属性（本波已满）` : `宝箱 +${granted} 次属性`,
-      "#ffd24a",
-    );
+    showReward(this, lost > 0 ? `宝箱 +${granted} 次属性（本波已满）` : `宝箱 +${granted} 次属性`);
     this.boxPicks = 0;
   }
   // v139：精英波（4/8/12/16/20/24/28）额外给 1 次属性消费额度，
@@ -124,38 +161,9 @@ export function enterRest(this: GameCore) {
   ) {
     this.attrMilestoneWave = this.waveN;
     this.attrPicks += 1;
-    this.addText(
-      this.player.x,
-      this.player.y - 24,
-      `${isBossWave(this.waveN) ? "首领波" : "精英波"} · 属性额度 +1`,
-      "#ffd24a",
-    );
+    showReward(this, `${isBossWave(this.waveN) ? "首领波" : "精英波"} · 选择额度 +1`);
   }
-  // Issue #67：休整面板依次执行——升级 → 宝箱 → 报告/置换
-  // S1：属性选择排在最前（高频低决策的先做，且它可能要连选多次）
-  if (this.attributePoints > 0 && this.attrPicks > 0) {
-    this.bpMode = null;
-    this.openAttrPanel();
-    return;
-  }
-  // 元素法师：法杖 Lv1/4/7 的元素选择优先于普通三选一；
-  // 带待选元素时不放行下一波。
-  if (this.mageElementPickPending) {
-    this.bpMode = null;
-    this.openLevelPanel();
-    return;
-  }
-  if (this.pendingLevels > 0) {
-    this.bpMode = null;
-    this.openLevelPanel();
-    return;
-  }
-  if (this.boxPicks > 0) {
-    this.bpMode = null;
-    this.openBoxPanel();
-    return;
-  }
-  this.showRestBar();
+  this.advanceRestChoices();
 }
 
 export function updateWave(this: GameCore, dt: number) {
@@ -180,7 +188,7 @@ export function updateWave(this: GameCore, dt: number) {
         } else {
           const batch = this.waveN >= 5 ? 2 : 1;
           for (let i = 0; i < batch && this.spawnedThisWave < this.quota; i++) {
-            // 波次主题首次出现时，先保证刷出一只主题怪；之后回到权重抽取。
+            // 每个有主题保底的波次，首个普通槽位固定，其余才按权重抽取。
             const forced = this.themeGuarantee;
             this.spawnEnemy(forced ?? undefined);
             this.themeGuarantee = null;
@@ -191,7 +199,11 @@ export function updateWave(this: GameCore, dt: number) {
     } else if (this.enemies.length === 0 && !this.warriorLeapState) {
       clearBossTransient(this);
       // 本波怪清空 → 收尾: 先吸经验球、选完升级，再收宝箱，最后休整
+      this.arena.clearOnRest(this);
       this.wavePhase = "collect";
+      // 战斗已结束，敌方在途攻击不应命中正在收球或选卡的玩家。
+      this.ebullets = [];
+      this.webZones = [];
       if (this.prof==='mage' && this.mageWeapon==='domain') clearDomainTransient(this,true);
       if (this.prof === "shooter" && this.shooterWeapon === "missile") clearMissileTransient(this, false, true);
       this.gems.forEach((g) => (g.auto = true));
@@ -199,7 +211,11 @@ export function updateWave(this: GameCore, dt: number) {
       this.audio.beep(520, 0.2, "triangle", 0.06, 180);
     }
   } else if (this.wavePhase === "collect") {
-    // Issue #67：经验球与宝箱收齐即进休整（升级/宝箱面板在休整中依次执行）
-    if (this.gems.length === 0 && this.boxes.length === 0) this.enterRest();
+    // 已经锁定的最后一次施法仍会获得法杖经验，可能排入一次元素选择。
+    // 等冲刺或跃击结尾结算完毕，再一起保存武器进度与待选面板。
+    if (this.gems.length || this.boxes.length || this.player.dashT > 0 || this.warriorLeapState) return;
+    if (this.prof === "mage" && this.mageWeapon === "arcane" && this.castPhase !== "idle") return;
+    this.completeShardMilestone();
+    this.enterRest();
   }
 }

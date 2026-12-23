@@ -1,5 +1,8 @@
-import { UPGRADES } from "../data/talents";
-import { ETYPES, MONSTER_SKILLS as MS, BULWARK_GUARD, ELITE_DRUMMER_AURA, EYE_SLOW, ELITE_AFFIX_FROM } from "../data/enemies";
+import { UPGRADES, displayTalentTier, talentChain, talentRequirement } from "../data/talents";
+import { ETYPES, MONSTER_SKILLS as MS, BULWARK_GUARD, CHARGER_CHARGE, DRUMMER_AURA, ELITE_DRUMMER_AURA, EYE_SLOW, WEB_ZONE } from "../data/enemies";
+import { BOSS } from "../data/boss";
+import { BOSS_DAMAGE } from "../data/combatBalance";
+import { difficultyTierConfig } from "../data/difficulty";
 import type { Talent } from "../core/types";
 import { CODEX_WEAPONS, OTHER_WEAPON_ENTRIES, type CodexWeaponId, type WeaponReferenceKind } from "./weaponCodex";
 import { DOMAIN, DOMAIN_UPGRADES, DOMAIN_UNLOCK_LEVELS } from '../data/domain';
@@ -49,6 +52,8 @@ export interface CodexEntry {
   slot?: string;
   /** 链层级 1/2/3。 */
   layer?: number;
+  chainLength?: number;
+  requirement?: string;
   /** 变体组 id。 */
   variant?: string;
   elite?: boolean;
@@ -98,9 +103,9 @@ function talentWeapon(talent: Talent): CodexWeaponId | undefined {
   return undefined;
 }
 
-function talentSlot(talent: Talent): string | undefined {
+function talentSlot(talent: Talent, slot = talent.slot): string | undefined {
   const weapon = talentWeapon(talent);
-  return [weapon ? CODEX_WEAPONS[weapon].name : undefined, talent.slot].filter(Boolean).join(" · ") || undefined;
+  return [weapon ? CODEX_WEAPONS[weapon].name : undefined, slot].filter(Boolean).join(" · ") || undefined;
 }
 
 export const TALENT_ENTRIES: readonly CodexEntry[] = UPGRADES.filter(
@@ -108,23 +113,28 @@ export const TALENT_ENTRIES: readonly CodexEntry[] = UPGRADES.filter(
   // 旧存档里的已解锁键仍由 CodexStore 原样保留，不覆盖、不损坏。
   (u) => !u.hidden && !u.retired,
 ).map(
-  (u): CodexEntry => ({
-    id: talentId(u.n),
-    cat: "talent",
-    name: u.n,
-    desc: u.d,
-    icon: u.ico,
-    link: u.n,
-    aliases: aliasesOf(u.n),
-    tier: u.t,
-    group: (u.prof && PROF_GROUP[u.prof]) || u.cat,
-    prof: u.prof,
-    weapon: talentWeapon(u),
-    slot: talentSlot(u),
-    layer: u.layer,
-    variant: u.variant,
-    status: "live",
-  }),
+  (u): CodexEntry => {
+    const chain = talentChain(u, UPGRADES);
+    return {
+      id: talentId(u.n),
+      cat: "talent",
+      name: u.n,
+      desc: u.d,
+      icon: u.ico,
+      link: u.n,
+      aliases: aliasesOf(u.n),
+      tier: displayTalentTier(u, UPGRADES),
+      group: (u.prof && PROF_GROUP[u.prof]) || u.cat,
+      prof: u.prof,
+      weapon: talentWeapon(u),
+      slot: talentSlot(u, chain?.name),
+      layer: chain?.current,
+      chainLength: chain?.max,
+      requirement: talentRequirement(u),
+      variant: u.variant,
+      status: "live",
+    };
+  },
 );
 
 export const ENEMY_ID_PREFIX = "e:";
@@ -156,14 +166,14 @@ export const ENEMY_ENTRIES: readonly CodexEntry[] = [
     desc: `第21波起占第三精英槽，Boss波不出现。${ELITE_DRUMMER_AURA.radius}px内友军移速+${Math.round((ELITE_DRUMMER_AURA.speedMul-1)*100)}%、伤害+${Math.round((ELITE_DRUMMER_AURA.dmgMul-1)*100)}%，光环同项取最高、不叠加。预警${MS.sonic.windup}秒后释放半径${MS.sonic.radius}px的物理音爆环，经过的友军获得${MS.sonic.rally}秒移速强化。分裂词缀产生普通战鼓手。` },
   {
     id: enemyId("boss_three"), cat: "enemy", name: "三首巨兽", spr: "boss_three", link: "boss_three", boss: true,
-    desc: "每 10 波出现的首领。70% / 35% 生命切换火焰、冰霜、雷霆首；转阶段短暂无敌。免疫硬控与击退、减速效果减半；冲锋结束后硬直 1 秒，承伤 +15%。冰环贴身可躲，雷击落点锁定施放位置。阶段随从无经验和掉落。必掉 2 普通宝箱、1 血包及 8 倍精英经验。",
+    desc: `每 10 波出现。生命降至 ${BOSS.thresholds.map((ratio) => Math.round(ratio * 100) + "%").join(" / ")} 时转阶段，免伤 ${BOSS.transition} 秒并召唤随从。免疫硬控与击退，减速效果减半。冲锋结束硬直 ${BOSS.charge.stagger} 秒，承伤 +${Math.round((BOSS_DAMAGE.vulnerability - 1) * 100)}%。贴近可躲霜环，雷罚逐轮重新锁定位置，贯雷会经随从跳电。随从无经验与掉落，清完才能过波。首领必掉 ${BOSS.reward.chests} 普通宝箱、${BOSS.reward.potions} 血包及 ${BOSS.reward.xpMul} 倍精英经验。`,
     status: "live",
   },
   {
     id: enemyId("slime"),
     cat: "enemy",
     name: "史莱姆",
-    desc: "最基础的小怪，行动缓慢、数量最多，靠成群压上来。",
+    desc: "成群直扑而来的近战怪。沿空隙向外移动，避免被夹在墙边。",
     spr: "slime",
     link: "slime",
     status: "live",
@@ -172,7 +182,7 @@ export const ENEMY_ENTRIES: readonly CodexEntry[] = [
     id: enemyId("bat"),
     cat: "enemy",
     name: "蝙蝠",
-    desc: "移动最快的小怪，血量最低，容易贴着边角绕过来。",
+    desc: "比史莱姆更快，生命较低。留意侧面抢先贴近的蝙蝠，转向前先留好退路。",
     spr: "bat",
     link: "bat",
     status: "live",
@@ -226,7 +236,7 @@ export const ENEMY_ENTRIES: readonly CodexEntry[] = [
     id: enemyId("charger"),
     cat: "enemy",
     name: "角兽",
-    desc: "先亮起红色冲锋线，再沿直线高速撞过来；撞墙后会硬直 1.2 秒，是反打窗口。",
+    desc: `沿预警线高速冲锋，横移离开路径。撞墙或冲完后都会硬直 ${CHARGER_CHARGE.stun} 秒，趁机反打。`,
     spr: "charger",
     link: "charger",
     status: "live",
@@ -235,7 +245,7 @@ export const ENEMY_ENTRIES: readonly CodexEntry[] = [
     id: enemyId("drummer"),
     cat: "enemy",
     name: "战鼓手",
-    desc: "躲在怪群中后敲鼓：120px 内的敌人 +30% 移速、+15% 伤害。本体很脆，优先处理它能明显降低整群压力。",
+    desc: `为 ${DRUMMER_AURA.radius}px 内的友军提供移速 +${Math.round((DRUMMER_AURA.speedMul - 1) * 100)}%、伤害 +${Math.round((DRUMMER_AURA.dmgMul - 1) * 100)}% 的光环。同类光环不叠加，优先击杀能缓解追击压力。`,
     spr: "drummer",
     link: "drummer",
     status: "live",
@@ -244,7 +254,7 @@ export const ENEMY_ENTRIES: readonly CodexEntry[] = [
     id: enemyId("spinner"),
     cat: "enemy",
     name: "织网蛛",
-    desc: "保持中距离，在玩家脚下吐网；落点先亮金色预警，随后形成减速 40% 的蛛网，持续约 2.8 秒。",
+    desc: `向脚下吐网，落点预警 ${WEB_ZONE.arm} 秒后形成减速 ${Math.round((1 - WEB_ZONE.slow) * 100)}% 的蛛网，持续 ${WEB_ZONE.duration} 秒。提前绕开落点。`,
     spr: "spinner",
     link: "spinner",
     status: "live",
@@ -262,7 +272,7 @@ export const ENEMY_ENTRIES: readonly CodexEntry[] = [
     id: enemyId("brute_elite"),
     cat: "enemy",
     name: "岩石巨兽",
-    desc: `近战精英，第4波首次出现。${MS.stomp.range}px内触发${MS.stomp.windup}秒践踏预警，半径${MS.stomp.radius}px内造成物理伤害，实际受伤时击退${MS.stomp.knock}px，冷却${MS.stomp.cooldown}秒。生命×5、攻击×1.6；第${ELITE_AFFIX_FROM}波起携带词缀。`,
+    desc: `近战精英，第4波首次出现。${MS.stomp.range}px内触发${MS.stomp.windup}秒践踏预警，半径${MS.stomp.radius}px内造成物理伤害，实际受伤时击退${MS.stomp.knock}px，冷却${MS.stomp.cooldown}秒。生命×5、攻击×1.6；T0–1 从第${difficultyTierConfig(0).eliteAffixFrom}波起携带词缀，T2–5 提前到第${difficultyTierConfig(2).eliteAffixFrom}波。`,
     spr: "brute_elite",
     link: "brute",
     elite: true,

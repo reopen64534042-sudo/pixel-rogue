@@ -41,6 +41,8 @@ export const KNOCK = {
     fissure: 14,
   },
   orbit: 3,
+  /** 方尖碑纯控制脉冲，沿碑心到敌人中心方向瞬时推开。 */
+  obeliskPulse: 18,
   /** 护盾破碎反震（CombatSystem），原先硬编码 *6。 */
   shock: 6,
   /** 荆棘受击反伤（CombatSystem），原先硬编码 *4。 */

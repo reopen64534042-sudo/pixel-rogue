@@ -5,7 +5,7 @@ import {
   WEAPON_ENTRIES,
   type CodexEntry,
 } from "../game/codex/codexData";
-import { ETYPES } from "../game/data/enemies";
+import { ETYPES, enemyWeight } from "../game/data/enemies";
 import { BOSS, BOSS_HP_GROWTH } from "../game/data/boss";
 import { COMBAT_BALANCE } from "../game/data/combatBalance";
 import { DAMAGE_TYPES, RESISTANCE_TYPES } from "../game/data/damageTypes";
@@ -41,8 +41,8 @@ function accentColor(entry: CodexEntry): string {
  * 旧表没有槽位概念 → 返回空串。
  */
 function chainMeta(entry: CodexEntry): string {
-  if (!entry.slot) return "";
-  return entry.layer ? `${entry.slot} · L${entry.layer}` : entry.slot;
+  const step = entry.layer && entry.chainLength ? `L${entry.layer}/${entry.chainLength}` : "";
+  return [entry.slot, step, entry.requirement].filter(Boolean).join(" · ");
 }
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -85,9 +85,9 @@ function enemyStatsHtml(entry: CodexEntry): string {
       entry.boss ? "每 10 波替代普通怪与精英，不进入随机池" : entry.spawnHint ?? (cfg.w0 < 999 ? "首次进入普通刷新池的波次" : "由其他敌人的机制生成，不进入随机刷新池"),
     ],
     [
-      "初始权重",
-      entry.elite || entry.boss || cfg.w0 >= 999 ? "不进入普通池" : cfg.wt > 0 ? String(cfg.wt) : "—",
-      entry.elite ? "由精英槽位决定物种，不按基础物种权重随机抽取" : "实际普通刷新权重随波次主题变化",
+      "入池权重",
+      entry.elite || entry.boss || cfg.w0 >= 999 ? "不进入普通池" : String(enemyWeight(entry.link, cfg.w0)),
+      entry.elite ? "由精英槽位决定物种，不按基础物种权重随机抽取" : entry.boss || cfg.w0 >= 999 ? "特殊生成" : "普通刷新池的相对权重，随主题变化，不含主题保底",
     ],
   ];
   if (entry.elite)
@@ -130,6 +130,7 @@ function iconHtml(entry: CodexEntry): string {
 export class CodexUI {
   private filter: Filter = ALL;
   private selected: string | null = null;
+  private origin: HTMLElement | null = null;
 
   constructor(private readonly core: GameCore) {
     element("btn-codex").onclick = () => this.open();
@@ -143,6 +144,8 @@ export class CodexUI {
   }
 
   open(): void {
+    if (this.isOpen) return;
+    this.origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     // 老玩家的战绩应体现在图鉴里；backfill 只补不覆盖，重复调用幂等。
     this.core.codex.load();
     this.core.codex.backfill(this.core.storage.read());
@@ -150,11 +153,14 @@ export class CodexUI {
     element("ov-codex").classList.remove("hidden");
     this.render();
     element("codex-grid").scrollTop = 0;
+    element("btn-codex-close").focus({ preventScroll: true });
   }
 
   close(): void {
     element("ov-codex").classList.add("hidden");
     this.hideDetail();
+    this.origin?.focus({ preventScroll: true });
+    this.origin = null;
   }
 
   private pickFilter(event: MouseEvent): void {
@@ -167,6 +173,7 @@ export class CodexUI {
     this.selected = null;
     this.render();
     element("codex-grid").scrollTop = 0;
+    element("codex-tabs").querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
   }
 
   private pickEntry(event: MouseEvent): void {
@@ -177,6 +184,7 @@ export class CodexUI {
     if (!id) return;
     this.selected = id;
     this.render();
+    element("codex-grid").querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
   }
 
   private visibleEntries(filter: Filter = this.filter): readonly CodexEntry[] {
