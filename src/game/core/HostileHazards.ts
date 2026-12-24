@@ -21,7 +21,7 @@ export function updateHostileHazards(core: GameCore, dt: number): boolean {
       h.tickT += h.interval ?? BOSS.hazard.tick;
       const p = core.player;
       if (h.source?.boss && (h.source.dead || core.bossState?.action === "transition")) continue;
-      if (h.dmg > 0 && p.hurtCd <= 0 && p.dashT <= 0 && Math.hypot(p.x - h.x, p.y - h.y) <= h.r) {
+      if (h.dmg > 0 && p.hurtCd <= 0 && !core.dashProtected && Math.hypot(p.x - h.x, p.y - h.y) <= h.r) {
         core.damagePlayer(h.dmg, { src: h.source, attackerStats: h.stats,
           ...(h.attackProfile ?? (h.kind === "fire" ? HA.groundFire
             : h.kind === "frost" ? HA.groundFrost : HA.groundLightning)),

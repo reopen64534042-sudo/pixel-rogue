@@ -12,9 +12,11 @@ import {
 } from "../data/warriorBalance";
 import {
   finishWarriorTriDash,
+  iaiOwned,
+  updateWarriorIaiRush,
   updateWarriorLeapMotion,
   warriorIaiCap,
-  warriorIaiStep,
+  warriorIaiGainDistance,
 } from "./WarriorSystem";
 import { currentHealingEfficiency } from "./CombatSystem";
 import type { GameCore } from "./GameCore";
@@ -47,19 +49,6 @@ export function playerMoveSpeed(core: GameCore): number {
   return p.speed * boost * webSlow * Math.min(bossSlow, core.enemySlowT > 0 ? 1 - EYE_SLOW.factor : 1) * escape;
 }
 
-/** 走路与冲刺共用的「势」积累；满层后清空余量，避免触发后立刻又攒一层。 */
-function addIaiDistance(core: GameCore, moved: number) {
-  const cap = warriorIaiCap(core);
-  if (cap <= 0 || core.warriorIaiStacks >= cap) return;
-  const step = warriorIaiStep(core);
-  core.warriorIaiDist += moved;
-  while (core.warriorIaiDist >= step && core.warriorIaiStacks < cap) {
-    core.warriorIaiDist -= step;
-    core.warriorIaiStacks++;
-  }
-  if (core.warriorIaiStacks >= cap) core.warriorIaiDist = 0;
-}
-
 /**
  * #246：登记一次玩家受击退（目前仅精英践踏会传入 knock>0）。
  * 不再单帧写入坐标：初速 = 2 × 距离 ÷ 时长，updatePlayer 按剩余时间
@@ -77,6 +66,9 @@ export function updatePlayer(this: GameCore, dt: number) {
   const p = this.player;
   // v131：跃击起手/坠落由 WarriorSystem 统一推进；先于移动和相机。
   updateWarriorLeapMotion.call(this, dt);
+  // M1：居合真实冲刺推进（与跃击互斥的独立运行态，位移归它独占）。
+  this.warriorIaiLanded = false;
+  updateWarriorIaiRush.call(this, dt);
   // 三段斩使用 3 个独立冲刺槽：各自倒计时，当前段对应的槽才可消费。
   const triOwned =
     this.prof === "warrior" &&
@@ -113,7 +105,8 @@ export function updatePlayer(this: GameCore, dt: number) {
     my *= 0.7071;
   }
   if (this.tutorialMode && (mx || my)) this.tutorialMoved = true;
-  if (mx || my) {
+  // M1：居合冲刺期间锁定朝向——移动输入不得中途改写方向。
+  if (!this.inIaiStep && (mx || my)) {
     p.dx = mx;
     p.dy = my;
   }
@@ -127,13 +120,9 @@ export function updatePlayer(this: GameCore, dt: number) {
     }
     // 「双段疾冲」：每次冲刺让强化弹装填计数前进一步
     if ((p.upCounts["双段疾冲"] || 0) > 0) this.shotCounter++;
-    // 战士斩浪：在冲刺结束帧结算路径伤害；残心开启下一刀窗口。
+    // 冲刺结束时处理连闪和三段斩；残心开启下一刀窗口。
     if (this.prof === "warrior") {
       if (this.warriorDashFromX !== null && this.warriorDashFromY !== null) {
-        this.warriorDashDamage(
-          this.warriorDashFromX,
-          this.warriorDashFromY,
-        );
         this.warriorLianShanDash(
           this.warriorDashFromX,
           this.warriorDashFromY,
@@ -166,9 +155,25 @@ export function updatePlayer(this: GameCore, dt: number) {
   const triSlotReady =
     triOwned && this.warriorTriSlotRe[this.warriorTriDashStage] <= 0;
   const hasCharge = triOwned ? triSlotReady : p.dashCharges > 0;
+  // M2：持有「居合」的太刀，冲刺输入按势能分流——满势释放居合，未满势回退普通冲刺。
+  // 「居合」键（J）仍是满势专用输入（GameScene 即时转发同一命令，未满势无效）。
+  const iaiKatana =
+    this.prof === "warrior" && this.warriorStyle === "katana" && iaiOwned(this);
+  if (iaiKatana) {
+    const held = this.keys[kb.dash] || this.dashHeld;
+    if (!held) this.warriorIaiDashConsumed = false;
+    if (held && this.inIaiStep) this.warriorIaiDashConsumed = true;
+    if (held && !this.warriorIaiDashHeld && !this.inIaiStep) {
+      const cap = warriorIaiCap(this);
+      if (cap > 0 && this.warriorIaiStacks >= cap) this.warriorIaiDashConsumed = this.releaseIai();
+    }
+    this.warriorIaiDashHeld = held;
+  }
   if (
     p.dashLv &&
     !this.warriorLeapState &&
+    !this.inIaiStep &&
+    !this.warriorIaiDashConsumed &&
     (this.keys[kb.dash] || this.dashHeld) &&
     hasCharge &&
     p.dashT <= -0.1
@@ -216,11 +221,7 @@ export function updatePlayer(this: GameCore, dt: number) {
       this.warriorDashFromX = null;
       this.warriorDashFromY = null;
       if (this.prof === "warrior") {
-        if (
-          triOwned ||
-          (p.upCounts["斩浪"] || 0) > 0 ||
-          (p.upCounts["连闪"] || 0) > 0
-        ) {
+        if (triOwned || (p.upCounts["连闪"] || 0) > 0) {
           this.warriorDashFromX = p.x;
           this.warriorDashFromY = p.y;
         }
@@ -232,9 +233,9 @@ export function updatePlayer(this: GameCore, dt: number) {
     if (!leap) this.audio.beep(300, 0.1, "sine", 0.06, 500);
   }
   // Dedicated leap motion owns position until its landing hit settles.
-  if (!this.warriorLeapState && p.dashT > 0) {
-    // S2：冲刺位移按 dashDistMul 缩放（疾行 +25%；斩浪再 +30%）
-    // #180：战士额外吃职业基础倍率（baseDashMul 1.5），与「斩浪」卡的 1.3 独立相乘。
+  // M1：居合冲刺同样独占位置，普通/冲刺移动在此期间全部跳过。
+  if (!this.warriorLeapState && !this.inIaiStep && p.dashT > 0) {
+    // 普通冲刺使用职业基础倍率，与居合距离独立。
     const triMul = this.warriorTriDashActive
       ? this.warriorTriDashStage === 0
         ? WB.triDash.distMul1
@@ -243,25 +244,26 @@ export function updatePlayer(this: GameCore, dt: number) {
           : WB.triDash.distMul3
       : 1;
     const classDashMul =
-      this.prof === "warrior"
-        ? WB.baseDashMul
+      this.prof === "warrior" && this.warriorStyle === "greatsword"
+        ? WB.greatswordDashMul
         : this.prof === "mage" && this.mageWeapon === "arcane"
           ? MAGE_BALANCE.dashDistMul
           : 1;
-    const dashSpeed =
-      280 *
-      p.dashDistMul *
-      classDashMul *
-      (this.prof === "warrior" && (p.upCounts["斩浪"] || 0) > 0
-        ? WB.dashDistMul
-        : 1) *
-      triMul;
+    const dashSpeed = 280 * p.dashDistMul * classDashMul * triMul;
     const dashFromX = p.x;
     const dashFromY = p.y;
     p.x += p.dx * dashSpeed * dt;
     p.y += p.dy * dashSpeed * dt;
-    // 冲刺位移也计入「势」：原来只算走路，冲刺经过的距离被漏掉。
-    addIaiDistance(this, Math.hypot(p.x - dashFromX, p.y - dashFromY));
+    // M2.1：持「居合」的太刀未满势普通冲刺，按 clamp 后实际位移 × dashGainMul 积行势；
+    // 贴墙无实际位移不虚增；居合冲刺走独立状态机，不经过这里。
+    if (iaiKatana) {
+      const actualX = clamp(p.x, 24, WORLD.w - 24) - dashFromX;
+      const actualY = clamp(p.y, 24, WORLD.h - 24) - dashFromY;
+      warriorIaiGainDistance(
+        this,
+        Math.hypot(actualX, actualY) * WB.iai.dashGainMul,
+      );
+    }
     this.parts.push({
       x: p.x,
       y: p.y + 2,
@@ -273,16 +275,16 @@ export function updatePlayer(this: GameCore, dt: number) {
           ? WB.styles[this.warriorStyle].trail
           : "#57e6ff",
     });
-  } else if (!this.warriorLeapState) {
+  } else if (!this.warriorLeapState && !this.inIaiStep) {
     // S2「滞空」：闪避成功后 0.5 秒的移速加成
     // 机动链基础层：冲刺后 dashBoostWindow 秒内线性衰减的移速爆发
     const moveSpeed = playerMoveSpeed(this);
     p.x += mx * moveSpeed * dt;
     p.y += my * moveSpeed * dt;
 
-    // 「居合」积势：走路攒层，满层后停攒等下一刀（见 warriorBalance.iai）。
-    // 势只增不减——挥砍不清空，只有满层触发的居合斩才会归零。
-    addIaiDistance(this, Math.hypot(mx, my) * moveSpeed * dt);
+    // 「居合」积势：行势走统一累积入口（与斩势共用同一槽，见 WarriorSystem）。
+    // 势只增不减——挥砍不清空，只有主动释放的居合斩才会归零。
+    warriorIaiGainDistance(this, Math.hypot(mx, my) * moveSpeed * dt);
   }
   // #246 受击退：按剩余时间比例线性衰减推进（梯形中点采样，总位移≈登记距离）；
   // 不计入「势」，世界边界由下方统一 clamp 处理。

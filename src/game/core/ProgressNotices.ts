@@ -18,7 +18,7 @@ export function showLevelGain(core: GameCore, gained: number) {
   const previous = title?.progressNotice;
   const levels = gained + (previous?.kind === "level" ? previous.levels : 0);
   const heading = levels > 1 ? `连升 ${levels} 级` : "升级";
-  const growth = levelGrowthSummary(core.prof, levels, core.mageWeapon);
+  const growth = levelGrowthSummary(core.prof, levels, core.mageWeapon, core.warriorStyle);
   notice(core, title, `${heading} · 属性点 +${levels * 2}`, "#ffd24a").progressNotice = { kind: "level", levels };
   notice(core, detail, `等级成长 · ${growth}`, "#57e6ff").progressNotice = { kind: "growth" };
 }

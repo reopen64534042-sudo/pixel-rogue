@@ -38,7 +38,7 @@ import {
   missileReload,
 } from "../game/core/MissileSystem";
 import { playerMoveSpeed } from "../game/core/PlayerSystem";
-import { warriorIaiCap, warriorSwingDamage, warriorSwingRate } from "../game/core/WarriorSystem";
+import { warriorIaiCap, warriorIaiStep, warriorSwingDamage, warriorSwingRate } from "../game/core/WarriorSystem";
 import { currentHealingEfficiency } from "../game/core/CombatSystem";
 import { COMBAT_BALANCE, LASER_DAMAGE, MISSILE_DAMAGE } from "../game/data/combatBalance";
 import { fmtHp } from "../game/data/constants";
@@ -1006,6 +1006,10 @@ export class StatsPanelUI {
             ? "跃击"
             : "旋斩";
     const iaiStacks = this.core.warriorIaiStacks;
+    // 与角色下方势条一致，计入移动余量，未满时不四舍五入到满层。
+    const iaiProgress = iaiCap > 0
+      ? iaiStacks + Math.min(9, Math.floor(10 * this.core.warriorIaiDist / warriorIaiStep(this.core))) / 10
+      : 0;
 
     const outputRows: [string, string | number][] = [
       isMage
@@ -1087,8 +1091,8 @@ export class StatsPanelUI {
                   [
                     lbl("sword", "居合势"),
                     iaiStacks >= iaiCap
-                      ? `${iaiStacks}/${iaiCap} · 下一刀居合`
-                      : `${iaiStacks}/${iaiCap}`,
+                      ? `${iaiStacks}/${iaiCap} · 按 ${keyLabel(this.core.keybinds.iai)} 释放`
+                      : `${iaiProgress}/${iaiCap}`,
                   ],
                 ] as [string, string | number][])
               : []
@@ -1248,8 +1252,6 @@ export class StatsPanelUI {
         knockRows.push([lbl("dagger", "剑气"), knockLevel(KNOCK.warrior.qi)]);
       if ((p.upCounts["跃击"] || 0) > 0)
         knockRows.push([lbl("leap", "跃击"), knockLevel(KNOCK.warrior.leap)]);
-      if ((p.upCounts["斩浪"] || 0) > 0)
-        knockRows.push([lbl("dash", "斩浪"), knockLevel(KNOCK.warrior.dash)]);
     } else if (isLaser) {
       knockRows.push([
         lbl("laser", "激光"),
@@ -1353,7 +1355,7 @@ export class StatsPanelUI {
       [lbl("book", "下级所需经验"), p.xpNext],
       [
         lbl("sprout", "等级成长/级"),
-        levelGrowthSummary(this.core.prof, 1, this.core.mageWeapon),
+        levelGrowthSummary(this.core.prof, 1, this.core.mageWeapon, this.core.warriorStyle),
       ],
       [
         lbl("leaf", "等级成长累计"),
@@ -1362,6 +1364,7 @@ export class StatsPanelUI {
               this.core.prof,
               levelGrowthSteps(p.lvl),
               this.core.mageWeapon,
+              this.core.warriorStyle,
             )
           : "—",
       ],

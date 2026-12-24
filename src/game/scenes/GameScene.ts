@@ -100,6 +100,7 @@ export class GameScene extends Phaser.Scene {
   private readonly monsterAnimation = new MonsterAnimation();
   private readonly hitstop = new Hitstop();
   private seenTexts = new WeakSet<FloatingText>();
+  private lastSettledIaiId = 0;
   private lastDomainRef: DomainWeaponState | null = null;
   private lastBlackHoleId: number | null = null;
   private lastBossEnemy: Enemy | null = null;
@@ -221,6 +222,15 @@ export class GameScene extends Phaser.Scene {
       // 倒数期间只接受暂停键，避免 C / 下一波等快捷键绕过倒数
       if (this.ui.isResumeCounting()) return;
       if (key !== "m" && this.ui.hasOverlay()) return;
+      // 先处理弹窗与恢复倒数。未满势时冲刺键继续走原有短按与按住逻辑。
+      if (
+        !this.core.startTalentPending &&
+        (key === this.core.keybinds.iai || key === this.core.keybinds.dash) &&
+        this.core.releaseIai()
+      ) {
+        event.preventDefault();
+        return;
+      }
       if (key === this.core.keybinds.stats) {
         event.preventDefault();
         this.core.toggleStats();
@@ -801,6 +811,7 @@ export class GameScene extends Phaser.Scene {
   private resetHitstopTracking() {
     this.hitstop.reset();
     this.seenTexts = new WeakSet<FloatingText>();
+    this.lastSettledIaiId = 0;
     this.lastDomainRef = null;
     this.lastBlackHoleId = null;
     this.lastBossEnemy = null;
@@ -817,6 +828,7 @@ export class GameScene extends Phaser.Scene {
     if (core.domain !== this.lastDomainRef) {
       this.hitstop.reset();
       this.seenTexts = new WeakSet<FloatingText>();
+      this.lastSettledIaiId = core.warriorIaiEvents.at(-1)?.id ?? 0;
       this.lastDomainRef = core.domain;
       this.lastBlackHoleId = core.domain.blackHole?.id ?? null;
       this.lastBossEnemy = core.bossState?.enemy ?? null;
@@ -847,13 +859,16 @@ export class GameScene extends Phaser.Scene {
     const blackHoleLanded = holeId !== null && holeId !== this.lastBlackHoleId;
     this.lastBlackHoleId = holeId;
 
-    let iaiHit = false;
+    // 途中伤害与飘字照常显示。只在整段位移结束后读取一次命中，避免冻结半途画面。
+    const settled = core.warriorIaiEvents.at(-1);
+    const iaiHit = settled && settled.id !== this.lastSettledIaiId &&
+      settled.hits.some(hit => hit.hpLost > 0);
+    this.lastSettledIaiId = settled?.id ?? 0;
     let triHit = false;
     for (const text of core.texts) {
       if (this.seenTexts.has(text)) continue;
       this.seenTexts.add(text);
       if (text.triDmg) triHit = true;
-      else if (text.iaiDmg) iaiHit = true;
     }
 
     if (!allowTrigger) return false;
@@ -930,7 +945,7 @@ export class GameScene extends Phaser.Scene {
       const triggered = this.observeHitstopEvents(true);
       holdFrame = triggered
         ? false
-        : this.hitstop.update(delta) && this.hasRenderedPlayFrame;
+        : this.hitstop.update(delta) && this.hasRenderedPlayFrame && !this.core.warriorIaiRush;
     } else {
       this.hitstop.reset();
       this.observeHitstopEvents(false);
@@ -954,7 +969,8 @@ export class GameScene extends Phaser.Scene {
         }
       } else {
         const shakeScale = getDisplayPreferences().shakeStrength;
-        const shake = Math.min(this.core.shake, SHAKE_MAX) * shakeScale;
+        // 穿梭期间暂时屏蔽其它来源的随机偏移，不改玩家的全局震屏偏好。
+        const shake = this.core.inIaiStep ? 0 : Math.min(this.core.shake, SHAKE_MAX) * shakeScale;
         // 震屏偏移必须取整：小数滚动会让画布做亚像素采样，整屏的字和精灵一起发糊。
         // 高攻速时多次命中叠加震屏，不取整会糊成「屏幕全花、看不清怪」（用户实机反馈）。
         this.cameras.main.setScroll(

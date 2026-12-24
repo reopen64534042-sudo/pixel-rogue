@@ -17,6 +17,7 @@ import {
   cloneMageDamage,
   deserializeAttrChoices,
   deserializeTalentSlots,
+  isRetiredKatanaTalent,
   serializeAttrChoices,
   serializeSlots,
   type ActiveRunSnapshot,
@@ -86,8 +87,8 @@ import { meleeSwing } from "./MeleeSystem";
 import { grantOverflowReward, grantPlayerXp } from "./ProgressionSystem";
 import { devSetSpecialLevel, gainSpecialXp } from "./SpecialSystem";
 import {
-  warriorDashDamage,
   warriorIaiCap,
+  warriorIaiRelease,
   warriorLeap,
   warriorLianShanDash,
 } from "./WarriorSystem";
@@ -136,6 +137,7 @@ import type {
   GameState,
   GameView,
   Gem,
+  IaiEventRecord,
   MageCastPhase,
   MageDecoy,
   Meteor,
@@ -152,6 +154,9 @@ import type {
   Slot,
   WavePhase,
   WarriorStyle,
+  WarriorIaiRushState,
+  IaiAfterblade,
+  IaiStar,
   ShooterWeapon,
   MageWeapon,
 } from "./types";
@@ -382,16 +387,61 @@ export class GameCore {
    */
   warriorChainCount = 0;
   /**
-   * 「居合」的势层数 / 距离余量 / L2 攻速窗口（太刀专属链）。
+   * 「居合」的势层数 / 距离余量 / 收刀攻速窗口（太刀专属链）。
    *
-   * 势只增不减：走路积攒，**满层才触发居合斩**并清零。这样零碎积累不会被
+   * 移动和挥砍命中共同积势，满层后按居合键或冲刺键释放并清零。零碎积累不会被
    * 单次挥砍浪费（实测两次挥砍之间只移动 27px，若挥砍就倾泻则永远停在 0–1 层）。
    * 与 warriorFlowStacks 一样放 GameCore——recompute 会重建 Player 字段。
    */
   warriorIaiStacks = 0;
   warriorIaiDist = 0;
   warriorIaiHasteT = 0;
-  /** 剑气 / 斩浪表现层（直线，寿命很短）。 */
+  /**
+   * M1 居合真实冲刺运行态（太刀专属）：独立于 p.dashT 的位移状态机，
+   * 位移期间独占玩家位置；落点结算一次过渡斩击（M2 改全路径）。
+   * 放 GameCore 而非 Player：不进 parity 实体对照，也不被 recompute 抹掉。
+   */
+  warriorIaiRush: WarriorIaiRushState | null = null;
+  iaiStar: IaiStar | null = null;
+  readonly iaiAfterblades: IaiAfterblade[] = [];
+  // 突进在玩家移动阶段结算，仍需保护同一固定步内稍后的敌方判定。
+  warriorIaiLanded = false;
+  warriorIaiContactUntil = -1;
+  get inIaiStep(): boolean {
+    return this.warriorIaiRush !== null || this.warriorIaiLanded;
+  }
+  get dashProtected(): boolean {
+    return this.player.dashT > 0 || this.inIaiStep;
+  }
+  // 触屏按住冲刺已释放居合时，松手前不能再追加普通冲刺。
+  warriorIaiDashConsumed = false;
+  /** M1：太刀冲刺输入（被居合替换后）的上一帧按住态，用于触屏上升沿判定。 */
+  warriorIaiDashHeld = false;
+  /**
+   * M3 居合表现辅助状态（表现层只读，不参与伤害/判定）：
+   * 冲刺收尾时固化最后一段真实路径，供路径月弧消散段绘制；随 resetGame 清零。
+   */
+  warriorIaiTrailRelease: {
+    flash: boolean;
+    followUps: number;
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+    angle: number;
+    endT: number;
+  } | null = null;
+  /** M3 居合命中爆点（每目标一次，扫掠去重保证）；表现队列，0.18 秒后过期。 */
+  warriorIaiHitFx: { x: number; y: number; born: number }[] = [];
+  /**
+   * 主动居合事件记录（v229 第一批）：每次按键释放追加一条；
+   * 五大流派后续读取同一条记录追加派生，见 types.IaiEventRecord。
+   * 放 GameCore 而非 Player：不进 parity 实体对照，也不被 recompute 抹掉。
+   */
+  warriorIaiEvents: IaiEventRecord[] = [];
+  /** 居合事件本局递增序号。 */
+  warriorIaiEventSeq = 0;
+  /** 剑气表现层（直线，寿命很短）。 */
   warriorQi: {
     x1: number;
     y1: number;
@@ -400,8 +450,8 @@ export class GameCore {
     t: number;
     max: number;
     c: string;
-    /** qi=剑气直线；dash=斩浪路径；slam=跃击落地冲击波环。 */
-    kind: "dash" | "qi" | "slam";
+    /** qi=剑气直线；slam=跃击落地冲击波环。 */
+    kind: "qi" | "slam";
   }[] = [];
   /** 剑气/裂地：重斩后脱离角色向前或四斜向移动的波面。 */
   warriorWaves: {
@@ -424,7 +474,7 @@ export class GameCore {
     /** 每个波面（裂地四道共享）已命中的敌人。 */
     hit: Enemy[];
   }[] = [];
-  /** 斩浪的起跳点（冲刺结束时结算路径伤害）。 */
+  /** 连闪和三段斩记录的冲刺起点。 */
   warriorDashFromX: number | null = null;
   warriorDashFromY: number | null = null;
   /** 残心：冲刺后的下一刀残影追击窗口。 */
@@ -868,7 +918,7 @@ export class GameCore {
   applyBurnGroundDot = applyBurnGroundDot.bind(this);
   meleeSwing = meleeSwing.bind(this);
   warriorLeap = warriorLeap.bind(this);
-  warriorDashDamage = warriorDashDamage.bind(this);
+  releaseIai = warriorIaiRelease.bind(this);
   warriorLianShanDash = warriorLianShanDash.bind(this);
   // S3 法师池：施法状态机、元素状态、以及「脱离」槽的两个触发器。
   // 后两者由 CombatSystem.damagePlayer 调用——CombatSystem 不 import
@@ -1072,6 +1122,17 @@ export class GameCore {
     this.warriorIaiStacks = 0;
     this.warriorIaiDist = 0;
     this.warriorIaiHasteT = 0;
+    this.warriorIaiEvents = [];
+    this.warriorIaiEventSeq = 0;
+    this.iaiStar = null;
+    this.iaiAfterblades.length = 0;
+    this.warriorIaiRush = null;
+    this.warriorIaiDashHeld = false;
+    this.warriorIaiLanded = false;
+    this.warriorIaiContactUntil = -1;
+    this.warriorIaiDashConsumed = false;
+    this.warriorIaiTrailRelease = null;
+    this.warriorIaiHitFx = [];
     this.warriorQi = [];
     this.warriorWaves = [];
     this.warriorDashFromX = null;
@@ -1337,6 +1398,15 @@ export class GameCore {
     clearMissileTransient(this, true);
     this.laser = createLaserState();
     this.warriorLeapState = null;
+    this.iaiStar = null;
+    this.iaiAfterblades.length = 0;
+    this.warriorIaiRush = null;
+    this.warriorIaiDashHeld = false;
+    this.warriorIaiLanded = false;
+    this.warriorIaiContactUntil = -1;
+    this.warriorIaiDashConsumed = false;
+    this.warriorIaiTrailRelease = null;
+    this.warriorIaiHitFx = [];
     const wave = Math.max(1, this.waveN);
     clearBossTransient(this);
     this.enemyVisualEvents = [];
@@ -1426,6 +1496,17 @@ export class GameCore {
     this.warriorIaiStacks = 0;
     this.warriorIaiDist = 0;
     this.warriorIaiHasteT = 0;
+    this.warriorIaiEvents = [];
+    this.warriorIaiEventSeq = 0;
+    this.iaiStar = null;
+    this.iaiAfterblades.length = 0;
+    this.warriorIaiRush = null;
+    this.warriorIaiDashHeld = false;
+    this.warriorIaiLanded = false;
+    this.warriorIaiContactUntil = -1;
+    this.warriorIaiDashConsumed = false;
+    this.warriorIaiTrailRelease = null;
+    this.warriorIaiHitFx = [];
     this.warriorQi = [];
     this.warriorWaves = [];
     this.warriorDashFromX = null;
@@ -1634,6 +1715,8 @@ export class GameCore {
     this.warriorLeapState = null;
     this.victory = true;
     this.wavePhase = "rest";
+    this.iaiStar = null;
+    this.iaiAfterblades.length = 0;
     this.state = "over";
     this.bpMode = null;
     this.enemyVisualEvents = [];
@@ -1853,7 +1936,7 @@ export class GameCore {
         : [];
       restoredTalentSlots =
         !isElementSlotState && snap.rest.slots.length
-          ? deserializeTalentSlots(snap.rest.slots)
+          ? deserializeTalentSlots(snap.rest.slots.filter(slot => !isRetiredKatanaTalent(slot.name)))
           : [];
     } catch (error) {
       this.lastRunSaveError = error instanceof Error ? error.message : String(error);
@@ -1983,6 +2066,12 @@ export class GameCore {
       }
     }
 
+    // 逐槽补换退役候选，保留刷新状态。排除原有候选和之前补入的卡。
+    for (const [index, slot] of snap.rest.slots.entries()) {
+      if (!isRetiredKatanaTalent(slot.name)) continue;
+      const replacement = this.rollOne(restoredTalentSlots.map(s => s.u.n));
+      if (replacement) restoredTalentSlots.splice(index, 0, { u: replacement, used: slot.used });
+    }
     // 恢复休整期队列与刷新状态
     this.pendingLevels = snap.rest.pendingLevels;
     this.attributePoints = snap.rest.attributePoints;
@@ -2081,6 +2170,8 @@ export class GameCore {
   }
 
   gameOver() {
+    this.iaiStar = null;
+    this.iaiAfterblades.length = 0;
     this.arena.clearOnRest(this);
     clearDomainTransient(this);
     this.clearBossEncounter();

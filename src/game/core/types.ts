@@ -580,6 +580,99 @@ export interface Enemy extends Point {
   formDamageBonus?: Partial<Record<AttackForm, number>>;
   skillDamageBonus?: Readonly<Record<string, number>>;
 }
+interface IaiHit {
+  enemy: Enemy;
+  hpLost: number;
+  killed: boolean;
+}
+
+export interface IaiFlashResult {
+  /** 本段独立命中集，包含锁定者和穿透目标。下方单体字段只描述锁定者。 */
+  hits: IaiHit[];
+  target: Enemy;
+  endX: number;
+  endY: number;
+  hit: boolean;
+  hpLost: number;
+  killed: boolean;
+}
+
+/**
+ * 主动居合（太刀 v229 第一批）的唯一攻击事件记录。
+ *
+ * 每次按键释放生成一条；五大流派后续读取**同一条**记录追加派生效果：
+ * 追加攻击不得重新触发完整居合、不得重复消耗势能、不得无限循环
+ * （由 styles / followUps 标识已触发的派生）。
+ * 挂在 GameCore 而非 Player：recompute 会重建 Player，且本记录不进
+ * parity 实体对照。
+ */
+export interface IaiEventRecord {
+  /** 本局唯一递增事件 ID。 */
+  id: number;
+  /** 释放位置（px）：冲刺起点。 */
+  x: number;
+  y: number;
+  /** 冲刺终点（斩击结算点，px）；释放时暂填起点，落点结算时回填。 */
+  endX: number;
+  endY: number;
+  /** 释放方向（弧度，八向输入或角色朝向）。 */
+  angle: number;
+  /** 归一化释放方向向量（与 angle 一致，供流派直接取用）。 */
+  dx: number;
+  dy: number;
+  /** 释放时消耗的势层数。 */
+  stacks: number;
+  /** 释放时间（模拟时钟秒）。 */
+  t: number;
+  /** 实际命中结算：每目标实际损失生命与是否击杀（hpLost 封顶在受击前 HP）。 */
+  hits: IaiHit[];
+  /** 本次居合已触发的流派效果。 */
+  styles: string[];
+  /** 首次一闪与按顺序保存的全部追击，共用首项引用。 */
+  flash?: IaiFlashResult;
+  flashes: IaiFlashResult[];
+  /** 本轮已返还的势（层数，含小数）。 */
+  refund: number;
+  /** 由本次居合派生的追加攻击次数。 */
+  followUps: number;
+}
+/**
+ * M1/M2 居合真实冲刺运行态（太刀专属，挂在 GameCore）。
+ *
+ * 与普通冲刺（p.dashT）完全独立：不复用其状态与结束钩子；位移期间
+ * 独占玩家位置、方向在释放时锁定、期间完全免伤。M2 起伤害改为
+ * 全路径连续扫掠（每目标一次），攻击快照在释放时固化。
+ */
+export interface WarriorIaiRushState {
+  /** 本段实际扫过的路径，仅学会残刃时记录。 */
+  bladePath?: IaiBladeSegment[];
+  /** 存在时为追击段；目标与落点在交接时锁定，途中不重新索敌。 */
+  flash?: { target: Enemy; toX: number; toY: number };
+  /** 归一化冲刺方向（八向锁定，释放后不再改变）。 */
+  dx: number;
+  dy: number;
+  /** 与 dx/dy 一致的弧度角（斩击方向）。 */
+  angle: number;
+  /** 冲刺起点（px）。 */
+  fromX: number;
+  fromY: number;
+  /** 已实际位移的累计距离（px；贴墙 clamp 时不虚增）。 */
+  traveled: number;
+  /** 已进行时间（秒）。 */
+  t: number;
+  /** 释放时固化的单次斩击伤害（已含 420% 倍率与破围/流增幅）。 */
+  dmg: number;
+  /** 释放时固化的击退速度（已 × KNOCK_DAMP），沿冲刺方向施加。 */
+  knock: number;
+  /** 流·极：满层消耗（每事件一次）。 */
+  flowConsume: boolean;
+  /** 流已拥有（补流层，每事件一次）。 */
+  flowOwned: boolean;
+  /** 释放时固化的流上限。 */
+  flowCap: number;
+  /** 本次居合的事件记录（释放时建立，冲刺中逐段填 hits，结束后入列）。 */
+  record: IaiEventRecord;
+}
 export interface EnemyConfig {
   behavior?: "lobber" | "bulwark" | "tether" | "eyeElite" | "drummerElite";
   baseType?: string;
@@ -774,7 +867,7 @@ export interface Slash extends Point {
   c: string;
   /** 近战武器类型：太刀/大剑使用各自刀光，旧卡使用同心弧。 */
   weapon?: "katana" | "greatsword";
-  /** 居合·极 360° 回旋斩：使用 iai-spin-slash 素材，绘制在玩家中心。 */
+  /** 360° 回旋斩：使用 iai-spin-slash 素材，绘制在玩家中心。 */
   spin?: boolean;
   /** 本次挥砍是否为重斩，仅供表现选择；不参与命中与伤害。 */
   heavy?: boolean;
@@ -895,3 +988,26 @@ export const silentView: GameView = {
   rest() {},
   over() {},
 };
+
+export interface IaiStar {
+  vertices: Point[];
+  age: number;
+  damage: number;
+  afterblade: boolean;
+  held: IaiAfterblade[];
+  hits: Map<Enemy, number>;
+  edgeHits: Set<Enemy>;
+  landed: boolean;
+}
+
+export interface IaiBladeSegment {
+  x1: number; y1: number; x2: number; y2: number;
+}
+
+/** 一次突进共用一个计时和伤害快照，沿墙拐弯也只斩一次。 */
+export interface IaiAfterblade {
+  eventId: number;
+  segments: readonly IaiBladeSegment[];
+  age: number;
+  damage: number;
+}

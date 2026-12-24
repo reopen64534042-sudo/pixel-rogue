@@ -178,7 +178,7 @@ export function bossChainRelay(s: BossState, o: Enemy): boolean {
 /** 所有 Boss 伤害先通过同一受击门禁，再委托现有 damagePlayer。 */
 function hitPlayer(core: GameCore, s: BossState, damage: number, attack: BossAttackId, viaSummon = false): boolean {
   const p = core.player;
-  if (core.state !== "play" || core.bossState !== s || s.enemy.dead || s.action === "transition" || p.hurtCd > 0 || p.dashT > 0) return false;
+  if (core.state !== "play" || core.bossState !== s || s.enemy.dead || s.action === "transition" || p.hurtCd > 0 || core.dashProtected) return false;
   const profile = BOSS_ATTACK_PROFILES[attack];
   const hit = core.damagePlayer(damage, {
     ...profile, src: s.enemy, viaSummon,

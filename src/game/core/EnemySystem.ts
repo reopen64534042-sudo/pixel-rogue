@@ -360,7 +360,7 @@ export function updateEnemies(this: GameCore, dt: number) {
             emitEnemyVisual(this, e, "nova", e, ELITE_NOVA.radius);
             const hit =
               Math.hypot(p.x - e.x, p.y - e.y) < ELITE_NOVA.radius;
-            if (hit && p.hurtCd <= 0 && p.dashT <= 0) {
+            if (hit && p.hurtCd <= 0 && !this.dashProtected) {
               const result = this.damagePlayer(enemyAttackDamage(e.dmg, aura.dmg, ELITE_NOVA.damageMul), {
                 ...HA.eliteNova,
                 src: e,
@@ -476,7 +476,7 @@ export function updateEnemies(this: GameCore, dt: number) {
           if (
             d2p < 38 + p.r &&
             p.hurtCd <= 0 &&
-            p.dashT <= 0 &&
+            !this.dashProtected &&
             this.warriorLeapInvulnT <= 0 &&
             this.warriorLeapState?.triStage3 !== true
           ) {
@@ -778,8 +778,9 @@ export function updateEnemies(this: GameCore, dt: number) {
       if (
         !chargerStunned &&
         !burrowerHidden &&
+        this.time > this.warriorIaiContactUntil + 1e-8 &&
         p.hurtCd <= 0 &&
-        p.dashT <= 0 &&
+        !this.dashProtected &&
         this.warriorLeapInvulnT <= 0 &&
         this.warriorLeapState?.triStage3 !== true &&
         this.magePhaseT <= 0

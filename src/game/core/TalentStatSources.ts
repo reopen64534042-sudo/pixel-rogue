@@ -536,7 +536,7 @@ export function applyTalentStatProjection(
     warriorStyle,
   );
   // v149：等级自动成长与属性点同一次解析，避免 recompute 覆盖或双写。
-  const growth = levelGrowthFor(prof, mageWeapon);
+  const growth = levelGrowthFor(prof, mageWeapon, warriorStyle);
   const growthSteps = levelGrowthSteps(p.lvl);
   const growthModifiers: StatModifier[] = [];
   if (growth && growthSteps > 0) {
