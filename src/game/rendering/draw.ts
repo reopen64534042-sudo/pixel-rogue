@@ -46,8 +46,9 @@ import {
   drawGreatswordLeapTelegraph,
   greatswordLeapPose,
 } from "./vfx/greatswordLeapMotion";
-import { drawKatanaDash, KATANA_DASH } from "./vfx/katanaDash";
 import {
+  drawIaiStar,
+  drawIaiAfterblade,
   drawIaiRushTrail,
   drawIaiHitBurst,
   IAI_HIT_BURST_LIFE,
@@ -946,50 +947,15 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
   }
 
-  // 太刀斩浪：残影与刀光置于玩家下层，避免盖住角色和脚下资源条。
-  // 这套素材只属于「斩浪」；只学「连闪」时保留冲刺机制，但不借用月牙/残影。
-  if (
-    this.prof === "warrior" &&
-    this.warriorStyle === "katana" &&
-    (this.player.upCounts["斩浪"] || 0) > 0
-  ) {
-    const fromX = this.warriorDashFromX;
-    const fromY = this.warriorDashFromY;
-    if (this.player.dashT > 0 && fromX !== null && fromY !== null) {
-      const dx = this.player.x - fromX;
-      const dy = this.player.y - fromY;
-      const length = Math.hypot(dx, dy);
-      // 三个固定间距的淡残影；短冲刺不把残影画到实际起点后面。
-      for (let i = 3; i >= 1; i--) {
-        const distance = i * 11;
-        if (length <= distance) continue;
-        ctx.globalAlpha = (4 - i) * 0.08;
-        drawPlayerSprite(ctx, character,
-          this.player.x - dx / length * distance,
-          this.player.y - dy / length * distance);
-      }
-      ctx.globalAlpha = 1;
-      drawKatanaDash(ctx, {
-        x1: fromX, y1: fromY,
-        x2: this.player.x, y2: this.player.y,
-        phase: "rush",
-        progress: Math.max(0, 1 - this.player.dashT / KATANA_DASH.rushDurationSeconds),
-      });
-    }
-    for (const q of this.warriorQi) {
-      if (q.kind !== "dash") continue;
-      drawKatanaDash(ctx, {
-        x1: q.x1, y1: q.y1, x2: q.x2, y2: q.y2,
-        phase: "release", progress: 1 - q.t / q.max,
-      });
-    }
-  }
-
   // 太刀居合（M3）：真实残影 + 蓝白路径月弧，置于玩家下层。
   // 只读 warriorIaiRush 运行态与 settle 固化的消散路径；普通冲刺不进这套表现。
   if (this.prof === "warrior" && this.warriorStyle === "katana") {
+    for (const path of this.iaiAfterblades) {
+      for (const part of path.segments) drawIaiAfterblade(ctx, part, path.age);
+    }
+    if (this.iaiStar) drawIaiStar(ctx, this.iaiStar);
     const rush = this.warriorIaiRush;
-    if (rush) {
+    if (rush && (!this.iaiStar || this.iaiStar.age >= WB.iai.foldback.duration)) {
       const dx = this.player.x - rush.fromX;
       const dy = this.player.y - rush.fromY;
       const walked = Math.hypot(dx, dy);
@@ -1013,9 +979,12 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
         y2: this.player.y,
         angle: rush.angle,
         phase: "rush",
-        progress: Math.max(0, Math.min(0.999, rush.t / WB.iai.rushDuration)),
+        flash: !!rush.flash,
+        followUps: rush.record.followUps,
+        progress: Math.min(0.999, rush.t / (rush.flash ? WB.iai.flash.duration : WB.iai.rushDuration)),
       });
-    } else if (this.warriorIaiTrailRelease) {
+    }
+    if ((!rush || rush.flash) && this.warriorIaiTrailRelease) {
       const rel = this.warriorIaiTrailRelease;
       const elapsed = this.time - rel.endT;
       if (elapsed >= 0 && elapsed < IAI_TRAIL_RELEASE_LIFE) {
@@ -1025,6 +994,8 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
           x2: rel.x2,
           y2: rel.y2,
           angle: rel.angle,
+          flash: rel.flash,
+          followUps: rel.followUps,
           phase: "release",
           progress: elapsed / IAI_TRAIL_RELEASE_LIFE,
         });
@@ -1042,6 +1013,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     this.magePhaseT > 0 ? 0.4 : this.player.dashT > 0 ? 0.6 : 1;
   // 居合冲刺本体同步半透明：与残影链一起构成高速突进感。
   if (this.warriorIaiRush) playerAlpha = Math.min(playerAlpha, 0.6);
+  if (this.iaiStar && this.iaiStar.age < WB.iai.foldback.duration) playerAlpha = 0;
   playerAlpha *= leapPose.alpha;
   // v128：三段斩第三段的无敌用半隐身表示，不再额外画光环。
   if (
@@ -1222,10 +1194,9 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     const py = Math.round(this.player.y);
     // 上：势。value 带未满一层的移动余量，因此是**平滑**增长而非跳格；
     // 满层时整条亮白＝可以按「居合」键主动释放居合斩。
-    // 势核心 8 层，居合·迅作为可选增幅 +4；三条按 cap/3 均分，满层全亮。
+    // 势上限 8 层，三条按 cap/3 均分，满层全亮。
     if (this.player.upCounts["居合"]) {
-      const lv2 = (this.player.upCounts["居合·迅"] || 0) > 0;
-      const cap = WB.iai.cap + (lv2 ? WB.iai.capBonus : 0);
+      const cap = WB.iai.cap;
       const step = warriorIaiStep(this);
       const value = Math.min(
         cap,
@@ -1310,7 +1281,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       // 中心固定在角色前方 26px（#180：太刀射程 34 → 42，中心同步 22 → 26，
       // 让素材外缘跟得上判定半径），出现/消失与透明度已烘焙进帧。
       const prog = 1 - Math.max(0, Math.min(1, s.life / s.max));
-      // 居合·极：全向回旋斩素材以玩家为中心，不吃普通刀光的前方 26px 偏移。
+      // 全向回旋斩素材以玩家为中心，不吃普通刀光的前方 26px 偏移。
       // 2× 整数放大让环外缘对齐 52px 命中半径（素材原环半径约 29px）。
       if (s.spin && drawIaiSpinSlash(ctx, s.x, s.y, prog, 2)) continue;
       const frame = Math.min(9, Math.floor(prog * 10));
@@ -1391,75 +1362,15 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
   }
 
-  // 战士剑气 / 斩浪路径（短寿命表现层）
+  // 战士剑气（短寿命表现层）
   if (this.warriorQi.length) {
     for (const q of this.warriorQi) {
-      // 太刀斩浪已在玩家下层绘制，不再叠旧版光束与终点三层弧。
-      if (q.kind === "dash" && this.warriorStyle === "katana") continue;
       const alpha = Math.max(0, Math.min(1, q.t / q.max));
       const x1 = Math.round(q.x1);
       const y1 = Math.round(q.y1);
       const x2 = Math.round(q.x2);
       const y2 = Math.round(q.y2);
-      if (q.kind === "dash") {
-        const dx = q.x2 - q.x1;
-        const dy = q.y2 - q.y1;
-        const len = Math.hypot(dx, dy) || 1;
-        const nx = -dy / len;
-        const ny = dx / len;
-        const mx = (x1 + x2) / 2;
-        const my = (y1 + y2) / 2;
-        // 11px 外辉 + 5px 中层 + 白热芯，一次折线批量画完。
-        const glow: number[] = [];
-        const mid: number[] = [];
-        for (let off = -5; off <= 5; off++) {
-          glow.push(
-            Math.round(x1 + nx * off),
-            Math.round(y1 + ny * off),
-            Math.round(mx + nx * off),
-            Math.round(my + ny * off),
-            Math.round(x2 + nx * off),
-            Math.round(y2 + ny * off),
-          );
-        }
-        for (let off = -2; off <= 2; off++) {
-          mid.push(
-            Math.round(x1 + nx * off),
-            Math.round(y1 + ny * off),
-            Math.round(mx + nx * off),
-            Math.round(my + ny * off),
-            Math.round(x2 + nx * off),
-            Math.round(y2 + ny * off),
-          );
-        }
-        ctx.polyline3(glow, q.c, alpha * 0.18);
-        ctx.polyline3(mid, q.c, alpha * 0.45);
-        ctx.polyline3(
-          [x1, y1, Math.round(mx), Math.round(my), x2, y2],
-          "#ffffff",
-          alpha * 0.85,
-        );
-        // 末端斩击弧：前移到角色前方，收窄张角，读作一道向前劈出的刀光。
-        const tipX = Math.round(x2 + (dx / len) * 10);
-        const tipY = Math.round(y2 + (dy / len) * 10);
-        const angle = Math.atan2(dy, dx);
-        const span = 1.0;
-        ctx.globalAlpha = alpha * 0.35;
-        ctx.strokeStyle = q.c;
-        ctx.beginPath();
-        ctx.arc(tipX, tipY, 17, angle - span, angle + span);
-        ctx.stroke();
-        ctx.globalAlpha = alpha;
-        ctx.strokeStyle = q.c;
-        ctx.beginPath();
-        ctx.arc(tipX, tipY, 13, angle - span, angle + span);
-        ctx.stroke();
-        ctx.strokeStyle = "#ffffff";
-        ctx.beginPath();
-        ctx.arc(tipX, tipY, 9, angle - span * 0.9, angle + span * 0.9);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      } else if (q.kind === "slam") {
+      if (q.kind === "slam") {
         // 跃击落地冲击波：外环扩散 + 内侧白环，读作一次震地。
         const k = 1 - alpha;
         const r = 8 + 48 * k;

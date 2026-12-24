@@ -34,7 +34,6 @@ export const KNOCK = {
   },
   warrior: {
     leap: 12,
-    dash: 0,
     /** 剑气：瞬时位移 px（原先写在 warriorBalance.swordQiKnock）。 */
     qi: 14,
     /** 裂地：重斩后地裂爆裂的击退。 */

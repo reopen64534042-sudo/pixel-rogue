@@ -120,13 +120,9 @@ export function updatePlayer(this: GameCore, dt: number) {
     }
     // 「双段疾冲」：每次冲刺让强化弹装填计数前进一步
     if ((p.upCounts["双段疾冲"] || 0) > 0) this.shotCounter++;
-    // 战士斩浪：在冲刺结束帧结算路径伤害；残心开启下一刀窗口。
+    // 冲刺结束时处理连闪和三段斩；残心开启下一刀窗口。
     if (this.prof === "warrior") {
       if (this.warriorDashFromX !== null && this.warriorDashFromY !== null) {
-        this.warriorDashDamage(
-          this.warriorDashFromX,
-          this.warriorDashFromY,
-        );
         this.warriorLianShanDash(
           this.warriorDashFromX,
           this.warriorDashFromY,
@@ -225,11 +221,7 @@ export function updatePlayer(this: GameCore, dt: number) {
       this.warriorDashFromX = null;
       this.warriorDashFromY = null;
       if (this.prof === "warrior") {
-        if (
-          triOwned ||
-          (p.upCounts["斩浪"] || 0) > 0 ||
-          (p.upCounts["连闪"] || 0) > 0
-        ) {
+        if (triOwned || (p.upCounts["连闪"] || 0) > 0) {
           this.warriorDashFromX = p.x;
           this.warriorDashFromY = p.y;
         }
@@ -243,8 +235,7 @@ export function updatePlayer(this: GameCore, dt: number) {
   // Dedicated leap motion owns position until its landing hit settles.
   // M1：居合冲刺同样独占位置，普通/冲刺移动在此期间全部跳过。
   if (!this.warriorLeapState && !this.inIaiStep && p.dashT > 0) {
-    // S2：冲刺位移按 dashDistMul 缩放（疾行 +25%；斩浪再 +30%）
-    // #180：战士额外吃职业基础倍率（baseDashMul 1.5），与「斩浪」卡的 1.3 独立相乘。
+    // 普通冲刺使用职业基础倍率，与居合距离独立。
     const triMul = this.warriorTriDashActive
       ? this.warriorTriDashStage === 0
         ? WB.triDash.distMul1
@@ -253,19 +244,12 @@ export function updatePlayer(this: GameCore, dt: number) {
           : WB.triDash.distMul3
       : 1;
     const classDashMul =
-      this.prof === "warrior"
-        ? WB.baseDashMul
+      this.prof === "warrior" && this.warriorStyle === "greatsword"
+        ? WB.greatswordDashMul
         : this.prof === "mage" && this.mageWeapon === "arcane"
           ? MAGE_BALANCE.dashDistMul
           : 1;
-    const dashSpeed =
-      280 *
-      p.dashDistMul *
-      classDashMul *
-      (this.prof === "warrior" && (p.upCounts["斩浪"] || 0) > 0
-        ? WB.dashDistMul
-        : 1) *
-      triMul;
+    const dashSpeed = 280 * p.dashDistMul * classDashMul * triMul;
     const dashFromX = p.x;
     const dashFromY = p.y;
     p.x += p.dx * dashSpeed * dt;

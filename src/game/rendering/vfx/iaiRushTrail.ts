@@ -1,3 +1,6 @@
+import { KATANA_CHARACTER } from "../characters/KatanaCharacter";
+import type { IaiBladeSegment, IaiStar } from "../../core/types";
+import { WARRIOR_BALANCE as WB } from "../../data/warriorBalance";
 import type { PixelPainter } from "../PixelPainter";
 
 /**
@@ -24,6 +27,8 @@ export interface IaiRushTrailView {
   y2: number;
   /** 释放方向（与 dx/dy 一致的弧度）。 */
   angle: number;
+  flash?: boolean;
+  followUps?: number;
   phase: "rush" | "release";
   /** rush: t/0.16；release: elapsed/0.22；均截断到 [0, 1)。 */
   progress: number;
@@ -74,6 +79,28 @@ export function drawIaiRushTrail(
   };
   const previousAlpha = painter.globalAlpha;
   try {
+    if (view.flash) {
+      // 一闪用更窄的白芯，消散时间短于主段。
+      const chain = (view.followUps ?? 1) - 1;
+      const light = release ? Math.max(0, 1 - progress * (chain ? 1.35 : 2)) : 1;
+      if (chain > 0) {
+        painter.polyline3(arcPolyline(4, -2), "#57e6ff", light * 0.6);
+        painter.polyline3(arcPolyline(4, -1), "#d8f7ff", light * 0.85);
+      }
+      if (chain >= 2 && release && progress < 0.5) {
+        const x = Math.round(x2), y = Math.round(y2);
+        const size = Math.round(8 * (1 - progress * 2));
+        painter.globalAlpha = previousAlpha * light;
+        painter.fillStyle = "#ffffff";
+        painter.fillRect(x - size, y, size * 2 + 1, 1);
+        painter.fillRect(x, y - size, 1, size * 2 + 1);
+        painter.globalAlpha = previousAlpha;
+      }
+      painter.polyline3(arcPolyline(4, 3), "#57e6ff", light * 0.45);
+      painter.polyline3(arcPolyline(4, 1), "#acfbff", light * 0.95);
+      painter.polyline3(arcPolyline(4, 0), "#ffffff", light);
+      return true;
+    }
     // 判定对应：主体亮部 ±2~6px（路径半宽 12px + 敌半径的可读通道），
     // 辉光层略宽但低 alpha，不让玩家误判巨大范围。
     painter.polyline3(arcPolyline(4, 9), "#57e6ff", fade * 0.1);
@@ -187,4 +214,88 @@ export function drawIaiHitBurst(
     painter.globalAlpha = previousAlpha;
   }
   return true;
+}
+
+/** 蓄刃时两端的亮线向内合拢，结算时分开，再淡出。 */
+export function drawIaiAfterblade(painter: PixelPainter, path: Readonly<IaiBladeSegment>, age: number) {
+  const { x1, y1, x2, y2 } = path;
+  const { delay, fade } = WB.iai.afterblade;
+  const dx = x2 - x1, dy = y2 - y1;
+  const length = Math.hypot(dx, dy);
+  if (length < 0.5 || age >= delay + fade) return;
+  const nx = -dy / length, ny = dx / length;
+  const line = (a: number, b: number, offset: number, color: string, alpha: number) => {
+    const t = (a + b) / 2;
+    painter.polyline3([
+      x1 + dx * a, y1 + dy * a,
+      x1 + dx * t + nx * offset, y1 + dy * t + ny * offset,
+      x1 + dx * b, y1 + dy * b,
+    ], color, alpha);
+  };
+  if (age < delay) {
+    const t = age / delay;
+    line(0, 1, 0, "#539cff", 0.36 + t * 0.36);
+    line(0, t / 2, 1, "#94f6ff", 0.8);
+    line(1, 1 - t / 2, -1, "#94f6ff", 0.8);
+    return;
+  }
+  const t = (age - delay) / fade;
+  for (const side of [-1, 1]) {
+    line(0, 1, side * (2 + 9 * t), "#49cfff", (1 - t) * 0.85);
+    line(0.08, 0.92, side * (1 + 3 * t), "#c1faff", 1 - t);
+  }
+  line(0, 1, 0, "#ffffff", 1 - t * t);
+}
+
+/** 固定镜头下的瞬身。与扫掠共用顶点、笔序和模拟时钟。 */
+export function drawIaiStar(p: PixelPainter, star: IaiStar) {
+  const { duration, delay, hold } = WB.iai.foldback;
+  const { vertices, age } = star;
+  const q = Math.min(5, age * 5 / duration);
+  for (const mark of star.held) {
+    const visualAge = mark.age + age * (WB.iai.afterblade.delay - mark.age) / (duration + delay);
+    const elapsed = age - (duration + delay);
+    for (const part of mark.segments)
+      drawIaiAfterblade(p, part, elapsed < 0 ? visualAge : WB.iai.afterblade.delay + elapsed);
+  }
+  const burst = age - (duration + delay);
+  const fade = 1 - Math.max(0, (age - duration - hold) / WB.iai.afterblade.fade);
+  const at = (t: number) => {
+    const i = Math.min(4, Math.floor(t));
+    const a = vertices[i], b = vertices[i + 1];
+    return { x: a.x + (b.x - a.x) * (t - i), y: a.y + (b.y - a.y) * (t - i) };
+  };
+  const alpha = p.globalAlpha;
+  for (let i = 0; i < q; i++) {
+    const a = vertices[i], b = at(Math.min(i + 1, q));
+    // 星形白芯独立于残刃消散。爆发只叠加一次，不提前擦掉完整轮廓。
+    p.beam(a.x, a.y, b.x, b.y, 4, "#318fff", fade * 0.46);
+    p.beam(a.x, a.y, b.x, b.y, 2, "#bdffff", fade * (age >= duration ? 1 : 0.85));
+    if (star.afterblade && burst >= 0) {
+      drawIaiAfterblade(p, { x1: a.x, y1: a.y, x2: b.x, y2: b.y }, WB.iai.afterblade.delay + burst);
+    }
+    const size = i + 1 > q ? 5 : 2;
+    p.globalAlpha = alpha * fade;
+    p.fillStyle = "#dcffff";
+    p.fillRect(b.x - size, b.y, size * 2 + 1, 1);
+    p.fillRect(b.x, b.y - size, 1, size * 2 + 1);
+    p.globalAlpha = alpha;
+  }
+  if (age >= duration) return;
+  const origin = vertices[0];
+  p.fillStyle = "#ffd171";
+  p.fillRect(origin.x - 5, origin.y + 5, 11, 1);
+  const { texture, frameSize, anchorX, anchorY, footOffsetY } = KATANA_CHARACTER;
+  if (!p.hasTexture(texture)) return;
+  for (let n = 5; n >= 0; n--) {
+    const t = q - n * 0.16;
+    if (t < 0) continue;
+    const pos = at(t), i = Math.min(4, Math.floor(t));
+    p.globalAlpha = alpha * (n ? 0.55 - n * 0.09 : 1);
+    p.spriteFrame(texture, vertices[i+1].x < vertices[i].x ? "30" : "14", {
+      x: Math.round(pos.x), y: Math.round(pos.y) + footOffsetY,
+      originX: anchorX / frameSize, originY: anchorY / frameSize, angle: 0, scaleX: 1, scaleY: 1,
+    });
+  }
+  p.globalAlpha = alpha;
 }

@@ -96,7 +96,11 @@ export const warriorLeapDamage = (attack: number, tri: boolean) =>
 export const warriorTriDamage = (attack: number, stage: number, spin: boolean) =>
   attack * (stage === 0 ? WARRIOR_BALANCE.triDash.dmgMul1
     : spin ? WARRIOR_BALANCE.triDash.dmgMul3 : WARRIOR_BALANCE.triDash.dmgMul2);
-export const warriorDashDamage = (attack: number) => attack * WARRIOR_BALANCE.dashDamageMul;
+/** 一闪继承本次居合的攻击快照，不复制目标防御、暴击或已结算伤害。 */
+export const warriorAfterbladeDamage = (segmentRaw: number) =>
+  segmentRaw * WARRIOR_BALANCE.iai.afterblade.damageRatio;
+export const warriorFlashDamage = (iaiRaw: number) => iaiRaw * WARRIOR_BALANCE.iai.flash.damageRatio;
+export const warriorStarDamage = (iaiRaw: number) => iaiRaw * WARRIOR_BALANCE.iai.foldback.ratio;
 export const warriorEchoDamage = (damage: number) => damage * WARRIOR_BALANCE.resolveEchoMul;
 export const warriorFlowDamageMultiplier = (stacks: number, owned: boolean) =>
   owned ? 1 + WARRIOR_BALANCE.flow.dmgPerStack * stacks : 1;

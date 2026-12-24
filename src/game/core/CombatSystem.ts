@@ -353,7 +353,7 @@ export function hurtEnemy(
       }
     }
     if (opts.iaiHit === true) {
-      // M3 居合命中反馈：白蓝爆点 + 短促粒子 + 专属音 + 小幅震屏。
+      // M3 居合命中反馈：白蓝爆点 + 短促粒子 + 专属音。连续穿身不逐目标叠加震屏。
       // 全路径扫掠每目标只调一次 hurtEnemy，这里天然去重，不会逐帧重复。
       // 粒子角同样取 e.seed，不推进随机序列。
       for (let i = 0; i < 6; i++) {
@@ -372,7 +372,6 @@ export function hurtEnemy(
         this.warriorIaiHitFx.splice(0, this.warriorIaiHitFx.length - 16);
       this.warriorIaiHitFx.push({ x: e.x, y: e.y, born: this.time });
       this.audio.beep(1250, 0.06, "square", 0.035, -500);
-      this.shake = Math.min(this.shake + 2, 8);
     }
     if (trueDamage > 0 && !opts.domainHit) {
       const subLabel = `+${trueDamage}`;
@@ -530,7 +529,7 @@ export function hurtEnemy(
         }
       }
     }
-    this.killEnemy(e, opts.fromExplode);
+    this.killEnemy(e, opts.fromExplode, opts.iaiHit);
   }
   // §3.5：结算伤害与实际生命损失分开，溢出部分不计入 effectiveHpLoss；
   // 击杀爆炸/掉落等副作用已在上方按原顺序执行，killed 与 lethal 同真
@@ -547,7 +546,7 @@ export function hurtEnemy(
   };
 }
 
-export function killEnemy(this: GameCore, e: Enemy, fromExplode?: boolean) {
+export function killEnemy(this: GameCore, e: Enemy, fromExplode?: boolean, iaiHit = false) {
   if (e.dead) return;
   e.dead = true;
   // v176 元素使死亡传播：带附着死亡时把最近附着传给附近敌人；只施加状态，不触发反应。
@@ -589,7 +588,7 @@ export function killEnemy(this: GameCore, e: Enemy, fromExplode?: boolean) {
       for (let i = 0; i < BOSS.reward.chests; i++)
         this.boxes.push({ x: clamp(e.x + (i === 0 ? -12 : 12), 24, WORLD.w - 24), y: e.y, kind: "chest" });
       for (let i = 0; i < BOSS.reward.potions; i++) this.potions.push({ x: e.x, y: e.y + 10 });
-      this.shake = Math.max(this.shake, 3);
+      if (!iaiHit) this.shake = Math.max(this.shake, 3);
     } else if (e.elite) {
       // S2 修订（用户反馈）：天赋**不再由精英死亡触发**。
       // 原实现是「打死节点精英才给」，等于把奖励放在苦战之后——玩家打精英时
@@ -602,7 +601,7 @@ export function killEnemy(this: GameCore, e: Enemy, fromExplode?: boolean) {
       );
       this.gems.push({ x: e.x, y: e.y, vx: 0, vy: 0, v: eliteXp, e: true });
       this.potions.push({ x: e.x + 8, y: e.y });
-      this.shake = Math.min(this.shake + 5, 8);
+      if (!iaiHit) this.shake = Math.min(this.shake + 5, 8);
       // 精英宝箱：2026-10-30 用户裁定改回概率掉落（50%），不再必掉。
       // 用确定性 pseudo-random，避免像 Math.random 那样推进 parity 随机序列。
       if (hash01(e.seed, this.waveN + 0.5) < ELITE_BOX_DROP_RATE)

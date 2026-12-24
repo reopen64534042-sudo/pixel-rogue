@@ -11,9 +11,8 @@ import type { Player, WarriorStyle } from "../core/types";
  * - 职业底座：近战无视 30% 护甲（与大剑「破甲」叠乘，不改怪物数值）。
  *
  * 战士的强度靠「贴住」换覆盖：挥砍本身是扇形、不依赖排线，
- * 代价是必须贴身吃伤害。太刀核心压缩为居合/斩浪/连闪 3 张；
- * 流链只增幅居合，居合·迅/极与其余卡作为可选点缀。
- * 当前共 27 张（单流派可见：太刀 16、大剑 15；连斩归太刀）。
+ * 代价是必须贴身吃伤害。太刀核心为居合与连闪；
+ * 流链增幅居合，一闪可深化为连闪、折返与穿透。
  */
 export interface WarriorStyleStats {
   readonly label: string;
@@ -52,16 +51,8 @@ export const WARRIOR_BALANCE = {
   heavyRangeMul: 1.5,
   heavyIntervalMul: 1.2,
   heavyArmorBreakPct: 0.4,
-  dashDistMul: 1.3,
-  /**
-   * 冲刺特化（#180）：战士基础冲刺距离 ×1.5（45px → 约 67px）。
-   *
-   * 起因：第 4 波的 `shooter` 在 90–150px 环带横向游走，太刀射程 42px
-   * 结构上够不到，实测把伤害提到 12、射程提到 42、移速提到 70/80 都清不完这波。
-   * 近战对远程必须有「接近手段」，因此把冲刺做成战士的职业优势——
-   * 一次冲刺能跨进环带内，与「斩浪」卡的 1.3 独立相乘。
-   */
-  baseDashMul: 1.5,
+  /** #180 的基础冲刺距离加成仅保留给大剑。太刀普通冲刺使用通用倍率。 */
+  greatswordDashMul: 1.5,
   /**
    * 「连闪」共享机动天赋（t0）：
    * 充能 +1、冷却降到 1.6s 封顶；冲刺穿过敌人减速并返还冷却。
@@ -86,8 +77,6 @@ export const WARRIOR_BALANCE = {
    */
   dashBoostWindow: 2,
   dashBoostMul: 0.45,
-  // 斩浪路径伤害 80% → 100%（机动链全面升级）。
-  dashDamageMul: 1.0,
   leapRange: 80,
   leapRangeMul: 1.3,
   /** 跃击 / 第三段重斩共用的动作时间（秒）；由固定模拟时钟推进。 */
@@ -99,7 +88,7 @@ export const WARRIOR_BALANCE = {
   /** 跃击占用冲刺充能时，在基础冲刺冷却上额外增加的时间。 */
   leapRechargeExtra: 1.2,
   /**
-   * v128「三段斩」：大剑冲刺核心，类似太刀「斩浪」的入场专精。
+   * v128「三段斩」：大剑冲刺核心。
    *
    * 常驻三段循环：短冲扇斩 → 中冲扇斩（同级，只加距离）→ 远冲旋斩。
    * 同时持有「跃击」时组成改为扇斩 → 旋斩 → 跃击（渐隐→落点→坠击），
@@ -243,35 +232,38 @@ export const WARRIOR_BALANCE = {
    * 贴脸连打时流与斩势都在涨；走位追怪时行势在涨、流会掉。两者不会互相抵消。
    */
   iai: {
-    /** 核心居合：势上限 8；每层距离 1 级 90px → 20 级 50px 线性，迅再 -10px。 */
+    /** 核心居合：势上限 8；每层距离 1 级 90px → 20 级 50px 线性。 */
     cap: 8,
     stepLv1: 90,
     stepLv20: 50,
-    capBonus: 4,
-    stepReduction: 10,
     /** 斩势：太刀普通挥砍命中（每次挥砍至少命中 1 敌）积的势，按「层」计。 */
     hitGain: 0.5,
     /** M2.1 普通冲刺行势效率：持「居合」太刀未满势普通冲刺按 clamp 后实际位移 × 该系数积累行势。初始测试值 1/3。 */
     dashGainMul: 1 / 3,
-    /** M1 居合真实冲刺：位移距离（px）。保守测试值（56px / 0.16s），试玩后调。 */
-    rushDist: 56,
+    /** M1 居合真实冲刺：位移距离（px）。独立于普通冲刺倍率。 */
+    rushDist: 105,
+    flash: { radius: 120, duration: 0.08, overshoot: 16, clearance: 5, damageRatio: 0.5 },
+    /** 一闪之外可续接的次数。击杀必续，不掷概率。 */
+    chain: { chance: 0.5, maxExtra: 2 },
+    /** 每段结束后独立计时，伤害取该段原始伤害的比例。 */
+    afterblade: { delay: 0.35, damageRatio: 0.3, fade: 0.14 },
+    /** 五笔共享命中上限；归位后仅刀痕继续计时。 */
+    foldback: { radius: 60, duration: 0.40, hold: 0.25, delay: 0.09, ratio: 0.25, maxHits: 3, refund: 1 },
+    /** 最后一段结束后仅免疫敌人接触伤害。 */
+    contactGuardSeconds: 0.2,
     /** M1 居合真实冲刺：位移时长（秒）。 */
     rushDuration: 0.16,
-    /** M2 全路径斩击：扫掠半宽（px），命中判定为 半宽 + 敌人半径；复用斩浪 12px 口径。 */
+    /** M2 全路径斩击：扫掠半宽（px），命中判定为 半宽 + 敌人半径。 */
     pathHalfWidth: 12,
     /** 每层增伤：满 8 层 = ×4.2。 */
     perStack: 0.4,
     /** 命中后补的「流」层数——「走位 → 居合 → 连打」循环。 */
     flowGain: 2,
-    /** 核心：命中后 1.5 秒攻速 +50%。 */
+    /** 核心：首段造成伤害，收刀后 1.5 秒攻速 +50%。 */
     hasteMul: 0.5,
     hasteWindow: 1.5,
-    /** 核心：扇形击退 ×3；居合·极可选增幅到 ×4。 */
+    /** 居合首段击退倍率。 */
     spinKnockMul: 3,
-    upgradeKnockMul: 4,
-    upgradeRangeMul: 1.3,
-    upgradeArmorBreakPct: 0.3,
-    upgradeArmorBreakT: 3,
   },
   styles: {
     katana: {

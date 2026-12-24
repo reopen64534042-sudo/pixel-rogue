@@ -5,13 +5,14 @@ import {
 } from "../data/warriorBalance";
 import { WORLD, clamp } from "../data/constants";
 import { KNOCK, KNOCK_DAMP } from "../data/knockback";
+import { bossInvulnerable } from "./BossSystem";
 import { currentHealingEfficiency } from "./CombatSystem";
 import type { GameCore } from "./GameCore";
-import type { Enemy, IaiEventRecord, Point, WarriorIaiRushState } from "./types";
+import type { Enemy, IaiEventRecord, IaiFlashResult, Point, WarriorIaiRushState } from "./types";
 import type { MeleeSwingOptions } from "./MeleeSystem";
 import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
 import { warriorFlowDamageMultiplier, warriorWaveDamage, warriorWaveHitDamage, warriorLeapDamage,
-  warriorTriDamage, warriorDashDamage as warriorDashHitDamage, warriorResolvedDamage, warriorEchoDamage } from "./DamageMath";
+  warriorTriDamage, warriorAfterbladeDamage, warriorFlashDamage, warriorStarDamage, warriorResolvedDamage, warriorEchoDamage } from "./DamageMath";
 
 interface WarriorSwingSnapshot {
   angle: number;
@@ -130,26 +131,16 @@ export function iaiOwned(core: GameCore): boolean {
   return (core.player.upCounts["居合"] || 0) > 0;
 }
 
-/** 势上限：核心 8；「居合·迅」作为可选增幅再 +4。 */
+/** 未学习居合时不积势。 */
 export function warriorIaiCap(core: GameCore): number {
-  if (!iaiOwned(core)) return 0;
-  return (
-    WB.iai.cap +
-    ((core.player.upCounts["居合·迅"] || 0) > 0 ? WB.iai.capBonus : 0)
-  );
+  return iaiOwned(core) ? WB.iai.cap : 0;
 }
 
-/** 每层势距离：1 级 90px → 20 级 50px 线性；「居合·迅」再减 10。 */
+/** 每层势距离：1 级 90px → 20 级 50px 线性。 */
 export function warriorIaiStep(core: GameCore): number {
   const lvl = Math.max(1, Math.min(20, core.player.lvl));
   const t = (lvl - 1) / 19;
-  const base = WB.iai.stepLv1 + (WB.iai.stepLv20 - WB.iai.stepLv1) * t;
-  return (
-    base -
-    ((core.player.upCounts["居合·迅"] || 0) > 0
-      ? WB.iai.stepReduction
-      : 0)
-  );
+  return WB.iai.stepLv1 + (WB.iai.stepLv20 - WB.iai.stepLv1) * t;
 }
 
 /**
@@ -191,8 +182,8 @@ function warriorBreakoutActive(core: GameCore): boolean {
   return nearby >= WB.breakoutCount;
 }
 
-/** 读取释放方向：八向移动输入优先（触控摇杆同键盘），无输入时回退角色当前朝向。 */
-function iaiReleaseDirection(core: GameCore): { dx: number; dy: number } {
+/** 首段松向时自动瞄准；一闪只读取真实方向输入。 */
+function iaiReleaseDirection(core: GameCore, autoAim = true): { dx: number; dy: number } {
   const kb = core.keybinds;
   let mx = core.moveX;
   let my = core.moveY;
@@ -204,8 +195,20 @@ function iaiReleaseDirection(core: GameCore): { dx: number; dy: number } {
       (core.keys[kb.down] || core.keys["arrowdown"] ? 1 : 0) -
       (core.keys[kb.up] || core.keys["arrowup"] ? 1 : 0);
   }
-  if (mx || my) return { dx: mx, dy: my };
+  if (mx || my || !autoAim) return { dx: mx, dy: my };
   const p = core.player;
+  let nearest = Infinity;
+  let target: Enemy | undefined;
+  for (const e of core.enemies) {
+    if (!canAimIaiAt(core, e)) continue;
+    const distance = Math.hypot(e.x - p.x, e.y - p.y);
+    // 正重叠时任意方向都能命中，继续找下一个能提供方向的目标。
+    if (distance < 1e-6 || distance >= nearest ||
+        distance > WB.iai.rushDist + WB.iai.pathHalfWidth + e.r) continue;
+    nearest = distance;
+    target = e;
+  }
+  if (target) return { dx: target.x - p.x, dy: target.y - p.y };
   return p.dx || p.dy ? { dx: p.dx, dy: p.dy } : { dx: 1, dy: 0 };
 }
 
@@ -216,8 +219,8 @@ function iaiReleaseDirection(core: GameCore): { dx: number; dy: number } {
  *   普通冲刺中或已在居合冲刺中时直接拒绝（未满势的普通冲刺兜底
  *   由 PlayerSystem 的分流处理，不走本命令）；
  * - 释放成功立即消耗全部势能，方向在此时锁定（移动输入优先的八向，
- *   无输入回退角色最后非零朝向，对角归一化），中途不转向；
- * - 攻击快照在释放时固化（伤害/击退/居合·极/流消耗/流层/流上限），
+ *   无输入瞄准最近可命中敌人，无目标沿用朝向，向量归一化），中途不转向；
+ * - 攻击快照在释放时固化（伤害/击退/流消耗/流层/流上限），
  *   全路径扫掠在 updateWarriorIaiRush 逐固定步结算，仍走
  *   PA.warriorIai → hurtEnemy 管线，每目标每次居合只结算一次；
  * - 每次释放建立唯一事件记录（起点/方向/层数），冲刺中逐段填命中、
@@ -252,7 +255,6 @@ export function warriorIaiRelease(this: GameCore): boolean {
 
   // 攻击快照：伤害/击退/流派状态在释放时固化，冲刺过程中不再读取变动状态。
   const style = WB.styles.katana;
-  const greatIai = (p.upCounts["居合·极"] || 0) > 0;
   const flowConsume =
     (p.upCounts["流·极"] || 0) > 0 &&
     this.warriorFlowStacks >= WB.flow.cap3;
@@ -269,7 +271,7 @@ export function warriorIaiRelease(this: GameCore): boolean {
   const knock =
     style.knock *
     (breakout ? WB.breakoutKnockMul : 1) *
-    (greatIai ? WB.iai.upgradeKnockMul : WB.iai.spinKnockMul);
+    WB.iai.spinKnockMul;
 
   const record: IaiEventRecord = {
     id: ++this.warriorIaiEventSeq,
@@ -284,6 +286,8 @@ export function warriorIaiRelease(this: GameCore): boolean {
     t: this.time,
     hits: [],
     styles: [],
+    flashes: [],
+    refund: 0,
     followUps: 0,
   };
   // 生效后独占位移，清除先前受击留下的推力，避免与锁定路径叠加。
@@ -294,11 +298,11 @@ export function warriorIaiRelease(this: GameCore): boolean {
     angle,
     fromX: p.x,
     fromY: p.y,
+    bladePath: p.upCounts["居合·残刃"] ? [] : undefined,
     traveled: 0,
     t: 0,
     dmg,
     knock: knock * KNOCK_DAMP,
-    greatIai,
     flowConsume,
     flowOwned: flowOwned(this),
     flowCap: flowOwned(this) ? warriorFlowCap(this) : 0,
@@ -314,8 +318,14 @@ export function warriorIaiRelease(this: GameCore): boolean {
  * 到达终点/时长结束 → 收尾（回填终点、每事件一次流结算、事件入列）。
  */
 export function updateWarriorIaiRush(this: GameCore, dt: number) {
+  if (this.iaiAfterblades.length) updateAfterblades(this, dt);
+  if (this.iaiStar && advanceStar(this, dt)) return;
   const rush = this.warriorIaiRush;
   if (!rush) return;
+  if (rush.flash) {
+    advanceFlash(this, rush, dt);
+    return;
+  }
   rush.t += dt;
   const p = this.player;
   const speed = WB.iai.rushDist / WB.iai.rushDuration;
@@ -327,6 +337,7 @@ export function updateWarriorIaiRush(this: GameCore, dt: number) {
   rush.traveled += Math.hypot(cx - prevX, cy - prevY);
   p.x = cx;
   p.y = cy;
+  traceBladeStep(rush, prevX, prevY, cx, cy);
   sweepWarriorIaiPath(this, rush, prevX, prevY, cx, cy);
   if (
     rush.t >= WB.iai.rushDuration ||
@@ -345,7 +356,7 @@ function sweepWarriorIaiPath(
   y2: number,
 ) {
   for (const e of core.enemies) {
-    if (e.dead) continue;
+    if (!canAimIaiAt(core, e)) continue;
     if (rush.record.hits.some((h) => h.enemy === e)) continue;
     if (
       pointSegmentDistance(e.x, e.y, x1, y1, x2, y2) >
@@ -362,10 +373,6 @@ function sweepWarriorIaiPath(
       ...PA.warriorIai,
       iaiHit: true,
     });
-    if (rush.greatIai) {
-      e.armorBreakT = WB.iai.upgradeArmorBreakT;
-      e.armorBreakPct = WB.iai.upgradeArmorBreakPct;
-    }
     const after = e.hp;
     rush.record.hits.push({
       enemy: e,
@@ -375,25 +382,316 @@ function sweepWarriorIaiPath(
   }
 }
 
-/** 冲刺收尾：先清状态（先例 landWarriorLeap），回填终点，每事件一次流结算后入列。 */
+function canAimIaiAt(core: GameCore, e: Enemy): boolean {
+  return !e.dead && e.hp > 0 && e.burrowState === undefined && !bossInvulnerable(core, e);
+}
+
+/** 优先直穿，附近被占时向前或向两侧找空位。贴墙或被围时保留净距最大的可命中落点。 */
+function flashLanding(core: GameCore, target: Enemy, ux: number, uy: number) {
+  const p = core.player;
+  const cfg = WB.iai.flash;
+  const reach = Math.max(cfg.overshoot, p.r + target.r + cfg.clearance);
+  let best: { toX: number; toY: number; dx: number; dy: number } | undefined;
+  let bestGap = -Infinity;
+  for (const offset of [0, 8, 16, 24, 32]) {
+    for (const side of offset ? [0, offset, -offset] : [0]) {
+      const forward = side ? reach : reach + offset;
+      const toX = clamp(target.x + ux * forward - uy * side, 24, WORLD.w - 24);
+      const toY = clamp(target.y + uy * forward + ux * side, 24, WORLD.h - 24);
+      const length = Math.hypot(toX - p.x, toY - p.y);
+      if (length < 1e-6 || pointSegmentDistance(target.x, target.y, p.x, p.y, toX, toY) >
+        WB.iai.pathHalfWidth + target.r) continue;
+      let gap = Infinity;
+      for (const e of core.enemies) {
+        if (e.dead || e.hp <= 0 || e.burrowState !== undefined) continue;
+        gap = Math.min(gap, Math.hypot(toX - e.x, toY - e.y) - p.r - e.r);
+        if (gap <= bestGap) break;
+      }
+      if (gap <= bestGap) continue;
+      bestGap = gap;
+      best = { toX, toY, dx: (toX - p.x) / length, dy: (toY - p.y) / length };
+      if (gap >= cfg.clearance - 1e-8) return best;
+    }
+  }
+  return best;
+}
+
+/** 输入方向 ±45° 内优先首领、精英（可回斩），其余优先新目标。 */
+function beginFlash(core: GameCore, rush: WarriorIaiRushState): boolean {
+  const p = core.player;
+  const cfg = WB.iai.flash;
+  const { dx: ix, dy: iy } = iaiReleaseDirection(core, false);
+  const inputLen = Math.hypot(ix, iy);
+  const previous = new Set(rush.record.hits.map(h => h.enemy));
+  if (rush.flash) previous.add(rush.flash.target);
+  let target: Enemy | undefined;
+  let bestRank = Infinity;
+  let bestDistance = Infinity;
+  for (const e of core.enemies) {
+    if (!canAimIaiAt(core, e)) continue;
+    const x = e.x - p.x, y = e.y - p.y;
+    const distance = Math.hypot(x, y);
+    if (distance > cfg.radius) continue;
+    const guided = inputLen > 0 && distance > 0 &&
+      x * ix + y * iy >= distance * inputLen * Math.SQRT1_2 - 1e-8;
+    let rank: number;
+    if (guided && e.boss) rank = -2;
+    else if (guided && e.elite) rank = -1;
+    else rank = (previous.has(e) ? 2 : 0) + (guided ? 0 : 1);
+    if (rank < bestRank || (rank === bestRank && distance < bestDistance)) {
+      target = e;
+      bestRank = rank;
+      bestDistance = distance;
+    }
+  }
+  if (!target) return false;
+  const landing = flashLanding(core, target,
+    bestDistance ? (target.x - p.x) / bestDistance : rush.dx,
+    bestDistance ? (target.y - p.y) / bestDistance : rush.dy);
+  if (!landing) return false;
+  const { toX, toY, dx, dy } = landing;
+  const record = rush.record;
+  if (!rush.flash) record.styles.push("一闪");
+  else if (record.followUps === 1) record.styles.push("居合·连闪");
+  const result: IaiFlashResult = {
+    target, endX: p.x, endY: p.y, hit: false, hpLost: 0, killed: false, hits: [],
+  };
+  record.flash ??= result;
+  record.followUps = record.flashes.push(result);
+  p.dx = dx;
+  p.dy = dy;
+  core.warriorIaiRush = {
+    ...rush, bladePath: rush.bladePath ? [] : undefined, fromX: p.x, fromY: p.y, dx, dy, angle: Math.atan2(dy, dx),
+    t: 0, traveled: 0, flash: { target, toX, toY },
+  };
+  return true;
+}
+
+function advanceFlash(core: GameCore, rush: WarriorIaiRushState, dt: number): void {
+  const flash = rush.flash;
+  const result = rush.record.flashes[rush.record.followUps - 1];
+  if (!flash || !result) throw new Error("一闪缺少追击记录");
+  const e = flash.target;
+  const p = core.player;
+  // 斩中后即便击杀也走完穿身段。斩中前目标失效则原地结束，不改锁。
+  if (!result.hits.length && (!canAimIaiAt(core, e) || !core.enemies.includes(e))) {
+    settleWarriorIaiRush(core, rush);
+    return;
+  }
+  const x = p.x, y = p.y;
+  rush.t += dt;
+  const t = Math.min(1, rush.t / WB.iai.flash.duration);
+  p.x = result.endX = rush.fromX + (flash.toX - rush.fromX) * t;
+  p.y = result.endY = rush.fromY + (flash.toY - rush.fromY) * t;
+  traceBladeStep(rush, x, y, p.x, p.y);
+  rush.traveled += Math.hypot(p.x - x, p.y - y);
+  // 逐固定步扫掠真实位移。斩中锁定目标后，穿身尾段也可继续命中其它敌人。
+  for (const enemy of core.enemies) {
+    if (!canAimIaiAt(core, enemy)) continue;
+    if (pointSegmentDistance(enemy.x, enemy.y, x, y, p.x, p.y) > WB.iai.pathHalfWidth + enemy.r) continue;
+    if (result.hits.some(h => h.enemy === enemy)) continue;
+    const hit = core.hurtEnemy(enemy, warriorFlashDamage(rush.dmg), 0, 0, {
+      src: "iai", ...PA.warriorFlash, iaiHit: true,
+    });
+    const hpLost = hit?.effectiveHpLoss ?? 0;
+    const killed = hit?.killed ?? false;
+    result.hits.push({ enemy, hpLost, killed });
+    if (enemy === e) {
+      result.hit = true;
+      result.hpLost = hpLost;
+      result.killed = killed;
+    }
+  }
+  if (t >= 1) settleWarriorIaiRush(core, rush);
+}
+
+// 合并相邻同向直线，保留撞墙时的转折，避免生成起终点间的虚假斜线。
+function traceBladeStep(rush: WarriorIaiRushState, x1: number, y1: number, x2: number, y2: number) {
+  const parts = rush.bladePath;
+  if (!parts || (x1 === x2 && y1 === y2)) return;
+  const prev = parts[parts.length - 1];
+  if (prev && prev.x2 === x1 && prev.y2 === y1) {
+    const dx = x1 - prev.x1, dy = y1 - prev.y1;
+    const sx = x2 - x1, sy = y2 - y1;
+    if (Math.abs(dx * sy - dy * sx) < 1e-7 && dx * sx + dy * sy > 0) {
+      prev.x2 = x2;
+      prev.y2 = y2;
+      return;
+    }
+  }
+  parts.push({ x1, y1, x2, y2 });
+}
+
+// 在本步生成新刀痕之前推进已有刀痕。仅跨过延迟阈值时扫一次当前敌人。
+function updateAfterblades(core: GameCore, dt: number) {
+  const { delay, fade } = WB.iai.afterblade;
+  const paths = core.iaiAfterblades;
+  for (const path of paths) {
+    const before = path.age;
+    path.age += dt;
+    if (before >= delay || path.age < delay) continue;
+    for (const e of core.enemies) {
+      if (!canAimIaiAt(core, e)) continue;
+      const reach = WB.iai.pathHalfWidth + e.r;
+      if (!path.segments.some(s => pointSegmentDistance(e.x, e.y, s.x1, s.y1, s.x2, s.y2) <= reach)) continue;
+      core.hurtEnemy(e, path.damage, 0, 0, {
+        src: "iai", ...PA.warriorAfterblade, iaiHit: true, noLifesteal: true, noCrit: true,
+      });
+    }
+  }
+  while (paths.length && paths[0].age >= delay + fade) paths.shift();
+}
+
+// 星阵只移动残影。以追击落点为固定顶点，优先覆盖附近首领、精英与密集敌群。
+function beginStar(core: GameCore, rush: WarriorIaiRushState) {
+  const { x, y } = core.player;
+  const { radius, maxHits } = WB.iai.foldback;
+  const nearby = core.enemies.filter(e => canAimIaiAt(core, e) &&
+    Math.hypot(e.x - x, e.y - y) <= 2 * radius + WB.iai.pathHalfWidth + e.r);
+  let vertices: Point[] = [];
+  let best = -Infinity;
+  for (let j = 0; j < 24; j++) {
+    const angle = rush.angle + Math.PI * j / 12;
+    const cx = x + radius * Math.cos(angle), cy = y + radius * Math.sin(angle);
+    const path = [{ x, y }];
+    let score = Math.cos(angle - rush.angle) * 0.01;
+    for (let i = 1; i < 5; i++) {
+      const a = angle + Math.PI + i * 4 * Math.PI / 5;
+      const v = { x: cx + radius * Math.cos(a), y: cy + radius * Math.sin(a) };
+      score -= 100 * (Math.abs(v.x - clamp(v.x, 0, WORLD.w)) + Math.abs(v.y - clamp(v.y, 0, WORLD.h)));
+      path.push(v);
+    }
+    path.push(path[0]);
+    for (const e of nearby) {
+      const count = starCoverage(path, e);
+      if (count) score += (e.boss || e.elite ? 5 : 1) * (1 + Math.min(count, maxHits) * 0.35);
+    }
+    if (score > best) { best = score; vertices = path; }
+  }
+  rush.record.styles.push("居合·折返");
+  // 追击最多 0.24 秒，首刀残刃尚未引爆。接管同一轮刀痕，直到归位统一结算。
+  const held = [];
+  const paths = core.iaiAfterblades;
+  while (paths.length && paths[paths.length - 1].eventId === rush.record.id) {
+    held.push(paths.pop()!);
+  }
+  core.iaiStar = {
+    held,
+    vertices, age: 0, damage: warriorStarDamage(rush.dmg),
+    afterblade: !!core.player.upCounts["居合·残刃"], hits: new Map(), edgeHits: new Set(), landed: false,
+  };
+}
+
+function starCoverage(path: Point[], e: Enemy) {
+  let count = 0;
+  for (let i = 0; i < 5; i++) {
+    const a = path[i], b = path[i + 1];
+    if (pointSegmentDistance(e.x, e.y, a.x, a.y, b.x, b.y) <= WB.iai.pathHalfWidth + e.r) count++;
+  }
+  return count;
+}
+
+/** 返回 true 表示本步仍由折返接管。跨顶点时分两段扫掠，避免切角漏判。 */
+function advanceStar(core: GameCore, dt: number): boolean {
+  const star = core.iaiStar!;
+  const cfg = WB.iai.foldback;
+  const prev = star.age;
+  star.age += dt;
+  // 24 个固定步恰好是 0.4 秒，消除浮点累加导致的额外一帧锁定。
+  if (Math.abs(star.age - cfg.duration) < 1e-9) star.age = cfg.duration;
+  const path = star.vertices;
+  const end = cfg.duration + cfg.delay;
+  const active = prev < cfg.duration;
+  if (active) {
+    const from = prev / cfg.duration * 5, to = Math.min(5, star.age / cfg.duration * 5);
+    for (let i = Math.floor(from); i < to; i++) {
+      if (i >= from) star.edgeHits.clear();
+      const a = path[i], b = path[i + 1];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const u = Math.max(0, from - i), v = Math.min(1, to - i);
+      for (const e of core.enemies) {
+        const count = star.hits.get(e) ?? 0;
+        if (count >= cfg.maxHits || star.edgeHits.has(e) || !canAimIaiAt(core, e)) continue;
+        if (pointSegmentDistance(e.x, e.y, a.x + dx*u, a.y + dy*u, a.x + dx*v, a.y + dy*v) >
+          WB.iai.pathHalfWidth + e.r) continue;
+        star.edgeHits.add(e);
+        star.hits.set(e, count + 1);
+        const hit = core.hurtEnemy(e, star.damage, 0, 0, {
+          src: "iai", ...PA.warriorStar, iaiHit: true, noLifesteal: true, noCrit: true,
+        });
+        if (hit && hit.effectiveHpLoss > 0) star.landed = true;
+      }
+    }
+    if (star.age >= cfg.duration) {
+      const record = core.warriorIaiRush!.record;
+      if (star.landed) {
+        record.refund = cfg.refund;
+        warriorIaiGainDistance(core, cfg.refund * warriorIaiStep(core));
+      }
+      finishIai(core, record);
+    }
+  }
+  // 归位后按同一时刻的位置统一判定，每敌只提交一笔伤害。
+  if (star.afterblade && prev < end && star.age >= end) {
+    for (const e of core.enemies) {
+      if (!canAimIaiAt(core, e)) continue;
+      const count = Math.min(cfg.maxHits, starCoverage(path, e));
+      let total = warriorAfterbladeDamage(star.damage * count);
+      for (const mark of star.held) {
+        if (mark.segments.some(s => pointSegmentDistance(e.x, e.y, s.x1, s.y1, s.x2, s.y2) <= WB.iai.pathHalfWidth + e.r))
+          total += mark.damage;
+      }
+      if (total > 0) core.hurtEnemy(e, total, 0, 0, {
+        src: "iai", ...PA.warriorAfterblade, iaiHit: true, noLifesteal: true, noCrit: true,
+      });
+    }
+  }
+  if (star.age >= cfg.duration + cfg.hold + WB.iai.afterblade.fade) core.iaiStar = null;
+  return active;
+}
+
+function shouldFlash(core: GameCore, rush: WarriorIaiRushState): boolean {
+  const { record } = rush;
+  const owned = core.player.upCounts;
+  if (!rush.flash) return !!owned["一闪"] && record.hits.some(h => h.hpLost > 0);
+  const cfg = WB.iai.chain;
+  if (!owned["居合·连闪"] || record.followUps >= 1 + cfg.maxExtra) return false;
+  const last = record.flashes[record.followUps - 1];
+  // 整段只判定一次，穿透多杀不叠加追击次数。
+  if (!last.hits.some(h => h.hpLost > 0)) return false;
+  return last.hits.some(h => h.killed) || Math.random() < cfg.chance;
+}
+
+/** 首段结算流，最后一段收刀时启动攻速窗口并发布事件。 */
 function settleWarriorIaiRush(core: GameCore, rush: WarriorIaiRushState) {
-  core.warriorIaiLanded = true;
-  core.warriorIaiRush = null;
   const p = core.player;
   const record = rush.record;
-  record.endX = p.x;
-  record.endY = p.y;
+  if (!rush.flash) {
+    record.endX = p.x;
+    record.endY = p.y;
+  }
+  const last = record.flashes[record.followUps - 1];
+  if (rush.bladePath?.length) {
+    if (!record.styles.includes("居合·残刃")) record.styles.push("居合·残刃");
+    const raw = last ? warriorFlashDamage(rush.dmg) : rush.dmg;
+    core.iaiAfterblades.push({
+      eventId: record.id, segments: rush.bladePath,
+      age: 0, damage: warriorAfterbladeDamage(raw),
+    });
+  }
   // M3 表现：固化最后一段真实路径供月弧消散段绘制（只读，不参与判定）。
   core.warriorIaiTrailRelease = {
-    x1: record.x,
-    y1: record.y,
+    flash: !!rush.flash,
+    followUps: record.followUps,
+    x1: rush.fromX,
+    y1: rush.fromY,
     x2: p.x,
     y2: p.y,
     angle: rush.angle,
     endT: core.time,
   };
-  // 流消耗/补层/锐势窗口：每事件只处理一次，且在确有命中时。
-  if (record.hits.length) {
+  const landedHit = record.hits.some(h => h.hpLost > 0);
+  if (!rush.flash && landedHit) {
     if (rush.flowConsume) {
       core.warriorFlowStacks = Math.max(
         0,
@@ -412,8 +710,23 @@ function settleWarriorIaiRush(core: GameCore, rush: WarriorIaiRushState) {
       );
       core.warriorFlowT = flowDuration(core);
     }
-    core.warriorIaiHasteT = WB.iai.hasteWindow;
   }
+  if (shouldFlash(core, rush) && beginFlash(core, rush)) return;
+  // 首段清场时没有追击目标，仍在居合落点画星。追击存在时等整套结束。
+  if (p.upCounts["居合·折返"] && landedHit) {
+    beginStar(core, rush);
+    return;
+  }
+  finishIai(core, record);
+}
+
+function finishIai(core: GameCore, record: IaiEventRecord) {
+  const landedHit = record.hits.some(h => h.hpLost > 0);
+  // 追击期间无法普攻，整套居合只在收刀时启动一次攻速窗口。
+  if (landedHit) core.warriorIaiHasteT = WB.iai.hasteWindow;
+  core.warriorIaiLanded = true;
+  core.warriorIaiContactUntil = core.time + WB.iai.contactGuardSeconds;
+  core.warriorIaiRush = null;
   core.warriorIaiEvents.push(record);
 }
 
@@ -705,59 +1018,9 @@ export function finishWarriorTriDash(this: GameCore): void {
   advanceWarriorTriDash.call(this);
 }
 
-/** 斩浪：冲刺路径上每个敌人各吃一次 100% 伤害，不叠流、不触发重斩。 */
-export function warriorDashDamage(
-  this: GameCore,
-  fromX: number,
-  fromY: number,
-): void {
-  const p = this.player;
-  if (this.prof !== "warrior" || (p.upCounts["斩浪"] || 0) === 0) return;
-  const style = WB.styles[this.warriorStyle];
-  const dmg = warriorDashHitDamage(p.damage);
-  for (const e of this.enemies) {
-    if (e.dead) continue;
-    if (pointSegmentDistance(e.x, e.y, fromX, fromY, p.x, p.y) > 12 + e.r)
-      continue;
-    this.hurtEnemy(e, dmg, 0, 0, {
-      src: "melee",
-      ...PA.warriorDash,
-    });
-  }
-  this.warriorQi.push({
-    x1: fromX,
-    y1: fromY,
-    x2: p.x,
-    y2: p.y,
-    t: 0.42,
-    max: 0.42,
-    c: style.trail,
-    kind: "dash",
-  });
-  // 路径火花：沿冲刺方向两侧交替甩出，强化「这一刀划过去」的体感。
-  const dx = p.x - fromX;
-  const dy = p.y - fromY;
-  const len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len;
-  const ny = dx / len;
-  for (let i = 0; i < 12; i++) {
-    const k = (i + 1) / 13;
-    const side = i % 2 === 0 ? 1 : -1;
-    const speed = 30 + (i % 3) * 18;
-    this.parts.push({
-      x: fromX + dx * k,
-      y: fromY + dy * k,
-      vx: nx * side * speed,
-      vy: ny * side * speed,
-      life: 0.22 + (i % 4) * 0.04,
-      c: i % 3 === 0 ? "#ffffff" : style.particle,
-    });
-  }
-}
-
 /**
  * 连闪·破空：冲刺穿过敌人时减速并返还冷却；无论是否命中都开启 2 秒锐势窗口。
- * 不造成伤害——路径伤害仍归「斩浪」，两者可以同时持有。
+ * 穿越效果不造成伤害。
  */
 export function warriorLianShanDash(
   this: GameCore,
@@ -825,7 +1088,7 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
     this.warriorResolveT = Math.max(0, this.warriorResolveT - dt);
   if (this.warriorLeapHasteT > 0)
     this.warriorLeapHasteT = Math.max(0, this.warriorLeapHasteT - dt);
-  if (this.warriorIaiHasteT > 0)
+  if (this.warriorIaiHasteT > 0 && !this.warriorIaiLanded)
     this.warriorIaiHasteT = Math.max(0, this.warriorIaiHasteT - dt);
   if (this.warriorLianShanT > 0)
     this.warriorLianShanT = Math.max(0, this.warriorLianShanT - dt);
@@ -916,7 +1179,7 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
     style.knock *
     (heavy ? WB.heavyKnockMul : 1) *
     (breakout ? WB.breakoutKnockMul : 1);
-  // 普通挥砍保留前方扇形（重斩同）；居合的方向扇形只由主动释放产生。
+  // 普通挥砍保留前方扇形（重斩同），居合独立按位移路径结算。
   const spread = style.spread;
 
   const swing: WarriorSwingSnapshot = {
@@ -951,7 +1214,7 @@ function resolveWarriorSwing(
     ...(heavy ? { heavy: true } : {}),
     ...(impact ? { impact: true, life: WB.leapImpactLife } : {}),
     ...(this.warriorStyle === "katana" ? { life: 0.167 } : {}),
-    shake: heavy ? 3 : 2,
+    shake: this.warriorStyle === "katana" ? 1 : heavy ? 3 : 2,
   });
   if (resolveReady && hits.length) {
     this.warriorEchoes.push({

@@ -778,6 +778,7 @@ export function updateEnemies(this: GameCore, dt: number) {
       if (
         !chargerStunned &&
         !burrowerHidden &&
+        this.time > this.warriorIaiContactUntil + 1e-8 &&
         p.hurtCd <= 0 &&
         !this.dashProtected &&
         this.warriorLeapInvulnT <= 0 &&

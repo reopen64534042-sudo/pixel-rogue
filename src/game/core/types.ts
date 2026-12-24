@@ -580,12 +580,29 @@ export interface Enemy extends Point {
   formDamageBonus?: Partial<Record<AttackForm, number>>;
   skillDamageBonus?: Readonly<Record<string, number>>;
 }
+interface IaiHit {
+  enemy: Enemy;
+  hpLost: number;
+  killed: boolean;
+}
+
+export interface IaiFlashResult {
+  /** 本段独立命中集，包含锁定者和穿透目标。下方单体字段只描述锁定者。 */
+  hits: IaiHit[];
+  target: Enemy;
+  endX: number;
+  endY: number;
+  hit: boolean;
+  hpLost: number;
+  killed: boolean;
+}
+
 /**
  * 主动居合（太刀 v229 第一批）的唯一攻击事件记录。
  *
  * 每次按键释放生成一条；五大流派后续读取**同一条**记录追加派生效果：
  * 追加攻击不得重新触发完整居合、不得重复消耗势能、不得无限循环
- * （约束由流派实现时在 styles / followUps 上自证，本批二者恒为空/0）。
+ * （由 styles / followUps 标识已触发的派生）。
  * 挂在 GameCore 而非 Player：recompute 会重建 Player，且本记录不进
  * parity 实体对照。
  */
@@ -608,10 +625,15 @@ export interface IaiEventRecord {
   /** 释放时间（模拟时钟秒）。 */
   t: number;
   /** 实际命中结算：每目标实际损失生命与是否击杀（hpLost 封顶在受击前 HP）。 */
-  hits: { enemy: Enemy; hpLost: number; killed: boolean }[];
-  /** 本次居合已触发的流派效果（本批恒为空数组）。 */
+  hits: IaiHit[];
+  /** 本次居合已触发的流派效果。 */
   styles: string[];
-  /** 由本次居合派生的追加攻击次数（本批恒为 0）。 */
+  /** 首次一闪与按顺序保存的全部追击，共用首项引用。 */
+  flash?: IaiFlashResult;
+  flashes: IaiFlashResult[];
+  /** 本轮已返还的势（层数，含小数）。 */
+  refund: number;
+  /** 由本次居合派生的追加攻击次数。 */
   followUps: number;
 }
 /**
@@ -622,6 +644,10 @@ export interface IaiEventRecord {
  * 全路径连续扫掠（每目标一次），攻击快照在释放时固化。
  */
 export interface WarriorIaiRushState {
+  /** 本段实际扫过的路径，仅学会残刃时记录。 */
+  bladePath?: IaiBladeSegment[];
+  /** 存在时为追击段；目标与落点在交接时锁定，途中不重新索敌。 */
+  flash?: { target: Enemy; toX: number; toY: number };
   /** 归一化冲刺方向（八向锁定，释放后不再改变）。 */
   dx: number;
   dy: number;
@@ -638,8 +664,6 @@ export interface WarriorIaiRushState {
   dmg: number;
   /** 释放时固化的击退速度（已 × KNOCK_DAMP），沿冲刺方向施加。 */
   knock: number;
-  /** 居合·极：命中目标破甲。 */
-  greatIai: boolean;
   /** 流·极：满层消耗（每事件一次）。 */
   flowConsume: boolean;
   /** 流已拥有（补流层，每事件一次）。 */
@@ -843,7 +867,7 @@ export interface Slash extends Point {
   c: string;
   /** 近战武器类型：太刀/大剑使用各自刀光，旧卡使用同心弧。 */
   weapon?: "katana" | "greatsword";
-  /** 居合·极 360° 回旋斩：使用 iai-spin-slash 素材，绘制在玩家中心。 */
+  /** 360° 回旋斩：使用 iai-spin-slash 素材，绘制在玩家中心。 */
   spin?: boolean;
   /** 本次挥砍是否为重斩，仅供表现选择；不参与命中与伤害。 */
   heavy?: boolean;
@@ -964,3 +988,26 @@ export const silentView: GameView = {
   rest() {},
   over() {},
 };
+
+export interface IaiStar {
+  vertices: Point[];
+  age: number;
+  damage: number;
+  afterblade: boolean;
+  held: IaiAfterblade[];
+  hits: Map<Enemy, number>;
+  edgeHits: Set<Enemy>;
+  landed: boolean;
+}
+
+export interface IaiBladeSegment {
+  x1: number; y1: number; x2: number; y2: number;
+}
+
+/** 一次突进共用一个计时和伤害快照，沿墙拐弯也只斩一次。 */
+export interface IaiAfterblade {
+  eventId: number;
+  segments: readonly IaiBladeSegment[];
+  age: number;
+  damage: number;
+}

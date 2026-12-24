@@ -14,10 +14,24 @@ import { updateProgression } from "./ProgressionSystem";
 import { updateProjectiles } from "./ProjectileSystem";
 import { updateWave } from "./WaveSystem";
 
-/** 重建玩家后立即对齐视野，后续每步在移动和机关交互后跟随。 */
-export function syncPlayerCamera(core: GameCore): void {
-  core.cam.x = clamp(core.player.x - VIEW.w / 2, 0, WORLD.w - VIEW.w);
-  core.cam.y = clamp(core.player.y - VIEW.h / 2, 0, WORLD.h - VIEW.h);
+/** 居合时让角色在镜头内穿梭，避免镜头跟着每次折返急转。重建玩家时直接对齐。 */
+export function syncPlayerCamera(core: GameCore, dt = 0): void {
+  const x = clamp(core.player.x - VIEW.w / 2, 0, WORLD.w - VIEW.w);
+  const y = clamp(core.player.y - VIEW.h / 2, 0, WORLD.h - VIEW.h);
+  const release = core.warriorIaiTrailRelease;
+  const elapsed = core.inIaiStep ? 0 : release ? core.time - release.endT : Infinity;
+  const settleSeconds = 0.25;
+  if (dt > 0 && elapsed >= 0 && elapsed < settleSeconds) {
+    const dx = x - core.cam.x, dy = y - core.cam.y;
+    // 收刀后逐渐恢复贴身跟随。限制滞后距离，长距离连闪和传送也不会把角色甩出视野。
+    const lag = Math.min(Math.exp(-dt / 0.12) * (1 - elapsed / settleSeconds),
+      72 / Math.max(1, Math.hypot(dx, dy)));
+    core.cam.x = x - dx * lag;
+    core.cam.y = y - dy * lag;
+    return;
+  }
+  core.cam.x = x;
+  core.cam.y = y;
 }
 
 /** Original update order is significant (projectiles → waves → AI → pickups). */
@@ -26,7 +40,7 @@ export function update(this: GameCore, dt: number) {
   updatePlayer.call(this, dt);
   // 以移动后的真实位置判定机关，传送等位移在相机、出手和敌人行动前完成。
   this.arena.update(this, dt);
-  syncPlayerCamera(this);
+  syncPlayerCamera(this, dt);
   updateAttacks.call(this, dt);
   // S3 法师：施法状态机（射手路径直接返回）与元素印记推进。
   // 位置在自动攻击之后、弹丸之前——法阵伤害走 hurtEnemy，与弹丸伤害

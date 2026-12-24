@@ -376,6 +376,12 @@ const MISSILE_UPGRADE_SET: ReadonlySet<string> = new Set(MISSILE_UPGRADES.map((u
 const DOMAIN_UPGRADE_SET: ReadonlySet<string> = new Set(DOMAIN_UPGRADES.map((u) => u.id));
 const STAT_ID_SET: ReadonlySet<string> = new Set([...STAT_IDS, ...KEYED_STAT_FAMILIES]);
 const KEYED_STAT_SET: ReadonlySet<string> = new Set(KEYED_STAT_FAMILIES);
+/** 仅为旧太刀断点保留。每张已学卡补选一次，候选栏只替换原槽。 */
+const RETIRED_KATANA_TALENTS = ["斩浪", "居合·迅", "居合·极"];
+export function isRetiredKatanaTalent(name: unknown): boolean {
+  return typeof name === "string" && RETIRED_KATANA_TALENTS.includes(name);
+}
+
 const TALENT_BY_NAME: ReadonlyMap<string, Talent> = new Map(UPGRADES.map((u) => [u.n, u]));
 
 function attrDefKey(def: {
@@ -590,7 +596,7 @@ function isValidSummaryFields(data: Record<string, unknown>): data is Record<str
   return true;
 }
 
-export function isActiveRunSnapshot(value: unknown): value is ActiveRunSnapshot {
+export function isActiveRunSnapshot(value: unknown, readLegacy = false): value is ActiveRunSnapshot {
   if (!isPlainObject(value)) return false;
   if (!isValidSummaryFields(value)) return false;
   // 只有通关后续玩才允许更新同一条战绩，普通局不应引用过往记录。
@@ -609,10 +615,18 @@ export function isActiveRunSnapshot(value: unknown): value is ActiveRunSnapshot 
   if (!isPosNumber(player.hp)) return false;
   if (!isNonNegNumber(player.xp)) return false;
   if (!isPosNumber(player.xpNext)) return false;
-  if (!Array.isArray(player.picks) || !player.picks.every((n) => typeof n === "string" && TALENT_BY_NAME.has(n))) {
-    return false;
-  }
-  if (!isValidUpCounts(player.upCounts)) return false;
+  const legacyKatana = readLegacy && value.prof === "warrior" && value.warriorStyle === "katana";
+  if (!Array.isArray(player.picks) || !player.picks.every((n) =>
+    typeof n === "string" && (TALENT_BY_NAME.has(n) || (legacyKatana && isRetiredKatanaTalent(n))))) return false;
+  if (legacyKatana && isPlainObject(player.upCounts)) {
+    const current = { ...player.upCounts };
+    for (const name of RETIRED_KATANA_TALENTS) {
+      const count = current[name] === undefined ? 0 : current[name];
+      if (!isIntInRange(count, 0, 1) || count !== player.picks.filter(n => n === name).length) return false;
+      delete current[name];
+    }
+    if (!isValidUpCounts(current)) return false;
+  } else if (!isValidUpCounts(player.upCounts)) return false;
 
   if (!Array.isArray(value.attributePicks) || !value.attributePicks.every(isValidAttributePoint)) {
     return false;
@@ -694,7 +708,9 @@ export function isActiveRunSnapshot(value: unknown): value is ActiveRunSnapshot 
     if (!isIntInRange(w.swingCount, 0, WARRIOR_BALANCE.heavyEvery - 1)) return false;
     if (!isIntInRange(w.chainCount, 0, WARRIOR_BALANCE.lianZhanMaxChain)) return false;
     const iai = WARRIOR_BALANCE.iai;
-    if (!isIntInRange(w.iaiStacks, 0, iai.cap + iai.capBonus)) return false;
+    // 旧版迅允许积到 12 层。新存档一律遵守现行上限。
+    const legacyCap = legacyKatana && player.picks.includes("居合·迅") ? 12 : iai.cap;
+    if (!isIntInRange(w.iaiStacks, 0, legacyCap)) return false;
     // 升级使每层所需距离变短，历史余量可能大于当前步长。
     if (!isNonNegNumber(w.iaiDist) || w.iaiDist >= iai.stepLv1) return false;
     if (!isIntInRange(w.triDashStage, 0, 2)) return false;
@@ -720,7 +736,10 @@ export function isActiveRunSnapshot(value: unknown): value is ActiveRunSnapshot 
   }
   if (typeof rest.attrRefreshUsed !== "boolean") return false;
   const allowElementSlot = rest.bpMode === "level" && mage.elementPickPending !== null;
-  if (!Array.isArray(rest.slots) || !rest.slots.every((s) => isValidSavedSlot(s, allowElementSlot))) {
+  if (!Array.isArray(rest.slots) || !rest.slots.every((s) =>
+    isValidSavedSlot(s, allowElementSlot) ||
+    (legacyKatana && rest.bpMode === "level" && !allowElementSlot &&
+      isPlainObject(s) && isRetiredKatanaTalent(s.name) && typeof s.used === "boolean"))) {
     return false;
   }
 
@@ -881,8 +900,38 @@ export class RunSaveService {
       }
       return { v: ACTIVE_RUN_VERSION, kind: "pending-defeat", record: parsed.record };
     }
-    if (!isActiveRunSnapshot(parsed)) {
+    // 仅在读入太刀断点的解析副本上改名，保留旧卡的位置、已用状态与选卡次数。
+    if (isPlainObject(parsed) && parsed.prof === "warrior" && parsed.warriorStyle === "katana") {
+      const old = "居合·穿透", next = "居合·残刃";
+      const { player, rest } = parsed;
+      if (isPlainObject(player) && Array.isArray(player.picks) && isPlainObject(player.upCounts)) {
+        const counts = player.upCounts;
+        if (old in counts || player.picks.includes(old)) {
+          if (next in counts || player.picks.includes(next) || counts[old] !== player.picks.filter(n => n === old).length)
+            throw new Error("太刀断点的穿透与残刃记录冲突，保留原数据");
+          player.picks = player.picks.map(n => n === old ? next : n);
+          counts[next] = counts[old];
+          delete counts[old];
+        }
+      }
+      if (isPlainObject(rest) && rest.bpMode === "level" && Array.isArray(rest.slots)) {
+        for (const slot of rest.slots) if (isPlainObject(slot) && slot.name === old) slot.name = next;
+      }
+    }
+    if (!isActiveRunSnapshot(parsed, true)) {
       throw new Error("断点存档格式损坏或不兼容，保留原数据");
+    }
+    // 仅迁移解析后的副本。由正常断点保存流程写回，保留并发保护。
+    if (parsed.prof === "warrior" && parsed.warriorStyle === "katana") {
+      const { player, rest, weapons } = parsed;
+      const kept = player.picks.filter(name => !isRetiredKatanaTalent(name));
+      rest.pendingLevels += player.picks.length - kept.length;
+      player.picks = kept;
+      for (const name of RETIRED_KATANA_TALENTS) delete player.upCounts[name];
+      if (weapons.warrior && weapons.warrior.iaiStacks >= WARRIOR_BALANCE.iai.cap) {
+        weapons.warrior.iaiStacks = WARRIOR_BALANCE.iai.cap;
+        weapons.warrior.iaiDist = 0;
+      }
     }
     return parsed;
   }

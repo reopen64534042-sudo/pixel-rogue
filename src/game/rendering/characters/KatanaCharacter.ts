@@ -99,7 +99,7 @@ export class KatanaCharacter {
       if (rush) this.direction = rush.dx < 0 ? "left" : "right";
       const frames = this.direction === "left" ? IAI_DASH_FRAMES_LEFT : IAI_DASH_FRAMES_RIGHT;
       const stage = rush
-        ? rush.t < WB.iai.rushDuration / 3 ? 0
+        ? rush.flash ? 2 : rush.t < WB.iai.rushDuration / 3 ? 0
           : rush.t < (WB.iai.rushDuration * 2) / 3 ? 1
             : 2
         : 3;

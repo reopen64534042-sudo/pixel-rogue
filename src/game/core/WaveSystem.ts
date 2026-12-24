@@ -133,6 +133,8 @@ export function enterRest(this: GameCore) {
   }
   // W30 由 triggerVictory 同步。普通波在发卡前同步，失败则保留待记击杀。
   this.syncRunCodex();
+  this.iaiStar = null;
+  this.iaiAfterblades.length = 0;
   this.wavePhase = "rest";
   this.bpMode = "rest";
   // 标准局开局一次，加上 W3/7/11/15/19/23/27 共八次，无尽从 W31 起继续。

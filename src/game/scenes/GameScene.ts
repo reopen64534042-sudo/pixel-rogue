@@ -969,7 +969,8 @@ export class GameScene extends Phaser.Scene {
         }
       } else {
         const shakeScale = getDisplayPreferences().shakeStrength;
-        const shake = Math.min(this.core.shake, SHAKE_MAX) * shakeScale;
+        // 穿梭期间暂时屏蔽其它来源的随机偏移，不改玩家的全局震屏偏好。
+        const shake = this.core.inIaiStep ? 0 : Math.min(this.core.shake, SHAKE_MAX) * shakeScale;
         // 震屏偏移必须取整：小数滚动会让画布做亚像素采样，整屏的字和精灵一起发糊。
         // 高攻速时多次命中叠加震屏，不取整会糊成「屏幕全花、看不清怪」（用户实机反馈）。
         this.cameras.main.setScroll(
