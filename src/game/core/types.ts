@@ -699,8 +699,7 @@ export interface FloatingText extends Point {
   arenaNotice?: boolean;
   /** 只合并尚未消失的同波提示，不参与升级、奖励或断点结算。 */
   progressNotice?:
-    | { kind: "level"; levels: number }
-    | { kind: "growth" }
+    | { kind: "level" }
     | { kind: "reward"; label: string; count: number };
   s: string;
   c: string;

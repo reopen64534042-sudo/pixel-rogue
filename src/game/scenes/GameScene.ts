@@ -940,6 +940,7 @@ export class GameScene extends Phaser.Scene {
       this.painter.begin();
       this.domainNumbers.begin(this.core.texts);
       if (this.core.state === "start") {
+        this.cameras.main.useBounds = true;
         this.cameras.main.setScroll(0, 0);
         this.painter.fillStyle = "#0b0c14";
         this.painter.fillRect(0, 0, W, H);
@@ -957,11 +958,22 @@ export class GameScene extends Phaser.Scene {
         const shake = Math.min(this.core.shake, SHAKE_MAX) * shakeScale;
         // 震屏偏移必须取整：小数滚动会让画布做亚像素采样，整屏的字和精灵一起发糊。
         // 高攻速时多次命中叠加震屏，不取整会糊成「屏幕全花、看不清怪」（用户实机反馈）。
+        // 安全选卡与战报让角色站在 HUD 和面板之间。战中沿用原镜头，绝不写回模拟坐标。
+        const free = this.ui.freeStageRatio;
+        const inCamp = this.core.startTalentPending || this.core.wavePhase === "rest";
+        const offsetCamp = inCamp && free < 1;
+        // 靠上墙时让出 HUD 与角色头部的空间。靠下墙时仅按面板上方可见高度限位。
+        // 休整期间沿用绘制器的虚空背景，离开面板即恢复完整世界边界。
+        const visibleH = H * free;
+        const viewY = offsetCamp
+          ? clamp(this.core.player.y - Math.max(46, (visibleH + 24) / 2), -36, WORLD.h - visibleH)
+          : this.core.cam.y;
+        this.cameras.main.useBounds = !offsetCamp;
         this.cameras.main.setScroll(
           Math.round(this.core.cam.x + (shake ? (Math.random() - 0.5) * shake : 0)),
-          Math.round(this.core.cam.y + (shake ? (Math.random() - 0.5) * shake : 0)),
+          Math.round(viewY + (shake ? (Math.random() - 0.5) * shake : 0)),
         );
-        draw.call(this.core, this.painter, this.drawLaserAnimation, this.drawCharacter, this.drawShooterWeapon, this.drawShooterEcho, this.mageVfx, this.drawDomainNumber, this.drawMonster);
+        draw.call(this.core, this.painter, this.drawLaserAnimation, this.drawCharacter, this.drawShooterWeapon, this.drawShooterEcho, this.mageVfx, this.drawDomainNumber, this.drawMonster, viewY);
         if (this.core.state === "play") this.hasRenderedPlayFrame = true;
       }
     }

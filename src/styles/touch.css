@@ -121,26 +121,27 @@
   bottom: calc(50% + 14px);
 }
 
-#ov-input {
-  /* 从暂停界面进入，双层半透明会透出下层文字，这里用纯色兜底 */
-  background: #0a0b14;
-  /* 必须高于 #ov-pause(60) 与图鉴(70)：设置从暂停界面进入，不能被盖住 */
-  z-index: 80;
+@container stage (max-height: 500px) {
+  #stage:has(> .level-panel.safe-choice:not(.hidden)) #btn-pause {
+    top: 4px;
+    bottom: auto;
+  }
 }
 
-.input-hint,
-.input-desc {
-  font-size: 1.5vmin;
-  color: #9aa3c7;
+.input-hint, .input-desc {
+  font-size: 12px;
+  color: var(--px-text-secondary);
   margin: 0;
-  max-width: 62vmin;
-  line-height: 1.9;
+  line-height: 1.6;
+  text-wrap: balance;
 }
-
 .input-modes {
   display: flex;
-  gap: 2vmin;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
 }
+.input-modes .btn { padding: 10px 16px; font-size: 14px; }
 
 .mode-btn.on {
   /* 选中态用单一选择器即可：touch.css 在 game.css 之后加载，同权重下胜出 */

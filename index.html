@@ -27,10 +27,10 @@
   <div id="bp-level" class="level-panel hidden">
     <div class="level-header">
       <div class="bp-title"><span data-icon="arrowUp" data-icon-size="1.1em"></span> 等级提升！选择一项天赋强化</div>
-      <div class="level-subhint">模拟不暂停 · 键盘 1 / 2 / 3 快捷选取 · 点击卡片下方「刷新」换一张</div>
+      <div class="level-subhint hidden"></div>
     </div>
     <div id="bp-cards"></div>
-    <button class="btn hidden" id="bp-boxskip" style="font-size:1.3vmin">
+    <button class="btn hidden" id="bp-boxskip" type="button">
       跳过剩余宝箱（转为经验 + 血包）
     </button>
   </div>
@@ -39,9 +39,8 @@
   <div id="bp-attr" class="level-panel hidden">
     <div class="level-header">
       <div class="bp-title" id="attr-title"><span data-icon="diamond" data-icon-size="1.1em"></span> 属性强化 · 选择一项</div>
-      <div class="level-subhint" id="attr-hint">
-        模拟不暂停 · 四格顺序随机 · 键盘 1 / 2 / 3 / 4 快捷选取
-      </div>
+      <div class="level-subhint hidden" id="attr-hint"></div>
+      <div class="hidden" id="attr-tax"></div>
     </div>
     <div id="attr-cards"></div>
     <button class="btn" id="attr-refresh">刷新（每轮一次）</button>
@@ -78,20 +77,20 @@
 
   <!-- 开始界面 -->
   <div id="ov-start" class="overlay start-overlay">
-    <div class="px-panel start-panel">
-      <div class="start-eyebrow">PIXEL ROGUE</div>
-      <h1>像素秘境</h1>
-      <p class="start-tagline">活下去，变强，再活下去</p>
-      <div class="start-version-row">
-        <span class="version px-keycap" id="start-version">Pixel Rogue</span>
-      </div>
+    <div class="start-panel">
+      <header class="start-logo">
+        <div class="start-sigil" aria-hidden="true"></div>
+        <h1>像素秘境</h1>
+        <div class="start-eyebrow">PIXEL ROGUE</div>
+        <p class="start-tagline">活下去，变强，再活下去</p>
+      </header>
       <button class="btn btn-primary start-continue hidden" id="btn-continue" type="button">
         <span class="continue-main"><span data-icon="play" data-icon-size="1em"></span> <span>继续冒险</span></span>
         <span class="continue-meta" id="continue-meta"></span>
       </button>
       <p id="run-notice" class="start-tagline accent" role="status" hidden></p>
       <button class="btn btn-primary start-main" id="btn-start" disabled aria-busy="true">
-        <span data-icon="play" data-icon-size="1em"></span> 开 始 游 戏
+        <span data-icon="play" data-icon-size="1em"></span> 开始游戏
       </button>
       <button class="btn px-card start-tech" id="btn-tech-tree" type="button" aria-haspopup="dialog" aria-controls="ov-tech-tree">
         <span class="start-tech-title"><span data-icon="galaxy" data-icon-size="1.4em"></span> 星渊科技树</span>
@@ -112,6 +111,7 @@
         </button>
       </div>
     </div>
+    <span class="version" id="start-version">Pixel Rogue</span>
   </div>
 
   <!-- 星渊科技树只调整下一局的开局选择。节点预览与可购买操作分开。 -->
@@ -164,7 +164,7 @@
         </div>
         <div class="tech-rewards">
           <div>
-            <h3>残片获取</h3>
+            <h3><span data-icon="shard" data-icon-size="1em"></span> 残片获取</h3>
             <p>每局清完对应波次后各领一次。阵亡保留已领残片，无尽不重复发放。科技不增加角色的永久属性。</p>
           </div>
           <table id="tech-payouts" aria-label="每局阶段奖励，单位为星渊残片"></table>
@@ -177,30 +177,30 @@
   <div id="ov-prof-pick" class="overlay px-mask hidden">
     <div class="px-panel pick-panel">
       <div class="pick-head">
-        <h2>选择你的职业</h2>
-        <p class="settings-hint">职业决定基础形态与天赋池。首次使用一把武器时可跟随引导练习。</p>
+        <h2 class="px-heading">选择你的职业</h2>
+        <p class="settings-hint">职业决定可选武器和天赋。首次使用武器时可先练习。</p>
         <p class="settings-hint" id="pick-tech"></p>
       </div>
       <div class="prof-select">
         <button class="btn px-card prof-btn prof-card" data-accent="shooter" id="btn-pick-shooter" type="button" disabled aria-busy="true">
           <span class="prof-card-accent"></span>
           <span class="char-preview-stage" aria-hidden="true"><canvas class="char-preview-canvas" width="48" height="44" data-preview="shooter-charged"></canvas></span>
-          <span class="prof-card-name">射手</span>
-          <small class="prof-card-role">远程 · 保持距离</small>
+          <span class="prof-card-name"><span data-icon="target" data-icon-size="var(--pick-icon)"></span>射手</span>
+          <small class="prof-card-role">远程 · 强化弹 / 激光 / 导弹</small>
           <span class="prof-stats" data-prof-stats="shooter"></span>
         </button>
         <button class="btn px-card prof-btn prof-card" data-accent="mage" id="btn-pick-mage" type="button" disabled aria-busy="true">
           <span class="prof-card-accent"></span>
           <span class="char-preview-stage" aria-hidden="true"><canvas class="char-preview-canvas" width="48" height="44" data-preview="mage-arcane"></canvas></span>
-          <span class="prof-card-name">法师</span>
-          <small class="prof-card-role">范围 · 法术掌控</small>
+          <span class="prof-card-name"><span data-icon="orb" data-icon-size="var(--pick-icon)"></span>法师</span>
+          <small class="prof-card-role">范围 · 元素使 / 坍缩领域</small>
           <span class="prof-stats" data-prof-stats="mage"></span>
         </button>
         <button class="btn px-card prof-btn prof-card" data-accent="warrior" id="btn-pick-warrior" type="button" disabled aria-busy="true">
           <span class="prof-card-accent"></span>
           <span class="char-preview-stage" aria-hidden="true"><canvas class="char-preview-canvas" width="48" height="44" data-preview="warrior-katana"></canvas></span>
-          <span class="prof-card-name">战士</span>
-          <small class="prof-card-role">近战 · 切入挥斩</small>
+          <span class="prof-card-name"><span data-icon="sword" data-icon-size="var(--pick-icon)"></span>战士</span>
+          <small class="prof-card-role">近战 · 太刀 / 大剑</small>
           <span class="prof-stats" data-prof-stats="warrior"></span>
         </button>
       </div>
@@ -215,7 +215,7 @@
   <div id="ov-tutorial-pick" class="overlay px-mask hidden">
     <div class="px-panel pick-panel">
       <div class="pick-head">
-        <h2>新手教程</h2>
+        <h2 class="px-heading">新手教程</h2>
         <p class="settings-hint">随时可以结束练习并返回主菜单，已有冒险进度会保留。</p>
       </div>
       <div class="prof-select">
@@ -224,7 +224,7 @@
           <span class="char-preview-stage" aria-hidden="true">
             <canvas class="char-preview-canvas" width="48" height="44" data-preview="shooter-charged"></canvas>
           </span>
-          <span class="prof-card-name">射手</span>
+          <span class="prof-card-name"><span data-icon="target" data-icon-size="var(--pick-icon)"></span>射手</span>
           <small class="prof-card-role">保持距离</small>
         </button>
         <button class="btn px-card prof-btn prof-card prof-card-compact" data-accent="mage" id="btn-tutorial-mage" type="button">
@@ -232,7 +232,7 @@
           <span class="char-preview-stage" aria-hidden="true">
             <canvas class="char-preview-canvas" width="48" height="44" data-preview="mage-arcane"></canvas>
           </span>
-          <span class="prof-card-name">法师</span>
+          <span class="prof-card-name"><span data-icon="orb" data-icon-size="var(--pick-icon)"></span>法师</span>
           <small class="prof-card-role">元素使 / 坍缩领域</small>
         </button>
         <button class="btn px-card prof-btn prof-card prof-card-compact" data-accent="warrior" id="btn-tutorial-warrior" type="button">
@@ -240,7 +240,7 @@
           <span class="char-preview-stage" aria-hidden="true">
             <canvas class="char-preview-canvas" width="48" height="44" data-preview="warrior-katana"></canvas>
           </span>
-          <span class="prof-card-name">战士</span>
+          <span class="prof-card-name"><span data-icon="sword" data-icon-size="var(--pick-icon)"></span>战士</span>
           <small class="prof-card-role">贴身挥砍</small>
         </button>
       </div>
@@ -254,8 +254,8 @@
   <div id="ov-shooter-weapon" class="overlay px-mask hidden">
     <div class="px-panel pick-panel">
       <div class="pick-head">
-        <h2>选择射手武器</h2>
-        <p class="settings-hint">武器决定攻击形式、武器升级与专属天赋；重开本局会保留选择。</p>
+        <h2 class="px-heading">选择射手武器</h2>
+        <p class="settings-hint">武器决定攻击方式和专属天赋。重开本局会保留选择。</p>
         <div class="pick-diff-badge" data-diff-badge></div>
       </div>
       <div class="prof-select">
@@ -264,8 +264,8 @@
           <span class="char-preview-stage" aria-hidden="true">
             <canvas class="char-preview-canvas" width="48" height="44" data-preview="shooter-charged"></canvas>
           </span>
-          <span class="prof-card-name">强化弹</span>
-          <small class="prof-card-role">远距射击 · 装填爆发 · 弹道成长</small>
+          <span class="prof-card-name"><span data-icon="arrowHead" data-icon-size="var(--pick-icon)"></span>强化弹</span>
+          <small class="prof-card-role">远距连射 · 周期装填强化弹</small>
           <span class="weapon-meta-row" data-weapon-meta="shooter-charged"></span>
           <span class="prof-stats" data-build-stats="shooter-charged"></span>
         </button>
@@ -274,8 +274,8 @@
           <span class="char-preview-stage" aria-hidden="true">
             <canvas class="char-preview-canvas" width="48" height="44" data-preview="shooter-laser"></canvas>
           </span>
-          <span class="prof-card-name">激光</span>
-          <small class="prof-card-role">移动切割 · 持续聚焦 · 多向索敌</small>
+          <span class="prof-card-name"><span data-icon="laser" data-icon-size="var(--pick-icon)"></span>激光</span>
+          <small class="prof-card-role">移动切割 · 学会「锁相」可聚焦增伤</small>
           <span class="weapon-meta-row" data-weapon-meta="shooter-laser"></span>
           <span class="prof-stats" data-build-stats="shooter-laser"></span>
         </button>
@@ -284,8 +284,8 @@
           <span class="char-preview-stage" aria-hidden="true">
             <canvas class="char-preview-canvas" width="48" height="44" data-preview="shooter-missile"></canvas>
           </span>
-          <span class="prof-card-name">导弹</span>
-          <small class="prof-card-role">重型制导 · 蜂群分导 · 离子连锁</small>
+          <span class="prof-card-name"><span data-icon="missile" data-icon-size="var(--pick-icon)"></span>导弹</span>
+          <small class="prof-card-role">自动追踪 · 爆炸波及周围敌人</small>
           <span class="weapon-meta-row" data-weapon-meta="shooter-missile"></span>
           <span class="prof-stats" data-build-stats="shooter-missile"></span>
         </button>
@@ -301,8 +301,8 @@
   <div id="ov-mage-weapon" class="overlay px-mask hidden">
     <div class="px-panel pick-panel">
       <div class="pick-head">
-        <h2>选择法师武器</h2>
-        <p class="settings-hint">选择决定独立的武器成长与天赋池；首次选择进入对应教程，重开本局保留武器。</p>
+        <h2 class="px-heading">选择法师武器</h2>
+        <p class="settings-hint">武器决定攻击方式和专属天赋。重开本局会保留选择。</p>
         <div class="pick-diff-badge" data-diff-badge></div>
       </div>
       <div class="prof-select">
@@ -311,8 +311,8 @@
           <span class="char-preview-stage" aria-hidden="true">
             <canvas class="char-preview-canvas" width="48" height="44" data-preview="mage-arcane"></canvas>
           </span>
-          <span class="prof-card-name">元素使</span>
-          <small class="prof-card-role">元素轮盘 · 六种反应 · 棱镜分影</small>
+          <span class="prof-card-name"><span data-icon="fire" data-icon-size="var(--pick-icon)"></span>元素使</span>
+          <small class="prof-card-role">轮流施放元素 · 组合触发反应</small>
           <span class="weapon-meta-row" data-weapon-meta="mage-arcane"></span>
           <span class="prof-stats" data-build-stats="mage-arcane"></span>
         </button>
@@ -321,8 +321,8 @@
           <span class="char-preview-stage" aria-hidden="true">
             <canvas class="char-preview-canvas" width="48" height="44" data-preview="mage-domain"></canvas>
           </span>
-          <span class="prof-card-name">坍缩领域</span>
-          <small class="prof-card-role">三域围猎 · 向心收拢 · 黑洞重击</small>
+          <span class="prof-card-name"><span data-icon="galaxy" data-icon-size="var(--pick-icon)"></span>坍缩领域</span>
+          <small class="prof-card-role">三个领域合一 · 黑洞聚怪爆发</small>
           <span class="weapon-meta-row" data-weapon-meta="mage-domain"></span>
           <span class="prof-stats" data-build-stats="mage-domain"></span>
         </button>
@@ -341,8 +341,8 @@
   <div id="ov-warrior-style" class="overlay px-mask hidden">
     <div class="px-panel pick-panel">
       <div class="pick-head">
-        <h2>选择战士流派</h2>
-        <p class="settings-hint">流派决定核心链与基础形态；另一流派的卡不会进入本局池。</p>
+        <h2 class="px-heading">选择战士流派</h2>
+        <p class="settings-hint">不同流派有各自的专属天赋。本局只会抽到所选流派和共用的天赋。</p>
         <div class="pick-diff-badge" data-diff-badge></div>
       </div>
       <div class="prof-select">
@@ -351,7 +351,7 @@
           <span class="char-preview-stage" aria-hidden="true">
             <canvas class="char-preview-canvas" width="48" height="44" data-preview="warrior-katana"></canvas>
           </span>
-          <span class="prof-card-name">太刀流</span>
+          <span class="prof-card-name"><span data-icon="dagger" data-icon-size="var(--pick-icon)"></span>太刀流</span>
           <small class="prof-card-role">快速连击 · 可学居合蓄势</small>
           <span class="weapon-meta-row" data-weapon-meta="warrior-katana"></span>
           <span class="prof-stats" data-build-stats="warrior-katana"></span>
@@ -361,7 +361,7 @@
           <span class="char-preview-stage" aria-hidden="true">
             <canvas class="char-preview-canvas" width="48" height="44" data-preview="warrior-greatsword"></canvas>
           </span>
-          <span class="prof-card-name">大剑流</span>
+          <span class="prof-card-name"><span data-icon="sword" data-icon-size="var(--pick-icon)"></span>大剑流</span>
           <small class="prof-card-role">范围挥砍 · 每三刀重斩</small>
           <span class="weapon-meta-row" data-weapon-meta="warrior-greatsword"></span>
           <span class="prof-stats" data-build-stats="warrior-greatsword"></span>
@@ -388,20 +388,24 @@
 
   <div id="ov-changelog" class="overlay px-mask hidden">
     <div class="px-panel changelog-panel">
-      <h2><span data-icon="scroll" data-icon-size="1.1em"></span> 更新日志</h2>
+      <h2 class="px-heading"><span data-icon="scroll" data-icon-size="1.1em"></span> 更新日志</h2>
       <div id="changelog-list"></div>
       <button class="btn" id="btn-changelog-close" type="button"><span data-icon="reply" data-icon-size="1em"></span> 返回</button>
     </div>
   </div>
 
   <!-- 图鉴（Issue #78 M2）：只读收集进度，不参与战斗 -->
-  <div id="ov-codex" class="overlay px-mask hidden">
-    <h2>图 鉴</h2>
-    <p id="codex-progress" class="codex-progress"></p>
-    <div id="codex-tabs" class="codex-tabs"></div>
-    <div id="codex-grid" class="codex-grid"></div>
-    <div id="codex-detail" class="codex-detail hidden"></div>
-    <button class="btn" id="btn-codex-close">返 回</button>
+  <div id="ov-codex" class="overlay px-mask hidden" role="dialog" aria-modal="true" aria-labelledby="codex-title">
+    <section class="px-panel codex-panel">
+      <header class="codex-head">
+        <h2 id="codex-title"><span data-icon="book" data-icon-size="1.2em"></span>图鉴</h2>
+        <p id="codex-progress" class="codex-progress"></p>
+        <button class="btn" id="btn-codex-close" type="button"><span data-icon="reply"></span> 返回 <span class="px-keycap">Esc</span></button>
+      </header>
+      <div id="codex-tabs" class="codex-tabs" role="group" aria-label="图鉴分类"></div>
+      <div id="codex-grid" class="codex-grid"></div>
+      <div id="codex-detail" class="codex-detail hidden" role="region" aria-label="条目详情" tabindex="0"></div>
+    </section>
   </div>
 
   <!-- 属性面板 -->
@@ -454,7 +458,7 @@
   <!-- 暂停（Issue #81：完备暂停界面） -->
   <div id="ov-pause" class="overlay px-mask hidden">
     <div class="px-panel pause-panel">
-      <h2><span data-icon="pause" data-icon-size="1em"></span> 已暂停</h2>
+      <h2 class="px-heading"><span data-icon="pause" data-icon-size="1em"></span> 已暂停</h2>
       <p id="pause-stats" class="pause-stats"></p>
       <p id="pause-checkpoint" role="status"></p>
       <div class="pause-actions">
@@ -475,37 +479,38 @@
   </div>
 
   <!-- 设置菜单（v81：子窗口结构，后续设置项继续加在这里） -->
-  <div id="ov-settings" class="overlay px-mask hidden">
-    <h2>设 置</h2>
-    <div class="settings-menu">
-      <button class="btn settings-menu-btn" id="btn-settings-audio" type="button">
-        音 频
-        <small>总音量 / 音乐 / 音效 / 静音 / 失焦自动静音</small>
-      </button>
-      <button class="btn settings-menu-btn" id="btn-settings-display" type="button">
-        画 面 与 辅 助
-        <small>缩放模式 / 震屏 / 伤害数字 / 特效透明度 / 高对比 / 低血提示</small>
-      </button>
-      <button class="btn settings-menu-btn" id="btn-settings-keys">
-        键 位
-        <small>移动 / 冲刺 / 暂停 / 角色属性</small>
-      </button>
-      <button class="btn settings-menu-btn hidden" id="btn-settings-input" type="button">
-        触 屏 操 作
-        <small>浮动摇杆 / 固定摇杆</small>
-      </button>
-    </div>
-    <div class="settings-actions">
-      <button class="btn" id="btn-settings-close">返 回</button>
-    </div>
+  <div id="ov-settings" class="overlay px-mask hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <section class="px-panel settings-panel">
+      <h2 id="settings-title" class="px-heading"><span data-icon="settings" data-icon-size="24"></span>设置</h2>
+      <div class="settings-menu">
+        <button class="btn settings-menu-btn" id="btn-settings-audio" type="button" aria-haspopup="dialog">
+          <span class="settings-icon" data-icon="sound" data-icon-size="var(--settings-icon-size)"></span>
+          <span class="settings-label">音频<small>总音量、音乐与音效、自动静音</small></span>
+        </button>
+        <button class="btn settings-menu-btn" id="btn-settings-display" type="button" aria-haspopup="dialog">
+          <span class="settings-icon" data-icon="display" data-icon-size="var(--settings-icon-size)"></span>
+          <span class="settings-label">画面与辅助<small>缩放、震屏、伤害数字与战斗提示</small></span>
+        </button>
+        <button class="btn settings-menu-btn" id="btn-settings-keys" type="button" aria-haspopup="dialog">
+          <span class="settings-icon" data-icon="keyboard" data-icon-size="var(--settings-icon-size)"></span>
+          <span class="settings-label">键位<small>移动、冲刺、暂停与角色属性快捷键</small></span>
+        </button>
+        <button class="btn settings-menu-btn hidden" id="btn-settings-input" type="button" aria-haspopup="dialog">
+          <span class="settings-icon" data-icon="touch" data-icon-size="var(--settings-icon-size)"></span>
+          <span class="settings-label">触屏操作<small>选择浮动摇杆或固定摇杆</small></span>
+        </button>
+      </div>
+      <div class="settings-actions">
+        <button class="btn" id="btn-settings-close" type="button"><span data-icon="reply"></span> 返回 <span class="px-keycap">Esc</span></button>
+      </div>
+    </section>
   </div>
 
   <!-- 设置子窗口：音频 -->
   <div id="ov-audio" class="overlay px-mask hidden" role="dialog" aria-modal="true" aria-labelledby="audio-title" aria-describedby="audio-save-hint">
     <section class="px-panel audio-panel">
       <div class="audio-heading">
-        <span class="audio-eyebrow">SOUND</span>
-        <h2 id="audio-title">音 频 设 置</h2>
+        <h2 id="audio-title" class="px-heading"><span data-icon="sound" data-icon-size="24"></span>音频设置</h2>
         <p class="settings-hint audio-save-hint" id="audio-save-hint" role="status"></p>
       </div>
       <div class="audio-controls">
@@ -540,12 +545,12 @@
           </div>
           <button class="btn audio-toggle" id="btn-audio-blur-mute" type="button" aria-labelledby="audio-blur-mute-label" aria-pressed="true">已开启</button>
         </div>
+        <div class="audio-preview-actions">
+          <button class="btn" id="btn-audio-mute" type="button" aria-pressed="false">全部静音 <span class="px-keycap">M</span></button>
+          <button class="btn" id="btn-audio-preview" type="button">试听音效</button>
+        </div>
+        <p class="settings-hint audio-status" id="audio-status" role="status"></p>
       </div>
-      <div class="audio-preview-actions">
-        <button class="btn" id="btn-audio-mute" type="button" aria-pressed="false">全部静音 <span class="px-keycap">M</span></button>
-        <button class="btn" id="btn-audio-preview" type="button">试听音效</button>
-      </div>
-      <p class="settings-hint audio-status" id="audio-status" role="status"></p>
       <div class="settings-actions audio-footer">
         <button class="btn" id="btn-audio-reset" type="button">恢复默认</button>
         <button class="btn" id="btn-audio-back" type="button">返回设置 <span class="px-keycap">Esc</span></button>
@@ -557,8 +562,7 @@
   <div id="ov-display" class="overlay px-mask hidden" role="dialog" aria-modal="true" aria-labelledby="display-title" aria-describedby="display-save-hint">
     <section class="px-panel display-panel">
       <div class="display-heading">
-        <span class="display-eyebrow">DISPLAY</span>
-        <h2 id="display-title">画 面 与 辅 助</h2>
+        <h2 id="display-title" class="px-heading"><span data-icon="display" data-icon-size="24"></span>画面与辅助</h2>
         <p class="settings-hint display-save-hint" id="display-save-hint" role="status"></p>
       </div>
       <div class="display-controls">
@@ -570,7 +574,7 @@
               <button class="btn display-opt" id="btn-display-scale-integer" type="button" aria-pressed="false">严格整数倍</button>
             </div>
           </div>
-          <p class="display-desc">保持 16:9 像素比例；铺满适配无大黑边，整数倍边缘更锐利</p>
+          <p class="display-desc">铺满适配尽量用满窗口。整数倍让像素边缘更清晰，四周可能留黑。</p>
         </div>
         <div class="px-card display-row">
           <div class="display-row-head">
@@ -600,7 +604,7 @@
             <output id="display-ally-fx-opacity-value" for="display-ally-fx-opacity">100%</output>
           </div>
           <input id="display-ally-fx-opacity" class="audio-slider" type="range" min="30" max="100" step="1" value="100" aria-describedby="display-ally-fx-desc">
-          <p class="display-desc" id="display-ally-fx-desc">降低己方弹幕与技能特效透明度，方便辨识敌方预警与弹道</p>
+          <p class="display-desc" id="display-ally-fx-desc">调低可淡化己方弹幕与技能，方便看清敌方预警与弹道</p>
         </div>
         <div class="px-card display-row display-row-inline">
           <div class="display-row-text">
@@ -625,14 +629,18 @@
   </div>
 
   <!-- 设置子窗口：键位 -->
-  <div id="ov-keybinds" class="overlay px-mask hidden">
-    <h2>键 位 设 置</h2>
-    <p class="settings-hint" id="keybind-hint"></p>
-    <div id="keybind-list" class="keybind-list"></div>
-    <div class="settings-actions">
-      <button class="btn" id="btn-keyreset">恢 复 默 认</button>
-      <button class="btn" id="btn-keybinds-back">返 回 设 置</button>
-    </div>
+  <div id="ov-keybinds" class="overlay px-mask hidden" role="dialog" aria-modal="true" aria-labelledby="keybind-title" aria-describedby="keybind-hint">
+    <section class="px-panel settings-panel">
+      <header>
+        <h2 class="px-heading" id="keybind-title"><span data-icon="keyboard" data-icon-size="24"></span>键位设置</h2>
+        <p class="settings-hint" id="keybind-hint" role="status"></p>
+      </header>
+      <div id="keybind-list" class="keybind-list"></div>
+      <div class="settings-actions">
+        <button class="btn" id="btn-keyreset" type="button">恢复默认</button>
+        <button class="btn" id="btn-keybinds-back" type="button">返回设置 <span class="px-keycap">Esc</span></button>
+      </div>
+    </section>
   </div>
 
   <!-- Issue #96：竖屏引导（仅触屏设备启用，D2 定为强制横屏） -->
@@ -643,15 +651,21 @@
   </div>
 
   <!-- 操作设置（Issue #95 / D1：摇杆模式，仅触屏设备可进入） -->
-  <div id="ov-input" class="overlay px-mask hidden">
-    <h2>操 作 设 置</h2>
-    <p class="input-hint">摇杆模式（仅影响触屏操作，键鼠不受影响）</p>
-    <div class="input-modes">
-      <button class="btn mode-btn" id="joy-mode-float" type="button">浮 动 摇 杆</button>
-      <button class="btn mode-btn" id="joy-mode-fixed" type="button">固 定 摇 杆</button>
-    </div>
-    <p class="input-desc" id="joy-mode-desc"></p>
-    <button class="btn" id="btn-input-close">返 回</button>
+  <div id="ov-input" class="overlay px-mask hidden" role="dialog" aria-modal="true" aria-labelledby="input-title">
+    <section class="px-panel settings-panel">
+      <h2 class="px-heading" id="input-title"><span data-icon="touch" data-icon-size="24"></span>触屏操作</h2>
+      <div class="input-controls">
+        <p class="input-hint">选择摇杆模式，键鼠操作不受影响</p>
+        <div class="input-modes">
+          <button class="btn mode-btn" id="joy-mode-float" type="button">浮动摇杆</button>
+          <button class="btn mode-btn" id="joy-mode-fixed" type="button">固定摇杆</button>
+        </div>
+        <p class="input-desc" id="joy-mode-desc" role="status"></p>
+      </div>
+      <div class="settings-actions">
+        <button class="btn" id="btn-input-close" type="button"><span data-icon="reply"></span> 返回设置</button>
+      </div>
+    </section>
   </div>
 
   <!-- 结算：v147 死亡总结 + WP-07 30波胜利与无尽结算 -->

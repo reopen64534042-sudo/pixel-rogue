@@ -39,7 +39,7 @@ export function levelGrowthSteps(lvl: number): number {
   return Math.max(0, Math.floor(lvl) - 1);
 }
 
-/** 面向飘字与 C 面板的每 steps 级成长摘要。 */
+/** 供 C 面板查看的每 steps 级成长摘要。 */
 export function levelGrowthSummary(prof: Profession, steps: number, mageWeapon: MageWeapon = 'arcane'): string {
   const growth = levelGrowthFor(prof, mageWeapon);
   if (!growth) return "—";

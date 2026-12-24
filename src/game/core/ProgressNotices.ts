@@ -1,4 +1,3 @@
-import { levelGrowthSummary } from "../data/levelGrowth";
 import type { GameCore } from "./GameCore";
 import type { FloatingText } from "./types";
 
@@ -12,15 +11,10 @@ function notice(core: GameCore, active: FloatingText | undefined, text: string, 
   return label;
 }
 
-export function showLevelGain(core: GameCore, gained: number) {
-  const title = core.texts.find(t => t.progressNotice?.kind === "level");
-  const detail = core.texts.find(t => t.progressNotice?.kind === "growth");
-  const previous = title?.progressNotice;
-  const levels = gained + (previous?.kind === "level" ? previous.levels : 0);
-  const heading = levels > 1 ? `连升 ${levels} 级` : "升级";
-  const growth = levelGrowthSummary(core.prof, levels, core.mageWeapon);
-  notice(core, title, `${heading} · 属性点 +${levels * 2}`, "#ffd24a").progressNotice = { kind: "level", levels };
-  notice(core, detail, `等级成长 · ${growth}`, "#57e6ff").progressNotice = { kind: "growth" };
+/** 连升只续期。等级徽章在 HUD 绘制，成长明细保留在属性页。 */
+export function showLevelGain(core: GameCore) {
+  const active = core.texts.find(t => t.progressNotice?.kind === "level");
+  notice(core, active, "升级", "#ffd24a").progressNotice = { kind: "level" };
 }
 
 export function showReward(core: GameCore, label: string, color = "#ffd24a") {

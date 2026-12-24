@@ -398,7 +398,7 @@ export class StartMenuUI {
     } else {
       btn.classList.add("btn-primary");
       btn.classList.remove("px-card", "start-secondary");
-      btn.innerHTML = `${renderIcon("play", "1em")} 开 始 游 戏`;
+      btn.innerHTML = `${renderIcon("play", "1em")} 开始游戏`;
     }
   }
 
@@ -740,8 +740,8 @@ export class StartMenuUI {
               : key === "defense" && !a
                 ? "—"
                 : String(a);
-          const extra =
-            prof === "warrior" && key === "damage" ? " <i>太刀 / 大剑</i>" : "";
+          const order = prof === "warrior" ? "太刀 / 大剑" : "元素使 / 坍缩领域";
+          const hint = a === b ? "" : ` title="${order}"`;
           const peak = Math.max(a, b);
           const pct =
             STAT_MAX[key] > 0
@@ -749,7 +749,7 @@ export class StartMenuUI {
               : 0;
           return (
             `<span class="prof-stat-block">` +
-            `<span class="prof-stat"><span class="prof-stat-lbl">${renderIcon(icon, "1.05em")} ${esc(label)}</span><b><span data-prof="${prof}" data-stat="${key}">${esc(text)}</span>${extra}</b></span>` +
+            `<span class="prof-stat"><span class="prof-stat-lbl">${renderIcon(icon, "1.05em")} ${esc(label)}</span><b><span data-prof="${prof}" data-stat="${key}"${hint}>${esc(text)}</span></b></span>` +
             `<span class="prof-bar"><i data-bar-prof="${prof}" data-bar-stat="${key}" data-empty="${pct === 0 ? "1" : "0"}" style="width:${pct}%"></i></span>` +
             `</span>`
           );

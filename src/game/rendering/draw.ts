@@ -202,7 +202,7 @@ function drawChargeBar(
 }
 
 export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => boolean, character?: CharacterDrawing,
-  shooterWeapon?: () => void, shooterEcho?: ShooterEchoDrawing, mageVfx?: MageVfx, domainNumber?: (t: FloatingText) => boolean, monsterDrawing?: (e: Enemy) => boolean) {
+  shooterWeapon?: () => void, shooterEcho?: ShooterEchoDrawing, mageVfx?: MageVfx, domainNumber?: (t: FloatingText) => boolean, monsterDrawing?: (e: Enemy) => boolean, viewY = this.cam.y) {
   const displayPrefs = getDisplayPreferences();
   const allyFxAlpha = Math.max(0.3, Math.min(1, displayPrefs.allyFxOpacity));
   const highContrast = displayPrefs.highContrastTelegraph;
@@ -212,7 +212,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     th = WORLD.h / TS;
 
   const cx = this.cam.x,
-    cy = this.cam.y;
+    cy = viewY;
 
   // 虚空背景 (边界外)
   ctx.fillStyle = "#07080f";
@@ -1517,6 +1517,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   ctx.textAlign = "center";
   const slotState = floatingTextSlots(this);
   const progress: ProgressLabel[] = [];
+  let levelNotice: string | undefined;
   const activeTexts = new Set(this.texts);
   for (const [text, slots] of slotState.slots) {
     if (!activeTexts.has(text)) {
@@ -1525,6 +1526,11 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
   }
   for (const t of this.texts) {
+    // 升级只占用左上角的等级徽章，不进入角色飘字或分配绘制槽。
+    if (t.progressNotice?.kind === "level") {
+      levelNotice = t.s;
+      continue;
+    }
     if (!shouldDrawFloatingText(t, damageMode)) continue;
     if (t.domainDmg && domainNumber?.(t)) continue;
     const layers = t.reactionName
@@ -1561,7 +1567,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       // 首次提示跟随方尖碑，避开角色脚下。碑身靠近屏幕边缘时仍须读得完整。
       const halfWidth = Math.ceil(measureHudText(t.s, 12) / 2) + 4;
       const tx = Math.round(clamp(x - this.cam.x, halfWidth, W - halfWidth) + this.cam.x);
-      const ty = Math.round(clamp(y - this.cam.y, isBossWave(this.waveN) ? 76 : 44, H - 6) + this.cam.y);
+      const ty = Math.round(clamp(y - viewY, isBossWave(this.waveN) ? 76 : 44, H - 6) + viewY);
       ctx.font = '12px "Fusion Pixel 12px", monospace';
       ctx.textPaddingBottom = 3;
       ctx.fillStyle = "#07080f";
@@ -1712,9 +1718,9 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   // 仅在非全屏模态的局内状态（state === "play"，涵盖 phase 的 play/levelup/report）绘制顶部 HUD 与 Boss 血条，
   // 排除 start / stats / pause / over，避免全屏遮罩边缘透出 Canvas HUD 文字。
   if (this.state === "play") {
-    if (progress.length) drawProgressNotices(this, ctx, progress);
+    if (progress.length) drawProgressNotices(this, ctx, progress, viewY);
     drawOffscreenIndicators(this, ctx);
-    drawTopHud(this, ctx);
+    drawTopHud(this, ctx, levelNotice);
     drawBossHud(this, ctx);
   }
   ctx.globalAlpha = 1;
@@ -1739,16 +1745,13 @@ interface ProgressLabel {
   width: number;
 }
 
-/** 清场可能同时收球、开箱和发天赋。升级明细单独一行，其余短提示在留白足够时并排。 */
-function drawProgressNotices(core: GameCore, ctx: PixelPainter, labels: ProgressLabel[]) {
+/** 清场可能同时收球、开箱和发天赋。奖励短提示在留白足够时并排。 */
+function drawProgressNotices(core: GameCore, ctx: PixelPainter, labels: ProgressLabel[], viewY: number) {
   const gap = 18, pitch = 15;
-  // 先列升级和成长，再排奖励。拾取与升级交替发生也能把短提示排到同一行。
-  labels.sort((a, b) => Number(a.text.progressNotice?.kind === "reward") - Number(b.text.progressNotice?.kind === "reward"));
   const rows: { items: ProgressLabel[]; width: number }[] = [];
   for (const label of labels) {
     const row = rows.at(-1);
-    if (row && label.text.progressNotice?.kind === "reward" &&
-        row.items[0].text.progressNotice?.kind === "reward" && row.width + gap + label.width <= W - 16) {
+    if (row && row.width + gap + label.width <= W - 16) {
       row.items.push(label);
       row.width += gap + label.width;
     } else {
@@ -1756,7 +1759,7 @@ function drawProgressNotices(core: GameCore, ctx: PixelPainter, labels: Progress
     }
   }
   const left = core.player.x - core.cam.x;
-  const playerY = core.player.y - core.cam.y;
+  const playerY = core.player.y - viewY;
   const fight = core.wavePhase === "fight";
   const top = core.bossState && fight ? 72 : 41;
   const block = (rows.length - 1) * pitch;
@@ -2251,7 +2254,7 @@ function drawHudKeycap(
   ctx.globalAlpha = 1;
 }
 
-function drawTopHud(core: GameCore, ctx: PixelPainter) {
+function drawTopHud(core: GameCore, ctx: PixelPainter, levelNotice?: string) {
   if (core.state !== "play") return;
 
   ctx.globalAlpha = 1;
@@ -2291,7 +2294,7 @@ function drawTopHud(core: GameCore, ctx: PixelPainter) {
   const waveText = "W" + Math.max(1, Math.floor(core.waveN));
   const summonsLeft = !bossActive && !core.tutorialMode && core.wavePhase === "fight" && isBossWave(core.waveN)
     ? core.enemies.reduce((count, e) => count + (e.bossSummon && !e.dead ? 1 : 0), 0) : 0;
-  const stateText = summonsLeft ? `随从 ×${summonsLeft}` : isRest ? "REST" : fmtTime(Math.max(0, core.time));
+  const stateText = summonsLeft ? `随从 ×${summonsLeft}` : isRest ? "休整" : fmtTime(Math.max(0, core.time));
   const waveTextW = measureHudText(waveText, HUD_FONT_SIZE);
   const stateTextW = measureHudText(stateText, HUD_FONT_SIZE);
   const centerPadX = 5;
@@ -2305,20 +2308,22 @@ function drawTopHud(core: GameCore, ctx: PixelPainter) {
 
   // 3. 左上角：等级徽章、延迟扣血与生命值。小数上限的精度与属性页一致。
   const lvText = "Lv." + Math.max(1, Math.floor(core.player.lvl));
-  const lvTextW = measureHudText(lvText, HUD_FONT_SIZE);
+  const lvTextW = Math.max(measureHudText(lvText, HUD_FONT_SIZE), HUD_FONT_SIZE * 2);
   const lvPadX = 4;
   const lvIconW = 3;
   const lvGap = 2;
   const lvW = Math.max(32, lvPadX * 2 + lvIconW + lvGap + lvTextW);
   const lvX = HUD_EDGE_PAD;
 
-  drawHudCapsule(ctx, lvX, HUD_Y, lvW, HUD_H, HUD_COLORS.borderRidge, HUD_COLORS.gold);
+  drawHudCapsule(ctx, lvX, HUD_Y, lvW, HUD_H,
+    levelNotice ? HUD_COLORS.gold : HUD_COLORS.borderRidge,
+    levelNotice ? HUD_COLORS.white : HUD_COLORS.gold);
   drawHudBitmap(ctx, ICON_LV_DIAMOND, lvX + lvPadX, HUD_Y + 7, {
     "1": HUD_COLORS.gold,
     "2": HUD_COLORS.white,
   });
-  ctx.fillStyle = HUD_COLORS.gold;
-  ctx.fillText(lvText, lvX + lvPadX + lvIconW + lvGap, HUD_TEXT_Y);
+  ctx.fillStyle = levelNotice ? HUD_COLORS.white : HUD_COLORS.gold;
+  ctx.fillText(levelNotice ?? lvText, lvX + lvPadX + lvIconW + lvGap, HUD_TEXT_Y - (levelNotice ? 1 : 0));
 
   const maxHp = Number.isFinite(core.player.maxhp) && core.player.maxhp > 0 ? core.player.maxhp : 1;
   const curHp = Number.isFinite(core.player.hp) ? Math.max(0, Math.min(maxHp, core.player.hp)) : 0;
@@ -2386,10 +2391,17 @@ function drawTopHud(core: GameCore, ctx: PixelPainter) {
     ctx.globalAlpha = 1;
   }
 
+  // 四等分刻度只压住血条两侧一像素，保持残血和白色延迟条可读。
+  ctx.fillStyle = HUD_COLORS.voidBg;
+  for (let step = 1; step < 4; step++) {
+    const tickX = barX + Math.round(barInnerW * step / 4);
+    ctx.fillRect(tickX, barY + 1, 1, 1);
+    ctx.fillRect(tickX, barY + 6, 1, 1);
+  }
   ctx.fillStyle = lowHp ? HUD_COLORS.danger : HUD_COLORS.textPrimary;
   ctx.fillText(hpText, barX + barOuterW + barGap, HUD_TEXT_Y);
 
-  // 4. 中上方：波次胶囊 + 计时/REST + 清场进度细条（Boss 波让位给 Boss 血条）
+  // 4. 中上方：波次胶囊 + 计时/休整 + 清场进度细条（Boss 波让位给 Boss 血条）
   const centerRidge = bossActive ? HUD_COLORS.stoneRed : HUD_COLORS.borderRidge;
   const centerAccent = bossActive
     ? HUD_COLORS.gold
@@ -2432,7 +2444,7 @@ function drawTopHud(core: GameCore, ctx: PixelPainter) {
       : bossActive
         ? HUD_COLORS.white
         : HUD_COLORS.textPrimary;
-  ctx.fillText(stateText, waveTextX + waveTextW + centerSepW, HUD_TEXT_Y);
+  ctx.fillText(stateText, waveTextX + waveTextW + centerSepW, HUD_TEXT_Y - (isRest || summonsLeft ? 1 : 0));
 
   if (!bossActive && !summonsLeft && !core.tutorialMode) {
     const totalQuota = Math.max(1, core.quota);

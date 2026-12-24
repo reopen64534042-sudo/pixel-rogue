@@ -73,6 +73,7 @@ import { statBase } from "../game/data/stats";
 import {
   CAT_COLOR,
   CAT_ICO,
+  physMitPct,
   TIERS,
   UPGRADES,
   talentChain,
@@ -174,7 +175,10 @@ export class StatsPanelUI {
   private resizeObserver: ResizeObserver | null = null;
   private portraitImages = new Map<string, HTMLImageElement>();
   private portraitReqId = 0;
-  private readonly onWindowResize = () => this.updateAllScrollHints();
+  private readonly onWindowResize = () => {
+    this.revealSelectedTalent();
+    this.updateAllScrollHints();
+  };
   private readonly onScroll = () => this.updateAllScrollHints();
 
   constructor(private readonly core: GameCore) {}
@@ -202,6 +206,7 @@ export class StatsPanelUI {
     if (body) {
       body.scrollTop = 0;
       for (const panel of this.scrollTargets) panel.scrollTop = 0;
+      this.revealSelectedTalent();
       // 短屏共用一个滚动区，桌面版从属性明细开始键盘阅读。
       const shared = body.scrollHeight > body.clientHeight + 2;
       body.tabIndex = shared ? 0 : -1;
@@ -249,6 +254,18 @@ export class StatsPanelUI {
     }
   }
 
+  /** 只移动独立的列表，保留短屏的整页阅读位置。 */
+  private revealSelectedTalent(): void {
+    const list = document.getElementById("talent-list");
+    if (!list?.clientHeight || list.scrollHeight <= list.clientHeight) return;
+    const pinned = list.querySelector<HTMLElement>(".talent-badge.is-active");
+    if (!pinned) return;
+    const badge = pinned.getBoundingClientRect();
+    const bounds = list.getBoundingClientRect();
+    if (badge.top < bounds.top + 4) list.scrollTop += Math.floor(badge.top - bounds.top - 4);
+    else if (badge.bottom > bounds.bottom - 4) list.scrollTop += Math.ceil(badge.bottom - bounds.bottom + 4);
+  }
+
   private syncCloseButton(): void {
     const statClose = document.getElementById("btn-statclose");
     const fromPause = this.core.statsFrom === "pause";
@@ -258,7 +275,7 @@ export class StatsPanelUI {
       : this.core.wavePhase === "rest" ? "返回休整" : "返回战斗";
     if (statClose) {
       if (fromPause) {
-        statClose.textContent = "返 回";
+        statClose.textContent = "返回";
       } else if (touch) {
         statClose.textContent = back;
       } else {
@@ -415,7 +432,7 @@ export class StatsPanelUI {
       this.registerScrollTarget(leftCol);
     }
 
-    // Upgrade right column: top compact weapon card + always-visible talent badge grid & fixed detail slot.
+    // 武器概览在上，已学天赋的详情紧随徽章列表。
     const rightCol = overlay.querySelector<HTMLElement>(".stats-col-right");
     if (rightCol && rightCol.parentElement) {
       this.rightPaneEl = this.wrapScrollPane(rightCol, "stats-pane-right");
@@ -485,9 +502,7 @@ export class StatsPanelUI {
 
     window.addEventListener("resize", this.onWindowResize);
     if (typeof ResizeObserver !== "undefined" && containerEl) {
-      this.resizeObserver = new ResizeObserver(() =>
-        this.updateAllScrollHints(),
-      );
+      this.resizeObserver = new ResizeObserver(this.onWindowResize);
       this.resizeObserver.observe(containerEl);
     }
   }
@@ -786,10 +801,7 @@ export class StatsPanelUI {
     const hpLow = hpRatio > 0 && hpRatio < 45;
 
     const defVal = p.defense ?? 0;
-    const physMit = Math.round(
-      (1 - COMBAT_BALANCE.armorK / (COMBAT_BALANCE.armorK + Math.max(0, defVal))) *
-        100,
-    );
+    const physMit = physMitPct(defVal);
     const armorText = `护甲 ${Number(defVal.toFixed(1))}`;
     const armorSub = p.tough > 0
       ? `${armorText}·减伤 ${Math.round(p.tough * 100)}%`
@@ -847,7 +859,7 @@ export class StatsPanelUI {
         </div>
         <div class="px-card stats-kpi kpi-def">
           <div class="kpi-k">${renderIcon("armor", "1em")} <span>护甲减伤</span></div>
-          <div class="kpi-v px-num">${physMit > 0 ? `-${physMit}%` : "0%"}</div>
+          <div class="kpi-v px-num">${physMit}%</div>
           <div class="kpi-sub">${esc(armorSub)}</div>
         </div>
         <div class="px-card stats-kpi kpi-crit">
@@ -936,7 +948,8 @@ export class StatsPanelUI {
     const talentHelp = document.getElementById("stat-talents-help");
     if (talentHelp) {
       talentHelp.hidden = false;
-      talentHelp.textContent = "悬停/点击/聚焦查看详情";
+      talentHelp.textContent = element("stage").classList.contains("touch-mode")
+        ? "轻触天赋查看详情" : "悬停或选中查看详情";
     }
     const domainStatusTitle = document.getElementById(
       "stat-special-status-title",
@@ -959,12 +972,6 @@ export class StatsPanelUI {
     const pct = (v: number) => (v * 100).toFixed(0) + "%";
     const resist = p.resistances ?? {};
     const typeBonus = p.typeDamageBonus ?? {};
-    const physMit = (def: number) =>
-      Math.round(
-        (1 -
-          COMBAT_BALANCE.armorK / (COMBAT_BALANCE.armorK + Math.max(0, def))) *
-          100,
-      );
     const isMage = this.core.prof === "mage";
     const isLaser =
       this.core.prof === "shooter" && this.core.shooterWeapon === "laser";
@@ -1279,7 +1286,7 @@ export class StatsPanelUI {
       [lbl("heart", "生命"), fmtHp(p.hp, p.maxhp)],
       [
         lbl("armor", "护甲"),
-        p.defense ? `${Number(p.defense.toFixed(1))}（物理/引力 -${physMit(p.defense)}%）` : "—",
+        p.defense ? `${Number(p.defense.toFixed(1))}（物理/引力减伤 ${physMitPct(p.defense)}%）` : "—",
       ],
       ...(isMage || RESISTANCE_TYPES.some((type) => (resist[type] ?? 0) !== 0)
         ? RESISTANCE_TYPES.map((type): [string, string | number] => {
@@ -2018,7 +2025,8 @@ export class StatsPanelUI {
 
   private renderTalentDetail(name: string): void {
     const slot = this.detailSlotEl;
-    if (!slot) return;
+    if (!slot || slot.dataset.talent === name) return;
+    slot.dataset.talent = name;
 
     const p = this.core.player;
     const u = UPGRADES.find((item) => item.n === name);
@@ -2084,6 +2092,10 @@ export class StatsPanelUI {
     if (!tl || !slot) return;
 
     const badges = Array.from(tl.querySelectorAll<HTMLElement>("span[data-n]"));
+    // 同名天赋在重新打开面板后等级和实际收益可能已经变化。
+    delete slot.dataset.talent;
+    slot.hidden = badges.length === 0;
+    element("stat-talents-help").hidden = badges.length === 0;
     const tagOf = (target: EventTarget | null) =>
       target instanceof Element
         ? target.closest<HTMLElement>("span[data-n]")
@@ -2108,8 +2120,7 @@ export class StatsPanelUI {
       } else {
         this.selectedTalent = null;
         slot.className = "talent-detail-slot";
-        slot.innerHTML =
-          '<div class="td-empty">习得天赋后，悬停/点击/聚焦徽章可在此查看完整效果</div>';
+        slot.replaceChildren();
       }
     };
 
@@ -2123,7 +2134,11 @@ export class StatsPanelUI {
     };
 
     tl.onmouseleave = () => {
-      showPinned();
+      const focused = tagOf(document.activeElement);
+      if (focused?.dataset.n && tl.contains(focused) && focused.matches(":focus-visible")) {
+        setActiveBadge(focused);
+        this.renderTalentDetail(focused.dataset.n);
+      } else showPinned();
     };
 
     if (!this.focusBound) {
@@ -2176,7 +2191,7 @@ export class StatsPanelUI {
 
     tl.onkeydown = (e) => {
       const badge = tagOf(e.target);
-      if (badge && (e.key === "Enter" || e.key === " ")) {
+      if (badge && !e.repeat && (e.key === "Enter" || e.key === " ")) {
         e.preventDefault();
         pinBadge(badge);
       }

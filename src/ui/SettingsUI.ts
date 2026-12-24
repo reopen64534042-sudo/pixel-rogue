@@ -218,6 +218,9 @@ export class SettingsUI {
   /** 重建设置列表；捕获中的动作显示「按下新键...」。 */
   private renderKeybindings(): void {
     const box = element("keybind-list");
+    const focused = document.activeElement;
+    const actionToFocus = focused instanceof HTMLElement && box.contains(focused)
+      ? focused.dataset.action : this.captureAction;
     box.innerHTML = "";
     for (const { action, label } of KEY_ACTIONS) {
       const row = document.createElement("div");
@@ -227,12 +230,14 @@ export class SettingsUI {
       name.textContent = label;
       const btn = document.createElement("button");
       btn.type = "button";
+      btn.dataset.action = action;
       btn.className =
         "keybind-btn" + (this.captureAction === action ? " capturing" : "");
       btn.textContent =
         this.captureAction === action
           ? "按下新键..."
           : keyLabel(this.core.keybinds[action]);
+      btn.setAttribute("aria-label", `${label}，${btn.textContent}`);
       btn.onclick = () => {
         this.captureAction = action;
         this.settingsHint = "按下新键 · Esc 取消";
@@ -241,6 +246,7 @@ export class SettingsUI {
       row.appendChild(name);
       row.appendChild(btn);
       box.appendChild(row);
+      if (actionToFocus === action) btn.focus({ preventScroll: true });
     }
     element("keybind-hint").textContent = this.settingsHint;
   }

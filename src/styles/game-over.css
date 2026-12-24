@@ -5,7 +5,8 @@
   padding: clamp(4px, 1.6vmin, 18px);
 }
 .over-summary {
-  --over-text: clamp(12px, 1.7cqh, 16px);
+  --over-text: 14px;
+  --outcome-color: #ff8591;
   --over-gap: clamp(8px, 1.3cqh, 15px);
   display: flex;
   flex-direction: column;
@@ -30,12 +31,13 @@
 }
 .over-head {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 1.2vmin 2vmin;
-  border-bottom: 2px solid var(--px-border-ridge);
-  padding-bottom: 1.1vmin;
+  padding: 10px 12px;
+  border-left: 4px solid var(--outcome-color);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--outcome-color) 15%, transparent), transparent 80%);
   margin-bottom: 1.4vmin;
 }
 .over-head-main {
@@ -45,8 +47,8 @@
   display: inline-flex;
   align-items: center;
   gap: 0.8vmin;
-  color: var(--px-accent-danger);
-  font-size: clamp(19px, 3.1cqh, 32px);
+  color: var(--outcome-color);
+  font-size: 24px;
   letter-spacing: 0.16vmin;
   text-shadow: 0.3vmin 0.3vmin 0 #5b1a2a;
 }
@@ -96,9 +98,13 @@
   padding-bottom: 0.6vmin;
   margin-bottom: 0.9vmin;
 }
+.over-card.over-cause-card {
+  border-left-color: var(--outcome-color);
+  background-image: linear-gradient(135deg, color-mix(in srgb, var(--outcome-color) 6%, transparent), transparent);
+}
 .over-cause-main {
-  font-size: 1.15em;
-  color: var(--px-accent-crimson);
+  font-size: 1.2em;
+  color: var(--outcome-color);
   line-height: 1.55;
   overflow-wrap: break-word;
 }
@@ -177,7 +183,7 @@
   margin-left: 0.5vmin;
 }
 .over-dmg-track {
-  height: 8px;
+  height: 10px;
   background: #0c0f1d;
   border: 1px solid var(--px-border-ridge);
   margin-top: 0.32vmin;
@@ -187,6 +193,7 @@
   display: block;
   height: 100%;
   background: var(--px-accent-cyan);
+  box-shadow: inset 0 2px rgba(255, 255, 255, .24), inset 0 -2px #07080f30;
 }
 .over-dmg-track-taken i {
   background: var(--px-accent-crimson);
@@ -251,7 +258,8 @@
   padding: var(--over-gap) 4px 2px;
 }
 .over-summary.is-victory {
-  border-color: var(--px-accent-gold);
+  --outcome-color: var(--px-accent-gold);
+  background-image: radial-gradient(ellipse at top left, #28203b, transparent 60%);
   box-shadow:
     inset 0 2px 0 rgba(255, 210, 74, 0.25),
     0 0 0 2px var(--px-border-outer),
@@ -317,6 +325,14 @@
   padding: 0.58em 0.75em;
   min-height: 2.8em;
   text-wrap: balance;
+}
+@container (min-height: 840px) {
+  .over-summary { --over-text: 16px; }
+}
+@container (max-height: 650px) {
+  .over-summary { --over-text: 12px; }
+  .over-title { font-size: 18px; }
+  .over-head { padding: 5px 8px; }
 }
 @container (max-width: 770px) {
   .over-summary { width: 100%; padding: 6px; }

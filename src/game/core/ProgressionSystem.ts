@@ -26,7 +26,7 @@ export function grantPlayerXp(core: GameCore, amount: number) {
       p.maxhp,
       p.hp + (levelGrowthFor(core.prof, core.mageWeapon)?.maxHp ?? 0) * gained,
     );
-    showLevelGain(core, gained);
+    showLevelGain(core);
   }
 }
 

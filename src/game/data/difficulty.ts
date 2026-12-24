@@ -98,9 +98,9 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierConfig[] = [
     xpBonus: 0,
     summary: "标准规则；W21 起开启深渊狂潮",
     rules: [
-      "W1–20 无额外惩罚",
-      "W21–30 深渊狂潮：韧性 0→15%，腐化 0→30%",
-      "W8 起精英附带词缀",
+      "W1–20 标准强度",
+      "W21 起深渊狂潮，至 W30 敌人减伤 15%，你的治疗和吸血降低 30%",
+      "W8 起精英获得额外能力（词缀）",
     ],
   },
   {
@@ -139,7 +139,7 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierConfig[] = [
     summary: "精英词缀提前至 W4，敌潮全面增强",
     rules: [
       "敌人生命 +25% · 攻击 +16% · 护甲 +8 · 移速 +6%",
-      "W4 起精英附带词缀，精英生命额外 +10%",
+      "W4 起精英获得额外能力，精英生命额外 +10%",
       "W30 深渊治疗效率降至 62%",
     ],
   },
@@ -159,7 +159,7 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierConfig[] = [
     summary: "敌人获得 4% 韧性，高压走位试炼",
     rules: [
       "敌人生命 +40% · 攻击 +25% · 护甲 +12 · 移速 +9%",
-      "固有韧性 4%，W4 起精英词缀（生命 +15%）",
+      "敌人基础减伤 4%，精英生命额外 +15%，W4 起精英获得额外能力",
       "W30 深渊治疗效率降至 58%",
     ],
   },
@@ -179,7 +179,7 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierConfig[] = [
     summary: "全面高压，深渊治疗效率降至 54%",
     rules: [
       "敌人生命 +55% · 攻击 +35% · 护甲 +16 · 移速 +12%",
-      "固有韧性 8%，W4 起精英词缀（生命 +20%）",
+      "敌人基础减伤 8%，精英生命额外 +20%，W4 起精英获得额外能力",
       "W30 深渊治疗效率降至 54%",
     ],
   },
@@ -199,7 +199,7 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierConfig[] = [
     summary: "极限试炼，深渊治疗效率降至 50%",
     rules: [
       "敌人生命 +75% · 攻击 +48% · 护甲 +22 · 移速 +16%",
-      "固有韧性 12%，W4 起精英词缀（生命 +30%）",
+      "敌人基础减伤 12%，精英生命额外 +30%，W4 起精英获得额外能力",
       "W30 深渊治疗效率降至 50%",
     ],
   },

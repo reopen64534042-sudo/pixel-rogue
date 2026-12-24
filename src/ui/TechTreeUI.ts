@@ -97,10 +97,10 @@ export class TechTreeUI {
     element("tech-payouts").innerHTML = payoutTable();
     element("tech-node-name").textContent = NODE.name;
     element("tech-effect").innerHTML =
-      `<p>普通波刷出一半敌人时出现，首领战则在首领半血时出现。入圈累计 <strong>${OBELISK.holdSeconds} 秒</strong> 激活，离圈每秒回退 ${OBELISK.decayPerSecond} 秒。</p>` +
-      `<p>脉冲震退附近敌人并眩晕 <strong>${PULSE.stunSeconds} 秒</strong>。首领免疫。</p>` +
-      `<p>掉落 <strong>1 枚成长徽记</strong>，踩到即可拾取，清场自动回收。选择额度 +1，未用可留到下波。每次选择还需 1 属性点。</p>` +
-      `<p>每波基础额度和徽记合计最多 ${ATTR_WAVE_GRANT_CAP} 次，超出的徽记改给 ${OVERFLOW_REWARD_XP} 经验和血包。</p>`;
+      `<p><span>出现</span>普通波刷出一半敌人后，或首领生命降至一半时。</p>` +
+      `<p><span>激活</span>站在圈内累计 <strong>${OBELISK.holdSeconds} 秒</strong>，离圈每秒回退 ${OBELISK.decayPerSecond} 秒。脉冲击退附近敌人并眩晕 <strong>${PULSE.stunSeconds} 秒</strong>，首领免疫。</p>` +
+      `<p><span>掉落</span><strong>1 枚成长徽记</strong>，踩到即可拾取，清场自动回收。选择额度 +1，可跨波保留。每次选择还需 1 属性点。</p>` +
+      `<p><span>上限</span>每波基础额度和徽记合计最多 ${ATTR_WAVE_GRANT_CAP} 次，超出的徽记改给 ${OVERFLOW_REWARD_XP} 经验和血包。</p>`;
     element("btn-tech-enable").setAttribute("aria-label", "选择" + NODE.name);
     element("btn-tech-unlock").setAttribute("aria-label", `花费 ${NODE.cost} 枚残片解锁${NODE.name}`);
     element("btn-tech-unlock").innerHTML = `${renderIcon("shard", "1.4em")} 解锁 · ${NODE.cost} 残片`;

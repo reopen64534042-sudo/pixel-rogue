@@ -1,16 +1,13 @@
 /* 星渊科技树和主菜单入口。实际舞台在整数缩放下可能小于浏览器视口。 */
-.start-panel {
-  max-height: 100%;
-  overflow-y: auto;
-}
-.start-panel > * { flex-shrink: 0; }
 .btn.start-tech {
-  width: min(100%, 340px);
+  width: min(100%, 420px);
+  background: linear-gradient(95deg, #241c42, var(--px-surface-l1) 66%, #12233c);
+  border-color: #63508e;
   padding: 0.62em 1em;
   justify-content: space-between;
   gap: 0.4em 0.8em;
   flex-wrap: wrap;
-  font-size: clamp(12px, 1.6vmin, 17px);
+  font-size: clamp(12px, 2cqh, 17px);
   overflow-wrap: anywhere;
 }
 .start-tech-title,
@@ -42,11 +39,12 @@
 .tech-panel {
   --tech-gap: clamp(10px, 1.8cqh, 18px);
   --tech-heading: var(--px-accent-cyan);
+  background-image: radial-gradient(ellipse at top right, #1a2c4a, transparent 55%);
   display: flex;
   flex-direction: column;
   width: min(100%, 1060px);
   max-height: 100%;
-  font-size: clamp(13px, 1.65cqh, 17px);
+  font-size: 14px;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -167,7 +165,9 @@
   gap: 0.35em;
   padding: 0.52em 0.85em;
   color: var(--px-text-secondary);
+  transform: none;
 }
+.tech-panel .tech-branch:focus-visible { outline-color: var(--px-text-primary); }
 .tech-branch::before {
   content: "";
   position: absolute;
@@ -221,8 +221,10 @@
   gap: 0.6em 1em;
   padding: 0.9em 1.15em;
   border: 2px solid var(--px-border-ridge);
-  background-color: var(--px-surface-l2);
-  box-shadow: inset 0 3px 0 var(--energy);
+  background:
+    radial-gradient(ellipse at top left, color-mix(in srgb, var(--energy) 14%, transparent), transparent 60%),
+    var(--px-surface-l2);
+  box-shadow: inset 0 3px 0 var(--energy), 0 3px 0 var(--px-bg-void);
 }
 .tech-feature.is-enabled { --energy: var(--px-accent-gold); }
 .tech-spire {
@@ -253,8 +255,21 @@
 .tech-kicker { color: var(--energy); }
 .tech-feature-title h3 { font-size: 1.4em; letter-spacing: 0.06em; }
 #tech-effect, .tech-cost { grid-column: 1 / -1; }
-#tech-effect p { color: var(--px-text-primary); }
-#tech-effect p + p { margin-top: 0.25em; }
+#tech-effect p {
+  display: block;
+  padding-left: 3.5em;
+  color: var(--px-text-primary);
+}
+#tech-effect p > span {
+  float: left;
+  width: 3em;
+  margin-left: -3.5em;
+  text-align: center;
+  color: var(--energy);
+  background: #101529;
+  border-left: 2px solid var(--energy);
+}
+#tech-effect p + p { margin-top: 0.45em; }
 #tech-effect strong { color: var(--px-accent-gold); }
 .tech-cost {
   padding-top: 0.7em;
@@ -272,10 +287,11 @@
   display: flex;
   align-items: flex-start;
   gap: 0.75em;
-  padding: 0.5em 0;
-  border-bottom: 1px solid var(--px-border-ridge);
+  margin-top: 6px;
+  padding: 0.45em 0.8em;
+  border-left: 2px solid var(--px-border-keycap);
+  background: linear-gradient(90deg, var(--px-surface-l2), transparent);
 }
-.tech-previews li:last-child { border-bottom: 0; }
 .tech-previews div { min-width: 0; }
 #tech-feedback { color: var(--px-accent-positive); }
 #tech-feedback:not(:empty) { margin-top: 0.25em; }
@@ -300,6 +316,12 @@
 .tech-rewards thead { background: var(--px-surface-l3); color: var(--px-text-secondary); }
 .tech-rewards tbody tr:last-child { color: var(--px-accent-gold); }
 
+@container tech-tree (min-height: 850px) {
+  .tech-panel { font-size: 16px; }
+}
+@container tech-tree (max-height: 650px) {
+  .tech-panel { font-size: 12px; }
+}
 @container tech-tree (max-height: 590px) {
   .tech-heading { padding: 0.55em 0.9em; }
   .tech-body { padding: var(--tech-gap) 0.9em; }

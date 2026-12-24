@@ -61,6 +61,10 @@ export class GameUI {
   private lowHpEl: HTMLElement | null = null;
   /** 监听模态层 class 切换，统一维护 #stage.modal-open 状态。 */
   private modalObserver: MutationObserver | null = null;
+  private statsOrigin: HTMLElement | null = null;
+  private panelObserver: ResizeObserver | null = null;
+  /** 开局和休整时面板上方的可见比例。只在尺寸变化时测量，不在帧循环中读取布局。 */
+  freeStageRatio = 1;
 
   constructor(public core: GameCore, clearInput: () => void) {
     this.codex = new CodexUI(core);
@@ -73,6 +77,7 @@ export class GameUI {
     core.keybinds = loadKeyBindings();
     core.view = {
       reset: () => {
+        this.statsOrigin = null;
         clearInput();
         this.reset();
       },
@@ -126,9 +131,16 @@ export class GameUI {
       stats: (open) => {
         if (open) {
           clearInput();
+          this.statsOrigin = document.activeElement instanceof HTMLElement
+            ? document.activeElement : null;
           this.statsPanel.open();
         } else this.statsPanel.close();
         this.syncModalState();
+        if (!open) {
+          // 等底部卡片重新可见后再回焦，保留短屏原有阅读位置。
+          this.statsOrigin?.focus({ preventScroll: true });
+          this.statsOrigin = null;
+        }
       },
       level: () => this.openLevelPanel(),
       attr: () => this.openAttrPanel(),
@@ -169,9 +181,23 @@ export class GameUI {
     this.restAndLevel.bind();
     this.hydrateIcons();
     this.observeModalOverlays();
+    this.observeBottomPanels();
     // #182：按钮上的键位文案跟随已保存的键位，不再依赖 index.html 的硬编码
     this.syncKeyLabels();
     this.syncModalState();
+  }
+
+  private observeBottomPanels(): void {
+    if (typeof ResizeObserver === "undefined") return;
+    this.panelObserver?.disconnect();
+    const stage = element("stage");
+    const panels = ["bp-level", "bp-attr", "bp-rest"].map(element);
+    this.panelObserver = new ResizeObserver(() => {
+      const height = stage.clientHeight;
+      const occupied = Math.max(...panels.map(panel => panel.offsetHeight));
+      this.freeStageRatio = occupied && height ? Math.max(0, 1 - (occupied + 6) / height) : 1;
+    });
+    for (const el of [stage, ...panels]) this.panelObserver.observe(el);
   }
 
   /** 将 index.html 中静态 `[data-icon]` 占位符统一水合为 icons.ts 像素 SVG。 */
@@ -276,6 +302,8 @@ export class GameUI {
   dispose(): void {
     this.modalObserver?.disconnect();
     this.modalObserver = null;
+    this.panelObserver?.disconnect();
+    this.panelObserver = null;
     this.disarmRestart();
     this.startMenu.dispose();
     this.settings.dispose();

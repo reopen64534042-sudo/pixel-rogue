@@ -39,7 +39,7 @@ class TextLabelPool {
   private labelSize: number[] = [];
   private labelColor: string[] = [];
   private labelPadding: number[] = [];
-  constructor(private scene: Phaser.Scene) {}
+  constructor(private scene: Phaser.Scene, private readonly resolution = 1) {}
   begin() {
     for (const label of this.labels) label.setVisible(false);
   }
@@ -49,7 +49,7 @@ class TextLabelPool {
       label = this.scene.add.text(0, 0, "", {
         fontFamily: PIXEL_FONT_FAMILY,
         fontSize: 8,
-        resolution: 1,
+        resolution: this.resolution,
       });
       this.labels[index] = label;
     }
@@ -113,7 +113,9 @@ export class PixelPainter {
   private hud = false;
   private active: Phaser.GameObjects.Graphics | null = null;
   constructor(private scene: Phaser.Scene) {
-    this.hudLabels = new TextLabelPool(scene);
+    // 12px 字体直接栅格化会留下半透明笔画。奇数倍纹理配合最近邻采到像素中心。
+    // 仅对顶栏和首领提示使用，保持逻辑字号、布局和高频伤害飘字的纹理成本不变。
+    this.hudLabels = new TextLabelPool(scene, 3);
     this.floatLabels = new TextLabelPool(scene);
   }
   begin() {
