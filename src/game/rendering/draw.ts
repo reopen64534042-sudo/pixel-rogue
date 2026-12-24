@@ -19,6 +19,7 @@ import { mageCurrentElement, mageElementForBeat, mageBeatKind, mageIsGrandmaster
 import { ELEMENTAL_MAGE, MAGE_CASTS_PER_ELEMENT, MAGE_ELEMENTS, STAFF_LEVELS } from "../data/elementalMage";
 import type { MageReactionId } from "../data/elementalMage";
 import { warriorIaiStep } from "../core/WarriorSystem";
+import { keyLabel } from "../data/keybindings";
 import { MAGE_BALANCE as MB } from "../data/mageBalance";
 import {
   WARRIOR_BALANCE as WB,
@@ -46,6 +47,12 @@ import {
   greatswordLeapPose,
 } from "./vfx/greatswordLeapMotion";
 import { drawKatanaDash, KATANA_DASH } from "./vfx/katanaDash";
+import {
+  drawIaiRushTrail,
+  drawIaiHitBurst,
+  IAI_HIT_BURST_LIFE,
+  IAI_TRAIL_RELEASE_LIFE,
+} from "./vfx/iaiRushTrail";
 function hash(x: number, y: number) {
   let h = x * 374761393 + y * 668265263;
   h = (h ^ (h >> 13)) * 1274126177;
@@ -978,6 +985,53 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
   }
 
+  // 太刀居合（M3）：真实残影 + 蓝白路径月弧，置于玩家下层。
+  // 只读 warriorIaiRush 运行态与 settle 固化的消散路径；普通冲刺不进这套表现。
+  if (this.prof === "warrior" && this.warriorStyle === "katana") {
+    const rush = this.warriorIaiRush;
+    if (rush) {
+      const dx = this.player.x - rush.fromX;
+      const dy = this.player.y - rush.fromY;
+      const walked = Math.hypot(dx, dy);
+      // 残影沿真实已走段回退，绝不越过实际起点或出现在未走过的位置。
+      const ux = walked > 0.01 ? dx / walked : rush.dx;
+      const uy = walked > 0.01 ? dy / walked : rush.dy;
+      for (let i = 3; i >= 1; i--) {
+        const dist = Math.min(i * 11, walked - 1);
+        if (dist <= 2 || !character) continue;
+        ctx.globalAlpha = (4 - i) * 0.08;
+        character(
+          this.player.x - ux * dist,
+          this.player.y - uy * dist,
+        );
+      }
+      ctx.globalAlpha = 1;
+      drawIaiRushTrail(ctx, {
+        x1: rush.fromX,
+        y1: rush.fromY,
+        x2: this.player.x,
+        y2: this.player.y,
+        angle: rush.angle,
+        phase: "rush",
+        progress: Math.max(0, Math.min(0.999, rush.t / WB.iai.rushDuration)),
+      });
+    } else if (this.warriorIaiTrailRelease) {
+      const rel = this.warriorIaiTrailRelease;
+      const elapsed = this.time - rel.endT;
+      if (elapsed >= 0 && elapsed < IAI_TRAIL_RELEASE_LIFE) {
+        drawIaiRushTrail(ctx, {
+          x1: rel.x1,
+          y1: rel.y1,
+          x2: rel.x2,
+          y2: rel.y2,
+          angle: rel.angle,
+          phase: "release",
+          progress: elapsed / IAI_TRAIL_RELEASE_LIFE,
+        });
+      }
+    }
+  }
+
   // 玩家 (冲刺时半透明残影感)
   const leapPose = greatswordLeapPose(this.warriorLeapState);
   if (this.warriorLeapState)
@@ -986,6 +1040,8 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   // S3 法师「镜像」虚影：半透明 + 紫色调（不可受击的状态要看得见）
   let playerAlpha =
     this.magePhaseT > 0 ? 0.4 : this.player.dashT > 0 ? 0.6 : 1;
+  // 居合冲刺本体同步半透明：与残影链一起构成高速突进感。
+  if (this.warriorIaiRush) playerAlpha = Math.min(playerAlpha, 0.6);
   playerAlpha *= leapPose.alpha;
   // v128：三段斩第三段的无敌用半隐身表示，不再额外画光环。
   if (
@@ -1165,7 +1221,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     const cx = Math.round(this.player.x);
     const py = Math.round(this.player.y);
     // 上：势。value 带未满一层的移动余量，因此是**平滑**增长而非跳格；
-    // 满层时整条亮白＝下一刀必是居合斩。
+    // 满层时整条亮白＝可以按「居合」键主动释放居合斩。
     // 势核心 8 层，居合·迅作为可选增幅 +4；三条按 cap/3 均分，满层全亮。
     if (this.player.upCounts["居合"]) {
       const lv2 = (this.player.upCounts["居合·迅"] || 0) > 0;
@@ -1186,6 +1242,23 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
         cap / CHARGE_SEG_COUNT,
         false,
       );
+      // M1/M2：势满可释放提示——角色头顶脉冲显示冲刺键/居合键，满层才出现。
+      if (
+        this.state === "play" &&
+        this.wavePhase === "fight" &&
+        this.warriorIaiStacks >= cap
+      ) {
+        const dashKey = keyLabel(this.keybinds.dash);
+        const iaiKey = keyLabel(this.keybinds.iai);
+        const hint =
+          dashKey === iaiKey
+            ? `[${iaiKey}] 居合`
+            : `[${dashKey}/${iaiKey}] 居合`;
+        ctx.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(this.time * 6));
+        ctx.fillStyle = "#e8ffff";
+        ctx.fillText(hint, cx, py - 18);
+        ctx.globalAlpha = 1;
+      }
     }
     // 下：流（只增幅居合，不再有爆发态）
     if (this.player.upCounts["流·初"]) {
@@ -1289,6 +1362,16 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
   }
   ctx.globalAlpha = 1;
+
+  // 居合命中爆点（M3）：只画真实命中位置（hurtEnemy 每目标一次写入），
+  // 模拟时间驱动 0.18s 消散；过期项留在队列里由下一次命中写入时清理。
+  if (this.warriorIaiHitFx.length) {
+    for (const fx of this.warriorIaiHitFx) {
+      const p = (this.time - fx.born) / IAI_HIT_BURST_LIFE;
+      if (p < 0 || p >= 1) continue;
+      drawIaiHitBurst(ctx, Math.round(fx.x), Math.round(fx.y), p);
+    }
+  }
 
   // 环绕飞刃（Issue #3：刀形精灵，刃尖朝外）
   if (this.player.orbit > 0) {

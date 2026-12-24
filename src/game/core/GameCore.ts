@@ -88,6 +88,7 @@ import { devSetSpecialLevel, gainSpecialXp } from "./SpecialSystem";
 import {
   warriorDashDamage,
   warriorIaiCap,
+  warriorIaiRelease,
   warriorLeap,
   warriorLianShanDash,
 } from "./WarriorSystem";
@@ -136,6 +137,7 @@ import type {
   GameState,
   GameView,
   Gem,
+  IaiEventRecord,
   MageCastPhase,
   MageDecoy,
   Meteor,
@@ -152,6 +154,7 @@ import type {
   Slot,
   WavePhase,
   WarriorStyle,
+  WarriorIaiRushState,
   ShooterWeapon,
   MageWeapon,
 } from "./types";
@@ -384,13 +387,53 @@ export class GameCore {
   /**
    * 「居合」的势层数 / 距离余量 / L2 攻速窗口（太刀专属链）。
    *
-   * 势只增不减：走路积攒，**满层才触发居合斩**并清零。这样零碎积累不会被
+   * 移动和挥砍命中共同积势，满层后按居合键或冲刺键释放并清零。零碎积累不会被
    * 单次挥砍浪费（实测两次挥砍之间只移动 27px，若挥砍就倾泻则永远停在 0–1 层）。
    * 与 warriorFlowStacks 一样放 GameCore——recompute 会重建 Player 字段。
    */
   warriorIaiStacks = 0;
   warriorIaiDist = 0;
   warriorIaiHasteT = 0;
+  /**
+   * M1 居合真实冲刺运行态（太刀专属）：独立于 p.dashT 的位移状态机，
+   * 位移期间独占玩家位置；落点结算一次过渡斩击（M2 改全路径）。
+   * 放 GameCore 而非 Player：不进 parity 实体对照，也不被 recompute 抹掉。
+   */
+  warriorIaiRush: WarriorIaiRushState | null = null;
+  // 突进在玩家移动阶段结算，仍需保护同一固定步内稍后的敌方判定。
+  warriorIaiLanded = false;
+  get inIaiStep(): boolean {
+    return this.warriorIaiRush !== null || this.warriorIaiLanded;
+  }
+  get dashProtected(): boolean {
+    return this.player.dashT > 0 || this.inIaiStep;
+  }
+  // 触屏按住冲刺已释放居合时，松手前不能再追加普通冲刺。
+  warriorIaiDashConsumed = false;
+  /** M1：太刀冲刺输入（被居合替换后）的上一帧按住态，用于触屏上升沿判定。 */
+  warriorIaiDashHeld = false;
+  /**
+   * M3 居合表现辅助状态（表现层只读，不参与伤害/判定）：
+   * 冲刺收尾时固化最后一段真实路径，供路径月弧消散段绘制；随 resetGame 清零。
+   */
+  warriorIaiTrailRelease: {
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+    angle: number;
+    endT: number;
+  } | null = null;
+  /** M3 居合命中爆点（每目标一次，扫掠去重保证）；表现队列，0.18 秒后过期。 */
+  warriorIaiHitFx: { x: number; y: number; born: number }[] = [];
+  /**
+   * 主动居合事件记录（v229 第一批）：每次按键释放追加一条；
+   * 五大流派后续读取同一条记录追加派生，见 types.IaiEventRecord。
+   * 放 GameCore 而非 Player：不进 parity 实体对照，也不被 recompute 抹掉。
+   */
+  warriorIaiEvents: IaiEventRecord[] = [];
+  /** 居合事件本局递增序号。 */
+  warriorIaiEventSeq = 0;
   /** 剑气 / 斩浪表现层（直线，寿命很短）。 */
   warriorQi: {
     x1: number;
@@ -868,6 +911,7 @@ export class GameCore {
   applyBurnGroundDot = applyBurnGroundDot.bind(this);
   meleeSwing = meleeSwing.bind(this);
   warriorLeap = warriorLeap.bind(this);
+  releaseIai = warriorIaiRelease.bind(this);
   warriorDashDamage = warriorDashDamage.bind(this);
   warriorLianShanDash = warriorLianShanDash.bind(this);
   // S3 法师池：施法状态机、元素状态、以及「脱离」槽的两个触发器。
@@ -1072,6 +1116,14 @@ export class GameCore {
     this.warriorIaiStacks = 0;
     this.warriorIaiDist = 0;
     this.warriorIaiHasteT = 0;
+    this.warriorIaiEvents = [];
+    this.warriorIaiEventSeq = 0;
+    this.warriorIaiRush = null;
+    this.warriorIaiDashHeld = false;
+    this.warriorIaiLanded = false;
+    this.warriorIaiDashConsumed = false;
+    this.warriorIaiTrailRelease = null;
+    this.warriorIaiHitFx = [];
     this.warriorQi = [];
     this.warriorWaves = [];
     this.warriorDashFromX = null;
@@ -1337,6 +1389,12 @@ export class GameCore {
     clearMissileTransient(this, true);
     this.laser = createLaserState();
     this.warriorLeapState = null;
+    this.warriorIaiRush = null;
+    this.warriorIaiDashHeld = false;
+    this.warriorIaiLanded = false;
+    this.warriorIaiDashConsumed = false;
+    this.warriorIaiTrailRelease = null;
+    this.warriorIaiHitFx = [];
     const wave = Math.max(1, this.waveN);
     clearBossTransient(this);
     this.enemyVisualEvents = [];
@@ -1426,6 +1484,14 @@ export class GameCore {
     this.warriorIaiStacks = 0;
     this.warriorIaiDist = 0;
     this.warriorIaiHasteT = 0;
+    this.warriorIaiEvents = [];
+    this.warriorIaiEventSeq = 0;
+    this.warriorIaiRush = null;
+    this.warriorIaiDashHeld = false;
+    this.warriorIaiLanded = false;
+    this.warriorIaiDashConsumed = false;
+    this.warriorIaiTrailRelease = null;
+    this.warriorIaiHitFx = [];
     this.warriorQi = [];
     this.warriorWaves = [];
     this.warriorDashFromX = null;

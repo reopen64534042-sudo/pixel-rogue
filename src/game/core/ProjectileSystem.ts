@@ -257,7 +257,7 @@ export function updateProjectiles(this: GameCore, dt: number) {
     if (
       dx * dx + dy * dy < rr * rr &&
       p.hurtCd <= 0 &&
-      p.dashT <= 0 &&
+      !this.dashProtected &&
       this.warriorLeapInvulnT <= 0 &&
       this.warriorLeapState?.phase !== "fall" &&
       this.warriorLeapState?.triStage3 !== true

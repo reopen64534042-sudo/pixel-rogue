@@ -352,6 +352,28 @@ export function hurtEnemy(
         });
       }
     }
+    if (opts.iaiHit === true) {
+      // M3 居合命中反馈：白蓝爆点 + 短促粒子 + 专属音 + 小幅震屏。
+      // 全路径扫掠每目标只调一次 hurtEnemy，这里天然去重，不会逐帧重复。
+      // 粒子角同样取 e.seed，不推进随机序列。
+      for (let i = 0; i < 6; i++) {
+        const a = e.seed + (i * Math.PI) / 3;
+        const speed = 90 + (i % 3) * 18;
+        this.parts.push({
+          x: e.x,
+          y: e.y,
+          vx: Math.cos(a) * speed,
+          vy: Math.sin(a) * speed,
+          life: 0.2,
+          c: i % 3 === 0 ? "#ffffff" : i % 3 === 1 ? "#57e6ff" : "#d8f7ff",
+        });
+      }
+      if (this.warriorIaiHitFx.length > 16)
+        this.warriorIaiHitFx.splice(0, this.warriorIaiHitFx.length - 16);
+      this.warriorIaiHitFx.push({ x: e.x, y: e.y, born: this.time });
+      this.audio.beep(1250, 0.06, "square", 0.035, -500);
+      this.shake = Math.min(this.shake + 2, 8);
+    }
     if (trueDamage > 0 && !opts.domainHit) {
       const subLabel = `+${trueDamage}`;
       // Press Start 2P 近似等宽：按字号估宽，给主数字和 +N 之间留 3px 空隙。
@@ -799,6 +821,11 @@ export function damagePlayer(
   // v128 三段斩第三段跃击：起手渐隐与落地 0.8s 完全无敌，
   // 覆盖接触、弹幕、自爆和精英新星等所有伤害入口。
   if (this.warriorLeapInvulnT > 0 || this.warriorLeapState?.triStage3) {
+    return blockedHit(dmg, { dodged: true, shieldUsed: "none" });
+  }
+  // M2：居合真实冲刺期间完全免伤（完整 0.16s），覆盖接触、弹幕、自爆、新星；
+  // 包括移动结束后、同一固定步后半段发生的命中。
+  if (this.inIaiStep) {
     return blockedHit(dmg, { dodged: true, shieldUsed: "none" });
   }
   // 闪避本能: 完全无效化

@@ -18,7 +18,8 @@ export type KeyAction =
   | "dash"
   | "pause"
   | "stats"
-  | "nextWave";
+  | "nextWave"
+  | "iai";
 
 export type KeyBindings = Record<KeyAction, string>;
 
@@ -28,6 +29,7 @@ export const KEY_ACTIONS: readonly { action: KeyAction; label: string }[] = [
   { action: "left", label: "向左" },
   { action: "right", label: "向右" },
   { action: "dash", label: "冲刺" },
+  { action: "iai", label: "居合" },
   { action: "pause", label: "暂停" },
   { action: "stats", label: "角色属性" },
   { action: "nextWave", label: "下一波" },
@@ -39,6 +41,7 @@ export const DEFAULT_KEYBINDS: KeyBindings = {
   left: "a",
   right: "d",
   dash: " ",
+  iai: "j",
   pause: "p",
   stats: "c",
   nextWave: "f",
@@ -160,6 +163,22 @@ export function loadKeyBindings(
           (k) => !used.has(k),
         );
         if (fallback) loaded.nextWave = fallback;
+      }
+    }
+    // v229 新增「居合」：旧存档没有该字段时默认 J；若 J 已被玩家绑给
+    // 其他动作，自动换一个空闲键，避免整组回退丢掉自定义键位。
+    const savedIai = saved.iai;
+    if (typeof savedIai !== "string" || !isBindableKey(normalizeKey(savedIai))) {
+      const used = new Set(
+        KEY_ACTIONS.filter(({ action }) => action !== "iai").map(
+          ({ action }) => loaded[action],
+        ),
+      );
+      if (used.has(loaded.iai)) {
+        const fallback = ["j", "k", "v", "b", "n", "g", "h"].find(
+          (k) => !used.has(k),
+        );
+        if (fallback) loaded.iai = fallback;
       }
     }
     const values = KEY_ACTIONS.map(({ action }) => loaded[action]);

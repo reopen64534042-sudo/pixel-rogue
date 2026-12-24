@@ -30,7 +30,7 @@ function begin(e: Enemy, kind: EnemyActionKind, at: Point, angle: number): void 
 function hit(core: GameCore, e: Enemy, skill: Exclude<EnemyActionKind, "blink">,
   aura: number, slow = false, knock = 0, knockAngle = 0): void {
   const p = core.player;
-  if (p.hurtCd > 0 || p.dashT > 0) return;
+  if (p.hurtCd > 0 || core.dashProtected) return;
   const result = core.damagePlayer(enemySkillDamage(e.dmg, skill, aura), {
     ...ENEMY_ATTACK_PROFILES[skill], src: e,
     cause: skill === "tether" || skill === "gaze" ? "projectile" : "explosion",

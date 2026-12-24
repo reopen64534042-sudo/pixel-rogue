@@ -1,5 +1,84 @@
 # 迁移记录与验收基线
 
+## 太刀试玩反馈（v232，2026-12-24）
+
+- 【加强】TalentSystem.rollPicks 在太刀开局首抽缺少居合时替换最后一张。仍走可选池，不锁定刷新，不多抽随机数。
+- 【修复】WarriorSystem 释放成功清除精英践踏残余推力。PlayerSystem 排除落地步的步行和连续冲刺。保持原方向归一化、56px / 0.16 秒及边界限制。
+- 【修复】GameCore.inIaiStep 延续到落地步末。碰撞入口与普通冲刺共享 dashProtected，damagePlayer 保留独立防护。路径攻击仍用 warriorIai 物理近战，未改伤害、统计及回血。
+- 【调整】GameScene 按已结算事件去重触发命中顿帧。路径伤害照常逐段结算，落点触发原 30ms 表现。
+- 【说明】受控模拟验证首抽、八向位移和落地伤害。用户已试玩 v232 并确认太刀 M3 完成，未运行 Vitest 或 Playwright。
+
+## 太刀 M1–M3 汇合到 v228 主线（v229–v231，2026-12-24）
+
+- 原太刀分支 v194、v195、v196 在整合分支依次顺延为 v229、v230、v231。以下三批记录保留原开发时序和当时的验证范围，主线历史版本不变。
+- 保留主动居合，普通挥砍命中积势。流·极只在一次居合命中后结算一次，接入 currentHealingEfficiency。按键沿用遮罩、暂停及倒数拦截。续玩沿用 iaiStacks、iaiDist，突进过程不写入断点。
+- 保留 WP-05 至 WP-09 的跃击穿越、冷却、存档及科技功能。M3 和整合后玩法待试玩。
+
+## 太刀重设计 M3：居合专属动作、蓝白路径月弧、真实残影与命中反馈（v231，2026-12-21）
+
+- 依据任务看板 M3 批次（A 蓝白疾风基础表现），在 `feat/katana-active-iai` 分支实施（未提交）。**只改表现层，M2 机制参数（56px / 0.16s、路径半宽 12、积势、无敌时长、命中判定）零改动**；零新增 PNG，全部程序化绘制 + 复用现有素材。
+- **居合专属动作**：`KatanaCharacter` 新增 `iaidash` 动作（不新增精灵表）——只复用 `katana-ronin-64x64.png` 既有帧重编排为独立四帧序列：拔刀亮出(attack2, 帧 10/26) → 突进(dash1, 13/29) → 最前(dash2, 14/30) → 收刀(attack3, 11/27)，左右向各一套。帧选择按 `rush.t` 三等分（前 1/3 拔刀、中段突进、末段压前），方向取本次锁定的冲刺方向；与普通冲刺（dash 行四帧低伏循环）和跑动（run 行摆臂）有可辨认的剪影差异。收刀为 rush 结束后 0.12 秒内的纯表现计时（模拟时间驱动，暂停冻结），不延长无敌、不追加伤害、不加起手等待、不减慢 0.16s 冲刺。
+- **蓝白路径月弧**：新文件 `rendering/vfx/iaiRushTrail.ts` 程序化绘制（色板 `#57e6ff / #d8f7ff / #ffffff`）。rush 阶段沿「真实已走段」画狭长弧带（两端贴弦、中段鼓出 2–6px 的回旋月弧，量级随真实路径收敛）+ 五层宽度（辉光 ±9 低 alpha → 亮芯白线），判定主体 ±2~6px 与路径半宽 12px 可读对应；覆盖起步到落点（起步端另有两条加速度短线），贴墙零位移不虚构路径；刃头复用 `katana-dash-32x32-10f.png` 帧 0–4 旋转到释放角（1.25×），纹理缺失回退程序化刃弧。rush 结束后由 `settleWarriorIaiRush` 固化最后一段真实路径到 GameCore 新字段 `warriorIaiTrailRelease`，0.22 秒消散段（alpha 衰减 + 芯线尾端前进 + 刃头换 release 帧 5–9）；不做 360° 圆环、不用原地刀光。
+- **真实残影**：rush 期间在玩家下层沿真实路径回退绘制 3 个残影（11px 间距、alpha 0.24/0.16/0.08，沿用斩浪先例），回退距离 clamp 到已走段内——不越过实际起点、不越出世界边界、不出现在未走过的位置；残影复用当前居合人物帧（`character` 回调同帧多位置绘制）。本体 alpha 冲刺中压到 0.6 与残影链构成速度感。普通冲刺不进这套表现（分支条件 `warriorIaiRush`，与斩浪 `dashT>0` 分支互不干扰）。
+- **命中反馈**：`hurtEnemy` 的 `iaiHit` 分支新增——6 个白/蓝粒子（角度取 `e.seed` 确定性，不推进随机序列）、专属音 `beep(1250, 0.06, "square")`、震屏 +2（上限 8）；`GameCore.warriorIaiHitFx` 记录命中位置，draw 层画白蓝十字芒 + 12 段扩散环爆点（0.18s 模拟时间消散，`drawIaiHitBurst`）。全路径扫掠每目标只调一次 hurtEnemy → 反馈天然每目标一次，不逐帧重复；保留既有居合大字（`iaiDmg` 冰白四层）与飘字，无全屏白闪。
+- **状态管理**：`warriorIaiTrailRelease` / `warriorIaiHitFx` 放 GameCore（不进 Player、不进 parity 实体），`resetGame / devClearTalents / devReviveRun` 三处清零；表现绘制全部由模拟时间/固定步状态驱动，暂停自动冻结。
+- **受控验收**（临时 Playwright + e2e 模式，跑完已删）：真实浏览器全流程断言全过——3 只沙包挡路径一次居合 `hits=3`、事件 angle=0 与 `trailRelease` 长度 56 一致、每目标 hitFx 恰 1 条、释放后势槽清零；已贴墙朝墙释放 `endX==startX`（零位移收尾）；rush 中暂停模拟时间与 traveled 冻结；重开后 `warriorIaiRush / warriorIaiTrailRelease / warriorIaiHitFx` 全空；控制台 0 报错。截图：`docs/previews/m3-iai-ready.png`（满势提示+势条+沙包参照）、`m3-iai-rush.png`（冲刺中月弧+残影链+速度线）、`m3-iai-hit.png`（爆点+大字）、`m3-iai-end.png`（消散月弧）、`m3-normal-dash.png`（普通冲刺对比，无居合表现）。
+- 验证命令：`node scripts/audit-combat-contracts.mjs`（39 分类受击 / 0 错误，无新受击调用点，未改覆盖清单）、`npm run typecheck`、`npm run build`、`git diff --check` 全通过。
+- 未验证项：自然长局试玩观感（刀光宽度/残影密度/爆点大小的最终手感由用户裁定）；触屏真机；八方向仅键盘右向截图，方向性由既有 VFX 旋转机制承担未逐方向截图。
+- 状态：M3 完成，任务看板标「待验收」，未提交/推送/PR。
+
+## 太刀重设计 M2.1：普通冲刺按实际位移 1/3 积行势（v230 内修订，2026-12-21）
+
+- 用户指出 M2 把「普通冲刺完全不积势」实现成了删除积势，误解了降低积势频率的意图；按最新裁定只做 M2 内小修订，不新增版本号，不改其他机制（走路/挥砍积势、居合无敌、全路径伤害、冲刺 CD、天赋与美术均未动）。
+- **改动**：`WARRIOR_BALANCE.iai` 新增 `dashGainMul: 1 / 3`（初始测试值，唯一配置点）；`PlayerSystem.updatePlayer` 普通冲刺位移段在持「居合」的太刀（`iaiKatana`）时，逐帧按 `clamp(p.x / p.y, 24, 世界边界) − 本帧冲刺前位置` 求 clamp 后实际位移，乘以 `WB.iai.dashGainMul` 后经统一入口 `warriorIaiGainDistance` 积累行势。势满时统一入口自行停攒；`warriorIaiRush` 居合冲刺走独立状态机，不经过该分支，仍不积势。
+- **受控验收**（临时 Playwright，跑完已删）：4 组测试全过——
+  1. 未满势普通冲刺实际位移 70px，行势 `warriorIaiDist` 增加 70/3 ≈ 23.333px（`stacks=0`），增量恰好为实际位移 × 1/3；冲刺后静置 10 帧无额外增长；第二次冲刺增量同样等于本段实际位移 × 1/3，多帧不重复计算同一段位移。
+  2. 距右墙 5px（x=1363）冲刺：clamp 后实际位移 5px、行势 +5/3 ≈ 1.667px，终点 x=1368；已贴墙再冲一次实际位移 0、行势与层数增量均为 0。
+  3. 满势只按空格释放居合冲刺：实际位移 56px，结束后 `warriorIaiStacks=0`、`warriorIaiDist=0`、事件 1 条，居合冲刺自身不回馈势能。
+  4. 走路 30 帧行势增量等于实际位移；普通挥砍首次命中增加 `hitGain=0.5` 层等值行势（45px）；大剑/射手/法师普通冲刺的位移与充能消耗照常、`warriorIaiStacks/Dist` 恒 0。
+- **文档同步**：`CHANGELOG.md` / `changelog.ts` 的 v230 条目与太刀「居合」卡文案由「不积势/不攒势」改为「按实际位移 1/3 积行势」，不新增版本号。
+- 验证命令：`node scripts/audit-combat-contracts.mjs`（0 错误）、`npm run typecheck`、`npm run build`、`git diff --check` 全通过。
+- 未验证项：自然长局试玩中 1/3 效率的满势节奏与手感（初始测试值，待实机裁定）；触屏真机。
+- 状态：M2.1 修订完成，任务看板 M2 回标「待验收」，未提交/推送/PR。
+
+## 太刀重设计 M2：智能冲刺、居合无敌与全路径斩击（v230，2026-12-21）
+
+- 依据 `docs/katana-speed-school-task-board.md`（最新试玩裁定优先）M2 批次，在 `feat/katana-active-iai` 分支继续实施（未提交）。用户试玩反馈：未满势完全不能冲刺太难受、居合无无敌不合理、允许普通冲刺兜底但不许靠频繁冲刺刷居合。
+- **智能冲刺**：`PlayerSystem` 对持「居合」太刀的冲刺输入按势能分流——上升沿满势才调 `releaseIai()`，未满势回退普通冲刺（保留机动性）；普通兜底冲刺在 M2 初版**不再积累行势**（删除冲刺位移段的 `warriorIaiGainDistance`），该规则已由上方 M2.1 修订为按 clamp 后实际位移 × 1/3 积累行势；「居合」键（J）仍是满势专用输入（GameScene 即时转发，未满势无效）。
+- **居合无敌**：`CombatSystem.damagePlayer` 新增 `if (this.warriorIaiRush)` 完全免伤（dodged 口径，不耗护盾、无受击副作用），置于跃击无敌之后、闪避掷骰之前；**绑定 warriorIaiRush 生命周期**（起步→结束，0.16s），无独立计时器残留；普通冲刺无无敌。
+- **全路径斩击**：删除 M1 落点单次 100° 扇形；`updateWarriorIaiRush` 每个固定步对「上一位置 → 新位置」线段做 `sweepWarriorIaiPath`（`pointSegmentDistance ≤ WB.iai.pathHalfWidth(12) + e.r` 即命中，私有命中集 `record.hits` 去重），起点/中段/终点均覆盖、高速不穿漏；伤害/击退/流派状态在释放时固化进 `WarriorIaiRushState`（dmg/knock/greatIai/flowConsume/flowOwned/flowCap）；每目标直接 `hurtEnemy(e, dmg, 0, 0, { src:"iai", ...PA.warriorIai, iaiHit:true })` 一次，无终点补刀；流消耗/补层/破甲/攻速窗口在收尾 `settleWarriorIaiRush` 每事件处理一次。
+- **受控验收**（临时 Playwright，跑完已删）：10 组断言全过——未满势空格普通冲刺且不积势（该条已被 M2.1 修订为按实际位移 1/3 积行势）、走路积行势/命中积斩势、满势空格与 J 释放且双输入不双释放、居合冲刺免伤且不耗盾/结束后恢复可受伤、普通冲刺照常受伤、起点/中段/终点三目标路径命中、同目标单次结算无终点补刀、多目标击杀计数不重复、贴墙 clamp 与真实位移一致、大剑与射手冲刺回归。截图：`docs/previews/m2-full-hint.png`（[空格/J] 提示）、`m2-rush-invuln-midflight.png`。
+- 契约审计：受击分类调用点 38 → 39（新增全路径直接 hurtEnemy 调用点），已 `--write` 刷新 `docs/combat-coverage.md`。
+- 未验证项：自然长局试玩手感（56px/0.16s、路径半宽 12px、无敌体感待实机裁定）；触屏真机。
+- 状态：M2 代码与受控验收完成，任务看板标「待验收」，未提交/推送/PR。
+
+## 太刀重设计 M1：居合替换普通冲刺（v229，2026-12-21）
+
+- 依据 `docs/katana-speed-school-task-board.md`（2026-12-21 最新规则优先于旧总纲）M1 批次，在 `feat/katana-active-iai` 分支继续实施（未提交）。
+- **输入替换**：持有「居合」的太刀，冲刺键（默认空格）与「居合」键（默认 J）为**同一命令** `warriorIaiRelease` 的两个输入别名——`GameScene` keydown 对两个键即时转发同一命令（非 katana 或未持居合时返回 false 落回原逻辑）；`PlayerSystem` 对触屏冲刺按住态做上升沿触发同一命令。满势才释放，**未满势无普通冲刺兜底**；同一帧双键连按只成功一次（第一次消耗势能并进入冲刺态，第二次被运行态拒绝）。
+- **真实位移**：新增 `WarriorIaiRushState`（GameCore 字段 `warriorIaiRush`，resetGame / devClearTalents / devReviveRun 清零），**不复用 p.dashT**。释放时锁定方向（移动输入优先八向、对角归一化、无输入回退最后非零朝向、p.dx/p.dy 同步），`updateWarriorIaiRush` 在 `updatePlayer` 中按 56px/0.16s（`WARRIOR_BALANCE.iai.rushDist/rushDuration`，保守测试值）推进真实位移、每步世界边界 clamp（贴墙即停、traveled 不虚增）；冲刺态独占位置（普通移动/冲刺跳过）、期间暂停自动挥砍、期间不新增无敌/免伤、不消耗冲刺充能、不触发任何 `dashT` 结束钩子（斩浪/残心/连闪/三段斩/装填）。
+- **过渡结算**：斩击在冲刺落点结算一次 100° 扇形（沿用 `PA.warriorIai → hurtEnemy` 与 420% 倍率，M2 将替换为全路径判定）；`IaiEventRecord` 新增 `endX/endY` 记录真实终点，命中快照在落点采样。
+- **受控验收**（临时 Playwright 脚本，跑完已删，结果记录于此）：11 组断言全过——满势空格真实位移 ≈56px 且事件一次、未满势无位移无兜底、J+空格双输入只生成一次居合、对角归一化（dx≈0.7071、位移 56×0.7071px）、无输入回退朝向、贴墙 clamp（x≤1368、事件终点=实际位置）、冲刺中 damagePlayer 照常掉血（无免伤）、斩浪/连闪/残心钩子零触发且充能不变、暂停冻结/恢复完成、重开/清天赋/DEV 复活无残留、大剑与射手普通冲刺位移与充能消耗回归、无居合太刀普通冲刺保持。证据截图：`docs/previews/m1-rush-before.png`、`m1-rush-midflight.png`、`m1-rush-settled.png`（相机跟随角色，位移以数值断言为准；截图展示满势提示与落点刀光）。
+- 未验证项：自然长局试玩手感（56px/0.16s 待实机裁定）、触屏上升沿路径未在真机验证（逻辑与键盘同一命令）。
+- 状态：M1 代码与受控验收完成，任务看板标「待验收」，未提交/推送/PR。
+
+## 太刀重设计第一批：主动居合核心（v229，2026-12-20）
+
+- 分支 `feat/katana-active-iai`（基于 `ba469fe`）：在旧版太刀基础上迭代，只改 `warriorStyle === "katana"` 分支，不新建游戏系统、不重构天赋池、不删旧卡、不动大剑。
+- **势能槽统一**：`warriorIaiStacks / warriorIaiDist` 数据结构与上限不变；行势沿用 `PlayerSystem` 的移动/冲刺距离累积（原 `addIaiDistance` 迁至 `WarriorSystem.warriorIaiGainDistance` 作为唯一累积入口，避免 PlayerSystem↔WarriorSystem 循环引用）；新增斩势在 `resolveWarriorSwing` 的太刀普通挥砍命中后调用 `warriorIaiGainHit`（配置 `WARRIOR_BALANCE.iai.hitGain = 0.5` 层/次，**保守测试值**，无旧数据依据）。两种来源共用同一槽、满层停攒、释放后整槽清零。
+- **主动释放**：删除 `iaiReady` 与 `updateWarriorCombat` 中的满势自动居合分支；新增 `WarriorSystem.warriorIaiRelease`（GameCore 绑定为 `core.releaseIai()`，由 `GameScene` keydown 调起，命令内部校验职业/流派/状态/势能）。伤害 `warriorResolvedDamage(…, iaiCap, flow, flowConsume)`、击退、流消耗/补层、锐势窗口、`dmgBy.iai` 统计全部沿用旧满势居合同一条管线（`PA.warriorIai → hurtEnemy`），空挥同样消耗势能。
+- **方向性伤害（定向验收后修复）**：`warriorIaiRelease` 的 `spread` 由 `Math.PI * 2` 改为 `style.spread`（太刀 100° 扇形），`preciseSector: true` 中心口径随八向 `angle` 做扇形判定——伤害判定方向与事件记录方向一致，不再是 360° 整圆；同时取消 `spin: true`（整环旋斩素材 `drawIaiSpinSlash` 及其注册逻辑保留未删，供后续方向居合美术批次复用）。受控 e2e 四方位/八方向实测：朝上释放时上方 30px 敌人受击、下/左/右 30px 敌人不受击；八方向各释放一次，扇形命中集合与 ±50° 半角一致。
+- **八向方向**：`iaiReleaseDirection` 读取触控八向向量或键盘 WASD/方向键（与 `PlayerSystem` 同口径），无输入时回退 `player.dx/dy` 朝向（开局默认朝右），归一化后写入事件记录并作为刀光起始角。
+- **事件记录**：`types.IaiEventRecord`（id/x/y/angle/dx/dy/stacks/t/hits{enemy,hpLost,killed}/styles/followUps）；`GameCore.warriorIaiEvents / warriorIaiEventSeq` 在 `resetGame` 与 `devClearTalents` 初始化；hpLost 以受击前 HP 封顶，killed 按 `e.dead || hp<=0`。本批 `styles`/`followUps` 恒空/0，追加攻击不得重触发居合、不得重复耗势、不得无限循环的约束由后续五大流派实现自证。
+- **键位**：`KeyAction` 新增 `"iai"`（默认 `J`），`KEY_ACTIONS` 自动出现在设置面板；`loadKeyBindings` 仿 `nextWave` 先例为旧存档补默认键并避让冲突（`pixelrogue_keys` 存储键与格式不变，旧存档兼容）。
+- **表现**：方向性居合复用普通太刀方向刀光帧（26px 前移、随释放角翻转）与冰白四层大字飘字、震屏；取消整环旋斩素材调用；`draw.ts` 在势满且战斗态时于角色头顶脉冲显示 `[J] 居合` 提示（随自定义键位更新）；未新增/替换任何美术资产。
+- **验证**：`npm run typecheck`、`npm run build`、`node scripts/audit-combat-contracts.mjs`（71 攻击声明 / 38 分类受击 / 2 HP 扣除点 / 17 怪物配置 / 18 图鉴，0 错误）全绿；按 2026-10-29 验证标准未运行 Vitest / Playwright，实机试玩待用户验收（方法见交付报告）。
+- **留痕与待后续跟进**：
+  - `warriorBalance.iai.hitGain = 0.5` 为保守测试值，试玩后按手感再调；
+  - 触屏未加「居合」按钮（本批仅键盘键位），留待触控批次；
+  - `C 面板`「居合势」行满势文案改为「按 [键] 释放」，与 HUD 提示同源 `keyLabel(core.keybinds.iai)`；
+  - 五大流派（残影流/剑气流等）读取 `warriorIaiEvents` 末条记录的接入点已预留，具体效果留待后续批次。
+
 ## WP-06：三轨音频架构、领域 OGG 瘦身与音频设置升级（v195，2026-12-20）
 
 - 依据 `docs/steam-release-plan.md` §四、§六（WP-06），在独立分支 `feat/wp-06-audio-system`（基于 `feat/wp-05-readability-display@480cddf`）完成纯音频架构、发布格式与设置 UI 升级，未修改任何 `src/game/core/` 战斗规则或 RNG：

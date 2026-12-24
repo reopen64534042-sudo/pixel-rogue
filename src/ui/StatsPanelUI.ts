@@ -1087,7 +1087,7 @@ export class StatsPanelUI {
                   [
                     lbl("sword", "居合势"),
                     iaiStacks >= iaiCap
-                      ? `${iaiStacks}/${iaiCap} · 下一刀居合`
+                      ? `${iaiStacks}/${iaiCap} · 按 ${keyLabel(this.core.keybinds.iai)} 释放`
                       : `${iaiStacks}/${iaiCap}`,
                   ],
                 ] as [string, string | number][])

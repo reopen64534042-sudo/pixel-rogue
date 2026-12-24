@@ -213,7 +213,7 @@ export function updateWave(this: GameCore, dt: number) {
   } else if (this.wavePhase === "collect") {
     // 已经锁定的最后一次施法仍会获得法杖经验，可能排入一次元素选择。
     // 等冲刺或跃击结尾结算完毕，再一起保存武器进度与待选面板。
-    if (this.gems.length || this.boxes.length || this.player.dashT > 0 || this.warriorLeapState) return;
+    if (this.gems.length || this.boxes.length || this.dashProtected || this.warriorLeapState) return;
     if (this.prof === "mage" && this.mageWeapon === "arcane" && this.castPhase !== "idle") return;
     this.completeShardMilestone();
     this.enterRest();
