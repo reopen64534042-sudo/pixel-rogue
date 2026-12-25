@@ -1365,6 +1365,10 @@ export class GameCore {
     )
       this.update(dt);
   }
+  get katanaOpening(): boolean {
+    return isKatanaRun(this) && this.startTalentPending && this.bpMode === "level";
+  }
+
   get blankKatanaChoice(): boolean {
     return isKatanaRun(this) && this.bpMode === "level" && this.pendingLevels > 0 &&
       !this.mageElementPickPending && this.slots.length === 0;

@@ -3,6 +3,7 @@ import {
   dashRechargeSeconds,
   warriorTriDashCd,
 } from "../data/warriorBalance";
+import { isKatanaRun } from "../data/katanaRework";
 import { WORLD, clamp } from "../data/constants";
 import { KNOCK, KNOCK_DAMP } from "../data/knockback";
 import { bossInvulnerable } from "./BossSystem";
@@ -128,10 +129,10 @@ function flowDuration(core: GameCore): number {
  * 68px/s × 0.4s），而一层需要 50–90px，那样势会永远停在 0–1 层、上限完全失去意义。
  */
 export function iaiOwned(core: GameCore): boolean {
-  return (core.player.upCounts["居合"] || 0) > 0;
+  return isKatanaRun(core);
 }
 
-/** 未学习居合时不积势。 */
+/** 势与居合随太刀生效，不占选卡次数。 */
 export function warriorIaiCap(core: GameCore): number {
   return iaiOwned(core) ? WB.iai.cap : 0;
 }
@@ -490,7 +491,7 @@ function advanceFlash(core: GameCore, rush: WarriorIaiRushState, dt: number): vo
     if (!canAimIaiAt(core, enemy)) continue;
     if (pointSegmentDistance(enemy.x, enemy.y, x, y, p.x, p.y) > WB.iai.pathHalfWidth + enemy.r) continue;
     if (result.hits.some(h => h.enemy === enemy)) continue;
-    const hit = core.hurtEnemy(enemy, warriorFlashDamage(rush.dmg), 0, 0, {
+    const hit = core.hurtEnemy(enemy, flashRaw(core, rush), 0, 0, {
       src: "iai", ...PA.warriorFlash, iaiHit: true,
     });
     const hpLost = hit?.effectiveHpLoss ?? 0;
@@ -650,12 +651,17 @@ function advanceStar(core: GameCore, dt: number): boolean {
   return active;
 }
 
+// 旧断点的「一闪」「居合·连闪」仍沿用原倍率。
+function flashRaw(core: GameCore, rush: WarriorIaiRushState) {
+  return warriorFlashDamage(rush.dmg, rush.record.followUps > 1 && !!core.player.upCounts["雷光一闪"]);
+}
+
 function shouldFlash(core: GameCore, rush: WarriorIaiRushState): boolean {
   const { record } = rush;
   const owned = core.player.upCounts;
-  if (!rush.flash) return !!owned["一闪"] && record.hits.some(h => h.hpLost > 0);
+  if (!rush.flash) return !!(owned["雷光一闪"] || owned["一闪"]) && record.hits.some(h => h.hpLost > 0);
   const cfg = WB.iai.chain;
-  if (!owned["居合·连闪"] || record.followUps >= 1 + cfg.maxExtra) return false;
+  if (!(owned["雷光一闪"] || owned["居合·连闪"]) || record.followUps >= 1 + cfg.maxExtra) return false;
   const last = record.flashes[record.followUps - 1];
   // 整段只判定一次，穿透多杀不叠加追击次数。
   if (!last.hits.some(h => h.hpLost > 0)) return false;
@@ -673,7 +679,7 @@ function settleWarriorIaiRush(core: GameCore, rush: WarriorIaiRushState) {
   const last = record.flashes[record.followUps - 1];
   if (rush.bladePath?.length) {
     if (!record.styles.includes("居合·残刃")) record.styles.push("居合·残刃");
-    const raw = last ? warriorFlashDamage(rush.dmg) : rush.dmg;
+    const raw = last ? flashRaw(core, rush) : rush.dmg;
     core.iaiAfterblades.push({
       eventId: record.id, segments: rush.bladePath,
       age: 0, damage: warriorAfterbladeDamage(raw),

@@ -12,7 +12,19 @@ import { WARRIOR_BALANCE as WB, dashRechargeSeconds } from "../warriorBalance";
  * 大剑自带重斩基础机制；破甲 → 剑气 → 裂地依次强化，铁壁 → 碎盾反震 → 重壁护盾链，入场三段斩/跃击/强袭；
  * 共享点缀：裂甲/破围；连斩归太刀；太刀反远程链（护刃/刃返/刃轮）与大剑反击链（荆棘重铠/血偿/不屈战魂）已接入。
  */
+export const LIGHTNING_FLASH: Talent = {
+  n: "雷光一闪", ico: "⚡", t: 1, cat: "核心", prof: "warrior", warriorStyle: "katana",
+  max: 1, mech: 1,
+  d: "居合造成伤害后自动追斩（" + WB.iai.flash.damageRatio * 100 + "%）。追斩造成伤害有 " +
+    WB.iai.chain.chance * 100 + "% 概率续闪，击杀必续。最多再闪 " + WB.iai.chain.maxExtra +
+    " 次，每次造成居合首段 " + WB.iai.chain.damageRatio * 100 + "% 的伤害。",
+  pv: () => "极速流 · 自带连闪",
+  cur: () => "极速流 · 方向引导追击，击杀必续",
+  f: () => {},
+};
+
 export const WARRIOR_TALENTS: Talent[] = [
+  LIGHTNING_FLASH,
   // ================= 太刀：流 =================
   {
     n: "流·初",

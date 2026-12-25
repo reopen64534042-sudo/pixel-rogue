@@ -99,7 +99,8 @@ export const warriorTriDamage = (attack: number, stage: number, spin: boolean) =
 /** 一闪继承本次居合的攻击快照，不复制目标防御、暴击或已结算伤害。 */
 export const warriorAfterbladeDamage = (segmentRaw: number) =>
   segmentRaw * WARRIOR_BALANCE.iai.afterblade.damageRatio;
-export const warriorFlashDamage = (iaiRaw: number) => iaiRaw * WARRIOR_BALANCE.iai.flash.damageRatio;
+export const warriorFlashDamage = (iaiRaw: number, lightningChain = false) =>
+  iaiRaw * (lightningChain ? WARRIOR_BALANCE.iai.chain.damageRatio : WARRIOR_BALANCE.iai.flash.damageRatio);
 export const warriorStarDamage = (iaiRaw: number) => iaiRaw * WARRIOR_BALANCE.iai.foldback.ratio;
 export const warriorEchoDamage = (damage: number) => damage * WARRIOR_BALANCE.resolveEchoMul;
 export const warriorFlowDamageMultiplier = (stacks: number, owned: boolean) =>

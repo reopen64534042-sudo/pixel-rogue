@@ -22,7 +22,7 @@ import { WARRIOR_TALENTS } from "./warrior";
 export * from "./common";
 export { LEGACY_UPGRADES, DMG_POOL } from "./legacy";
 export { SHOOTER_TALENTS } from "./shooter";
-export { WARRIOR_TALENTS } from "./warrior";
+export { WARRIOR_TALENTS, LIGHTNING_FLASH } from "./warrior";
 export { MAGE_TALENTS, MAGE_VARIANT_ESCAPE } from "./mage";
 
 /**

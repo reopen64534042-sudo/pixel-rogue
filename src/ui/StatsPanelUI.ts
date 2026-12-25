@@ -1089,10 +1089,14 @@ export class StatsPanelUI {
             : iaiCap > 0
               ? ([
                   [
-                    lbl("sword", "居合势"),
+                    lbl("sword", "势 · 固有被动"),
+                    `${iaiProgress}/${iaiCap} · 移动或挥砍积累`,
+                  ],
+                  [
+                    lbl("sword", "居合 · 主动"),
                     iaiStacks >= iaiCap
                       ? `${iaiStacks}/${iaiCap} · 按 ${keyLabel(this.core.keybinds.iai)} 释放`
-                      : `${iaiProgress}/${iaiCap}`,
+                      : `满势按 ${keyLabel(this.core.keybinds.iai)} 释放`,
                   ],
                 ] as [string, string | number][])
               : []

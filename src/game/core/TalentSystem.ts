@@ -2,7 +2,7 @@ import { isKatanaRun } from "../data/katanaRework";
 import { TALENT_FALLBACK_POINTS, hash01 } from "../data/constants";
 import { DOMAIN_TALENT_AUDIO } from '../data/domainAudio';
 import { statBase } from "../data/stats";
-import { RAMP, UPGRADES, talentMatchesBuild } from "../data/talents";
+import { LIGHTNING_FLASH, RAMP, UPGRADES, talentMatchesBuild } from "../data/talents";
 import type { GameCore } from "./GameCore";
 import { chooseMageElement, mageElementPickSlots } from "./MageProgressionSystem";
 import { applyOnAcquireEffect } from "./OnAcquireEffects";
@@ -140,7 +140,8 @@ export function recompute(this: GameCore) {
 }
 
 export function learnTalent(this: GameCore, u: Talent) {
-  if (isKatanaRun(this)) return false;
+  if (isKatanaRun(this) && (u !== LIGHTNING_FLASH || !this.startTalentPending ||
+      this.bpMode !== "level" || this.pendingLevels <= 0)) return false;
   // max 校验保留；hidden 只影响卡池投放，不影响直接学习（测试/宝箱链路）
   if ((this.player.upCounts[u.n] || 0) >= u.max) return false;
   // C3-A：记录获得前等级（OnAcquireEffect 判定依据；在 upCounts 递增前捕获，
@@ -338,7 +339,9 @@ export function chooseSlot(this: GameCore, index: number) {
 }
 
 export function rollPicks(this: GameCore) {
-  if (isKatanaRun(this)) return [];
+  if (isKatanaRun(this)) {
+    return this.startTalentPending && this.pendingLevels > 0 ? [LIGHTNING_FLASH] : [];
+  }
   if (this.prof === "shooter" && this.shooterWeapon === "missile" && this.player.picks.length === 0) {
     return ["猎杀信标", "蜂巢弹舱", "离子战斗部"].flatMap(name => {
       const card = UPGRADES.find(u => u.n === name);
