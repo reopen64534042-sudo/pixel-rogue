@@ -18,6 +18,7 @@ import { mageCircleRadius, mageWindup } from "../core/MageSystem";
 import { mageCurrentElement, mageElementForBeat, mageBeatKind, mageIsGrandmaster } from "../core/MageProgressionSystem";
 import { ELEMENTAL_MAGE, MAGE_CASTS_PER_ELEMENT, MAGE_ELEMENTS, STAFF_LEVELS } from "../data/elementalMage";
 import type { MageReactionId } from "../data/elementalMage";
+import { katanaProgress } from "../data/katanaGrowth";
 import { iaiOwned, warriorIaiStep } from "../core/WarriorSystem";
 import { keyLabel } from "../data/keybindings";
 import { MAGE_BALANCE as MB } from "../data/mageBalance";
@@ -1709,6 +1710,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     if (progress.length) drawProgressNotices(this, ctx, progress);
     drawOffscreenIndicators(this, ctx);
     drawTopHud(this, ctx);
+    if (iaiOwned(this) && !this.tutorialMode) drawKatanaHud(this, ctx);
     drawBossHud(this, ctx);
   }
   ctx.globalAlpha = 1;
@@ -2243,6 +2245,93 @@ function drawHudKeycap(
   ctx.fillStyle = HUD_COLORS.white;
   ctx.fillRect(x + 2, y + 2, w - 4, 1);
   ctx.globalAlpha = 1;
+}
+
+// 刀镡上的金色刻字。固定 5×7 像素，双位数也不改变刀刃起点。
+const GUARD_DIGITS = [
+  [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
+  ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."],
+  [".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"],
+  ["####.", "....#", "....#", ".###.", "....#", "....#", "####."],
+  ["...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."],
+  ["#####", "#....", "#....", "####.", "....#", "....#", "####."],
+  [".###.", "#....", "#....", "####.", "#...#", "#...#", ".###."],
+  ["#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."],
+  [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
+  [".###.", "#...#", "#...#", ".####", "....#", "....#", ".###."],
+] as const;
+
+/** 经验只占刀刃。按水平区段绘制弧度，避免每帧逐像素提交图形。 */
+function drawKatanaHud(core: GameCore, ctx: PixelPainter) {
+  const { level, ratio, need } = katanaProgress(core.katanaXp);
+  const age = core.time - core.katanaLevelUpAt;
+  const flash = age < 0.14;
+  const sweep = age >= 0.14 && age < 0.64;
+  const bounce = age < 0.34 ? Math.round(1.4 * Math.sin(Math.PI * age / 0.34)) : 0;
+  const x = HUD_EDGE_PAD, y = H - 16;
+  const edge = "#090e20", gold = HUD_COLORS.gold;
+  const rect = (dx: number, dy: number, w: number, h: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x + dx, y + dy, w, h);
+  };
+
+  // 柄缠、柄头和刀镡。
+  rect(0, -1, 30, 7, edge);
+  rect(2, 1, 20, 3, "#8f3542");
+  for (let i = 4; i < 15; i += 4) {
+    rect(i, 1, 2, 1, "#ec9066");
+    rect(i + 1, 2, 2, 1, "#ec9066");
+    rect(i, 3, 2, 1, "#ec9066");
+  }
+  rect(1, 0, 3, 5, gold);
+  // 八角刀镡与刀柄、鎺相接，等级直接嵌在镡心。
+  rect(17, -6, 13, 17, edge);
+  rect(15, -4, 17, 13, edge);
+  rect(18, -5, 11, 15, "#a9652e");
+  rect(16, -3, 15, 11, "#a9652e");
+  rect(18, -5, 11, 1, gold);
+  rect(16, -3, 15, 1, gold);
+  rect(18, -4, 11, 13, "#24172a");
+  rect(17, -2, 13, 9, "#24172a");
+  rect(31, 0, 3, 5, "#d68f42");
+  rect(31, 0, 3, 1, gold);
+  const digits = String(level);
+  const digitColor = { "#": flash ? HUD_COLORS.white : "#ffdf86" };
+  for (let i = 0; i < digits.length; i++) {
+    drawHudBitmap(ctx, GUARD_DIGITS[Number(digits[i])],
+      x + (digits.length === 1 ? 21 : 18) + i * 6, y - 1 - bounce, digitColor);
+  }
+
+  const length = 82;
+  const filled = flash ? length : Math.floor(length * ratio);
+  const glint = Math.round((age - 0.14) * 184) - 5;
+  const pulse = !need ? 0.16 + 0.12 * Math.sin(core.time * 2.8) : 0;
+  function section(start: number, end: number, dy: number, height: number) {
+    const dx = 34 + start, width = end - start;
+    const lit = Math.min(width, filled - start);
+    rect(dx, dy - 1, width, height + 2, edge);
+    rect(dx, dy, width, height, "#505b77");
+    rect(dx, dy, width, 1, "#a6bad5");
+    if (lit > 0) {
+      rect(dx, dy, lit, height, flash ? "#fffbee" : gold);
+      rect(dx, dy, lit, 1, "#fffbe0");
+      if (!flash && height > 2) rect(dx, dy + height - 1, lit, 1, "#cd7832");
+      if (pulse) {
+        ctx.globalAlpha = pulse;
+        rect(dx, dy - 2, lit, height + 4, "#ffe896");
+        ctx.globalAlpha = 1;
+      }
+    }
+    if (sweep) {
+      const left = Math.max(start, glint - 4), right = Math.min(end, glint + 5);
+      if (right > left) rect(34 + left, dy, right - left, height, "#fff4c2");
+      if (glint >= start && glint < end) rect(34 + glint, dy - 2, 1, height + 4, "#ffffff");
+    }
+  }
+  section(0, 50, 0, 5);
+  section(50, 72, -1, 5);
+  section(72, 78, -2, 5);
+  for (let i = 78; i < length; i++) section(i, i + 1, -2, length - i);
 }
 
 function drawTopHud(core: GameCore, ctx: PixelPainter) {

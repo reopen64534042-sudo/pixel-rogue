@@ -38,6 +38,7 @@ import {
   missileReload,
 } from "../game/core/MissileSystem";
 import { playerMoveSpeed } from "../game/core/PlayerSystem";
+import { KATANA_THRESHOLDS, katanaProgress } from "../game/data/katanaGrowth";
 import { warriorIaiCap, warriorIaiStep, warriorSwingDamage, warriorSwingRate } from "../game/core/WarriorSystem";
 import { currentHealingEfficiency } from "../game/core/CombatSystem";
 import { COMBAT_BALANCE, LASER_DAMAGE, MISSILE_DAMAGE } from "../game/data/combatBalance";
@@ -741,6 +742,10 @@ export class StatsPanelUI {
       const pct = need == null ? 100 : Math.max(0, Math.min(100, (this.core.missile.xp / need) * 100));
       const txt = need == null ? "已满级" : `${this.core.missile.xp}/${need} 有效齐射`;
       progressHtml = this.heroProgressBar(`武器 Lv.${lv}/${maxLv}`, txt, pct, "gold");
+    } else if (isWarrior && this.core.warriorStyle === "katana") {
+      const { level, xp, need, ratio } = katanaProgress(this.core.katanaXp);
+      const txt = need ? `${xp}/${need} 击杀经验` : "已满级";
+      progressHtml = this.heroProgressBar(`太刀 Lv.${level}/${KATANA_THRESHOLDS.length}`, txt, ratio * 100, "gold");
     } else if (isWarrior) {
       const learnedCount = Object.values(p.upCounts).filter((v) => v > 0).length;
       progressHtml =
@@ -825,7 +830,7 @@ export class StatsPanelUI {
         <div class="stats-hero-meta">
           <div class="stats-hero-name-row">
             <span class="stats-hero-name">${esc(portrait.profName)} · ${esc(portrait.weaponName)}</span>
-            <span class="hero-pill is-lv">Lv.${p.lvl}</span>
+            <span class="hero-pill is-lv">${isWarrior && this.core.warriorStyle === "katana" ? "角色 " : ""}Lv.${p.lvl}</span>
           </div>
           <div class="stats-hero-chips">
             <span class="hero-pill${isBoss ? " is-boss" : " is-wave"}">${isBoss ? renderIcon("warning", "1em") + " " : ""}${esc(waveLabel)}</span>

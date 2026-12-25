@@ -1,3 +1,4 @@
+import { KATANA_MAX_XP } from "../game/data/katanaGrowth";
 import type { AttributePoint } from "../game/core/AttributeSources";
 import {
   ATTR_DEFS,
@@ -202,6 +203,7 @@ export interface ActiveRunSnapshot {
     };
     /** 非限时的挥刀、积势、三段斩和护盾进度。早期 v1 断点没有此组。 */
     warrior?: {
+      katanaXp?: number;
       swingCount: number;
       chainCount: number;
       iaiStacks: number;
@@ -705,6 +707,8 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   if (weapons.warrior !== undefined) {
     const w = weapons.warrior;
     if (!isPlainObject(w) || value.prof !== "warrior") return false;
+    if (w.katanaXp !== undefined &&
+        (value.warriorStyle !== "katana" || !isIntInRange(w.katanaXp, 0, KATANA_MAX_XP))) return false;
     if (!isIntInRange(w.swingCount, 0, WARRIOR_BALANCE.heavyEvery - 1)) return false;
     if (!isIntInRange(w.chainCount, 0, WARRIOR_BALANCE.lianZhanMaxChain)) return false;
     const iai = WARRIOR_BALANCE.iai;

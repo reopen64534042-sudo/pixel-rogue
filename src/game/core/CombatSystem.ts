@@ -1,3 +1,4 @@
+import { grantKatanaXp } from "./KatanaProgression";
 import { BOSS } from "../data/boss";
 import { CHARGER_CHARGE, enemyCodexKey, ETYPES } from "../data/enemies";
 import { ARENA_CONTROLS } from "../data/arenaObjects";
@@ -552,6 +553,7 @@ export function killEnemy(this: GameCore, e: Enemy, fromExplode?: boolean, iaiHi
   // v176 元素使死亡传播：带附着死亡时把最近附着传给附近敌人；只施加状态，不触发反应。
   spreadMageAuraOnDeath(this, e);
   this.kills++;
+  if (e.katanaReward) grantKatanaXp(this, e.katanaReward);
   if (e.boss) {
     this.runBossKills++;
     clearBossTransient(this);

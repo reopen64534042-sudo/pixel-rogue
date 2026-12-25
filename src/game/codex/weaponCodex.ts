@@ -1,3 +1,4 @@
+import { KATANA_KILL_XP, KATANA_PICK_LEVELS, KATANA_THRESHOLDS } from "../data/katanaGrowth";
 import type { CodexEntry } from "./codexData";
 import { SPECIAL_LEVELS, SPECIAL_UPGRADES } from "../data/specialShot";
 import { LASER, LASER_UPGRADES, LASER_XP } from "../data/laser";
@@ -63,9 +64,9 @@ export const OTHER_WEAPON_ENTRIES: readonly CodexEntry[] = [
   ...MAGE_STAFF_UPGRADES.map(u => reference("arcane", `upgrade-${u.id}`, u.name, u.desc, "upgrade", "Lv.2–12 等级成长", u.ico)),
 
   reference("katana", "", "太刀",
-    `战士快速近战流派，基础攻击${WB.styles.katana.damage}、攻速${WB.styles.katana.fireRate}/秒、范围${WB.styles.katana.range}px。通过居合与连闪发展蓄势爆发和连续机动；武器没有独立经验等级，能力来自天赋。`, "overview", "近战流派"),
+    `战士快速近战流派，基础攻击${WB.styles.katana.damage}、攻速${WB.styles.katana.fireRate}/秒、范围${WB.styles.katana.range}px。自带势和居合。击杀获得独立太刀经验，武器最高 ${KATANA_THRESHOLDS.length} 级。`, "overview", "近战流派"),
   reference("katana", "style", "太刀 · 成长方式",
-    "太刀每升一级增加 0.4 点攻击。移动、普通冲刺和挥砍命中积势。满势按冲刺键或居合键突进斩击。松开方向自动瞄准最近可命中的敌人，无目标时沿原朝向出刀。学习一闪后，居合造成伤害可自动追击一次，优先追斩移动方向上的首领、精英，否则优先新目标。再学居合·连闪，追击命中后有 50% 概率续闪，击杀必续，最多额外两闪。学会居合·折返后，居合首段造成伤害即可触发一次五芒星斩，有追击时等追击结束再发动。0.40 秒内残影连斩五笔回到原点，每笔造成居合首段 25% 的伤害，每敌最多三次，造成伤害返 1 层势。一闪与连闪均斩中沿途敌人，每段每敌一次。居合·残刃让首段与每次追击留下刀痕，各段结束 0.35 秒后对路径内敌人再斩一次，造成该段 30% 的伤害。触发五芒星斩时，本轮全部残刃改在归位 0.09 秒后同时结算。居合收刀后 0.2 秒免疫接触伤害。流链强化居合，残心让普通冲刺后的下一刀追加残影斩。未学习的天赋不会自动获得；具体效果与前置见职业分类中的专属天赋。"),
+    `角色每升一级增加 0.4 点攻击。太刀单独成长，普通怪 ${KATANA_KILL_XP.normal} 点、精英 ${KATANA_KILL_XP.elite} 点，首领按该波普通怪配额结算，召唤物和分裂子体不计。开局选一次，太刀达到 ${KATANA_PICK_LEVELS.join("、")} 级时各获得一次选择，波末处理。移动、冲刺与挥砍命中积势，满势按冲刺键或居合键出刀。雷光一闪可自动追斩并最多再闪两次。改造期间未开放的选择保留空位。`),
   reference("greatsword", "", "大剑",
     `战士重型近战流派，基础攻击${WB.styles.greatsword.damage}、攻速${WB.styles.greatsword.fireRate}/秒、范围${WB.styles.greatsword.range}px。自带重斩，破甲、剑气、裂地及三段斩等能力通过天赋获得；没有独立武器经验等级。`, "overview", "近战流派"),
   reference("greatsword", "heavy", "重斩",

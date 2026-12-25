@@ -268,8 +268,7 @@ export class GameCore {
   /**
    * S2：本波是否已经发过节点天赋。
    *
-   * 天赋改由「每 4 波 + 终局」的**节点精英**发放，一局 8 次。用每波一个开关
-   * 保证同一波只发一次（该波有多只精英时，只有第一只算节点）。
+   * 非太刀武器每 4 波在休整时发放天赋，同波只发一次。太刀按经验跨级入队。
    */
   waveTalentGiven = false;
   /** Issue #71：剩余宝箱点数转为经验 + 血包（无强化项时的兜底） */
@@ -298,6 +297,10 @@ export class GameCore {
   spawnCd = 1.2;
   shake = 0;
   hurtFlash = 0;
+  /** 太刀累计击杀经验。等级由门槛表推导，待选次数独立持久化。 */
+  katanaXp = 0;
+  /** 仅供 HUD 读取，重开和读档不重播升级。 */
+  katanaLevelUpAt = -Infinity;
   pendingLevels = 0;
   /**
    * #136：开局天赋尚未选定。为 true 期间 `step()` 冻结整个模拟
@@ -1077,6 +1080,8 @@ export class GameCore {
     this.spawnCd = 1.2;
     this.shake = 0;
     this.hurtFlash = 0;
+    this.katanaXp = 0;
+    this.katanaLevelUpAt = -Infinity;
     this.pendingLevels = 0;
     this.startTalentPending = false;
     // S3 法师池运行态归零
@@ -1285,7 +1290,7 @@ export class GameCore {
     //（已验证踩坑：测试全绿但功能未生效，靠截图才发现）。
     // 也不在这里直接调 openLevelPanel：那会走 rollPicks 消耗 Math.random，
     // 把基于种子的确定性测试与 parity 全部打乱。
-    // 其余 7 次在 3/7/11/15/19/23/27 波末发放（见 WaveSystem.enterRest）。
+    // 太刀按武器等级发放，其他武器其余 7 次在 3/7/11/15/19/23/27 波末发放（见 WaveSystem.enterRest）。
     this.pendingLevels = 1;
     this.startTalentPending = true; // #136：选完天赋才开跑（step 冻结）
     this.view.started();
@@ -1454,6 +1459,8 @@ export class GameCore {
     this.castT = 0;
     this.castCd = 0;
     this.magePhaseT = 0;
+    // DEV 重开本波需短暂清空队列才能通过 startNextWave，保留已跨过的武器门槛。
+    const queued = isKatanaRun(this) ? this.pendingLevels : 0;
     this.pendingLevels = 0;
     this.startTalentPending = false;
     this.warriorTriDashActive = false;
@@ -1472,6 +1479,7 @@ export class GameCore {
     this.addText(this.player.x, this.player.y - 26, "复活", "#57e86b", true);
     this.audio.beep(660, 0.18, "sine", 0.06, 300);
     this.startNextWave();
+    this.pendingLevels = queued;
   }
 
   /**
@@ -1864,6 +1872,7 @@ export class GameCore {
         },
         ...(this.prof === "warrior" && {
           warrior: {
+            ...(isKatanaRun(this) && { katanaXp: this.katanaXp }),
             swingCount: this.warriorSwingCount,
             chainCount: this.warriorChainCount,
             iaiStacks: this.warriorIaiStacks,
@@ -2077,6 +2086,7 @@ export class GameCore {
     const warrior = snap.weapons.warrior;
     if (this.prof === "warrior" && warrior) {
       if (this.warriorStyle === "katana") {
+        this.katanaXp = warrior.katanaXp ?? 0;
         const cap = warriorIaiCap(this);
         this.warriorIaiStacks = Math.min(cap, warrior.iaiStacks);
         if (this.warriorIaiStacks < cap) this.warriorIaiDist = warrior.iaiDist;

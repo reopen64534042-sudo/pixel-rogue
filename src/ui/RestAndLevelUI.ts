@@ -1,3 +1,4 @@
+import { katanaLevel } from "../game/data/katanaGrowth";
 import { isKatanaRun, KATANA_OPENING_PLACEHOLDERS } from "../game/data/katanaRework";
 import { ENEMY_ENTRIES, ENEMY_ID_PREFIX } from "../game/codex/codexData";
 import { attributeStatSources } from "../game/core/AttributeSources";
@@ -753,7 +754,9 @@ export class RestAndLevelUI {
     const pending = this.core.mageElementPickPending;
     const title = document.querySelector<HTMLElement>("#bp-level .bp-title");
     if (title) {
-      title.innerHTML = this.core.katanaOpening ? "太刀 · 选择流派核心" : box
+      title.innerHTML = this.core.katanaOpening ? "太刀 · 选择流派核心"
+        : blank ? `太刀 Lv.${katanaLevel(this.core.katanaXp)} · 天赋选择`
+        : box
         ? `${renderIcon("gift", "1.1em")} <span>开启宝箱</span>`
         : pending === "grandmaster"
           ? `${renderIcon("crown", "1.1em")} <span>元素大法师觉醒</span>`

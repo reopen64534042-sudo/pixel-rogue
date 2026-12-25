@@ -520,6 +520,8 @@ export interface Enemy extends Point {
   seed: number;
   shootCd: number;
   fuse: number;
+  /** 仅波次原始配额怪携带。召唤、分裂和教程生成不继承。 */
+  katanaReward?: number;
   noDrop: boolean;
   /** 动态难度：最终伤害乘区（1 或缺省 = 无减伤；仅射手高波次物化）。 */
   damageTakenMul?: number;
