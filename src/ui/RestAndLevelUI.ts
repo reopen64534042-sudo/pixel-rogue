@@ -1,3 +1,4 @@
+import { isKatanaRun, KATANA_OPENING_PLACEHOLDERS } from "../game/data/katanaRework";
 import { ENEMY_ENTRIES, ENEMY_ID_PREFIX } from "../game/codex/codexData";
 import { attributeStatSources } from "../game/core/AttributeSources";
 import {
@@ -633,6 +634,7 @@ export class RestAndLevelUI {
   drawCards(hasReplacement = this.core.hasTalentReplacement()): void {
     const box = element("bp-cards");
     box.innerHTML = "";
+    box.classList.toggle("katana-opening", this.core.katanaOpening);
     if (this.core.blankKatanaChoice) {
       for (let i = 0; i < 3; i++) {
         const card = document.createElement("button");
@@ -680,7 +682,8 @@ export class RestAndLevelUI {
         displayTier > 0
           ? `<span class="ribbon-tier">${renderIcon("diamond", "0.9em")} ${esc(TIERS[displayTier])}</span>`
           : `<span class="ribbon-tier is-common">${esc(TIERS[0])}</span>`;
-      const catChip = `<span class="ribbon-cat" style="color:${esc(catColor)}">${renderTalentIcon(CAT_ICO[u.cat] ?? "", "1em")} <span>${esc(u.cat)}</span></span>`;
+      const category = this.core.katanaOpening ? "极速流" : u.cat;
+      const catChip = `<span class="ribbon-cat" style="color:${esc(catColor)}">${renderTalentIcon(CAT_ICO[u.cat] ?? "", "1em")} <span>${esc(category)}</span></span>`;
       const keycapHtml = showKeycap
         ? `<span class="px-keycap card-keycap">${i + 1}</span>`
         : "";
@@ -724,6 +727,16 @@ export class RestAndLevelUI {
       };
       box.appendChild(el);
     });
+    if (this.core.katanaOpening) {
+      for (const [school, name] of KATANA_OPENING_PLACEHOLDERS) {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.disabled = true;
+        card.className = "card px-card katana-blank";
+        card.innerHTML = '<small>' + esc(school) + '</small><strong>' + esc(name) + '</strong><small>开发中</small>';
+        box.appendChild(card);
+      }
+    }
   }
 
   openLevelPanel(): void {
@@ -740,7 +753,7 @@ export class RestAndLevelUI {
     const pending = this.core.mageElementPickPending;
     const title = document.querySelector<HTMLElement>("#bp-level .bp-title");
     if (title) {
-      title.innerHTML = box
+      title.innerHTML = this.core.katanaOpening ? "太刀 · 选择流派核心" : box
         ? `${renderIcon("gift", "1.1em")} <span>开启宝箱</span>`
         : pending === "grandmaster"
           ? `${renderIcon("crown", "1.1em")} <span>元素大法师觉醒</span>`
@@ -776,7 +789,10 @@ export class RestAndLevelUI {
       "#bp-level .level-subhint",
     );
     if (hint) {
-      if (blank) {
+      if (this.core.katanaOpening) {
+        hint.textContent = "自带「势」与「居合」 · 移动或挥砍命中积势，满势可释放居合";
+        hint.classList.remove("hidden");
+      } else if (blank) {
         hint.textContent = "太刀天赋改造中，跳过本次不获得天赋或属性点";
         hint.classList.remove("hidden");
       } else if (pending === "grandmaster") {
@@ -1237,7 +1253,7 @@ export class RestAndLevelUI {
     if (nextWave === 5) {
       chips.push('<span class="intel-chip">普通怪开始成对出现</span>');
     }
-    if (isTalentWave(nextWave)) {
+    if (isTalentWave(nextWave) && !isKatanaRun(this.core)) {
       chips.push(`<span class="intel-chip is-gold">清场选天赋 · 无候选补 ${TALENT_FALLBACK_POINTS} 属性点</span>`);
     }
 

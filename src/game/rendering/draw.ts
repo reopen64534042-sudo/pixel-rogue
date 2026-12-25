@@ -18,7 +18,7 @@ import { mageCircleRadius, mageWindup } from "../core/MageSystem";
 import { mageCurrentElement, mageElementForBeat, mageBeatKind, mageIsGrandmaster } from "../core/MageProgressionSystem";
 import { ELEMENTAL_MAGE, MAGE_CASTS_PER_ELEMENT, MAGE_ELEMENTS, STAFF_LEVELS } from "../data/elementalMage";
 import type { MageReactionId } from "../data/elementalMage";
-import { warriorIaiStep } from "../core/WarriorSystem";
+import { iaiOwned, warriorIaiStep } from "../core/WarriorSystem";
 import { keyLabel } from "../data/keybindings";
 import { MAGE_BALANCE as MB } from "../data/mageBalance";
 import {
@@ -1195,7 +1195,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     // 上：势。value 带未满一层的移动余量，因此是**平滑**增长而非跳格；
     // 满层时整条亮白＝可以按「居合」键主动释放居合斩。
     // 势上限 8 层，三条按 cap/3 均分，满层全亮。
-    if (this.player.upCounts["居合"]) {
+    if (iaiOwned(this)) {
       const cap = WB.iai.cap;
       const step = warriorIaiStep(this);
       const value = Math.min(

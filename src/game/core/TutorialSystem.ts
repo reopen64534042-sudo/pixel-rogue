@@ -85,7 +85,7 @@ export function startTutorial(
   this.potions = [];
   // 太刀演示先走位积势，再叠流强化居合。大剑自带重斩。正式开局重置。
   if (prof === "warrior") {
-    const lessons = warriorStyle === "katana" ? ["居合", "流·初"] : ["破甲"];
+    const lessons = warriorStyle === "katana" ? ["流·初"] : ["破甲"];
     for (const name of lessons) {
       this.player.upCounts[name] = 1;
       this.player.picks.push(name);

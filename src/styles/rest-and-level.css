@@ -1128,5 +1128,11 @@
   transform: none;
 }
 #bp-cards .katana-blank span:first-child { font-size: 1.65em; }
+#bp-cards.katana-opening .talent-card { flex: 2.2 1 0; }
+#bp-cards.katana-opening strong { color: var(--px-text-primary); font-weight: normal; }
+@media (max-width: 760px) {
+  #bp-cards.katana-opening .talent-card { flex-basis: 100%; }
+  #bp-cards.katana-opening .katana-blank { min-height: 64px; gap: 2px; }
+}
 #bp-katana-skip.hidden { display: none !important; }
 #bp-katana-skip { min-height: 36px; padding: 6px 20px; }

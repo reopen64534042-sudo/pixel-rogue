@@ -244,7 +244,7 @@ export const WARRIOR_BALANCE = {
     rushDist: 105,
     flash: { radius: 120, duration: 0.08, overshoot: 16, clearance: 5, damageRatio: 0.5 },
     /** 一闪之外可续接的次数。击杀必续，不掷概率。 */
-    chain: { chance: 0.5, maxExtra: 2 },
+    chain: { chance: 0.5, maxExtra: 2, damageRatio: 0.35 },
     /** 每段结束后独立计时，伤害取该段原始伤害的比例。 */
     afterblade: { delay: 0.35, damageRatio: 0.3, fade: 0.14 },
     /** 五笔共享命中上限；归位后仅刀痕继续计时。 */
