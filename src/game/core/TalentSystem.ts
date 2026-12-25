@@ -1,3 +1,4 @@
+import { isKatanaRun } from "../data/katanaRework";
 import { TALENT_FALLBACK_POINTS, hash01 } from "../data/constants";
 import { DOMAIN_TALENT_AUDIO } from '../data/domainAudio';
 import { statBase } from "../data/stats";
@@ -36,6 +37,8 @@ export function availTalents(this: GameCore, t: number) {
 }
 
 export function canOffer(this: GameCore, u: Talent) {
+  // 阶段 0 隔离整个太刀旧池，含战士共享卡。大剑仍走原有判定。
+  if (isKatanaRun(this)) return false;
   // retired / hidden：v165 已删除旧表与退役卡，保留判定防御异常数据。
   if (u.hidden || u.retired) return false;
   if ((this.player.upCounts[u.n] || 0) >= u.max) return false;
@@ -137,6 +140,7 @@ export function recompute(this: GameCore) {
 }
 
 export function learnTalent(this: GameCore, u: Talent) {
+  if (isKatanaRun(this)) return false;
   // max 校验保留；hidden 只影响卡池投放，不影响直接学习（测试/宝箱链路）
   if ((this.player.upCounts[u.n] || 0) >= u.max) return false;
   // C3-A：记录获得前等级（OnAcquireEffect 判定依据；在 upCounts 递增前捕获，
@@ -199,6 +203,13 @@ export function openLevelPanel(this: GameCore) {
       this.view.level();
       return;
     }
+    if (isKatanaRun(this)) {
+      // 占位不进入卡表和存档。跳过时逐次结清，不触发空池补偿。
+      this.slots = [];
+      if (this.wavePhase === "rest") this.saveRunCheckpoint();
+      this.view.level();
+      return;
+    }
     // 把剩余天赋次数转成属性点，避免空面板卡死。
     const n = this.pendingLevels;
     this.pendingLevels = 0;
@@ -249,6 +260,7 @@ export function refreshSlot(this: GameCore, index: number) {
  * 消耗随机数会让后续对照分叉。
  */
 export function rollBoxPicks(this: GameCore) {
+  if (isKatanaRun(this)) return [];
   const pool = UPGRADES.filter((u) => {
     const lv = this.player.upCounts[u.n] || 0;
     return !u.retired && lv > 0 && lv < u.max;
@@ -326,6 +338,7 @@ export function chooseSlot(this: GameCore, index: number) {
 }
 
 export function rollPicks(this: GameCore) {
+  if (isKatanaRun(this)) return [];
   if (this.prof === "shooter" && this.shooterWeapon === "missile" && this.player.picks.length === 0) {
     return ["猎杀信标", "蜂巢弹舱", "离子战斗部"].flatMap(name => {
       const card = UPGRADES.find(u => u.n === name);
@@ -349,11 +362,6 @@ export function rollPicks(this: GameCore) {
       cand = rest[Math.floor(Math.random() * rest.length)];
     }
     picks.push(cand);
-  }
-  // 仅太刀新局首选保底。原三抽已结束，不补抽、不锁槽，不影响刷新或后续升级。
-  if (this.startTalentPending && this.prof === "warrior" && this.warriorStyle === "katana") {
-    const iai = avail.find(u => u.n === "居合");
-    if (iai && !picks.includes(iai)) picks[Math.min(2, picks.length)] = iai;
   }
   // 射手首抽保底：第一次三选一必含「快速装填」（核心穿透/衰减起点）；
   // 特殊弹节奏固定每 4 发，快速/超载不再改变计数。

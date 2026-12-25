@@ -563,6 +563,7 @@ export class RestAndLevelUI {
     element("attr-refresh").onclick = () => {
       this.core.refreshAttr();
     };
+    element("bp-katana-skip").onclick = () => this.core.skipBlankKatanaChoice();
     element("bp-boxskip").onclick = () => this.core.skipBoxChoices();
     element("bp-next").onclick = () => {
       this.nextWave();
@@ -632,6 +633,17 @@ export class RestAndLevelUI {
   drawCards(hasReplacement = this.core.hasTalentReplacement()): void {
     const box = element("bp-cards");
     box.innerHTML = "";
+    if (this.core.blankKatanaChoice) {
+      for (let i = 0; i < 3; i++) {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.disabled = true;
+        card.className = "card px-card katana-blank";
+        card.innerHTML = '<span aria-hidden="true">◇</span><span>空白天赋</span>';
+        box.appendChild(card);
+      }
+      return;
+    }
     const firstPick = this.core.player.picks.length === 0;
     const isElementPick = this.core.mageElementPickPending !== null;
     const showKeycap = this.core.bpMode === "level" || this.core.bpMode === "box";
@@ -721,6 +733,8 @@ export class RestAndLevelUI {
       return;
     }
     this.ensureStructure();
+    const blank = this.core.blankKatanaChoice;
+    element("bp-katana-skip").classList.toggle("hidden", !blank);
     element("bp-boxskip").classList.toggle("hidden", mode !== "box");
     const box = mode === "box";
     const pending = this.core.mageElementPickPending;
@@ -762,7 +776,10 @@ export class RestAndLevelUI {
       "#bp-level .level-subhint",
     );
     if (hint) {
-      if (pending === "grandmaster") {
+      if (blank) {
+        hint.textContent = "太刀天赋改造中，跳过本次不获得天赋或属性点";
+        hint.classList.remove("hidden");
+      } else if (pending === "grandmaster") {
         hint.textContent = "每 4 拍：副1 → 副2 → 主基础 → 主强";
         hint.classList.remove("hidden");
       } else if (pending) {
@@ -1275,6 +1292,8 @@ export class RestAndLevelUI {
       "level-footer",
       "bp-footer",
     );
+    const blankSkip = element("bp-katana-skip");
+    if (blankSkip.parentElement !== levelFooter) levelFooter.appendChild(blankSkip);
     const boxSkip = element("bp-boxskip");
     boxSkip.classList.add("bp-sub-btn");
     if (boxSkip.parentElement !== levelFooter) {

@@ -1,3 +1,4 @@
+import { KATANA_ENTRY_PAUSED, isKatanaRun } from "../data/katanaRework";
 import type { MageWeapon, Profession, ShooterWeapon, WarriorStyle } from "./types";
 import type { GameCore } from "./GameCore";
 import { WORLD, clamp } from "../data/constants";
@@ -40,6 +41,7 @@ export function startTutorial(
   shooterWeapon: ShooterWeapon = "charged",
   mageWeapon: MageWeapon = "arcane",
 ) {
+  if (KATANA_ENTRY_PAUSED && isKatanaRun({ prof, warriorStyle })) return;
   this.resetGame(
     prof,
     warriorStyle,

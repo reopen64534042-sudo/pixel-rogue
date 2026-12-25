@@ -1,3 +1,4 @@
+import { isKatanaRun } from "../game/data/katanaRework";
 import { createLaserState } from "../game/data/laser";
 import { isDomain } from '../game/core/DomainSystem';
 import { DOMAIN_UNLOCK_LEVELS } from '../game/data/domain';
@@ -653,6 +654,7 @@ export class DevPanel {
    * 职业/流派也必须匹配：法师局不再能点射手卡；大剑局不能点太刀卡（v128 用户要求）。
    */
   private prereq(u: Talent): { ok: boolean; hint: string } {
+    if (isKatanaRun(this.core)) return { ok: false, hint: "太刀改造中" };
     if (u.prof && u.prof !== "common" && u.prof !== this.core.prof)
       return { ok: false, hint: "职业不符" };
     if (
