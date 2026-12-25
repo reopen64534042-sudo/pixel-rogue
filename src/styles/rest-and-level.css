@@ -1113,3 +1113,20 @@
     flex: 1 1 auto;
   }
 }
+
+#bp-cards .katana-blank:disabled {
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  background: var(--px-surface-l1);
+  color: var(--px-text-secondary);
+  border: 2px dashed var(--px-border-card);
+  cursor: not-allowed;
+  font: inherit;
+  font-size: clamp(13px, 2vmin, 18px);
+  filter: grayscale(1);
+  transform: none;
+}
+#bp-cards .katana-blank span:first-child { font-size: 1.65em; }
+#bp-katana-skip.hidden { display: none !important; }
+#bp-katana-skip { min-height: 36px; padding: 6px 20px; }

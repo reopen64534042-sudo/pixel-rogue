@@ -1,3 +1,4 @@
+import { isKatanaRun, KATANA_ENTRY_PAUSED } from "../data/katanaRework";
 import { clearBossTransient } from "./BossSystem";
 import { createLaserState, type LaserUpgradeId } from "../data/laser";
 import { createMissileState } from "../data/missile";
@@ -1249,6 +1250,8 @@ export class GameCore {
     difficultyTier: DifficultyTier = this.difficultyTier,
     fateTax: boolean = this.fateTax,
   ) {
+    // 新局、重试及教程转正式局都必须在替换旧断点前拦截。
+    if (KATANA_ENTRY_PAUSED && prof === "warrior" && warriorStyle !== "greatsword") return;
     // 选职业、武器或自动教程期间可能已经换档。清档前核对，避免先重建新局再发现冲突。
     if (this.state === "over" && !this.canRetry) return;
     // 选人或自动引导期间存储可能恢复，替换断点前再尝试一次未到账的残片。
@@ -1362,6 +1365,21 @@ export class GameCore {
     )
       this.update(dt);
   }
+  get blankKatanaChoice(): boolean {
+    return isKatanaRun(this) && this.bpMode === "level" && this.pendingLevels > 0 &&
+      !this.mageElementPickPending && this.slots.length === 0;
+  }
+
+  skipBlankKatanaChoice(): void {
+    if (this.state !== "play" || !this.blankKatanaChoice) return;
+    this.pendingLevels--;
+    this.startTalentPending = false;
+    this.bpMode = null;
+    if (this.wavePhase === "rest") this.advanceRestChoices();
+    else if (this.pendingLevels > 0) this.openLevelPanel();
+    else this.view.level();
+  }
+
   skipBoxChoices() {
     if (this.state !== "play" || this.bpMode !== "box") return;
     this.drainBoxPicks();
@@ -1920,6 +1938,8 @@ export class GameCore {
       this.lastRunSaveError = this.runSave.lastError;
       return false;
     }
+    const katana = isKatanaRun(snap);
+    if (katana && KATANA_ENTRY_PAUSED) return false;
     const runId = checkpointRunId(snap);
     if (this.storage.isSettled(runId)) {
       this.runSave.markSettled();
@@ -1935,7 +1955,8 @@ export class GameCore {
         ? deserializeAttrChoices(snap.rest.attrChoices)
         : [];
       restoredTalentSlots =
-        !isElementSlotState && snap.rest.slots.length
+        // 开发服旧太刀保留已学 picks/upCounts，待选只恢复次数，空卡由 UI 绘制。
+        !katana && !isElementSlotState && snap.rest.slots.length
           ? deserializeTalentSlots(snap.rest.slots.filter(slot => !isRetiredKatanaTalent(slot.name)))
           : [];
     } catch (error) {
@@ -2068,7 +2089,7 @@ export class GameCore {
 
     // 逐槽补换退役候选，保留刷新状态。排除原有候选和之前补入的卡。
     for (const [index, slot] of snap.rest.slots.entries()) {
-      if (!isRetiredKatanaTalent(slot.name)) continue;
+      if (katana || !isRetiredKatanaTalent(slot.name)) continue;
       const replacement = this.rollOne(restoredTalentSlots.map(s => s.u.n));
       if (replacement) restoredTalentSlots.splice(index, 0, { u: replacement, used: slot.used });
     }
