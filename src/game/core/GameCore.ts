@@ -380,6 +380,21 @@ export class GameCore {
   /** 旧断点兼容字段，不参与战斗。 */
   warriorFlowStacks = 0;
   katanaThrusts: { x: number; y: number; dx: number; dy: number; damage: number; delay: number }[] = [];
+  /** 引风斩连续普攻计数；与乱刃的 warriorSwingCount 独立。 */
+  katanaGaleCount = 0;
+  /** 引风护体：按值吸收的限时护盾，与层数护盾 p.shield 独立。 */
+  katanaWindShield = 0;
+  katanaWindShieldT = 0;
+  /** 引风斩纯表现队列；只读模拟时间与真实牵引位移，不参与结算。 */
+  katanaGales: {
+    x: number;
+    y: number;
+    angle: number;
+    radius: number;
+    age: number;
+    life: number;
+    trails: { x1: number; y1: number; x2: number; y2: number }[];
+  }[] = [];
   /** 大剑重斩或已解锁乱刃的连续普攻计数。 */
   warriorSwingCount = 0;
   /** 大剑起手 / 坠落中的落点与攻击快照；空值表示可以自由行动。 */
@@ -1124,6 +1139,10 @@ export class GameCore {
     this.mageElementPickQueue = [];
     this.warriorFlowStacks = 0;
     this.katanaThrusts.length = 0;
+    this.katanaGaleCount = 0;
+    this.katanaWindShield = 0;
+    this.katanaWindShieldT = 0;
+    this.katanaGales.length = 0;
     this.warriorSwingCount = 0;
     this.warriorLeapState = null;
     this.warriorChainCount = 0;
@@ -1472,6 +1491,10 @@ export class GameCore {
     this.warriorLeapInvulnT = 0;
     this.warriorBloodDebtStacks = 0;
     this.warriorBloodDebtT = 0;
+    this.katanaGaleCount = 0;
+    this.katanaWindShield = 0;
+    this.katanaWindShieldT = 0;
+    this.katanaGales.length = 0;
     this.warriorWaves = [];
     this.bpMode = null;
     this.state = "play";
@@ -1524,6 +1547,10 @@ export class GameCore {
     this.mageShadows = [];
     this.warriorFlowStacks = 0;
     this.katanaThrusts.length = 0;
+    this.katanaGaleCount = 0;
+    this.katanaWindShield = 0;
+    this.katanaWindShieldT = 0;
+    this.katanaGales.length = 0;
     this.warriorSwingCount = 0;
     this.warriorChainCount = 0;
     this.warriorIaiStacks = 0;

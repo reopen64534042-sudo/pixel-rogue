@@ -204,6 +204,8 @@ export const WARRIOR_BALANCE = {
   // 剑气击退不在此表：已统一到 data/knockback.ts 的 KNOCK.warrior.qi（14px），
   // 避免「伤害数值」与「击退数值」两套口径各自漂移。
   flow: {
+    /** 新体系：太刀 Lv.6 流·续。按当前势层提高常规挥砍攻速，首版每层 2.5%。 */
+    level: 6,
     cap1: 5,
     cap2: 10,
     cap3: 15,
@@ -230,6 +232,25 @@ export const WARRIOR_BALANCE = {
    *
    */
   flurry: { level: 2, every: 3, count: 3, ratio: 0.30, interval: 0.065, halfWidth: 6, reach: 1.35, trail: 0.11 },
+  /**
+   * 引风斩 / 引风护体（太刀 Lv.5）。首版试调值，待自然玩法验收。
+   * 每连续 4 刀追加一次前方扇形风斩；先向玩家身前收拢实际位移的敌人，再结算一次物理近战伤害。
+   * 护体只按实际被牵引的不同敌人数计，最多 6 名；重复触发覆盖旧盾与持续时间，不累加。
+   */
+  gale: {
+    level: 5,
+    every: 4,
+    ratio: 0.70,
+    radius: 110,
+    spread: (160 * Math.PI) / 180,
+    stopDistance: 28,
+    maxPull: 112,
+    fxLife: 0.34,
+    shieldPerTarget: 0.015,
+    shieldMaxTargets: 6,
+    shieldMaxRatio: 0.09,
+    shieldDuration: 2,
+  },
   iai: {
     /** 核心居合：8 层可释放，流·初后额外积势。 */
     cap: 8,
@@ -256,6 +277,7 @@ export const WARRIOR_BALANCE = {
     /** M2 全路径斩击：扫掠半宽（px），命中判定为 半宽 + 敌人半径。 */
     pathHalfWidth: 12,
     /** 核心：首段造成伤害，收刀后 1.5 秒攻速 +50%。 */
+    hasteLevel: 4,
     hasteMul: 0.5,
     hasteWindow: 1.5,
     /** 居合首段击退倍率。 */

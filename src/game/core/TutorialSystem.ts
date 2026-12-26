@@ -286,6 +286,10 @@ export function advanceTutorial(this: GameCore) {
     this.tutorialHeavyDone = false;
     this.warriorFlowStacks = 0;
     this.katanaThrusts.length = 0;
+    this.katanaGaleCount = 0;
+    this.katanaWindShield = 0;
+    this.katanaWindShieldT = 0;
+    this.katanaGales.length = 0;
     this.warriorSwingCount = 0;
   }
   if (isDomain(this)) prepareDomainLesson(this);
