@@ -14,7 +14,7 @@ import type { GameCore } from "./GameCore";
 import type { Enemy, IaiEventRecord, IaiFlashResult, Point, WarriorIaiRushState } from "./types";
 import type { MeleeSwingOptions } from "./MeleeSystem";
 import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
-import { iaiDamageRatio, warriorFlurryDamage, warriorWaveDamage, warriorWaveHitDamage, warriorLeapDamage,
+import { pointSegmentDistance, iaiDamageRatio, warriorFlurryDamage, warriorWaveDamage, warriorWaveHitDamage, warriorLeapDamage,
   warriorTriDamage, warriorAfterbladeDamage, warriorFlashDamage, warriorStarDamage, warriorResolvedDamage, warriorEchoDamage,
   warriorGaleDamage, warriorSpinDamage, warriorBladeEdgeDamage, isWarriorBladeEdgeOuter } from "./DamageMath";
 
@@ -343,19 +343,19 @@ function sweepWarriorIaiPath(
       WB.iai.pathHalfWidth + e.r
     )
       continue;
-    const before = e.hp;
     if (rush.knock && !e.boss && !e.noKnock) {
       e.kx = rush.dx * rush.knock;
       e.ky = rush.dy * rush.knock;
     }
-    core.hurtEnemy(e, rush.dmg, 0, 0, {
+    const hit = core.hurtEnemy(e, rush.dmg, 0, 0, {
       src: "iai",
       ...PA.warriorIai,
       iaiHit: true,
     });
-    const after = e.hp;
+    const hpLost = hit?.effectiveHpLoss ?? 0;
     // 只处理主动首段首次实际扣血。追击有独立路径，空刀、免疫与多目标不重复结算。
-    if (before > after && !rush.record.hits.some(hit => hit.hpLost > 0)) {
+    if (hpLost > 0 && !rush.record.hits.some(hit => hit.hpLost > 0)) {
+      if (core.wavePhase === "fight") core.ultimate.charge.gain(WB.ultimate.iai);
       const p = core.player;
       const level = katanaLevel(core.katanaXp);
       if (rush.extreme && level >= WB.extreme.level) {
@@ -376,14 +376,14 @@ function sweepWarriorIaiPath(
     }
     rush.record.hits.push({
       enemy: e,
-      hpLost: Math.max(0, Math.min(before, before - after)),
-      killed: e.dead || after <= 0,
+      hpLost,
+      killed: hit?.lethal ?? false,
     });
   }
 }
 
 function canAimIaiAt(core: GameCore, e: Enemy): boolean {
-  return !e.dead && e.hp > 0 && e.burrowState === undefined && !bossInvulnerable(core, e);
+  return !e.dead && !core.ultimate.frozen(e) && e.hp > 0 && e.burrowState === undefined && !bossInvulnerable(core, e);
 }
 
 /** 优先直穿，附近被占时向前或向两侧找空位。贴墙或被围时保留净距最大的可命中落点。 */
@@ -403,7 +403,7 @@ function flashLanding(core: GameCore, target: Enemy, ux: number, uy: number) {
         WB.iai.pathHalfWidth + target.r) continue;
       let gap = Infinity;
       for (const e of core.enemies) {
-        if (e.dead || e.hp <= 0 || e.burrowState !== undefined) continue;
+        if (e.dead || core.ultimate.frozen(e) || e.hp <= 0 || e.burrowState !== undefined) continue;
         gap = Math.min(gap, Math.hypot(toX - e.x, toY - e.y) - p.r - e.r);
         if (gap <= bestGap) break;
       }
@@ -494,7 +494,7 @@ function advanceFlash(core: GameCore, rush: WarriorIaiRushState, dt: number): vo
       src: "iai", ...PA.warriorFlash, iaiHit: true,
     });
     const hpLost = hit?.effectiveHpLoss ?? 0;
-    const killed = hit?.killed ?? false;
+    const killed = hit?.lethal ?? false;
     result.hits.push({ enemy, hpLost, killed });
     if (enemy === e) {
       result.hit = true;
@@ -621,6 +621,7 @@ function advanceStar(core: GameCore, dt: number): boolean {
         });
         if (hit && hit.effectiveHpLoss > 0) star.landed = true;
       }
+      if (v === 1) core.ultimate.blades?.path(core, a, b, "star");
     }
     if (star.age >= cfg.duration) {
       const record = core.warriorIaiRush!.record;
@@ -675,6 +676,7 @@ function settleWarriorIaiRush(core: GameCore, rush: WarriorIaiRushState) {
     record.endY = p.y;
   }
   const last = record.flashes[record.followUps - 1];
+  core.ultimate.blades?.path(core, { x: rush.fromX, y: rush.fromY }, p, "rush");
   if (rush.bladePath?.length) {
     if (!record.styles.includes("居合·残刃")) record.styles.push("居合·残刃");
     const raw = last ? flashRaw(core, rush) : rush.dmg;
@@ -777,6 +779,7 @@ export function warriorGale(core: GameCore, angle: number): number {
     if (!canAimIaiAt(core, e)) continue;
     core.hurtEnemy(e, damage, 0, 0, { src: "melee", ...PA.warriorGale });
   }
+  core.ultimate.blades?.fan(core, "gale", angle, cfg.radius, candidates);
   if (pulled > 0) {
     const counted = Math.min(cfg.shieldMaxTargets, pulled);
     core.katanaWindShield = Math.min(
@@ -811,7 +814,7 @@ export function tryWarriorSpin(core: GameCore): boolean {
   const edgeOwned = katanaLevel(core.katanaXp) >= WB.bladeEdge.level;
   const style = WB.styles.katana;
   core.katanaSpinCd = WB.spin.cooldown;
-  core.meleeSwing({
+  const hits = core.meleeSwing({
     attackProfile: PA.warriorSpin,
     angle: 0,
     spread: Math.PI * 2,
@@ -828,6 +831,7 @@ export function tryWarriorSpin(core: GameCore): boolean {
         warriorBladeEdgeDamage(damage, isWarriorBladeEdgeOuter(distance, radius)),
     } : {}),
   });
+  core.ultimate.blades?.fan(core, "spin", 0, radius, hits);
   return true;
 }
 
@@ -841,25 +845,6 @@ export function tryWarriorSpin(core: GameCore): boolean {
  */
 export function warriorSwingDamage(core: GameCore): number {
   return core.player.damage;
-}
-
-function pointSegmentDistance(
-  px: number,
-  py: number,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-): number {
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const len2 = dx * dx + dy * dy;
-  if (len2 === 0) return Math.hypot(px - x1, py - y1);
-  const t = Math.max(
-    0,
-    Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2),
-  );
-  return Math.hypot(px - (x1 + dx * t), py - (y1 + dy * t));
 }
 
 function warriorLeapRange(core: GameCore): number {
@@ -1166,7 +1151,7 @@ export function warriorSwingRate(core: GameCore): number {
   const haste =
     (core.warriorLeapHasteT > 0 ? 1 + WB.leapHasteMul : 1) *
     (core.warriorIaiHasteT > 0 ? 1 + WB.iai.hasteMul : 1);
-  return p.fireRate * flowSpeed * haste * (core.katanaClarityT > 0 ? WB.clarity.attackSpeedMul : 1);
+  return p.fireRate * flowSpeed * haste * (core.ultimate.cut ? WB.ultimate.speedMul : 1) * (core.katanaClarityT > 0 ? WB.clarity.attackSpeedMul : 1);
 }
 
 /**
@@ -1334,6 +1319,7 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
           x: p.x - Math.sin(angle) * offset, y: p.y + Math.cos(angle) * offset,
           dx: Math.cos(angle) * reach, dy: Math.sin(angle) * reach,
           damage, delay: (i + 1) * WB.flurry.interval,
+          blade: i !== 1 ? this.ultimate.blades : null,
         });
       }
     }
@@ -1363,6 +1349,8 @@ function updateFlurry(core: GameCore, dt: number) {
         if (pointSegmentDistance(e.x, e.y, x, y, x + dx, y + dy) > WB.flurry.halfWidth + e.r) continue;
         core.hurtEnemy(e, damage, 0, 0, { src: "melee", ...PA.warriorFlurry });
       }
+      if (thrust.blade && thrust.blade === core.ultimate.blades)
+        thrust.blade.path(core, { x, y }, { x: x + dx, y: y + dy }, "thrust");
     }
     if (thrust.delay <= -WB.flurry.trail) queue.splice(i, 1);
   }
@@ -1418,8 +1406,13 @@ function resolveWarriorSwing(
 
   // 斩势（v229）：太刀普通挥砍命中积势；主动居合走 warriorIaiRelease 自行消耗势能，
   // 不经过这里，因此不会「居合又给自己积势」。
-  if (this.warriorStyle === "katana" && hits.length)
-    warriorIaiGainHit(this);
+  if (katanaOwnedNow) {
+    if (hits.length) {
+      warriorIaiGainHit(this);
+      if (this.wavePhase === "fight") this.ultimate.charge.gain(WB.ultimate.swing);
+    }
+    this.ultimate.blades?.fan(this, "swing", angle, radius, hits);
+  }
 
   if (heavy) {
     if (hits.length) {

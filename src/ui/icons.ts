@@ -1,4 +1,5 @@
 import { PALETTE_HEX } from "../game/data/palette";
+import { KATANA_CRESTS } from "../game/rendering/hudBitmap";
 
 /**
  * 16×16 像素 SVG 图标系统（WP-02）。
@@ -43,6 +44,7 @@ const COLOR_KEY: Readonly<Record<string, string>> = {
 };
 
 const ICON_GRIDS = {
+  ...KATANA_CRESTS,
   // === UI 控制与状态徽章 ===
   pause: [
     "................",
@@ -1891,6 +1893,8 @@ function normalizeEmoji(raw: string): string {
 const EMOJI_MAP: Readonly<Record<string, IconId>> = {
   // 组合符优先匹配
   "❄⚡": "frostVolt",
+  "⚡⏱": "timeCut",
+  "🗡✧": "bladeField",
   // UI 控制与徽章
   "⏸": "pause",
   "▶": "play",
@@ -2074,6 +2078,7 @@ export const DMG_SOURCE_ICON: Readonly<Record<string, IconId>> = {
   reflect: "swirl",
   melee: "sword",
   iai: "sword",
+  blades: "bladeField",
   qi: "dagger",
   fissure: "volcano",
   tri: "tornado",

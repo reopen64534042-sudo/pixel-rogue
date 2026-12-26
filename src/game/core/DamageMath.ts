@@ -1,5 +1,5 @@
 import { BOSS } from "../data/boss";
-import { BOSS_DAMAGE } from "../data/combatBalance";
+import { BLADE_DAMAGE, BOSS_DAMAGE } from "../data/combatBalance";
 import { ELITE_XP_STEP } from "../data/constants";
 import type { DamageTypeId } from "../data/damageTypes";
 import type { LaserLane } from "../data/laser";
@@ -17,6 +17,32 @@ import {
   LASER_DAMAGE_MUL, MISSILE_DAMAGE_MUL, MISSILE_BURN_DPS_MUL, FISSION_DAMAGE_MUL,
   ENHANCED_NORMAL_DAMAGE_FRACTION, OVERLOAD_DAMAGE_MUL,
 } from "../data/specialShot";
+
+export function pointSegmentDistance(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len2 = dx * dx + dy * dy;
+  if (len2 === 0) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(
+    0,
+    Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2),
+  );
+  return Math.hypot(px - (x1 + dx * t), py - (y1 + dy * t));
+}
+
+export function bladeDamage(base: number, kind: "place" | "recall" | "burst" | "splash", count = 0) {
+  const ratio = kind === "recall"
+    ? count <= BLADE_DAMAGE.fullHits ? BLADE_DAMAGE.early : BLADE_DAMAGE.late
+    : BLADE_DAMAGE[kind];
+  return base * ratio;
+}
 
 export const projectileTrailDamage = (damage: number) => damage * OLD.trail;
 export const fissionDamage = (damage: number) => damage * FISSION_DAMAGE_MUL;

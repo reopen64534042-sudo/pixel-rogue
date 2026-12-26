@@ -24,6 +24,9 @@ export const BOSS_ATTACK_PROFILES = {
 
 /** 所有现有玩家伤害路径；技能身份与统计 src、伤害属性分别声明。 */
 export const PLAYER_ATTACK_PROFILES = {
+  bladePlace: { type: "physical", form: "melee", skillId: "katana:blade-place" },
+  bladeRecall: { type: "physical", form: "melee", skillId: "katana:blade-recall" },
+  bladeBurst: { type: "physical", form: "melee", skillId: "katana:blade-burst" },
   bullet: { type: "physical", form: "ranged", skillId: "charged:bullet" },
   chargedBullet: { type: "physical", form: "ranged", skillId: "charged:special" },
   fission: { type: "physical", form: "ranged", skillId: "charged:fission" },

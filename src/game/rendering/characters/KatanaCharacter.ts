@@ -29,6 +29,13 @@ const IAI_DASH_FRAMES_LEFT = [26, 29, 30, 27] as const;
 /** 居合三段占 0.16s 冲刺的前/中/后；收刀在其后 0.12 秒内完成，不延长无敌。 */
 const IAI_SHEATH_SECONDS = 0.12;
 
+// 太刀与人物画在同一帧。千刃展开时仅裁掉露在身体外的长刀，保留刀柄和衣摆。
+// 正值为右边界，负值为左边界。短促冲刺帧的刀藏在身体后侧，保留原帧。
+const BLADE_EDGE = [
+  39, 39, 39, 39, 40, 0, 41, 0, 40, 41, 44, 40, 0, 0, 0, 0,
+  -24, -24, -24, -24, -23, -23, -23, 0, -23, -24, -23, -23, 0, 0, 0, 0,
+] as const;
+
 export function registerKatanaCharacter(textures: Phaser.Textures.TextureManager, image: HTMLImageElement): void {
   const { texture, frameSize, columns, rows } = KATANA_CHARACTER;
   if (image.naturalWidth !== frameSize * columns || image.naturalHeight !== frameSize * rows)
@@ -48,10 +55,12 @@ export class KatanaCharacter {
   private action: Action = "idle";
   private elapsed = 0;
   private frame: number | null = null;
+  private fragmented = false;
   /** 最近一次看到居合冲刺的模拟时间；-1 = 当前不在/未进入居合动作。 */
   private iaiLastSeenT = -1;
 
   reset(): void {
+    this.fragmented = false;
     this.player = null;
     this.frame = null;
     this.elapsed = 0;
@@ -74,6 +83,7 @@ export class KatanaCharacter {
       this.y = p.y;
       this.direction = p.dx < 0 ? "left" : "right";
     }
+    this.fragmented = !!core.ultimate.blades;
     // No simulation step means no animation, input-facing change, or pause snap.
     const dt = core.time - this.time;
     if (dt === 0 && this.frame !== null) return;
@@ -137,10 +147,13 @@ export class KatanaCharacter {
   draw(painter: PixelPainter, x: number, y: number): boolean {
     if (this.frame === null || !painter.hasTexture(KATANA_CHARACTER.texture)) return false;
     const { texture, frameSize, anchorX, anchorY, footOffsetY } = KATANA_CHARACTER;
+    const edge = this.fragmented ? BLADE_EDGE[this.frame] : 0;
+    const left = Math.max(0, -edge);
     painter.spriteFrame(texture, String(this.frame), {
       x: Math.round(x), y: Math.round(y) + footOffsetY,
       originX: anchorX / frameSize, originY: anchorY / frameSize,
       angle: 0, scaleX: 1, scaleY: 1,
+      ...(edge ? { crop: { x: left, y: 0, width: edge > 0 ? edge : frameSize - left, height: frameSize } } : {}),
     });
     return true;
   }

@@ -204,6 +204,7 @@ export interface ActiveRunSnapshot {
     /** 非限时的挥刀、积势、三段斩和护盾进度。早期 v1 断点没有此组。 */
     warrior?: {
       katanaXp?: number;
+      ultimateEnergy?: number;
       clarityCount?: number;
       clarityT?: number;
       swingCount: number;
@@ -355,6 +356,7 @@ const DAMAGE_SOURCE_MAP: Record<DamageSource, true> = {
   missileArc: true,
   missileBurn: true,
   iai: true,
+  blades: true,
   qi: true,
   fissure: true,
   tri: true,
@@ -362,7 +364,7 @@ const DAMAGE_SOURCE_MAP: Record<DamageSource, true> = {
 };
 
 const REQUIRED_DAMAGE_SOURCES = (Object.keys(DAMAGE_SOURCE_MAP) as DamageSource[]).filter(
-  (key): key is Exclude<DamageSource, "domain"> => key !== "domain",
+  (key): key is Exclude<DamageSource, "domain" | "blades"> => key !== "domain" && key !== "blades",
 );
 const DAMAGE_CAUSE_KEYS = Object.keys(VALID_DAMAGE_CAUSES) as DamageCause[];
 const INCOMING_SKILL_IDS = new Set<string>([
@@ -463,6 +465,7 @@ function isValidDamageTotals(value: unknown): value is DamageTotals {
   for (const key of REQUIRED_DAMAGE_SOURCES) {
     if (!isNonNegNumber(value[key])) return false;
   }
+  if (value.blades !== undefined && !isNonNegNumber(value.blades)) return false;
   if (value.domain !== undefined && !isNonNegNumber(value.domain)) return false;
   return true;
 }
@@ -623,7 +626,11 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   if (!isPosNumber(player.hp)) return false;
   if (!isNonNegNumber(player.xp)) return false;
   if (!isPosNumber(player.xpNext)) return false;
-  const legacyKatana = readLegacy && value.prof === "warrior" && value.warriorStyle === "katana";
+  const katana = value.prof === "warrior" && value.warriorStyle === "katana";
+  // 同名旧卡仍按 v256 补选。新版即便尚未拿到终极，也明确保存 0 点。
+  const speedTree = isPlainObject(value.weapons) && isPlainObject(value.weapons.warrior)
+    && value.weapons.warrior.ultimateEnergy !== undefined;
+  const legacyKatana = readLegacy && katana && !speedTree;
   if (!Array.isArray(player.picks) || !player.picks.every((n) =>
     typeof n === "string" && (TALENT_BY_NAME.has(n) || (legacyKatana && isRetiredKatanaTalent(n))))) return false;
   if (legacyKatana && isPlainObject(player.upCounts)) {
@@ -635,6 +642,16 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
     }
     if (!isValidUpCounts(current)) return false;
   } else if (!isValidUpCounts(player.upCounts)) return false;
+  if (speedTree && !katana) return false;
+  if (!isPlainObject(player.upCounts)) return false;
+  for (const name of ["雷光一闪", "居合·折返", "居合·残刃", "神速", "千刃"]) {
+    const count = player.picks.filter(pick => pick === name).length;
+    if (count > 1 || count !== (player.upCounts[name] ?? 0) || (count && !katana)) return false;
+  }
+  const has = (name: string) => (player.picks as string[]).includes(name);
+  if (!speedTree && !legacyKatana && (has("居合·折返") || has("居合·残刃"))) return false;
+  const arts = Number(has("神速")) + Number(has("千刃"));
+  if (arts > 1 || (arts && !speedTree)) return false;
 
   if (!Array.isArray(value.attributePicks) || !value.attributePicks.every(isValidAttributePoint)) {
     return false;
@@ -714,6 +731,11 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
     const w = weapons.warrior;
     if (!isPlainObject(w) || value.prof !== "warrior") return false;
     const clarity = WARRIOR_BALANCE.clarity;
+    if (speedTree) {
+      const advanced = Number(has("居合·折返")) + Number(has("居合·残刃"));
+      if ((advanced && !has("雷光一闪")) || (arts && advanced !== 2)) return false;
+      if (!isNonNegNumber(w.ultimateEnergy) || w.ultimateEnergy > arts * WARRIOR_BALANCE.ultimate.cost) return false;
+    }
     if (w.clarityCount !== undefined && !isIntInRange(w.clarityCount, 0, clarity.hits - 1)) return false;
     if (w.clarityT !== undefined && (!isNonNegNumber(w.clarityT) || w.clarityT > clarity.duration)) return false;
     if (w.katanaXp !== undefined &&
@@ -750,7 +772,7 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   if (typeof rest.attrRefreshUsed !== "boolean") return false;
   const allowElementSlot = rest.bpMode === "level" && mage.elementPickPending !== null;
   if (!Array.isArray(rest.slots) || !rest.slots.every((s) =>
-    isValidSavedSlot(s, allowElementSlot) ||
+    (isValidSavedSlot(s, allowElementSlot) && (katana || TALENT_BY_NAME.get(s.name)?.warriorStyle !== "katana")) ||
     (legacyKatana && rest.bpMode === "level" && !allowElementSlot &&
       isPlainObject(s) && isRetiredKatanaTalent(s.name) && typeof s.used === "boolean"))) {
     return false;
@@ -935,7 +957,7 @@ export class RunSaveService {
       throw new Error("断点存档格式损坏或不兼容，保留原数据");
     }
     // 仅迁移解析后的副本。由正常断点保存流程写回，保留并发保护。
-    if (parsed.prof === "warrior" && parsed.warriorStyle === "katana") {
+    if (parsed.prof === "warrior" && parsed.warriorStyle === "katana" && parsed.weapons.warrior?.ultimateEnergy === undefined) {
       const { player, rest, weapons } = parsed;
       const kept = player.picks.filter(name => !isRetiredKatanaTalent(name));
       rest.pendingLevels += player.picks.length - kept.length;

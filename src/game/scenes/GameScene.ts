@@ -36,6 +36,7 @@ import { KatanaCharacter, KATANA_CHARACTER, registerKatanaCharacter } from "../r
 import { GreatswordCharacter, GREATSWORD_CHARACTER, registerGreatswordCharacter } from "../rendering/characters/GreatswordCharacter";
 import { ShooterCharacter, SHOOTER_CHARACTER, registerShooterCharacter } from "../rendering/characters/ShooterCharacter";
 import { W, H, WORLD, SHAKE_MAX, clamp } from "../data/constants";
+import { keyForEvent } from "../data/keybindings";
 import { UPGRADES } from "../data/talents";
 import { LEVEL_GROWTH } from "../data/levelGrowth";
 import { SPECIAL_LEVELS, SPECIAL_UPGRADES } from "../data/specialShot";
@@ -165,7 +166,7 @@ export class GameScene extends Phaser.Scene {
     const down = (event: KeyboardEvent) => {
       if (handled.has(event) || event.defaultPrevented || event.isComposing) return;
       handled.add(event);
-      const key = event.key.toLowerCase();
+      const key = keyForEvent(event, this.core.keybinds);
       const activate = key === "enter" || key === " ";
       const control = activate && event.target instanceof Element &&
         event.target.closest("button, input, select, textarea, summary, [role=button]");
@@ -222,6 +223,11 @@ export class GameScene extends Phaser.Scene {
       // 倒数期间只接受暂停键，避免 C / 下一波等快捷键绕过倒数
       if (this.ui.isResumeCounting()) return;
       if (key !== "m" && this.ui.hasOverlay()) return;
+      if (key === this.core.keybinds.ultimate || key === this.core.keybinds.secondaryUltimate) {
+        if (!event.repeat && this.core.ultimate.activate(this.core, key === this.core.keybinds.ultimate ? "primary" : "secondary"))
+          event.preventDefault();
+        return;
+      }
       // 先处理弹窗与恢复倒数。未满势时冲刺键继续走原有短按与按住逻辑。
       if (
         !this.core.startTalentPending &&
@@ -299,7 +305,7 @@ export class GameScene extends Phaser.Scene {
       if (handled.has(event)) return;
       handled.add(event);
       // 按住期间切换 Shift 或输入布局，keyup 的 key 可能已与按下时不同。
-      const key = heldKeys.get(event.code) ?? event.key.toLowerCase();
+      const key = heldKeys.get(event.code) ?? keyForEvent(event, this.core.keybinds);
       heldKeys.delete(event.code);
       if ([...heldKeys.values()].includes(key)) return;
       // 极短的按下和抬起可在同一个 1/60 秒间隙中发生，移动和冲刺要一起采样。
@@ -970,7 +976,7 @@ export class GameScene extends Phaser.Scene {
       } else {
         const shakeScale = getDisplayPreferences().shakeStrength;
         // 穿梭期间暂时屏蔽其它来源的随机偏移，不改玩家的全局震屏偏好。
-        const shake = this.core.inIaiStep ? 0 : Math.min(this.core.shake, SHAKE_MAX) * shakeScale;
+        const shake = this.core.inIaiStep || this.core.ultimate.cut || this.core.time - this.core.ultimate.releasedAt < 0.2 ? 0 : Math.min(this.core.shake, SHAKE_MAX) * shakeScale;
         // 震屏偏移必须取整：小数滚动会让画布做亚像素采样，整屏的字和精灵一起发糊。
         // 高攻速时多次命中叠加震屏，不取整会糊成「屏幕全花、看不清怪」（用户实机反馈）。
         this.cameras.main.setScroll(

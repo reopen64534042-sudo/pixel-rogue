@@ -1,3 +1,5 @@
+import { SPEED_ADVANCED, SPEED_ULTIMATES } from "../data/talents/warrior";
+import { KATANA_PICK_LEVELS, katanaLevel } from "../data/katanaGrowth";
 import { isKatanaRun } from "../data/katanaRework";
 import { TALENT_FALLBACK_POINTS, hash01 } from "../data/constants";
 import { DOMAIN_TALENT_AUDIO } from '../data/domainAudio';
@@ -123,15 +125,30 @@ export function recompute(this: GameCore) {
   this.player.hp = Math.max(1, Math.min(hpBefore, this.player.maxhp));
 }
 
+/** 按已跨过的等级倒推当前排队位置，避免同波连升让早期选择提前出现终极。 */
+export function katanaChoices(core: GameCore): Talent[] {
+  if (core.pendingLevels <= 0) return [];
+  const owned = core.player.upCounts;
+  if (!owned[LIGHTNING_FLASH.n]) return [LIGHTNING_FLASH];
+  const unlocked = KATANA_PICK_LEVELS.filter(lv => lv <= katanaLevel(core.katanaXp));
+  const level = unlocked[Math.max(0, unlocked.length - core.pendingLevels)] ?? 1;
+  if (level < 3) return [];
+  const missing = SPEED_ADVANCED.filter(card => !owned[card.n]);
+  if (missing.length) return missing;
+  if (level < 11 || SPEED_ULTIMATES.some(card => owned[card.n])) return [];
+  return SPEED_ULTIMATES;
+}
+
 export function learnTalent(this: GameCore, u: Talent) {
-  if (isKatanaRun(this) && (u !== LIGHTNING_FLASH || !this.startTalentPending ||
-      this.bpMode !== "level" || this.pendingLevels <= 0)) return false;
+  if (u.warriorStyle === "katana" && !isKatanaRun(this)) return false;
+  if (isKatanaRun(this) && (this.bpMode !== "level" || !katanaChoices(this).includes(u))) return false;
   // max 校验保留；hidden 只影响卡池投放，不影响直接学习（测试/宝箱链路）
   if ((this.player.upCounts[u.n] || 0) >= u.max) return false;
   const lvBefore = this.player.upCounts[u.n] || 0;
   u.f(this.player);
   this.player.upCounts[u.n] = lvBefore + 1;
   this.player.picks.push(u.n);
+  if (u.n === "神速" || u.n === "千刃") this.ultimate.equip(u.n);
   // S4-C C1/C2/C3-A：学习后同步已迁移卡的权威属性投影（幂等，只取决于 picks
   // 与实例持久来源；persistent 必传，理由同 recompute 处注释）
   // S1：同理必须带上属性来源，否则学一张卡就把属性加点抹掉
@@ -317,7 +334,7 @@ export function chooseSlot(this: GameCore, index: number) {
 
 export function rollPicks(this: GameCore) {
   if (isKatanaRun(this)) {
-    return this.startTalentPending && this.pendingLevels > 0 ? [LIGHTNING_FLASH] : [];
+    return katanaChoices(this);
   }
   if (this.prof === "shooter" && this.shooterWeapon === "missile" && this.player.picks.length === 0) {
     return ["猎杀信标", "蜂巢弹舱", "离子战斗部"].flatMap(name => {

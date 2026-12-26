@@ -31,6 +31,7 @@ import { DMG_NAMES, hide, renderDamageLabel, show } from "./uiShared";
 const SOURCE_TALENT: Record<string, string> = {
   melee: "平A / 近战增幅",
   iai: "居合",
+  blades: "千刃",
   qi: "剑气",
   fissure: "裂地",
   tri: "三段斩",
