@@ -2,7 +2,7 @@
 
 > 由 node scripts/audit-combat-contracts.mjs --write 从当前 TypeScript 源码生成；静态声明与接线检查，不是运行时或平衡验收。
 
-共 76 个攻击声明、44 个明确分类的受击调用点、17 份怪物配置，对应 18 条图鉴；HP 扣除收口为 2 处。
+共 77 个攻击声明、44 个明确分类的受击调用点、17 份怪物配置，对应 18 条图鉴；HP 扣除收口为 2 处。
 
 ## 1. 攻击声明目录
 
@@ -60,6 +60,7 @@
 | PLAYER_ATTACK_PROFILES | warriorLeap | physical | melee | warrior:leap |
 | PLAYER_ATTACK_PROFILES | warriorFlurry | physical | melee | warrior:flurry |
 | PLAYER_ATTACK_PROFILES | warriorGale | physical | melee | warrior:gale |
+| PLAYER_ATTACK_PROFILES | warriorSpin | physical | melee | warrior:spin |
 | PLAYER_ATTACK_PROFILES | warriorEcho | physical | melee | warrior:echo |
 | PLAYER_ATTACK_PROFILES | qi | physical | melee | warrior:qi |
 | PLAYER_ATTACK_PROFILES | fissure | physical | melee | warrior:fissure |
@@ -95,15 +96,15 @@
 | --- | --- | --- | --- | --- |
 | [src/game/core/HostileHazards.ts:25](../src/game/core/HostileHazards.ts) | damagePlayer | "physical" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
 | [src/game/core/BossSystem.ts:183](../src/game/core/BossSystem.ts) | damagePlayer | "physical" \| "fire" \| "frost" \| "lightning" | "melee" \| "other" | "boss:stomp" \| "boss:charge" \| "boss:breath" \| "boss:nova" \| "boss:spikes" \| "boss:marks" \| "boss:chain" |
-| [src/game/core/MeleeSystem.ts:108](../src/game/core/MeleeSystem.ts) | hurtEnemy | "physical" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
-| [src/game/core/WarriorSystem.ts:346](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai" |
-| [src/game/core/WarriorSystem.ts:468](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-flash" |
-| [src/game/core/WarriorSystem.ts:512](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-afterblade" |
-| [src/game/core/WarriorSystem.ts:594](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-star" |
-| [src/game/core/WarriorSystem.ts:619](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-afterblade" |
-| [src/game/core/WarriorSystem.ts:754](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:gale" |
-| [src/game/core/WarriorSystem.ts:1006](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:qi" \| "warrior:fissure" |
-| [src/game/core/WarriorSystem.ts:1292](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:flurry" |
+| [src/game/core/MeleeSystem.ts:111](../src/game/core/MeleeSystem.ts) | hurtEnemy | "physical" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
+| [src/game/core/WarriorSystem.ts:345](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai" |
+| [src/game/core/WarriorSystem.ts:467](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-flash" |
+| [src/game/core/WarriorSystem.ts:511](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-afterblade" |
+| [src/game/core/WarriorSystem.ts:593](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-star" |
+| [src/game/core/WarriorSystem.ts:618](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-afterblade" |
+| [src/game/core/WarriorSystem.ts:753](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:gale" |
+| [src/game/core/WarriorSystem.ts:1047](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:qi" \| "warrior:fissure" |
+| [src/game/core/WarriorSystem.ts:1339](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:flurry" |
 | [src/game/core/EnemyBehaviors.ts:34](../src/game/core/EnemyBehaviors.ts) | damagePlayer | "physical" \| "fire" \| "lightning" | "ranged" \| "melee" | "enemy:lob" \| "enemy:thrust" \| "enemy:tether" \| "enemy:stomp" \| "enemy:gaze" \| "enemy:collapse" \| "enemy:sonic" |
 | [src/game/core/ElementSystem.ts:204](../src/game/core/ElementSystem.ts) | hurtEnemy | MageElement | "other" | "mage:reaction" |
 | [src/game/core/ElementSystem.ts:429](../src/game/core/ElementSystem.ts) | hurtEnemy | "lightning" | "other" | "mage:chain" |

@@ -8,7 +8,6 @@ import { isKatanaRun } from "../data/katanaRework";
 import { WORLD, clamp } from "../data/constants";
 import { KNOCK, KNOCK_DAMP } from "../data/knockback";
 import { bossInvulnerable } from "./BossSystem";
-import { currentHealingEfficiency } from "./CombatSystem";
 import { isFrostLocked } from "./ElementMath";
 import type { GameCore } from "./GameCore";
 import type { Enemy, IaiEventRecord, IaiFlashResult, Point, WarriorIaiRushState } from "./types";
@@ -16,7 +15,7 @@ import type { MeleeSwingOptions } from "./MeleeSystem";
 import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
 import { iaiDamageRatio, warriorFlurryDamage, warriorWaveDamage, warriorWaveHitDamage, warriorLeapDamage,
   warriorTriDamage, warriorAfterbladeDamage, warriorFlashDamage, warriorStarDamage, warriorResolvedDamage, warriorEchoDamage,
-  warriorGaleDamage } from "./DamageMath";
+  warriorGaleDamage, warriorSpinDamage, warriorBladeEdgeDamage, isWarriorBladeEdgeOuter } from "./DamageMath";
 
 interface WarriorSwingSnapshot {
   angle: number;
@@ -766,6 +765,48 @@ export function warriorGale(core: GameCore, angle: number): number {
 }
 
 /**
+ * Lv.8 回旋斩：附近同时存在至少 4 名可攻击敌人时自动发动 360° 环斩。
+ * 独立冷却，不占用普通挥砍间隔；沿用物理近战 hurtEnemy 管线与现有回旋斩素材。
+ */
+export function tryWarriorSpin(core: GameCore): boolean {
+  if (!isKatanaRun(core) || katanaLevel(core.katanaXp) < WB.spin.level ||
+      core.katanaSpinCd > 0 || core.state !== "play" || core.wavePhase !== "fight") {
+    return false;
+  }
+  const p = core.player;
+  const radius = p.attackRange * WB.spin.radiusMul;
+  let nearby = 0;
+  for (const e of core.enemies) {
+    if (!canAimIaiAt(core, e)) continue;
+    if (Math.hypot(e.x - p.x, e.y - p.y) > radius + e.r) continue;
+    if (++nearby >= WB.spin.surroundCount) break;
+  }
+  if (nearby < WB.spin.surroundCount) return false;
+  const base = warriorSpinDamage(warriorSwingDamage(core));
+  const edgeOwned = katanaLevel(core.katanaXp) >= WB.bladeEdge.level;
+  const style = WB.styles.katana;
+  core.katanaSpinCd = WB.spin.cooldown;
+  core.meleeSwing({
+    attackProfile: PA.warriorSpin,
+    angle: 0,
+    spread: Math.PI * 2,
+    radius,
+    dmg: base,
+    color: style.color,
+    particleColor: style.particle,
+    weapon: "katana",
+    spin: true,
+    life: WB.spin.life,
+    shake: 2,
+    ...(edgeOwned ? {
+      damageAtDistance: (damage: number, distance: number) =>
+        warriorBladeEdgeDamage(damage, isWarriorBladeEdgeOuter(distance, radius)),
+    } : {}),
+  });
+  return true;
+}
+
+/**
  * 基准挥砍伤害（#178）：攻击基线。
  *
  * 这是战士普通挥砍的共同基准；流只增幅居合斩，因此不再乘进这里。
@@ -1124,16 +1165,20 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
       this.katanaWindShieldT = Math.max(0, this.katanaWindShieldT - dt);
       if (this.katanaWindShieldT === 0) this.katanaWindShield = 0;
     }
+    if (this.katanaSpinCd > 0)
+      this.katanaSpinCd = Math.max(0, this.katanaSpinCd - dt);
     if (katanaLevel(this.katanaXp) < WB.gale.level) {
       this.katanaGaleCount = 0;
       this.katanaWindShield = 0;
       this.katanaWindShieldT = 0;
     }
+    if (katanaLevel(this.katanaXp) < WB.spin.level) this.katanaSpinCd = 0;
     if (katanaLevel(this.katanaXp) < WB.iai.hasteLevel) this.warriorIaiHasteT = 0;
   } else {
     this.katanaGaleCount = 0;
     this.katanaWindShield = 0;
     this.katanaWindShieldT = 0;
+    this.katanaSpinCd = 0;
     this.katanaGales.length = 0;
   }
 
@@ -1193,6 +1238,8 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
       landWarriorLeap(this, leap);
     return;
   }
+  // 回旋斩自动触发不依赖普通攻击冷却；触发后同帧若普攻就绪仍可正常挥砍。
+  tryWarriorSpin(this);
   if (p.fireCd > 0) return;
 
   const style = WB.styles[this.warriorStyle];
@@ -1308,6 +1355,11 @@ function resolveWarriorSwing(
   const style = WB.styles[this.warriorStyle];
   const { angle, spread, radius, dmg, knock, heavy, resolveReady } = swing;
 
+  const katanaOwnedNow = isKatanaRun(this);
+  const bladeEdgeOwned =
+    katanaOwnedNow && katanaLevel(this.katanaXp) >= WB.bladeEdge.level;
+  const chainOwned =
+    katanaOwnedNow && katanaLevel(this.katanaXp) >= WB.katanaChain.level;
   const hits = this.meleeSwing({
     angle,
     spread,
@@ -1318,6 +1370,10 @@ function resolveWarriorSwing(
     particleColor: heavy ? "#ffe8a3" : style.particle,
     weapon: this.warriorStyle,
     preciseSector: this.warriorStyle === "katana",
+    ...(bladeEdgeOwned ? {
+      damageAtDistance: (base: number, distance: number) =>
+        warriorBladeEdgeDamage(base, isWarriorBladeEdgeOuter(distance, radius)),
+    } : {}),
     ...(heavy ? { heavy: true } : {}),
     ...(impact ? { impact: true, life: WB.leapImpactLife } : {}),
     ...(this.warriorStyle === "katana" ? { life: 0.167 } : {}),
@@ -1355,22 +1411,19 @@ function resolveWarriorSwing(
     spawnWarriorHeavyWaves.call(this, angle);
   }
 
-  // 连斩：每次挥砍只要至少命中 1 个敌人，30% 重置间隔并回 3% 生命。
-  // #179：单次链式最多连 lianZhanMaxChain 次（用户裁决 3）。达到上限后必须
-  // 走完一次正常间隔（即下一次挥砍没触发连斩）才归零，节奏因此可预期。
+  // 连斩（Lv.7）：每次普攻至少命中 1 个敌人，30% 概率立即重置间隔，最多连 3 次。
+  // 新体系已移除旧卡的 3% 回血；达到上限后必须走完一次正常间隔才归零。
   let resetCd = false;
   if (
-    (p.upCounts["连斩"] || 0) > 0 &&
+    chainOwned &&
     hits.length &&
-    this.warriorChainCount < WB.lianZhanMaxChain &&
-    Math.random() < WB.lianZhanChance
+    this.warriorChainCount < WB.katanaChain.maxChain &&
+    Math.random() < WB.katanaChain.chance
   ) {
-    const heal = p.maxhp * WB.lianZhanHeal * currentHealingEfficiency(this);
-    p.hp = Math.min(p.maxhp, p.hp + heal);
     this.warriorChainCount++;
     resetCd = true;
   } else {
-    // 没触发（含达到上限、未命中、未学卡）：链结束，重新计数
+    // 没触发（含达到上限、未命中、未解锁）：链结束，重新计数
     this.warriorChainCount = 0;
   }
 
