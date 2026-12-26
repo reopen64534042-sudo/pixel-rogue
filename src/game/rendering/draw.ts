@@ -8,7 +8,7 @@ import { drawMissile, drawMissileGround, drawMissileResources } from "./MissileR
 import { drawDomainGround, drawDomainEffects, drawDomainResources, drawDomainOverloadBody } from './DomainRenderer';
 import type { GameCore } from "../core/GameCore";
 import { drawIaiSpinSlash } from "./vfx/iaiSpinSlash";
-import type { Enemy, FloatingText } from "../core/types";
+import type { Enemy, FloatingText, Point } from "../core/types";
 import type { PixelPainter } from "./PixelPainter";
 import type { ShooterEchoDrawing } from "./characters/ShooterCharacter";
 import { MAGE_STATUS, type MageVfx } from "./vfx/MageVfx";
@@ -1565,8 +1565,11 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     // 低频短提示不占用伤害飘字槽。升级只在左上角的等级徽章显示。
     if (t.progressNotice) {
       if (t.progressNotice.kind === "level") levelNotice = t.s;
-      else if (this.state === "play")
+      else if (this.state === "play") {
+        if (t.progressNotice.kind === "wave" && (this.wavePhase !== "fight" ||
+          (this.bossState ? this.bossState.action !== "intro" : this.spawnedThisWave > 0))) continue;
         progress.push({ text: t, width: measureHudText(t.s, HUD_FONT_SIZE), x: 0, y: 0 });
+      }
       continue;
     }
     if (t.arenaNotice) {
@@ -1775,7 +1778,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
 }
 
 interface NoticeLabel {
-  text: Pick<FloatingText, "s" | "c" | "life">;
+  text: Pick<FloatingText, "s" | "c" | "life" | "progressNotice">;
   width: number;
   x: number;
   y: number;
@@ -1858,8 +1861,57 @@ function drawArenaNotice(
   drawNotice(ctx, text, Math.round(x + core.cam.x), Math.round(y + viewY));
 }
 
-/** 清场可能同时收球、开箱和发天赋。奖励短提示在留白足够时并排。 */
+// 保留开波提示的屏幕位置，只有角色或首领进入这块区域时才重新避让。
+const WAVE_POSITION = new WeakMap<NoticeLabel["text"], Point>();
+
+function wavePosition(core: GameCore, title: NoticeLabel, labels: NoticeLabel[], viewY: number) {
+  const half = Math.ceil(Math.max(...labels.map(label => label.width)) / 2);
+  const block = (labels.length - 1) * NOTICE_PITCH;
+  const boss = core.bossState?.enemy;
+  const playerY = core.player.y - viewY;
+  const top = boss ? 72 : 41, bottom = H - 32 - block;
+  const fits = ({ x, y }: Point, pad = 0) => {
+    if (y < top || y > bottom || x < half + 8 || x > W - half - 8) return false;
+    if (Math.abs(x - core.player.x + core.cam.x) < half + 20 + pad &&
+      y + block > playerY - 26 - pad && y < playerY + 46 + pad) return false;
+    return !boss || Math.abs(x - boss.x + core.cam.x) >= half + 42 + pad ||
+      y + block <= boss.y - viewY - 42 - pad || y >= boss.y - viewY + 52 + pad;
+  };
+  const previous = WAVE_POSITION.get(title.text);
+  if (previous && fits(previous)) return previous;
+  const choices = [{ x: W / 2, y: top }, { x: W / 2, y: bottom }];
+  if (boss) {
+    // 角色和入场圈各占一端时，先找中间空隙，再试首领对侧。留出离屏箭头的位置。
+    const by = boss.y - viewY, below = by > H / 2;
+    choices.push(
+      { x: W / 2, y: below ? Math.floor(by - 46 - block) : Math.ceil(by + 56) },
+      { x: W / 2, y: Math.round((top + bottom) / 2) },
+      { x: boss.x - core.cam.x > W / 2 ? half + 24 : W - half - 24, y: below ? bottom : top },
+    );
+  }
+  const pos = choices.find(p => fits(p, 4)) ?? choices.find(p => fits(p));
+  if (pos) WAVE_POSITION.set(title.text, pos);
+  return pos;
+}
+
 function layoutProgressNotices(core: GameCore, labels: NoticeLabel[], viewY: number) {
+  const wave = labels.find(label => label.text.progressNotice?.kind === "wave");
+  if (wave) {
+    const pos = wavePosition(core, wave, labels, viewY);
+    if (pos) {
+      labels.forEach((label, i) => {
+        label.x = pos.x;
+        label.y = pos.y + i * NOTICE_PITCH;
+      });
+      return;
+    }
+    // 空间不足时让开战场，仍然显示实际获得的奖励。
+    for (let i = labels.length - 1; i >= 0; i--) {
+      if (labels[i].text.progressNotice?.kind === "wave") labels.splice(i, 1);
+    }
+  }
+
+  // 清场可能同时收球、开箱和发天赋。奖励短提示在留白足够时并排。
   const gap = 18;
   const rows: { items: NoticeLabel[]; width: number }[] = [];
   for (const label of labels) {
