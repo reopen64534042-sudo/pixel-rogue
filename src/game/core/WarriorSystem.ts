@@ -9,12 +9,14 @@ import { WORLD, clamp } from "../data/constants";
 import { KNOCK, KNOCK_DAMP } from "../data/knockback";
 import { bossInvulnerable } from "./BossSystem";
 import { currentHealingEfficiency } from "./CombatSystem";
+import { isFrostLocked } from "./ElementMath";
 import type { GameCore } from "./GameCore";
 import type { Enemy, IaiEventRecord, IaiFlashResult, Point, WarriorIaiRushState } from "./types";
 import type { MeleeSwingOptions } from "./MeleeSystem";
 import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
 import { iaiDamageRatio, warriorFlurryDamage, warriorWaveDamage, warriorWaveHitDamage, warriorLeapDamage,
-  warriorTriDamage, warriorAfterbladeDamage, warriorFlashDamage, warriorStarDamage, warriorResolvedDamage, warriorEchoDamage } from "./DamageMath";
+  warriorTriDamage, warriorAfterbladeDamage, warriorFlashDamage, warriorStarDamage, warriorResolvedDamage, warriorEchoDamage,
+  warriorGaleDamage } from "./DamageMath";
 
 interface WarriorSwingSnapshot {
   angle: number;
@@ -679,10 +681,88 @@ function settleWarriorIaiRush(core: GameCore, rush: WarriorIaiRushState) {
 }
 
 function finishIai(core: GameCore, record: IaiEventRecord) {
+  const landedHit = record.hits.some(h => h.hpLost > 0);
+  // Lv.4 疾刃：只看首段是否实际扣血，整套追击/折返收刀时只启动一次。
+  if (landedHit && isKatanaRun(core) &&
+      katanaLevel(core.katanaXp) >= WB.iai.hasteLevel)
+    core.warriorIaiHasteT = WB.iai.hasteWindow;
   core.warriorIaiLanded = true;
   core.warriorIaiContactUntil = core.time + WB.iai.contactGuardSeconds;
   core.warriorIaiRush = null;
   core.warriorIaiEvents.push(record);
+}
+
+function inWarriorGale(core: GameCore, e: Enemy, angle: number): boolean {
+  const dx = e.x - core.player.x;
+  const dy = e.y - core.player.y;
+  const distance = Math.hypot(dx, dy);
+  if (distance > WB.gale.radius + e.r) return false;
+  if (distance < 1e-6) return true;
+  const diff = Math.abs(Math.atan2(
+    Math.sin(Math.atan2(dy, dx) - angle),
+    Math.cos(Math.atan2(dy, dx) - angle),
+  ));
+  const pad = distance > e.r ? Math.asin(Math.min(1, e.r / distance)) : Math.PI;
+  return diff <= WB.gale.spread / 2 + pad;
+}
+
+/**
+ * 引风斩：沿太刀挥砍方向牵引可移动的敌人，再对扇形内目标结算一次物理近战伤害。
+ * 被 Boss 免疫、霜牢、钻地、不可击退或贴墙阻挡而未实际位移的目标，不计入护体人数。
+ */
+export function warriorGale(core: GameCore, angle: number): number {
+  if (!isKatanaRun(core) || katanaLevel(core.katanaXp) < WB.gale.level) return 0;
+  const p = core.player;
+  const cfg = WB.gale;
+  const px = p.x;
+  const py = p.y;
+  const candidates = core.enemies.filter(e =>
+    canAimIaiAt(core, e) && inWarriorGale(core, e, angle)
+  );
+  const trails: { x1: number; y1: number; x2: number; y2: number }[] = [];
+  let pulled = 0;
+  for (const e of candidates) {
+    if (e.dead || e.hp <= 0 || e.burrowState !== undefined ||
+        e.boss || e.noKnock || isFrostLocked(e)) continue;
+    const dx = px - e.x;
+    const dy = py - e.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance <= cfg.stopDistance + 1e-6) continue;
+    const step = Math.min(distance - cfg.stopDistance, cfg.maxPull);
+    const fromX = e.x;
+    const fromY = e.y;
+    const nx = clamp(e.x + dx / distance * step, 20, WORLD.w - 20);
+    const ny = clamp(e.y + dy / distance * step, 20, WORLD.h - 20);
+    if (Math.hypot(nx - fromX, ny - fromY) <= 0.5) continue;
+    e.x = nx;
+    e.y = ny;
+    pulled++;
+    trails.push({ x1: fromX, y1: fromY, x2: nx, y2: ny });
+  }
+  core.katanaGales.push({
+    x: px,
+    y: py,
+    angle,
+    radius: cfg.radius,
+    age: 0,
+    life: cfg.fxLife,
+    trails,
+  });
+  const damage = warriorGaleDamage(warriorSwingDamage(core));
+  for (const e of candidates) {
+    if (!canAimIaiAt(core, e)) continue;
+    core.hurtEnemy(e, damage, 0, 0, { src: "melee", ...PA.warriorGale });
+  }
+  if (pulled > 0) {
+    const counted = Math.min(cfg.shieldMaxTargets, pulled);
+    core.katanaWindShield = Math.min(
+      cfg.shieldMaxRatio,
+      counted * cfg.shieldPerTarget,
+    ) * p.maxhp;
+    core.katanaWindShieldT = cfg.shieldDuration;
+    core.addText(px, py - 18, "引风护体", "#a9f7e8");
+  }
+  return pulled;
 }
 
 /**
@@ -1013,10 +1093,14 @@ export function warriorLianShanDash(
 /** 常规挥砍频率。重斩后摇、连斩重置在命中结算时单独处理。 */
 export function warriorSwingRate(core: GameCore): number {
   const p = core.player;
+  const flowSpeed =
+    isKatanaRun(core) && katanaLevel(core.katanaXp) >= WB.flow.level
+      ? 1 + WB.flow.atkSpeedPerStack * core.warriorIaiStacks
+      : 1;
   const haste =
     (core.warriorLeapHasteT > 0 ? 1 + WB.leapHasteMul : 1) *
     (core.warriorIaiHasteT > 0 ? 1 + WB.iai.hasteMul : 1);
-  return p.fireRate * haste;
+  return p.fireRate * flowSpeed * haste;
 }
 
 /**
@@ -1028,6 +1112,30 @@ export function warriorSwingRate(core: GameCore): number {
 export function updateWarriorCombat(this: GameCore, dt: number) {
   if (this.prof !== "warrior") return;
   const p = this.player;
+
+  // 引风斩纯表现与引风护体的限时值盾；阵亡、重开与暂停时由主流程冻结/清理。
+  if (isKatanaRun(this)) {
+    for (let i = this.katanaGales.length - 1; i >= 0; i--) {
+      const gale = this.katanaGales[i];
+      gale.age += dt;
+      if (gale.age >= gale.life) this.katanaGales.splice(i, 1);
+    }
+    if (this.katanaWindShieldT > 0) {
+      this.katanaWindShieldT = Math.max(0, this.katanaWindShieldT - dt);
+      if (this.katanaWindShieldT === 0) this.katanaWindShield = 0;
+    }
+    if (katanaLevel(this.katanaXp) < WB.gale.level) {
+      this.katanaGaleCount = 0;
+      this.katanaWindShield = 0;
+      this.katanaWindShieldT = 0;
+    }
+    if (katanaLevel(this.katanaXp) < WB.iai.hasteLevel) this.warriorIaiHasteT = 0;
+  } else {
+    this.katanaGaleCount = 0;
+    this.katanaWindShield = 0;
+    this.katanaWindShieldT = 0;
+    this.katanaGales.length = 0;
+  }
 
   // 剑气/地裂表现层衰减
   for (let i = this.warriorQi.length - 1; i >= 0; i--) {
@@ -1096,7 +1204,10 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
       : 1);
   const target = this.nearestEnemy(p.x, p.y, targetRange);
   if (!target) {
-    if (isKatanaRun(this)) this.warriorSwingCount = 0;
+    if (isKatanaRun(this)) {
+      this.warriorSwingCount = 0;
+      this.katanaGaleCount = 0;
+    }
     p.fireCd = 0.06;
     return;
   }
@@ -1135,21 +1246,34 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
     angle, spread, radius, dmg, knock: knock * KNOCK_DAMP,
     heavy, resolveReady,
   };
-  // 在第三刀结算前判断等级，击杀升到 Lv.2 的那一刀不倒计。
-  if (isKatanaRun(this) && katanaLevel(this.katanaXp) >= WB.flurry.level &&
-      ++this.warriorSwingCount >= WB.flurry.every) {
-    this.warriorSwingCount = 0;
-    const reach = radius * WB.flurry.reach;
-    const damage = warriorFlurryDamage(warriorSwingDamage(this));
-    for (let i = 0; i < WB.flurry.count; i++) {
-      const offset = (i - (WB.flurry.count - 1) / 2) * 3;
-      this.katanaThrusts.push({
-        x: p.x - Math.sin(angle) * offset, y: p.y + Math.cos(angle) * offset,
-        dx: Math.cos(angle) * reach, dy: Math.sin(angle) * reach,
-        damage, delay: (i + 1) * WB.flurry.interval,
-      });
+  // 在刀术结算前判断等级：击杀后刚升到门槛的这一刀不倒计。
+  let galeReady = false;
+  if (isKatanaRun(this)) {
+    const bladeLevel = katanaLevel(this.katanaXp);
+    if (bladeLevel < WB.flurry.level) {
+      this.warriorSwingCount = 0;
+    } else if (++this.warriorSwingCount >= WB.flurry.every) {
+      this.warriorSwingCount = 0;
+      const reach = radius * WB.flurry.reach;
+      const damage = warriorFlurryDamage(warriorSwingDamage(this));
+      for (let i = 0; i < WB.flurry.count; i++) {
+        const offset = (i - (WB.flurry.count - 1) / 2) * 3;
+        this.katanaThrusts.push({
+          x: p.x - Math.sin(angle) * offset, y: p.y + Math.cos(angle) * offset,
+          dx: Math.cos(angle) * reach, dy: Math.sin(angle) * reach,
+          damage, delay: (i + 1) * WB.flurry.interval,
+        });
+      }
+    }
+    if (bladeLevel < WB.gale.level) {
+      this.katanaGaleCount = 0;
+    } else if (++this.katanaGaleCount >= WB.gale.every) {
+      this.katanaGaleCount = 0;
+      galeReady = true;
     }
   }
+  // 引风斩先聚怪，再让本刀普攻命中被收拢到近身的目标。
+  if (galeReady) warriorGale(this, angle);
   resolveWarriorSwing.call(this, swing);
 }
 

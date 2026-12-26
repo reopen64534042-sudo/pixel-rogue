@@ -56,6 +56,7 @@ import {
   IAI_TRAIL_RELEASE_LIFE,
 } from "./vfx/iaiRushTrail";
 import { drawKatanaThrust } from "./vfx/katanaFlurry";
+import { drawKatanaGale } from "./vfx/katanaGale";
 function hash(x: number, y: number) {
   let h = x * 374761393 + y * 668265263;
   h = (h ^ (h >> 13)) * 1274126177;
@@ -1125,6 +1126,39 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
     ctx.globalAlpha = 1;
   }
+  // 太刀引风护体：外层青绿风环表示护盾存在，亮弧长度标剩余时间，内弧长度标剩余护盾量。
+  if (
+    this.prof === "warrior" &&
+    this.warriorStyle === "katana" &&
+    this.katanaWindShield > 0
+  ) {
+    const sx = Math.round(this.player.x);
+    const sy = Math.round(this.player.y);
+    const pulse = Math.sin(this.time * 8);
+    const timeLeft = Math.max(0, Math.min(1, this.katanaWindShieldT / WB.gale.shieldDuration));
+    const cap = Math.max(0.001, this.player.maxhp * WB.gale.shieldMaxRatio);
+    const amountLeft = Math.max(0, Math.min(1, this.katanaWindShield / cap));
+    ctx.globalAlpha = 0.2 + pulse * 0.05;
+    ctx.strokeStyle = "#4fc9c5";
+    ctx.beginPath();
+    ctx.arc(sx, sy, 15, 0, Math.PI * 2);
+    ctx.stroke();
+    if (timeLeft > 0) {
+      ctx.globalAlpha = 0.74 + pulse * 0.08;
+      ctx.strokeStyle = "#c8fff5";
+      ctx.beginPath();
+      ctx.arc(sx, sy, 15, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * timeLeft);
+      ctx.stroke();
+    }
+    if (amountLeft > 0) {
+      ctx.globalAlpha = 0.68;
+      ctx.strokeStyle = "#7bf0dd";
+      ctx.beginPath();
+      ctx.arc(sx, sy, 11, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * amountLeft);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
   // 冲刺充能格（#51 重做）：小格条替代原来的菱形小点。
   // 每格是**无边框的实心块**：亮青=可用，暗色=冷却中，下一格按充能进度从左填充。
   // 不画上下边框与内凹线——用户明确要求去掉；格子之间靠 2px 间距分隔。
@@ -1276,6 +1310,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
 
   // 近战刀光：太刀碧水扫击、大剑金白宽刃；未加载时大剑回退同心弧。
   ctx.alphaScale = allyFxAlpha;
+  for (const gale of this.katanaGales) drawKatanaGale(ctx, gale);
   for (const thrust of this.katanaThrusts) drawKatanaThrust(ctx, thrust, WB.flurry.trail);
   for (const s of this.slashes) {
     if (s.weapon === "greatsword" && s.impact) continue;

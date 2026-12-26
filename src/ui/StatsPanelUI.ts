@@ -1005,6 +1005,13 @@ export class StatsPanelUI {
             ? "跃击"
             : "旋斩";
     const iaiStacks = this.core.warriorIaiStacks;
+    const katanaLv =
+      isWarrior && this.core.warriorStyle === "katana" ? bladeLevel : 0;
+    const gale = WARRIOR_BALANCE.gale;
+    const flowSpeedBonus =
+      katanaLv >= WARRIOR_BALANCE.flow.level
+        ? WARRIOR_BALANCE.flow.atkSpeedPerStack * iaiStacks
+        : 0;
     // 与角色下方势条一致，计入移动余量，未满时不四舍五入到满层。
     const iaiProgress = iaiCap > 0
       ? iaiStacks + Math.min(9, Math.floor(10 * this.core.warriorIaiDist / warriorIaiStep(this.core))) / 10
@@ -1095,6 +1102,38 @@ export class StatsPanelUI {
                     lbl("sword", "居合 · 主动"),
                     `${+(iaiDamageRatio(iaiStacks) * 100).toFixed(1)}% · ${iaiStacks >= iai.cap ? "可释放" : iai.cap + " 层可用"} [${keyLabel(this.core.keybinds.iai)}]`,
                   ],
+                  ...(katanaLv >= iai.hasteLevel
+                    ? ([
+                        [
+                          lbl("lightning", "疾刃"),
+                          this.core.warriorIaiHasteT > 0
+                            ? `+${Math.round(iai.hasteMul * 100)}% · 剩 ${this.core.warriorIaiHasteT.toFixed(1)}s`
+                            : `整套收刀后 +${Math.round(iai.hasteMul * 100)}% · ${iai.hasteWindow.toFixed(1)}s`,
+                        ],
+                      ] as [string, string][])
+                    : []),
+                  ...(katanaLv >= gale.level
+                    ? ([
+                        [
+                          lbl("wind", "引风斩"),
+                          `每 ${gale.every} 刀 · ${Math.round(gale.ratio * 100)}% 伤害 · ${Math.round((gale.spread * 180) / Math.PI)}° / ${gale.radius}px`,
+                        ],
+                        [
+                          lbl("shield", "引风护体"),
+                          this.core.katanaWindShield > 0
+                            ? `吸收 ${this.core.katanaWindShield.toFixed(1)} 伤害 · 剩 ${this.core.katanaWindShieldT.toFixed(1)}s`
+                            : `每牵引 1 敌 ${(gale.shieldPerTarget * 100).toFixed(1)}% 生命；上限 ${Math.round(gale.shieldMaxTargets * gale.shieldPerTarget * 100)}% / ${gale.shieldDuration.toFixed(0)}s`,
+                        ],
+                      ] as [string, string][])
+                    : []),
+                  ...(katanaLv >= WARRIOR_BALANCE.flow.level
+                    ? ([
+                        [
+                          lbl("wind", "流·续"),
+                          `每层势 +${(WARRIOR_BALANCE.flow.atkSpeedPerStack * 100).toFixed(1)}% 攻速 · 当前 +${(flowSpeedBonus * 100).toFixed(1)}%`,
+                        ],
+                      ] as [string, string][])
+                    : []),
                 ] as [string, string | number][])
               : []
           : isLaser

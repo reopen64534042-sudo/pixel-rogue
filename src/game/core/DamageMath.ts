@@ -104,6 +104,7 @@ export const warriorFlashDamage = (iaiRaw: number, lightningChain = false) =>
 export const warriorStarDamage = (iaiRaw: number) => iaiRaw * WARRIOR_BALANCE.iai.foldback.ratio;
 export const warriorEchoDamage = (damage: number) => damage * WARRIOR_BALANCE.resolveEchoMul;
 export const warriorFlurryDamage = (base: number) => base * WARRIOR_BALANCE.flurry.ratio;
+export const warriorGaleDamage = (base: number) => base * WARRIOR_BALANCE.gale.ratio;
 export function iaiDamageRatio(stacks: number) {
   const { cap, overflowCap, baseRatio, fullRatio } = WARRIOR_BALANCE.iai;
   const extra = Math.max(0, Math.min(stacks, overflowCap) - cap);

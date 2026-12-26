@@ -897,6 +897,21 @@ export function damagePlayer(
     this.audio.beep(980, 0.12, "sine", 0.06, -200);
     return blockedHit(dmg, { dodged: false, shieldUsed: "normal" });
   }
+  // 引风护体：太刀 Lv.5 按值吸收的限时护盾。先吸收再进入伤害计算；
+  // 与层数护盾、法师/领域值盾各自独立，破盾后剩余伤害继续向下结算。
+  if (this.katanaWindShield > 0) {
+    const absorbed = Math.min(this.katanaWindShield, dmg);
+    this.katanaWindShield -= absorbed;
+    dmg -= absorbed;
+    this.addText(p.x, p.y - 10, String(Math.round(absorbed)), "#a9f7e8");
+    if (this.katanaWindShield <= 1e-6) {
+      this.katanaWindShield = 0;
+      this.katanaWindShieldT = 0;
+    }
+    if (dmg <= 0) {
+      return blockedHit(rawDmg, { dodged: false, shieldUsed: "temporary" });
+    }
+  }
   // S3 法师「循环」轴的值型限时护盾：**按值吸收**，与上面的层数制护盾
   // （挡整伤）是两套模型。护盾归零后仍继续结算剩余伤害。
   if (this.mageShield > 0) {
