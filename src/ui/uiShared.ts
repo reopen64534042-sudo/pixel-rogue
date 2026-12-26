@@ -4,12 +4,12 @@ import type { ObeliskReward, Talent } from "../game/core/types";
 import { eliteQuotaForWave } from "../game/core/WaveSystem";
 import { BOSS, isBossWave, THREE_HEADED_BEAST } from "../game/data/boss";
 import { ABYSS_START_WAVE, difficultyPercent, resolveDifficulty } from "../game/data/difficulty";
-import { OVERFLOW_REWARD_XP } from "../game/data/constants";
+import { ATTRIBUTE_POINTS_PER_LEVEL, CHEST_BLESSING_CAP, OVERFLOW_REWARD_XP } from "../game/data/constants";
 import { waveTheme } from "../game/data/enemies";
 import { UPGRADES, chainDisplayLayer, displayTalentTier } from "../game/data/talents";
 import { WARRIOR_BALANCE, dashRechargeSeconds } from "../game/data/warriorBalance";
 import { element } from "./dom";
-import { esc, renderSourceIcon, renderTalentIcon } from "./icons";
+import { esc, renderSourceIcon, renderTalentIcon, type IconId } from "./icons";
 
 /** 七把武器共用选卡的显示颜色与进阶层级，天赋等级另计。 */
 export function renderTalentBadge(u: Talent, level: number): string {
@@ -24,6 +24,26 @@ export function renderTalentBadge(u: Talent, level: number): string {
 
 export function obeliskRewardLabel(reward: ObeliskReward): string {
   return reward === "choice" ? "选择额度 +1" : `本波新增额度已满，经验 +${OVERFLOW_REWARD_XP} 和血包`;
+}
+
+/** 普通武器和坍缩领域共用人物经验与休整资源。练习场不进入波末选卡。 */
+export function growthRows(core: GameCore): [string, string, IconId][] {
+  const { player, attributePoints, attrPicks, attrQualityBoosts } = core;
+  const rows: [string, string, IconId][] = [
+    ["人物经验", `${player.xp}/${player.xpNext}`, "book"],
+  ];
+  if (core.tutorialMode) return rows;
+  const count = Math.min(attributePoints, attrPicks);
+  const available = count > 0 ? `可选 ${count} 次`
+    : attributePoints > 0 ? "缺选择额度" : attrPicks > 0 ? "缺属性点" : "暂无次数";
+  rows.push(
+    ["属性点", `${attributePoints} 点 · 人物每升一级 +${ATTRIBUTE_POINTS_PER_LEVEL}`, "diamond"],
+    ["选择额度", `${attrPicks} 次 · 每波发放，成长徽记可追加`, "scroll"],
+    ["休整强化", `${available} · 每次各用 1，剩余跨波保留`, "check"],
+    ["宝箱祝福", `${attrQualityBoosts}/${CHEST_BLESSING_CAP} 次 · ${attrQualityBoosts
+      ? "带宝箱的卡升一档，选中用 1 次" : "普通宝箱可让属性卡升一档"}`, "blessedChest"],
+  );
+  return rows;
 }
 
 export const DMG_NAMES: Record<string, string> = {

@@ -93,7 +93,7 @@ import {
   replaceEmojisWithIcons,
   type IconId,
 } from "./icons";
-import { hide, renderTalentBadge, show, talentDescription, waveInfo } from "./uiShared";
+import { growthRows, hide, renderTalentBadge, show, talentDescription, waveInfo } from "./uiShared";
 
 const compactSep = (value: string | number): string =>
   String(value)
@@ -1411,8 +1411,8 @@ export class StatsPanelUI {
     ];
 
     const infoRows: [string, string | number][] = [
-      [lbl("chart", "等级"), p.lvl],
-      [lbl("book", "下级所需经验"), p.xpNext],
+      [lbl("chart", "人物等级"), p.lvl],
+      ...growthRows(this.core).map<[string, string]>(([name, value, icon]) => [lbl(icon, name), value]),
       [
         lbl("sprout", "等级成长/级"),
         levelGrowthSummary(this.core.prof, 1, this.core.mageWeapon, this.core.warriorStyle),

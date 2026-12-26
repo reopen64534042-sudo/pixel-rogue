@@ -143,6 +143,7 @@ interface AttrPreview {
   derivedMitBefore: number | null;
   derivedMitAfter: number | null;
   blessed: AttrChoice | null;
+  cappedWithoutBoost: boolean;
   qualityDelta: number;
 }
 
@@ -341,35 +342,21 @@ function weaponNote(core: GameCore, stat: StatId): string | undefined {
   return undefined;
 }
 
-function computeAttrPreview(core: GameCore, choice: AttrChoice): AttrPreview {
-  const { choice: effective, blessed, qualityDelta } = resolveAttrChoice(core, choice);
-  const simBefore = clonePlayerForPreview(core.player);
-  const simAfter = clonePlayerForPreview(core.player);
-  const attrsBefore = attributeStatSources(core.attributePicks);
-  const attrsAfter = attributeStatSources([
-    ...core.attributePicks,
-    toAttributePoint(effective),
-  ]);
-  const persistent = { potionMaxHpGrow: core.potionMaxHpGrow };
+/** 选前、原卡和升档卡都按相同的永久属性来源投影，不修改候选或玩家。 */
+function projectAttrPlayer(core: GameCore, extra?: AttrChoice): Player {
+  const player = clonePlayerForPreview(core.player);
+  const attrs = attributeStatSources(extra
+    ? [...core.attributePicks, toAttributePoint(extra)] : core.attributePicks);
   applyTalentStatProjection(
-    simBefore,
-    persistent,
-    attrsBefore.scalars,
-    core.prof,
-    core.warriorStyle,
-    core.mageWeapon,
-    attrsBefore.keyed,
+    player, { potionMaxHpGrow: core.potionMaxHpGrow }, attrs.scalars,
+    core.prof, core.warriorStyle, core.mageWeapon, attrs.keyed,
   );
-  applyTalentStatProjection(
-    simAfter,
-    persistent,
-    attrsAfter.scalars,
-    core.prof,
-    core.warriorStyle,
-    core.mageWeapon,
-    attrsAfter.keyed,
-  );
+  return player;
+}
 
+function computeAttrPreview(core: GameCore, choice: AttrChoice, simBefore: Player): AttrPreview {
+  const { choice: effective, blessed, qualityDelta } = resolveAttrChoice(core, choice);
+  const simAfter = projectAttrPlayer(core, effective);
   const stat = effective.def.stat;
   const before = readStatValue(simBefore, stat);
   const after = readStatValue(simAfter, stat);
@@ -389,6 +376,10 @@ function computeAttrPreview(core: GameCore, choice: AttrChoice): AttrPreview {
     else if (after >= cap - 1e-6) capState = "at";
     else if (after / cap >= 0.8) capState = "near";
   }
+  // 只有触顶才需多投影一次。闪避只停止出卡，越过阈值的部分仍然生效。
+  const cappedWithoutBoost = blessed && stat !== "dodge" && cap !== null &&
+    (capState === "at" || capState === "already") &&
+    readStatValue(projectAttrPlayer(core, choice), stat) >= cap - 1e-6;
 
   let label = choice.label;
   let gainUnit = effective.def.unit;
@@ -427,6 +418,7 @@ function computeAttrPreview(core: GameCore, choice: AttrChoice): AttrPreview {
     derivedMitBefore,
     derivedMitAfter,
     blessed: blessed ? effective : null,
+    cappedWithoutBoost,
     qualityDelta,
   };
 }
@@ -437,6 +429,7 @@ function capNote(stat: StatId, preview: AttrPreview): string {
   if (capState === "none" || !capText) return "";
   if (stat === "dodge") return capState === "near"
     ? `达到 ${capText} 后停止出卡` : `本次全额生效，之后停止出卡`;
+  if (preview.cappedWithoutBoost) return "不升档也达上限，仍扣 1 次祝福";
   // 触顶时，箭头右侧已是上限值。只在尚未达到时补充具体上限。
   if (capState === "near") return `${capLabel} ${capText}`;
   return `${capState === "at" ? "本次达到" : "已达"}${capLabel}`;
@@ -890,11 +883,6 @@ export class RestAndLevelUI {
       tax.classList.toggle("hidden", !g.fateTax);
       tax.textContent = "";
     }
-    const hint = document.querySelector<HTMLElement>("#attr-hint");
-    if (hint) {
-      hint.textContent = g.attributePicks.length === 0 ? "每次消耗 1 属性点和 1 次选择额度" : "";
-      hint.classList.toggle("hidden", !hint.textContent);
-    }
     this.syncKeyLabel();
     this.syncChoiceWarning();
     this.drawAttrCards();
@@ -919,8 +907,21 @@ export class RestAndLevelUI {
     if (tax) tax.textContent = currentText;
     const reveal = this.displayedChoices !== this.core.attrChoices;
     this.displayedChoices = this.core.attrChoices;
+    const before = projectAttrPlayer(this.core);
+    const previews = this.core.attrChoices.map(c => computeAttrPreview(this.core, c, before));
+    const hint = element("attr-hint");
+    const rules: string[] = [];
+    if (this.core.attributePicks.length === 0)
+      rules.push("<span>每张用 1 属性点和 1 次额度</span>");
+    if (this.core.attrQualityBoosts > 0) {
+      const cost = previews.some(p => p.blessed)
+        ? "带宝箱的卡另用 1 次祝福" : "本组不消耗祝福";
+      rules.push(`<span class="attr-boost-rule">${renderIcon("blessedChest", 16)} ${cost}</span>`);
+    }
+    hint.innerHTML = rules.join("");
+    hint.classList.toggle("hidden", rules.length === 0);
     this.core.attrChoices.forEach((c, i) => {
-      const preview = computeAttrPreview(this.core, c);
+      const preview = previews[i];
       const iconId = ATTR_STAT_ICON[c.def.stat] ?? GROUP_ICON[c.def.group];
       const effectiveRarity = preview.blessed ? preview.blessed.rarity : c.rarity;
       const el = document.createElement("div");
@@ -952,7 +953,9 @@ export class RestAndLevelUI {
       const condition = preview.derivedMitBefore !== null && preview.derivedMitAfter !== null
         ? `物理减伤 ${preview.derivedMitBefore}% → ${preview.derivedMitAfter}%`
         : weaponNote(this.core, c.def.stat) ?? c.hint;
-      const boost = preview.blessed ? "，宝箱祝福升档，选取消耗一次" : "";
+      const boost = preview.blessed
+        ? preview.cappedWithoutBoost ? "，宝箱祝福升档" : "，宝箱祝福升档，选取消耗一次"
+        : this.core.attrQualityBoosts > 0 ? "，保留宝箱祝福" : "";
       const benefit = `${preview.label} ${preview.gainText}，${groupLabel(c.def.group)}，${rarityLabel(effectiveRarity)}${boost}`;
       const notes = [cap, condition].filter(Boolean).map(note => `，${note}`).join("");
       el.setAttribute(
@@ -1069,11 +1072,15 @@ export class RestAndLevelUI {
         `<div class="rest-badge">${renderIcon("clock", "1.05em")} <span class="badge-k">用时${suffix}</span> <strong class="badge-v">${esc(fmtTime(stats.elapsed))}</strong></div>` +
         `<div class="rest-badge">${renderIcon("skull", "1.05em")} <span class="badge-k">击杀${suffix}</span> <strong class="badge-v">${stats.kills}</strong></div>` +
         dmgBadge;
-      // 所有来源的未用额度都会跨波保留。没有属性点时不会再打开选卡面板。
-      if (g.attributePoints === 0 && g.attrPicks > 0 && !g.tutorialMode) {
+      // 点数和额度缺一都会结束选卡，战报只列实际剩余的资源。
+      if (!g.tutorialMode && (g.attributePoints > 0 || g.attrPicks > 0 || g.attrQualityBoosts > 0)) {
+        const carry: string[] = [];
+        if (g.attributePoints > 0) carry.push(`${g.attributePoints} 属性点`);
+        if (g.attrPicks > 0) carry.push(`${g.attrPicks} 次选择额度`);
+        if (g.attrQualityBoosts > 0) carry.push(`${g.attrQualityBoosts} 次宝箱祝福`);
         badges.insertAdjacentHTML("beforeend",
-          `<div class="rest-badge is-carry" title="获得属性点后，可在休整时继续使用这些选择额度。">` +
-          `<span class="badge-k">属性点 0</span> <span>保留 ${g.attrPicks} 次额度</span></div>`);
+          `<div class="rest-badge is-carry"><span class="badge-k">带入下波</span>` +
+          `<span>${carry.join(" · ")}</span></div>`);
       }
       const reward = g.waveResult?.obeliskReward;
       if (reward) {

@@ -1,4 +1,7 @@
-import { CHEST_HEAL, OVERFLOW_REWARD_XP, potionHealAmount } from "../data/constants";
+import {
+  ATTRIBUTE_POINTS_PER_LEVEL, CHEST_BLESSING_CAP, CHEST_HEAL,
+  OVERFLOW_REWARD_XP, potionHealAmount,
+} from "../data/constants";
 import { levelGrowthFor } from "../data/levelGrowth";
 import { showLevelGain, showReward } from "./ProgressNotices";
 import { currentHealingEfficiency } from "./CombatSystem";
@@ -16,7 +19,7 @@ export function grantPlayerXp(core: GameCore, amount: number) {
     p.xpNext = Math.ceil(p.xpNext * 1.13);
     gained++;
     // v139：等级是属性点来源，但只在休整期消费；升级不打断战斗。
-    core.attributePoints += 2;
+    core.attributePoints += ATTRIBUTE_POINTS_PER_LEVEL;
   }
   if (gained > 0) {
     // v149：等级自动成长走权威属性投影；重算后把本次升级的生命成长
@@ -138,9 +141,9 @@ export function updateProgression(this: GameCore, dt: number) {
         );
         if (healed > 0) p.hp = Math.min(p.maxhp, p.hp + healed);
         const healText = healed > 0 ? ` · 生命 +${healed}` : "";
-        if (this.attrQualityBoosts < 2) {
+        if (this.attrQualityBoosts < CHEST_BLESSING_CAP) {
           this.attrQualityBoosts++;
-          showReward(this, `普通宝箱 · 品质祝福 +1${healText}`);
+          showReward(this, `宝箱祝福 +1${healText}`);
         } else {
           grantOverflowReward(this);
           showReward(this, `祝福已满 · 经验 +${OVERFLOW_REWARD_XP} · 血包${healText}`, "#9aa3c7");

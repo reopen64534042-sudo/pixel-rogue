@@ -1,3 +1,4 @@
+import { remainingAttrGrants } from "../game/core/AttributeSystem";
 import type { GameCore } from "../game/core/GameCore";
 import { ARENA_OBJECTS } from "../game/data/arenaObjects";
 import { isBossWave } from "../game/data/boss";
@@ -42,6 +43,30 @@ const MODAL_OVERLAY_IDS = [
 ] as const;
 
 const COUNTDOWN_BLOCKED_IDS = ["bp-level", "bp-attr", "bp-rest", "tutorial-hud", "btn-dash"] as const;
+
+/** 拾取前只说明当前还能增加多少次，普通徽记也可能先用掉这份额度。 */
+function obeliskPauseDetail(core: GameCore): string {
+  const spec = ARENA_OBJECTS.obelisk;
+  if (core.obeliskReward) return ` · 本波已激活\n已领取 · ${obeliskRewardLabel(core.obeliskReward)}`;
+  const obelisk = core.arena.objects.find(object => object.kind === "obelisk" && object.activatedAt === null);
+  let detail: string;
+  if (core.boxes.some(box => box.source === "obelisk")) {
+    detail = "已激活\n徽记待拾取，清场自动回收";
+  } else if (obelisk) {
+    const percent = Math.floor(obelisk.progress * 100 + 1e-8);
+    const seconds = Math.ceil((1 - obelisk.progress) * spec.holdSeconds * 10 - 1e-8) / 10;
+    detail = `蓄能 ${percent}%\n圈内还需 ${seconds} 秒，离圈每秒回退 ${spec.decayPerSecond} 秒`;
+  } else if (core.wavePhase === "fight" && core.runTech.enabled.includes(spec.node)) {
+    const when = isBossWave(core.waveN) ? "首领半血" : "半数敌人登场";
+    detail = `${when}时出现\n在圈内累计停留 ${spec.holdSeconds} 秒激活，离圈缓慢回退`;
+  } else return "";
+
+  const room = remainingAttrGrants(core);
+  const reward = room > 0
+    ? `选择额度 +1，本波还可加 ${room} 次`
+    : obeliskRewardLabel("overflow");
+  return ` · ${detail}\n成长徽记 · ${reward}`;
+}
 
 export class GameUI {
   /** 图鉴面板：开始界面与暂停界面共用同一实例（Issue #78） */
@@ -494,20 +519,7 @@ export class GameUI {
     const talentCount = Object.keys(core.player.upCounts).length;
     const stats = [`第 ${core.waveN} 波 · ${fmtTime(core.time)} · Lv.${core.player.lvl} ｜ 击杀 ${core.kills} · 天赋 ${talentCount}`];
     if (!core.tutorialMode) {
-      const spec = ARENA_OBJECTS.obelisk;
-      const obelisk = core.arena.objects.find((object) => object.kind === "obelisk" && object.activatedAt === null);
-      let detail = "";
-      if (core.obeliskReward) {
-        detail = " · 本波已激活 · " + obeliskRewardLabel(core.obeliskReward);
-      } else if (core.boxes.some((box) => box.source === "obelisk")) {
-        detail = " · 已激活，成长徽记待拾取，清场自动回收";
-      } else if (obelisk) {
-        detail = ` · 蓄能 ${Math.floor(obelisk.progress * 100 + 1e-8)}%（圈内累计 ${spec.holdSeconds} 秒，离圈回退）`;
-      } else if (core.wavePhase === "fight" && core.runTech.enabled.includes(spec.node)) {
-        const when = isBossWave(core.waveN) ? "首领半血" : "半数敌人登场";
-        detail = ` · ${when}时出现，圈内累计 ${spec.holdSeconds} 秒激活`;
-      }
-      stats.push(`本局 · ${techLoadoutLabel(core.runTech)}${detail}`);
+      stats.push(`本局 · ${techLoadoutLabel(core.runTech)}${obeliskPauseDetail(core)}`);
     }
     element("pause-stats").textContent = stats.join("\n");
     element("pause-version").textContent = `Pixel Rogue · ${CURRENT_VERSION}`;

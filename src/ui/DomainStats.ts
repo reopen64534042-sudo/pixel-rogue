@@ -34,9 +34,9 @@ import {
   type IconId,
 } from "./icons";
 
-import { renderTalentBadge, waveInfo } from "./uiShared";
+import { growthRows, renderTalentBadge, waveInfo } from "./uiShared";
 
-type Row = readonly [string, string | number];
+type Row = readonly [string, string | number, IconId?];
 
 const icons: Readonly<Record<string, IconId>> = {
   基础伤害: "sword",
@@ -154,11 +154,11 @@ const label = (name: string, icon: IconId = icons[name] ?? "star") =>
 
 const rows = (items: readonly Row[]) =>
   items
-    .map(([k, v]) => {
+    .map(([k, v, icon]) => {
       const dim = isDimRow(k, v);
       const formatted = compactSep(v);
       const wide = formatted.length >= 11;
-      return `<div class="row${dim ? " dim" : ""}${wide ? " wide" : ""}"><span class="k">${label(k)}</span><span class="v${dim ? " dim" : ""}">${esc(formatted)}</span></div>`;
+      return `<div class="row${dim ? " dim" : ""}${wide ? " wide" : ""}"><span class="k">${label(k, icon)}</span><span class="v${dim ? " dim" : ""}">${esc(formatted)}</span></div>`;
     })
     .join("");
 
@@ -259,6 +259,7 @@ export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
 
   put("stat-info", [
     ["人物等级", p.lvl],
+    ...growthRows(c),
     [wave.preview ? "下一波" : "当前波次", wave.waveText],
     ["难度阶层", wave.tier],
     [wave.preview ? "下波规则" : "本波规则", wave.rules],

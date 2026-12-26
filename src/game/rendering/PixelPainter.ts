@@ -34,14 +34,15 @@ interface TextDrawState {
  * 只有内容真正变化（新文字占用该槽）时才重建。
  */
 class TextLabelPool {
-  private labels: Phaser.GameObjects.Text[] = [];
+  // 固定槽按首次实际绘制创建，较小的槽号可能尚未使用。
+  private labels: (Phaser.GameObjects.Text | undefined)[] = [];
   private labelVal: string[] = [];
   private labelSize: number[] = [];
   private labelColor: string[] = [];
   private labelPadding: number[] = [];
   constructor(private scene: Phaser.Scene, private readonly resolution = 1) {}
   begin() {
-    for (const label of this.labels) label.setVisible(false);
+    for (const label of this.labels) label?.setVisible(false);
   }
   draw(index: number, value: string, x: number, y: number, state: TextDrawState) {
     let label = this.labels[index];

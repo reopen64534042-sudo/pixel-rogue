@@ -1566,6 +1566,8 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       levelNotice = t.s;
       continue;
     }
+    // 奖励提示在 HUD 阶段才绘制，遮罩下不要为未显示的文字预占新槽。
+    if (t.progressNotice && this.state !== "play") continue;
     if (!shouldDrawFloatingText(t, damageMode)) continue;
     if (t.domainDmg && domainNumber?.(t)) continue;
     const layers = t.reactionName

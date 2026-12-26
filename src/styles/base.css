@@ -424,6 +424,11 @@ p {
   .pause-panel .px-heading::before, .pause-panel .px-heading::after { display: none; }
   .pause-panel { gap: 5px; padding-block: 6px; }
 }
+@container (max-height: 220px) {
+  .pause-panel { gap: 3px; padding-block: 4px; }
+  .pause-stats { line-height: 1.25; padding: 1px 3px; }
+  #pause-checkpoint { line-height: 1.25; }
+}
 @media (pointer: coarse) {
   .pause-actions .btn { min-height: 44px; }
 }

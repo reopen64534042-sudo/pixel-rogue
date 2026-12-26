@@ -94,7 +94,7 @@ function enemyStatsHtml(entry: CodexEntry): string {
     rows.push([
       "精英强化",
       "生命 ×5 · 攻击 ×1.6 · 移速 ×0.8 · 半径 ×1.8",
-      `普通宝箱 ${Math.round(ELITE_BOX_DROP_RATE*100)}% 概率（品质祝福），血包与经验必掉；分裂词缀产生非精英基础物种且无掉落`,
+      `普通宝箱 ${Math.round(ELITE_BOX_DROP_RATE*100)}% 概率（宝箱祝福），血包与经验必掉；分裂词缀产生非精英基础物种且无掉落`,
     ]);
   return `<div class="cx-d-stats">
     <div class="cx-d-stats-title">怪物属性</div>
