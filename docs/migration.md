@@ -1,8 +1,8 @@
 # 迁移记录与验收基线
 
-## v254 · 太刀阶段 3C（待验收）
+## v254 · 太刀阶段 3C（用户验收通过，PR #299 待合并）
 
-- 开发分支 `feat/katana-growth-3c`，基线 `8cf0713`（v253 合并后的 main）。本批未提交、未推送、未建 PR。
+- 开发分支 `feat/katana-growth-3c`，基线 `8cf0713`（v253 合并后的 main）。功能实现提交 `97a4294` 已推送，[PR #299](https://github.com/reopen64534042-sudo/pixel-rogue/pull/299) 开放，等待审批与合并授权；未合并、未部署。
 - Lv.7 连斩：`resolveWarriorSwing` 在普通普攻打中至少 1 名敌人后，对太刀 Lv.7+ 使用 `WB.katanaChain` 的 20% 概率使本次攻击间隔立即重置为 0，最多连 2 次；达到上限或未命中后按正常间隔并清空连斩计数。不再读取旧卡 `p.upCounts["连斩"]`，只用太刀经验等级解锁；移除原 3% 卡牌回血，基础吸血与其他回复不变。旧卡参数与存档计数校验（旧上限 3）保留用于历史兼容，新连斩上限 2 只由 `katanaChain` 驱动；Lv.7+ 恢复条件补上等级。
 - Lv.8 回旋斩：新增 `tryWarriorSpin`，战斗阶段每固定步检查，身边 `attackRange × 1 = 52px`（按身体口径加敌人半径）内至少 4 名 `canAimIaiAt` 敌人时自动释放一次 360° 环斩。`WB.spin` 为 60% 攻击力、冷却 5 秒；不占普通攻击间隔，不增加势，不改乱刃/引风计数，不额外触发连斩。伤害走 `DamageMath.warriorSpinDamage` → `PA.warriorSpin`（physical/melee/warrior:spin）→ `meleeSwing`/`hurtEnemy`，使用现有居合回旋斩素材；可暴击、吸血、击杀经验与效果链。`katanaSpinCd` 为 GameCore 运行态，重开/DEV 清理，未入存档。
 - Lv.9 刃锋：`WB.bladeEdge` 暂按敌人中心距离达到当前攻击半径 70% 时，该次命中原始伤害 ×1.5；纯计算位于 `DamageMath.warriorBladeEdgeDamage` / `isWarriorBladeEdgeOuter`，`MeleeSwingOptions.damageAtDistance` 只负责把距离交给调用方公式。首版仅接入太刀普通挥砍（`resolveWarriorSwing`）与回旋斩（`tryWarriorSpin`）；乱刃、引风斩、居合/追击、残心与其他战士攻击暂不适用。外圈加成在 `hurtEnemy` 的暴击、护甲、吸血等公共管线之前，不重复计入。
