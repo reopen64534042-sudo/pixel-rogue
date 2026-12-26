@@ -541,6 +541,11 @@
   outline: none;
 }
 .talent-pick > * { flex: none; }
+/* 元素卡的即时收益与后续路线同属一个选项，分段时不额外增加短屏间距。 */
+.talent-pick:has(.ds + .ds) { gap: 0; }
+.talent-pick:has(.ds:nth-child(3)) .ds + .ds {
+  color: color-mix(in srgb, var(--px-text-secondary) 65%, var(--px-text-primary));
+}
 .talent-card .ds {
   font-size: 14px;
   line-height: 1.45;

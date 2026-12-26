@@ -36,7 +36,7 @@ import {
   resolveDifficulty,
   resolveHealingEfficiency,
 } from "../game/data/difficulty";
-import { MAGE_ELEMENTS, MAGE_REACTIONS } from "../game/data/elementalMage";
+import { MAGE_CASTS_PER_ELEMENT, MAGE_ELEMENTS, MAGE_REACTIONS } from "../game/data/elementalMage";
 import {
   ETYPES,
   eliteSpeciesForSlot,
@@ -327,7 +327,7 @@ function weaponNote(core: GameCore, stat: StatId): string | undefined {
   if (stat === "fireRate") {
     if (core.prof === "mage") return core.mageWeapon === "domain"
       ? "缩短布场间隔，连斩频率与坍缩锁不变"
-      : "含前摇与施法间隔";
+      : "含施法准备和间隔";
     if (core.prof === "shooter" && core.shooterWeapon === "laser") return "单束秒伤，不含聚焦和临时加速";
     if (core.prof === "shooter" && core.shooterWeapon === "missile") return "常规装填用时，不含临时加速";
   }
@@ -691,7 +691,7 @@ export class RestAndLevelUI {
       const requirement = isElementPick ? "" : talentRequirement(u);
       const next = chain?.steps[chain.current]?.map((card) => card.n).join(" 或 ");
       const isNew = lv === 0 && (u.mech || firstPick) && !isElementPick;
-      const categoryName = opening ? "极速流" : u.cat;
+      const categoryName = opening ? "极速流" : isElementPick ? u.pv(this.core.player) : u.cat;
       const catColor = CAT_COLOR[u.cat] ?? "#eef1fb";
       const el = document.createElement("div");
       el.className =
@@ -716,7 +716,10 @@ export class RestAndLevelUI {
       face.innerHTML = choiceFrame(displayTier) +
         choiceHeading(u.n, renderTalentIcon(u.ico, "var(--choice-icon)")) +
         `<span class="talent-meta">${category}${newBadge}</span>`;
-      pick.innerHTML = `<span class="ds">${formatTalentDesc(desc)}</span>` + chainHtml;
+      const paragraphs = isElementPick ? desc.split("\n") : [desc];
+      pick.innerHTML = paragraphs
+        .map((line) => `<span class="ds">${formatTalentDesc(line)}</span>`)
+        .join("") + chainHtml;
       // 短屏上的长说明可用翻页键阅读，方向键仍按原有移动键处理。
       pick.onkeydown = (event) => {
         if (event.key !== "PageDown" && event.key !== "PageUp") return;
@@ -810,10 +813,14 @@ export class RestAndLevelUI {
         hint.textContent = "太刀天赋改造中，跳过本次不获得天赋或属性点";
         hint.classList.remove("hidden");
       } else if (pending === "grandmaster") {
-        hint.textContent = "每 4 拍：副1 → 副2 → 主基础 → 主强";
+        hint.textContent = "六种反应全开，主元素固定，休整可调整副元素顺序";
         hint.classList.remove("hidden");
       } else if (pending) {
-        hint.textContent = "仅显示尚未持有的元素";
+        hint.textContent = pending === "first"
+          ? "法杖 Lv.4 再选一种元素"
+          : pending === "second"
+            ? "按顺序击中同一敌人"
+            : `每施法 ${MAGE_CASTS_PER_ELEMENT} 次切换元素`;
         hint.classList.remove("hidden");
       } else if (!box && !hasReplacement) {
         hint.textContent = "当前可选天赋已全部列出";

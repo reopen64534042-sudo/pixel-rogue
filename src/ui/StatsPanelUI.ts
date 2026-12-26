@@ -59,6 +59,7 @@ import {
   STAFF_LEVELS,
   elementOrderLabel,
   mageUpgradeInfo,
+  reactionLabel as mageReactionLabel,
 } from "../game/data/elementalMage";
 import { keyLabel } from "../game/data/keybindings";
 import { KNOCK, knockLevel } from "../game/data/knockback";
@@ -742,7 +743,7 @@ export class StatsPanelUI {
       const maxLv = STAFF_LEVELS.length;
       const need = STAFF_LEVELS[lv - 1]?.xpToNext ?? null;
       const pct = need === null ? 100 : Math.max(0, Math.min(100, (this.core.mageStaffXp / need) * 100));
-      const txt = need === null ? "已满级" : `${this.core.mageStaffXp}/${need} 有效施法`;
+      const txt = need === null ? "已满级" : `${this.core.mageStaffXp}/${need} 完成施法`;
       progressHtml = this.heroProgressBar(`法杖 Lv.${lv}/${maxLv}`, txt, pct, "mage");
     } else if (isLaser) {
       const lv = this.core.laserLevel;
@@ -794,7 +795,7 @@ export class StatsPanelUI {
     const atkSub = domain
       ? `领域值 ${p.domainValue ?? DOMAIN.valueBase}`
       : isMage
-        ? `法阵基准 ${(p.damage * MAGE_BALANCE.elementBaseMul).toFixed(1)}`
+        ? `元素基准 ${mageElementDamageBase(p.damage).toFixed(1)}`
         : isWarrior
           ? `穿甲 ${Math.round(WARRIOR_BALANCE.armorPen * 100)}%`
           : isLaser
@@ -1040,12 +1041,12 @@ export class StatsPanelUI {
       ...(isMage
         ? ([
             [
-              lbl("meteor", "法阵直伤"),
+              lbl("meteor", "法阵基础伤害"),
               currentElement ? bodyDamage.toFixed(1) : "—",
             ],
             [
-              lbl("starburst", "状态/反应基准"),
-              (p.damage * MAGE_BALANCE.elementBaseMul).toFixed(1),
+              lbl("starburst", "元素基准"),
+              mageElementDamageBase(p.damage).toFixed(1),
             ],
           ] as [string, string | number][])
         : isWarrior
@@ -1203,7 +1204,7 @@ export class StatsPanelUI {
               const windup = mageWindup(this.core);
               const interval = mageInterval(this.core);
               const rate = 1 / (windup + interval);
-              return `${rate.toFixed(2)}/秒 · 周期 ${(1 / rate).toFixed(2)}s（前摇${windup.toFixed(2)}/间隔${interval.toFixed(2)}）`;
+              return `${rate.toFixed(2)}/秒 · 周期 ${(1 / rate).toFixed(2)}s（准备${windup.toFixed(2)}/间隔${interval.toFixed(2)}）`;
             })(),
           ]
         : isLaser
@@ -1767,25 +1768,26 @@ export class StatsPanelUI {
         const subNames = this.core.mageSubOrder
           .map((e) => MAGE_ELEMENTS[e].name)
           .join("→");
+        const elements = this.core.mageElements;
+        const casts = this.core.mageCastsInPhase;
+        const next = elements.length > 1 ? elements[(this.core.mageWheelIndex + 1) % elements.length] : null;
         const wheel = grandmaster
-          ? `第${this.core.mageCastsInPhase + 1}/${MAGE_CASTS_PER_ELEMENT}拍 · ${mageBeatLabel(this.core)} · 主${mainName} · 副${subNames}`
-          : this.core.mageElements.length
-            ? `${elementOrderLabel(this.core.mageElements)} · ${this.core.mageCastsInPhase}/${MAGE_CASTS_PER_ELEMENT}`
-            : "未选元素";
-        const wheelLabel = grandmaster
-          ? lbl("compass", "当前节奏")
-          : lbl("compass", "本局元素反应路径");
+          ? `${subNames}→${mainName}→强化${mainName}`
+          : next
+            ? `${elementOrderLabel(elements)} · 再施法 ${MAGE_CASTS_PER_ELEMENT - casts} 次换${MAGE_ELEMENTS[next].name}`
+            : el ? `本轮已施法 ${casts}/${MAGE_CASTS_PER_ELEMENT} 次` : "开局选择第一元素";
+        const wheelLabel = lbl("compass", grandmaster ? "施法顺序" : "元素轮换");
         const grandmasterLabel = lbl("crown", "元素大法师");
-        const strongFormLabel = lbl("fire", "主强形态");
-        const beatLabel = lbl("music", "当前拍");
-        const reactionLabel = lbl("yinYang", "已掌握反应");
+        const strongFormLabel = lbl("fire", "主元素强化");
+        const beatLabel = lbl("music", "本次施法");
+        const reactionLabel = lbl("yinYang", "元素反应");
         const reactionNames = grandmaster
-          ? `六反应全解锁 · 专精 ${this.core.mageReactionIds.map((id) => MAGE_REACTIONS[id].name).join("/") || "—"}`
+          ? `六种全开 · 专精 ${this.core.mageReactionIds.map((id) => MAGE_REACTIONS[id].name).join("、") || "—"}`
           : this.core.mageReactionIds.length
-            ? this.core.mageReactionIds
-                .map((id) => MAGE_REACTIONS[id].name)
-                .join("/")
-            : "未领悟";
+            ? this.core.mageReactionIds.map(mageReactionLabel).join("、")
+            : this.core.mageElementPickPending === "second"
+              ? "选定第二元素后学会首个反应"
+              : "法杖 Lv.4 选择第二元素时学会";
         specialEl.innerHTML = renderRows(
           [
             [lbl("orb", "当前元素"), elementName],
@@ -1802,13 +1804,13 @@ export class StatsPanelUI {
                   ],
                   [
                     beatLabel,
-                    `${mageBeatLabel(this.core)} · ×${beatMul.toFixed(2)}`,
+                    `第 ${casts + 1} 次 · ${mageBeatLabel(this.core)} ×${beatMul.toFixed(2)}`,
                   ],
                 ] as [string, string][])
               : []),
             [wheelLabel, wheel],
-            [lbl("meteor", "法阵直伤"), el ? bodyDamage.toFixed(1) : "—"],
-            [lbl("starburst", "状态/反应基准"), base.toFixed(1)],
+            [lbl("meteor", "法阵基础伤害"), el ? bodyDamage.toFixed(1) : "—"],
+            [lbl("starburst", "元素基准"), base.toFixed(1)],
             [lbl("globe", "法阵半径"), mageCircleRadius(this.core).toFixed(0) + " px"],
             [reactionLabel, reactionNames],
           ],
@@ -1832,28 +1834,26 @@ export class StatsPanelUI {
           [
             lbl("orb", "棱镜"),
             prismTier > 0
-              ? `${prismLabel}${prism ? ` · ${MAGE_ELEMENTS[prism.element].name}→${elementName} · ${prism.t.toFixed(1)}s · ${prism.charges}发` : " · 待生成"}`
-              : "未领悟",
+              ? `${prismLabel}${prism ? ` · ${prism.t.toFixed(1)} 秒 · 剩 ${prism.charges} 次` : " · 待生成"}`
+              : "法杖 Lv.3 解锁",
           ],
           [
-            lbl("puzzle", "棱镜特化"),
-            prismTier > 0
-              ? this.core.mageSuit === "A"
-                ? "A · 最多两处"
-                : this.core.mageSuit === "B"
-                  ? "B · 集火主点"
-                  : "套装未定"
-              : "未领悟",
+            lbl("puzzle", "棱镜落点"),
+            this.core.mageSuit === "A"
+              ? "A 套装 · 最多分两处"
+              : this.core.mageSuit === "B"
+                ? "B 套装 · 集中在主法阵"
+                : prismTier > 0 ? "暂时集中在主法阵" : "随第二元素确定",
           ],
           [
             lbl("users", "分影"),
             splitTier === 2
-              ? "双影协奏 · 第2/4下"
+              ? "双影协奏 · 第 2、4 次施法"
               : splitTier === 1
-                ? "分影 · 第4下"
-                : "未领悟",
+                ? "分影 · 第 4 次施法"
+                : "法杖 Lv.10 解锁",
           ],
-          [lbl("clock", "ICD"), `${mageReactionIcd(this.core).toFixed(1)}s`],
+          [lbl("clock", "同一敌人反应间隔"), `${mageReactionIcd(this.core).toFixed(1)} 秒`],
           ...((this.core.player.upCounts["护咒壁"] || 0) > 0
             ? ([
                 [
@@ -1881,58 +1881,57 @@ export class StatsPanelUI {
           rulesList.innerHTML = renderRows([
             [
               "法杖经验",
-              "本体法阵锁定目标并完成施法 +1；目标被灼烧提前击杀仍计入；无目标或被打断不计；玩家等级/属性点独立",
+              "锁定目标并完成一次施法，法杖经验 +1。目标提前死亡仍计入。无目标、施法中断或在练习场时不计。",
             ],
             [
-              "轮盘",
+              "施法顺序",
               grandmaster
-                ? "4 拍：副1 → 副2 → 主基础 → 主强；副顺序休整期可交换，主元素固定"
-                : "每 4 次成功施法切换；获得新元素不重置当前阶段；Lv1/4/7 选择元素",
+                ? "主元素固定，休整时可交换两个副元素的顺序。第 4 次施法额外释放主元素的强化招式。"
+                : `按选择顺序循环，每完成 ${MAGE_CASTS_PER_ELEMENT} 次施法换一种元素。加入新元素时沿用本轮进度。`,
             ],
             ...(grandmaster
               ? ([
                   [
-                    "主强形态",
-                    "火 陨火天降：延迟大范围陨火 + 2 灼烧 + 燃烧地面 / 冰 极寒新星：3 落点 + 2 凝冰 + 减速场 / 雷 雷暴：多目标雷印与麻痹",
+                    "强化招式",
+                    "火使陨石落地后持续燃烧。冰在三处引爆寒冰并留下减速场。雷同时打击多名敌人，施加雷印和麻痹。",
                   ],
                 ] as [string, string][])
               : []),
             [
-              "成长",
-              "Lv2 调律 / Lv3 基础棱镜 / Lv4 第二元素 / Lv5 专精 / Lv6 棱镜史诗 / Lv7 第三元素 / Lv8–9 专精 / Lv10 分影 / Lv11 双影协奏 / Lv12 元素大法师（选主元素，4拍+六反应）；三选一池 8 张（4 张生存/机动 + 1 张节律 + 1 张穿透 + 2 张构筑卡）",
+              "法杖成长",
+              "Lv.1、4、7 选元素，Lv.2 加快施法并扩大法阵，Lv.3 解锁棱镜，Lv.6 强化棱镜。Lv.5、8、9 各强化一个反应。Lv.10 解锁分影，Lv.11 升为双影协奏。Lv.12 选择主元素。",
             ],
             [
-              "反应触发",
+              "怎样触发",
               grandmaster
-                ? "六反应全解锁，按目标附着取第一条成立反应；已拥有专精优先，其次 融化>裂焰、急淬>霜缚、超载>超导"
-                : "目标带匹配元素附着即可触发，不要求冻结/叠满；层数只提高反应强度；A/B 套装按当前元素唯一决定",
+                ? "命中同一敌人时优先触发有专精的反应。同等条件下，火先融化再考虑裂焰，冰先急淬再考虑霜缚，雷先超载再考虑超导。每次只选一种。"
+                : "按已学反应的箭头顺序命中同一敌人。例如火→冰，先让敌人灼烧，再用冰击中即可急淬。无需叠满或冻结。",
             ],
             [
               "反应来源",
               MAGE_REACTION_SOURCES,
             ],
             [
-              "反应后",
-              "留 1 层触发元素附着；冻结/霜牢自然结束保留凝冰，只解除控制",
+              "反应之后",
+              "反应会消耗前一种状态。冻结或霜牢自然结束时，凝冰仍可用于反应。",
             ],
             [
               "死亡传播",
-              "带附着的敌人死亡时，向 90px 内最多 2 个敌人传播 1 层最近附着；只施加状态，不触发反应",
+              `敌人死亡时，将最近的元素状态传给 ${ELEMENTAL_MAGE.death.spreadRadius} px 内最多 ${ELEMENTAL_MAGE.death.spreadTargets} 个敌人。各传 1 层，不会直接触发反应。`,
             ],
             [
-              "反应 ICD",
-              "每怪基础 0.5 秒；残影反应无视 ICD 且每怪每拍最多一次；元素震爆已移除",
+              "反应间隔",
+              `同一敌人两次反应通常要间隔 ${mageReactionIcd(this.core)} 秒。左右残影各自独立触发，不必等待。`,
             ],
             [
               "双元素增伤",
-              "反应按触发元素结算抗性/类型，配对另一元素的 typeDamageBonus 也计入",
+              "两种元素的伤害加成都生效。敌人用后一个元素的抗性抵挡反应伤害。",
             ],
             [
-              "当前数值",
-              `法阵直伤 = 基准 ×${MAGE_BALANCE.directDamageMul} × 元素倍率` +
-                (grandmaster ? ` × 当前拍倍率 ${beatMul.toFixed(2)}` : "") +
-                (p.upCounts["第四拍"] ? `。第四拍本体另 ×${MAGE_BALANCE.fourthBeatDirectMul}，反应不受该天赋加成` : "") +
-                (grandmaster ? "。反应使用拍后基准，灼烧按完整基准。" : "。咏唱调律只加施法速度与法阵范围。"),
+              "伤害计算",
+              `法阵基础伤害为元素基准 ×${MAGE_BALANCE.directDamageMul} × 当前元素倍率` +
+                (grandmaster ? ` × 本次施法倍率 ${beatMul.toFixed(2)}。反应也计入施法倍率，灼烧不计入。` : "。") +
+                (p.upCounts["第四拍"] ? `「第四拍」让第 4 次法阵直接伤害另乘 ${MAGE_BALANCE.fourthBeatDirectMul}，不提高反应伤害。` : ""),
             ],
             ...(prismTier > 0
               ? ([
@@ -1945,8 +1944,10 @@ export class StatsPanelUI {
             ...(this.core.mageUpgrades.includes("splitShadow")
               ? ([
                   [
-                    "分影/双影协奏",
-                    "分影：第 4 下召唤左右残影，法阵 80%，只挂附着/触发反应，反应伤害 60%；双影协奏：双影常驻，第 2/4 下协同，法阵 100%，反应伤害 80%；独立反应预算、无视本体 ICD、不结算直伤",
+                    "残影协助",
+                    splitTier === 2
+                      ? "每轮第 2、4 次施法都能召来双影。法阵与本体同大，反应伤害为正常的 80%。残影只施加状态和触发反应。"
+                      : "每轮第 4 次施法召来双影。法阵半径为本体的 80%，反应伤害为正常的 60%。残影只施加状态和触发反应。",
                   ],
                 ] as [string, string][])
               : []),
@@ -1955,16 +1956,16 @@ export class StatsPanelUI {
           const def = MAGE_ELEMENTS[id];
           const level = this.core.mageElementPickLevels[index] ?? 0;
           return {
-            name: `${renderTalentIcon(def.ico, "1.05em")} ${esc(`元素 · ${def.name}（${level > 0 ? `Lv${level}` : "DEV"}）`)}`,
-            desc: `本局第 ${index + 1} 元素 · 状态 ${def.statusName}`,
+            name: `${renderTalentIcon(def.ico, "1.05em")} ${esc(`元素 · ${def.name}${level > 0 ? `（Lv.${level}）` : ""}`)}`,
+            desc: def.desc,
           };
         });
         const reactionHistory = this.core.mageReactionIds.map((id, index) => {
           const def = MAGE_REACTIONS[id];
           const level = this.core.mageReactionUnlockLevels[index] ?? 0;
           return {
-            name: `${renderIcon("yinYang", "1.05em")} ${esc(`${def.name}（${level > 0 ? `Lv${level}` : "DEV"}）`)}`,
-            desc: `${MAGE_ELEMENTS[def.from].name}→${MAGE_ELEMENTS[def.to].name} · ${def.desc}`,
+            name: `${renderIcon("yinYang", "1.05em")} ${esc(`${mageReactionLabel(id)}${level > 0 ? ` · Lv.${level}` : ""}`)}`,
+            desc: def.desc,
           };
         });
         const upgrades = this.core.mageUpgrades.flatMap((id) => {

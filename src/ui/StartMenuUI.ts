@@ -1162,7 +1162,7 @@ export class StartMenuUI {
       if (prof === "mage")
         return {
           title: "元素法阵",
-          body: "边走边施法，让一次法阵命中至少 2 个木桩。正式对局中，锁定目标并完成一次施法就能获得 1 点法杖经验。",
+          body: "练习用火，正式开局再选元素。边走边施法，用同一个法阵命中至少 2 个木桩。正式对局每完成一次施法，法杖经验 +1。",
         };
       if (prof === "warrior")
         return {

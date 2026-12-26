@@ -4,7 +4,7 @@ import { SPECIAL_LEVELS, SPECIAL_UPGRADES } from "../data/specialShot";
 import { LASER, LASER_UPGRADES, LASER_XP } from "../data/laser";
 import { MISSILE, MISSILE_UPGRADES, MISSILE_XP } from "../data/missile";
 import { MAGE_ELEMENTS, MAGE_REACTIONS, MAGE_STAFF_UPGRADES, STAFF_LEVELS, MAGE_CASTS_PER_ELEMENT,
-  MAGE_REACTION_SOURCES, reactionLabel } from "../data/elementalMage";
+  MAGE_REACTION_SOURCES, PRISM_TARGETS, reactionLabel } from "../data/elementalMage";
 import { MAGE_BALANCE } from "../data/mageBalance";
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 
@@ -54,13 +54,13 @@ export const OTHER_WEAPON_ENTRIES: readonly CodexEntry[] = [
   ...MISSILE_UPGRADES.map(u => reference("missile", `upgrade-${u.id}`, u.name, u.desc, "upgrade", `Lv.${u.minLevel} 起进入升级池`)),
 
   reference("arcane", "", "元素使",
-    `自动法阵攻击最近目标，移动也能施法；每${MAGE_CASTS_PER_ELEMENT}次成功施法轮换元素，Lv.12进阶元素大法师后改为4拍循环。Lv.1/4/7选择第一、第二、第三元素，元素顺序决定A/B套装与反应方向。法杖升级、人物升级和专属天赋分别成长。`, "overview", "主武器"),
+    `边走边对最近的敌人施放法阵。法杖 Lv.1、4、7 依次选择元素，每完成 ${MAGE_CASTS_PER_ELEMENT} 次施法按顺序切换。让同一敌人先灼烧再受冰击，可触发急淬。反过来先冰后火则是融化。要先学会对应反应。${PRISM_TARGETS}`, "overview", "主武器"),
   reference("arcane", "growth", "法杖成长与反应",
-    `锁定目标并完成施法获得 1 点法杖经验，目标在前摇中死亡仍计入。无目标、被打断或派生攻击不计。每级所需：${xpText(STAFF_LEVELS.map(l => l.xpToNext))}。Lv.2固定咏唱调律，Lv.3基础棱镜，Lv.4第二元素与R1，Lv.5/8/9反应专精，Lv.6棱镜史诗，Lv.7第三元素并补齐R2/R3，Lv.10分影，Lv.11双影协奏，Lv.12元素大法师。反应需先领悟。${MAGE_REACTION_SOURCES}目标带对应元素附着即可触发，层数只提高反应强度；反应后留 1 层触发附着。元素大法师选择主元素后，每4拍 副1→副2→主基础→主强，副0.8×、主1.3×、主强1.6×，并解锁全部六反应（专精仍只保留本局三条）。`),
+    `锁定目标并完成施法获得 1 点法杖经验，目标提前死亡也算。没有目标、施法中断或额外攻击都不计。每级所需为 ${xpText(STAFF_LEVELS.map(l => l.xpToNext))}。Lv.2 加快施法并扩大法阵，Lv.3 获得棱镜，Lv.6 强化棱镜。Lv.4 学会首个反应，Lv.7 再学两个，Lv.5、8、9 各强化一个反应。Lv.10 获得分影，Lv.11 升为双影协奏。Lv.12 确定主元素后学会全部六种反应，保留已有专精。${MAGE_REACTION_SOURCES}`),
   ...Object.values(MAGE_ELEMENTS).map(e => reference("arcane", `element-${e.id}`, `${e.name}元素 · ${e.statusName}`,
-    `${e.desc}。上述元素倍率以完整元素基准为单位；本体法阵直伤另乘${MAGE_BALANCE.directDamageMul}，状态与链使用完整基准。`, "mechanic", "Lv.1 / 4 / 7 可选择", e.ico)),
+    `${e.desc}法阵基础伤害为元素基准 ×${MAGE_BALANCE.directDamageMul} × 该元素直伤倍率。灼烧和闪电链单独计算，不乘法阵倍率。`, "mechanic", "法杖 Lv.1、4、7 可选", e.ico)),
   ...Object.values(MAGE_REACTIONS).map(r => reference("arcane", `reaction-${r.id}`, reactionLabel(r.id),
-    `${r.desc}。所属套装：${r.suit}；先领悟此反应后，目标带对应附着时可由本体、棱镜或分影触发，不要求冻结/叠满。`, "mechanic", `元素反应 · 套装 ${r.suit}`, "☯️")),
+    `${r.desc} 学会后，按箭头顺序命中同一敌人即可，无需叠满或冻结。两种元素的增伤都生效，按${MAGE_ELEMENTS[r.to].name}系抗性减伤。`, "mechanic", `${r.suit} 套装 · 棱镜${r.suit === "A" ? "分散" : "集火"}`, "☯️")),
   ...MAGE_STAFF_UPGRADES.map(u => reference("arcane", `upgrade-${u.id}`, u.name, u.desc, "upgrade", "Lv.2–12 等级成长", u.ico)),
 
   reference("katana", "", "太刀",
