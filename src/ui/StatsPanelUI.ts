@@ -45,7 +45,7 @@ import {
   missileReload,
 } from "../game/core/MissileSystem";
 import { playerMoveSpeed } from "../game/core/PlayerSystem";
-import { KATANA_THRESHOLDS, katanaLevel, katanaProgress } from "../game/data/katanaGrowth";
+import { katanaLevel } from "../game/data/katanaGrowth";
 import { warriorIaiCap, warriorIaiStep, warriorSwingDamage, warriorSwingRate } from "../game/core/WarriorSystem";
 import { currentHealingEfficiency } from "../game/core/CombatSystem";
 import { COMBAT_BALANCE, LASER_DAMAGE, MISSILE_DAMAGE } from "../game/data/combatBalance";
@@ -94,6 +94,7 @@ import {
 } from "../game/data/talents";
 import { WARRIOR_BALANCE, dashRechargeSeconds, warriorTriDashCd } from "../game/data/warriorBalance";
 import { buildDomainStats } from "./DomainStats";
+import { bindKatanaGrowth, centerKatanaGrowth, katanaGrowthMarkup } from "./KatanaGrowth";
 import { element } from "./dom";
 import {
   WEAPON_ICON_ID,
@@ -301,6 +302,8 @@ export class StatsPanelUI {
   private readonly onWindowResize = () => {
     this.revealSelectedTalent();
     this.updateAllScrollHints();
+    const growth = this.heroBannerEl?.querySelector<HTMLDetailsElement>(".katana-growth[open]");
+    if (growth) centerKatanaGrowth(growth);
   };
   private readonly onScroll = () => this.updateAllScrollHints();
 
@@ -308,7 +311,12 @@ export class StatsPanelUI {
 
   bind(): void {
     // 属性面板保留原生方向键滚动与 Space 展开，避免传给游戏后被取消。
-    element("ov-stats").onkeydown = (event) => {
+    const overlay = element("ov-stats");
+    overlay.onpointerdown = (event) => {
+      const growth = overlay.querySelector<HTMLDetailsElement>(".katana-growth[open]");
+      if (growth && event.target instanceof Node && !growth.contains(event.target)) growth.open = false;
+    };
+    overlay.onkeydown = (event) => {
       const key = keyForEvent(event, this.core.keybinds);
       if (
         [" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key) &&
@@ -362,7 +370,10 @@ export class StatsPanelUI {
     this.portraitReqId += 1;
     this.portraitImages.clear();
     const overlay = document.getElementById("ov-stats");
-    if (overlay) overlay.onpointerdown = null;
+    if (overlay) {
+      overlay.onpointerdown = null;
+      overlay.onkeydown = null;
+    }
     if (this.dimToggleBtn) this.dimToggleBtn.onclick = null;
     for (const cleanup of this.talentFocusCleanups) cleanup();
     this.talentFocusCleanups = [];
@@ -880,9 +891,7 @@ export class StatsPanelUI {
       const txt = need == null ? "已满级" : `主弹伤敌 ${this.core.missile.xp}/${need} 轮`;
       progressHtml = this.heroProgressBar(`武器 Lv.${lv}/${maxLv}`, txt, pct, "gold");
     } else if (isWarrior && this.core.warriorStyle === "katana") {
-      const { level, xp, need, ratio } = katanaProgress(this.core.katanaXp);
-      const txt = need ? `${xp}/${need} 击杀经验` : "已满级";
-      progressHtml = this.heroProgressBar(`太刀 Lv.${level}/${KATANA_THRESHOLDS.length}`, txt, ratio * 100, "gold");
+      progressHtml = katanaGrowthMarkup(this.core.katanaXp);
     } else if (isWarrior) {
       const learnedCount = Object.values(p.upCounts).filter((v) => v > 0).length;
       const xp = displayProgress(p.xp, p.xpNext);
@@ -999,6 +1008,8 @@ export class StatsPanelUI {
         </div>
       </div>
     `;
+    const growth = banner.querySelector<HTMLDetailsElement>(".katana-growth");
+    if (growth) bindKatanaGrowth(growth);
     const portraitCanvas = banner.querySelector<HTMLCanvasElement>(
       ".stats-portrait-canvas",
     );

@@ -1,6 +1,6 @@
 import { iaiFlashProgress, iaiFoldClock, iaiRushProgress } from "./IaiMotion";
 import { currentHealingEfficiency } from "./CombatSystem";
-import { katanaIaiCap, katanaLevel, KATANA_THRESHOLDS } from "../data/katanaGrowth";
+import { katanaIaiCap, katanaLevel, katanaMoveStep } from "../data/katanaGrowth";
 import {
   WARRIOR_BALANCE as WB,
   dashRechargeSeconds,
@@ -128,8 +128,8 @@ export function warriorIaiCap(core: GameCore): number {
 }
 
 export function warriorIaiStep(core: GameCore): number {
-  const t = (katanaLevel(core.katanaXp) - 1) / (KATANA_THRESHOLDS.length - 1);
-  return WB.iai.stepLv1 + (WB.iai.stepMaxLevel - WB.iai.stepLv1) * t;
+  const level = katanaLevel(core.katanaXp);
+  return katanaMoveStep(level);
 }
 
 /**
