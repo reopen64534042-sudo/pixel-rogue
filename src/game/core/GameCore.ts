@@ -2281,6 +2281,7 @@ export class GameCore {
 
   gameOver() {
     this.ultimate.cancel();
+    this.katanaThrusts.length = 0;
     this.iaiStar = null;
     this.iaiAfterblades.length = 0;
     this.arena.clearOnRest(this);

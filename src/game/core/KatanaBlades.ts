@@ -30,7 +30,9 @@ function cut(core: GameCore, e: Enemy, origin: Point, kind: Parameters<typeof bl
 /** 一次千刃独占的路径、刀痕和溅射预算。收刀坐标与命中集合都不跨次继承。 */
 export class BladeField {
   remaining: number = cfg.bladeDuration;
-  requested = false;
+  // 首次请求只锁定当时的居合。追击会换冲刺对象，但整套共用一个事件 ID。
+  private recallRequest: { iaiId: number | undefined } | null = null;
+  get requested() { return this.recallRequest !== null; }
   recall: Point | null = null;
   progress = 0;
   readonly pieces: Piece[] = [];
@@ -47,7 +49,7 @@ export class BladeField {
 
   /** 普攻与环斩复用扇区，风刃复用本次牵引名单。每枚只切一次，不按命中人数增殖。 */
   fan(core: GameCore, kind: Arc, angle: number, radius: number, targets: Enemy[]) {
-    if (this.recall) return;
+    if (this.requested) return;
     const p = core.player;
     const amount = kind === "swing" ? 1 : 2;
     for (let i = 0; i < amount; i++) {
@@ -62,8 +64,13 @@ export class BladeField {
     }
   }
 
+  private finishingIai(core: GameCore) {
+    return !!core.warriorIaiRush && core.warriorIaiRush.record.id === this.recallRequest?.iaiId;
+  }
+
   path(core: GameCore, a: Point, b: Point, kind: Line) {
-    if (this.recall) return;
+    // 乱刃在起手时就已绑定本轮。居合只接收发出请求时正在进行的那一套。
+    if (this.recall || (this.requested && kind !== "thrust" && !this.finishingIai(core))) return;
     const angle = Math.atan2(b.y - a.y, b.x - a.x);
     const t = kind === "thrust" ? 1 : 0.65;
     this.place(core, kind, a, { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, angle);
@@ -76,8 +83,9 @@ export class BladeField {
 
   requestRecall(core: GameCore) {
     if (this.recall) return;
-    this.requested = true;
-    if (core.warriorIaiRush) return;
+    this.recallRequest ??= { iaiId: core.warriorIaiRush?.record.id };
+    // 最后一刺实际留刃后即可回收。负延迟只剩刺痕，不等待它或残刃复斩。
+    if (this.finishingIai(core) || core.katanaThrusts.some(t => t.blade === this && t.delay > 0)) return;
     this.recall = { x: core.player.x, y: core.player.y };
     core.audio.beep(1180, 0.24, "triangle", 0.055, -880);
   }

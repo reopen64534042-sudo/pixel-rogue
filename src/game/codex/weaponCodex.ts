@@ -74,7 +74,7 @@ export const OTHER_WEAPON_ENTRIES: readonly CodexEntry[] = [
   reference("katana", "time-cut", "神速 · 收刀结算",
     `${WB.ultimate.speedDuration} 秒内，敌人与弹幕按 ${WB.ultimate.enemyRate * 100}% 速度行动，自身移速与攻速提高 ${Math.round((WB.ultimate.speedMul - 1) * 100)}%。命中时照常判定吸血和续闪。累计伤害足以击杀的敌人停止行动，不再成为目标。收刀时统一扣血、掉落并结算经验。神速期间仍会受伤，若阵亡，暂存伤害作废。`, "mechanic", "极速流终极", "⚡⏱"),
   reference("katana", "blades", "千刃 · 留刃与召回",
-    `${WB.ultimate.bladeDuration} 秒内，每次普攻留 1 枚碎刃，乱刃、引风斩、回旋斩各留 2 枚，居合及追击每段、折返每笔各留 1 枚。再次施放或时间结束时召回所有碎刃。若正在居合连招中，连招结束后才开始召回。碎刃飞向召回开始时你所在的位置。留刃时每枚造成 ${BLADE_DAMAGE.place * 100}% 普攻伤害。同次召回对同一目标，前 ${BLADE_DAMAGE.fullHits} 枚各造成 ${BLADE_DAMAGE.early * 100}%，之后每枚 ${BLADE_DAMAGE.late * 100}%。每 ${BLADE_DAMAGE.burstEvery} 枚贯穿触发爆刃，目标受 ${BLADE_DAMAGE.burst * 100}%，${WB.ultimate.burstRadius}px 内其他敌人受 ${BLADE_DAMAGE.splash * 100}%，每敌每轮最多受到 ${BLADE_DAMAGE.splashLimit} 次溅射。碎刃为物理近战伤害，不暴击、不吸血、不积势。`, "mechanic", "极速流终极", "🗡✧"),
+    `${WB.ultimate.bladeDuration} 秒内，每次普攻留 1 枚碎刃，乱刃、引风斩、回旋斩各留 2 枚，居合及追击每段、折返每笔各留 1 枚。再次施放或时间结束时，等已起手的乱刃和居合连招留完碎刃再一起召回。新招式不再留刃，残刃复斩不影响召回。碎刃飞向召回开始时你所在的位置。留刃时每枚造成 ${BLADE_DAMAGE.place * 100}% 普攻伤害。同次召回对同一目标，前 ${BLADE_DAMAGE.fullHits} 枚各造成 ${BLADE_DAMAGE.early * 100}%，之后每枚 ${BLADE_DAMAGE.late * 100}%。每 ${BLADE_DAMAGE.burstEvery} 枚贯穿触发爆刃，目标受 ${BLADE_DAMAGE.burst * 100}%，${WB.ultimate.burstRadius}px 内其他敌人受 ${BLADE_DAMAGE.splash * 100}%，每敌每轮最多受到 ${BLADE_DAMAGE.splashLimit} 次溅射。碎刃为物理近战伤害，不暴击、不吸血、不积势。`, "mechanic", "极速流终极", "🗡✧"),
   reference("greatsword", "", "大剑",
     `战士重型近战流派，基础攻击${WB.styles.greatsword.damage}、攻速${WB.styles.greatsword.fireRate}/秒、范围${WB.styles.greatsword.range}px。自带重斩，破甲、剑气、裂地及三段斩等能力通过天赋获得；没有独立武器经验等级。`, "overview", "近战流派"),
   reference("greatsword", "heavy", "重斩",

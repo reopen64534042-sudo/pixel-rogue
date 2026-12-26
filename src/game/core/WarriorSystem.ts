@@ -1345,13 +1345,14 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
       this.warriorSwingCount = 0;
       const reach = radius * WB.flurry.reach;
       const damage = warriorFlurryDamage(warriorSwingDamage(this));
+      const blades = this.ultimate.blades;
       for (let i = 0; i < WB.flurry.count; i++) {
         const offset = (i - (WB.flurry.count - 1) / 2) * 3;
         this.katanaThrusts.push({
           x: p.x - Math.sin(angle) * offset, y: p.y + Math.cos(angle) * offset,
           dx: Math.cos(angle) * reach, dy: Math.sin(angle) * reach,
           damage, delay: (i + 1) * WB.flurry.interval,
-          blade: i !== 1 ? this.ultimate.blades : null,
+          blade: i !== 1 && !blades?.requested ? blades : null,
         });
       }
     }
