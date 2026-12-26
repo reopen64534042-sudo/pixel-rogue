@@ -2,7 +2,7 @@
 
 > 由 node scripts/audit-combat-contracts.mjs --write 从当前 TypeScript 源码生成；静态声明与接线检查，不是运行时或平衡验收。
 
-共 74 个攻击声明、42 个明确分类的受击调用点、17 份怪物配置，对应 18 条图鉴；HP 扣除收口为 2 处。
+共 75 个攻击声明、43 个明确分类的受击调用点、17 份怪物配置，对应 18 条图鉴；HP 扣除收口为 2 处。
 
 ## 1. 攻击声明目录
 
@@ -58,6 +58,7 @@
 | PLAYER_ATTACK_PROFILES | warriorIai | physical | melee | warrior:iai |
 | PLAYER_ATTACK_PROFILES | warriorTri | physical | melee | warrior:tri |
 | PLAYER_ATTACK_PROFILES | warriorLeap | physical | melee | warrior:leap |
+| PLAYER_ATTACK_PROFILES | warriorFlurry | physical | melee | warrior:flurry |
 | PLAYER_ATTACK_PROFILES | warriorEcho | physical | melee | warrior:echo |
 | PLAYER_ATTACK_PROFILES | qi | physical | melee | warrior:qi |
 | PLAYER_ATTACK_PROFILES | fissure | physical | melee | warrior:fissure |
@@ -94,12 +95,13 @@
 | [src/game/core/HostileHazards.ts:25](../src/game/core/HostileHazards.ts) | damagePlayer | "physical" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
 | [src/game/core/BossSystem.ts:183](../src/game/core/BossSystem.ts) | damagePlayer | "physical" \| "fire" \| "frost" \| "lightning" | "melee" \| "other" | "boss:stomp" \| "boss:charge" \| "boss:breath" \| "boss:nova" \| "boss:spikes" \| "boss:marks" \| "boss:chain" |
 | [src/game/core/MeleeSystem.ts:108](../src/game/core/MeleeSystem.ts) | hurtEnemy | "physical" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
-| [src/game/core/WarriorSystem.ts:372](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai" |
-| [src/game/core/WarriorSystem.ts:494](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-flash" |
-| [src/game/core/WarriorSystem.ts:538](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-afterblade" |
-| [src/game/core/WarriorSystem.ts:620](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-star" |
-| [src/game/core/WarriorSystem.ts:645](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-afterblade" |
-| [src/game/core/WarriorSystem.ts:977](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:qi" \| "warrior:fissure" |
+| [src/game/core/WarriorSystem.ts:339](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai" |
+| [src/game/core/WarriorSystem.ts:461](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-flash" |
+| [src/game/core/WarriorSystem.ts:505](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-afterblade" |
+| [src/game/core/WarriorSystem.ts:587](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-star" |
+| [src/game/core/WarriorSystem.ts:612](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-afterblade" |
+| [src/game/core/WarriorSystem.ts:921](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:qi" \| "warrior:fissure" |
+| [src/game/core/WarriorSystem.ts:1163](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:flurry" |
 | [src/game/core/EnemyBehaviors.ts:34](../src/game/core/EnemyBehaviors.ts) | damagePlayer | "physical" \| "fire" \| "lightning" | "ranged" \| "melee" | "enemy:lob" \| "enemy:thrust" \| "enemy:tether" \| "enemy:stomp" \| "enemy:gaze" \| "enemy:collapse" \| "enemy:sonic" |
 | [src/game/core/ElementSystem.ts:204](../src/game/core/ElementSystem.ts) | hurtEnemy | MageElement | "other" | "mage:reaction" |
 | [src/game/core/ElementSystem.ts:429](../src/game/core/ElementSystem.ts) | hurtEnemy | "lightning" | "other" | "mage:chain" |

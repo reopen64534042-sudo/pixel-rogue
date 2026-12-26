@@ -58,6 +58,7 @@ export const PLAYER_ATTACK_PROFILES = {
   warriorIai: { type: "physical", form: "melee", skillId: "warrior:iai" },
   warriorTri: { type: "physical", form: "melee", skillId: "warrior:tri" },
   warriorLeap: { type: "physical", form: "melee", skillId: "warrior:leap" },
+  warriorFlurry: { type: "physical", form: "melee", skillId: "warrior:flurry" },
   warriorEcho: { type: "physical", form: "melee", skillId: "warrior:echo" },
   qi: { type: "physical", form: "melee", skillId: "warrior:qi" },
   fissure: { type: "physical", form: "melee", skillId: "warrior:fissure" },

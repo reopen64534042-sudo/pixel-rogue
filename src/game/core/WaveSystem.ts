@@ -142,6 +142,10 @@ export function enterRest(this: GameCore) {
   this.iaiStar = null;
   this.iaiAfterblades.length = 0;
   this.wavePhase = "rest";
+  if (isKatanaRun(this)) {
+    this.warriorSwingCount = 0;
+    this.katanaThrusts.length = 0;
+  }
   this.bpMode = "rest";
   // 太刀的待选已在击杀时登记。其他武器标准局开局一次，加上 W3/7/11/15/19/23/27 共八次，无尽从 W31 起继续。
   if (!isKatanaRun(this) && isTalentWave(this.waveN) && !this.waveTalentGiven) {

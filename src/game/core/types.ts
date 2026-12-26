@@ -666,12 +666,6 @@ export interface WarriorIaiRushState {
   dmg: number;
   /** 释放时固化的击退速度（已 × KNOCK_DAMP），沿冲刺方向施加。 */
   knock: number;
-  /** 流·极：满层消耗（每事件一次）。 */
-  flowConsume: boolean;
-  /** 流已拥有（补流层，每事件一次）。 */
-  flowOwned: boolean;
-  /** 释放时固化的流上限。 */
-  flowCap: number;
   /** 本次居合的事件记录（释放时建立，冲刺中逐段填 hits，结束后入列）。 */
   record: IaiEventRecord;
 }

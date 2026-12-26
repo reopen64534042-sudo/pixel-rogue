@@ -103,13 +103,14 @@ export const warriorFlashDamage = (iaiRaw: number, lightningChain = false) =>
   iaiRaw * (lightningChain ? WARRIOR_BALANCE.iai.chain.damageRatio : WARRIOR_BALANCE.iai.flash.damageRatio);
 export const warriorStarDamage = (iaiRaw: number) => iaiRaw * WARRIOR_BALANCE.iai.foldback.ratio;
 export const warriorEchoDamage = (damage: number) => damage * WARRIOR_BALANCE.resolveEchoMul;
-export const warriorFlowDamageMultiplier = (stacks: number, owned: boolean) =>
-  owned ? 1 + WARRIOR_BALANCE.flow.dmgPerStack * stacks : 1;
-export function warriorResolvedDamage(base: number, heavy: boolean, breakout: boolean,
-  iaiCap: number | null, flow: number, consume: boolean): number {
-  return base * (heavy ? WARRIOR_BALANCE.heavyDamageMul : 1) * (breakout ? WARRIOR_BALANCE.breakoutDamageMul : 1)
-    * (iaiCap === null ? 1 : 1 + WARRIOR_BALANCE.iai.perStack * iaiCap) * flow
-    * (consume ? 1 + WARRIOR_BALANCE.flow.iaiConsumeBonus : 1);
+export const warriorFlurryDamage = (base: number) => base * WARRIOR_BALANCE.flurry.ratio;
+export function iaiDamageRatio(stacks: number) {
+  const { cap, overflowCap, baseRatio, fullRatio } = WARRIOR_BALANCE.iai;
+  const extra = Math.max(0, Math.min(stacks, overflowCap) - cap);
+  return baseRatio + (fullRatio - baseRatio) * extra / (overflowCap - cap);
+}
+export function warriorResolvedDamage(base: number, heavy: boolean, breakout: boolean) {
+  return base * (heavy ? WARRIOR_BALANCE.heavyDamageMul : 1) * (breakout ? WARRIOR_BALANCE.breakoutDamageMul : 1);
 }
 
 export function bloodDebtDamage(damage: number, stacks: number): number {

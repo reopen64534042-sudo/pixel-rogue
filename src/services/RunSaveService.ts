@@ -1,4 +1,4 @@
-import { KATANA_MAX_XP } from "../game/data/katanaGrowth";
+import { KATANA_MAX_XP, katanaIaiCap } from "../game/data/katanaGrowth";
 import type { AttributePoint } from "../game/core/AttributeSources";
 import {
   ATTR_DEFS,
@@ -713,8 +713,8 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
     if (!isIntInRange(w.chainCount, 0, WARRIOR_BALANCE.lianZhanMaxChain)) return false;
     const iai = WARRIOR_BALANCE.iai;
     // 旧版迅允许积到 12 层。新存档一律遵守现行上限。
-    const legacyCap = legacyKatana && player.picks.includes("居合·迅") ? 12 : iai.cap;
-    if (!isIntInRange(w.iaiStacks, 0, legacyCap)) return false;
+    const legacy = legacyKatana && player.picks.includes("居合·迅");
+    if (!isIntInRange(w.iaiStacks, 0, legacy ? iai.overflowCap : katanaIaiCap(w.katanaXp ?? 0))) return false;
     // 升级使每层所需距离变短，历史余量可能大于当前步长。
     if (!isNonNegNumber(w.iaiDist) || w.iaiDist >= iai.stepLv1) return false;
     if (!isIntInRange(w.triDashStage, 0, 2)) return false;
@@ -932,9 +932,11 @@ export class RunSaveService {
       rest.pendingLevels += player.picks.length - kept.length;
       player.picks = kept;
       for (const name of RETIRED_KATANA_TALENTS) delete player.upCounts[name];
-      if (weapons.warrior && weapons.warrior.iaiStacks >= WARRIOR_BALANCE.iai.cap) {
-        weapons.warrior.iaiStacks = WARRIOR_BALANCE.iai.cap;
-        weapons.warrior.iaiDist = 0;
+      const w = weapons.warrior;
+      const cap = katanaIaiCap(w?.katanaXp ?? 0);
+      if (w && w.iaiStacks >= cap) {
+        w.iaiStacks = cap;
+        w.iaiDist = 0;
       }
     }
     return parsed;
