@@ -28,7 +28,7 @@ export const SPEED_ADVANCED = [
 ];
 export const SPEED_ULTIMATES = [
   speedCard("神速", "⚡⏱", "4 秒内敌方减速 90%，自身移速与攻速提高 50%。已有吸血与续闪即时生效，收刀时统一结算伤害。", "时缓穿行 · 收刀结算", true),
-  speedCard("千刃", "🗡✧", "6 秒内，攻击会留下碎刃。再次施放或时间结束时，召回所有碎刃。每有 5 枚穿过同一目标，触发一次爆刃。", "随斩留刃 · 召回贯敌", true),
+  speedCard("千刃", "🗡✧", "6 秒内攻击留刃。再按或到期时，等已起手的乱刃和居合连招结束再召回。每 5 枚贯穿同一目标，触发一次爆刃。", "随斩留刃 · 召回贯敌", true),
 ];
 
 export const WARRIOR_TALENTS: Talent[] = [
