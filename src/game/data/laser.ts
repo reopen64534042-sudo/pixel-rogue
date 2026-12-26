@@ -1,4 +1,5 @@
 import type { CombatStatsSnapshot, Enemy, Point } from "../core/types";
+import { LASER_DAMAGE } from "./combatBalance";
 
 /** 激光的节奏、几何与成长配置；伤害公式集中在 DamageMath / combatBalance。 */
 export const LASER = {
@@ -38,13 +39,13 @@ export const LASER_XP: readonly (number | null)[] = [
 export const LASER_UPGRADES = [
   { id: "wide", name: "扩束镜", desc: "所有主光束宽度 +50%", minLevel: 4 },
   { id: "long", name: "长焦镜", desc: "光束射程 +25%", minLevel: 4 },
-  { id: "capacitor", name: "储能电容", desc: "每轮照射延长至 1.3 秒；单轮经验上限仍为 1 秒", minLevel: 4 },
-  { id: "cooling", name: "快速回充", desc: "基础回充 0.3 → 0.2 秒，再计算回充效率", minLevel: 5 },
+  { id: "capacitor", name: "储能电容", desc: `每轮照射延长到 1.3 秒。每轮仍最多获得 ${LASER.xpPerCycle} 点武器经验`, minLevel: 4 },
+  { id: "cooling", name: "快速回充", desc: `两轮之间的基础回充从 ${LASER.recharge} 秒缩短到 0.2 秒，再计算回充效率`, minLevel: 5 },
   { id: "stable", name: "稳束器", desc: "光束转向速度 +35%", minLevel: 5 },
-  { id: "afterglow", name: "余辉轨迹", desc: "每 0.15 秒留下一段 0.25 秒低伤余辉，不提供武器经验或命中特效", minLevel: 5 },
-  { id: "pierce", name: "透射镜", desc: "贯穿每个目标后保留伤害 80% → 90%", minLevel: 7 },
-  { id: "triple", name: "三联激光", desc: "3 束激光各自索敌、独立转向，优先照射不同敌人；目标不足时可集火。每束 100% 伤害与完整射程，经验及触发上限共用", minLevel: 10 },
-  { id: "collapse", name: "坍缩脉冲", desc: "每轮照射结束，沿当前方向额外释放一次贯穿脉冲", minLevel: 11 },
+  { id: "afterglow", name: "余辉轨迹", desc: `照射时每 ${LASER.afterglowInterval} 秒留下持续 ${LASER.afterglowLife} 秒的余辉，每秒伤害为原束的 ${Math.round(LASER_DAMAGE.afterglowDps * 100)}%。与残像重叠只取最高伤害。不暴击、不吸血、不触发命中特效，也不计武器经验`, minLevel: 5 },
+  { id: "pierce", name: "透射镜", desc: `每次贯穿后，基础伤害保留比例从 ${LASER_DAMAGE.pierce * 100}% 提高到 ${LASER_DAMAGE.lensPierce * 100}%。主光束和贯穿脉冲都生效`, minLevel: 7 },
+  { id: "triple", name: "三联激光", desc: "3 束主光束各自瞄准，目标不足时集火。每束伤害和射程不变，学会「锁相」后各自聚焦。同一敌人共用暴击和命中特效判定，经验只计一次", minLevel: 10 },
+  { id: "collapse", name: "坍缩脉冲", desc: `照射结束时，每束沿原方向打出 ${LASER_DAMAGE.collapse * 100}% 攻击伤害的贯穿脉冲。同一束触发熔断时合为 ${Math.round((LASER_DAMAGE.collapse + LASER_DAMAGE.meltdown) * 100)}%。脉冲不暴击、不吸血、不触发命中特效，也不计武器经验`, minLevel: 11 },
 ] as const;
 export type LaserUpgradeId = (typeof LASER_UPGRADES)[number]["id"];
 

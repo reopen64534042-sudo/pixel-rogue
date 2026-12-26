@@ -8,6 +8,7 @@ import {
   shooterShotDamage,
   critMultiplier,
   laserDps,
+  laserFocusMultiplier,
   laserOutputRate,
   laserPierceRetention,
   mageBeatDamageMul,
@@ -125,6 +126,81 @@ function chargedStats(core: GameCore) {
     specialPierce: pierce + stats.pierceBonus,
     enhanced,
   };
+}
+
+/** 正常四舍五入，但进度接近触发门槛时，不能把尚未达标显示成已满。 */
+function laserProgress(value: number, cap: number, digits = 2) {
+  if (value >= cap) return cap;
+  return Number(Math.min(value, cap - 10 ** -digits).toFixed(digits));
+}
+
+/** 只读当前这一轮。照射开始后，武器升级不会追溯修改这一轮的时间和单束基准。 */
+function laserReadout(core: GameCore, healing: number) {
+  const p = core.player, l = core.laser;
+  const channel = l.phase === "channel", recharge = l.phase === "recharge";
+  const seconds = (v: number) => `${Number(v.toFixed(3))} 秒`;
+  const pct = difficultyPercent;
+  const hasLock = !!p.upCounts["锁相"];
+  const count = laserBeamCount(core);
+  const maxed = core.laserLevel >= LASER_XP.length;
+  const rows: [string, string][] = [
+    [lbl("laser", "当前状态"), channel ? `照射剩 ${l.remaining.toFixed(2)} 秒` :
+      recharge ? `回充剩 ${l.remaining.toFixed(2)} 秒` : "已就绪"],
+    [lbl("sprout", l.phase === "idle" || core.tutorialMode || maxed ? "武器经验" : "本轮经验"),
+      core.tutorialMode ? "练习不计" : maxed ? "已满级" : l.phase === "idle"
+        ? `命中 1 秒 +${LASER.xpPerSecond}`
+        : `${laserProgress(l.cycleXp, LASER.xpPerCycle)}/${LASER.xpPerCycle}`],
+    [lbl("clock", channel ? "本轮照射" : "每轮照射"), seconds(channel ? l.total : laserDuration(core))],
+    [lbl("battery", "常规回充"), seconds(laserRecharge(core))],
+  ];
+  if (channel && l.dps.toFixed(1) !== laserDps(p, core.laserLevel).toFixed(1))
+    rows.push([lbl("lightning", "本轮单束"), `${l.dps.toFixed(1)}/秒`]);
+  if (l.phase !== "idle" && l.recycle > 0)
+    rows.push([lbl("recycle", channel ? "预计回充" : "本轮回充"), seconds(channel ? laserRecharge(core, l.recycle) : l.total)]);
+  if (recharge && p.upCounts["冷却滑行"])
+    rows.push([lbl("boot", "冷却滑行"), l.dashCoolingUsed ? "本轮已用" : "冲刺可减半"]);
+  if (!hasLock) {
+    rows.push([lbl("target", "焦点"), "学会「锁相」后开启"]);
+  } else {
+    const aims = count === 3 ? [l, l.sideAims[-1], l.sideAims[1]] : [l];
+    aims.forEach((aim, i) => {
+      const threshold = aim.focus < LASER_DAMAGE.highFocus ? LASER_DAMAGE.highFocus : 1;
+      const focus = laserProgress(aim.focus * 100, threshold * 100, 1) + "%";
+      const bonus = laserProgress((laserFocusMultiplier(aim.focus) - 1) * 100, LASER_DAMAGE.focusBonus * 100, 1);
+      const value = aim.target ? `${focus} · 增伤 ${bonus}%` :
+        aim.focus > 0 ? `接力保留 ${focus}` : "等待锁定";
+      rows.push([lbl("target", count === 3 ? `第 ${i + 1} 束焦点` : "当前焦点"), value]);
+    });
+  }
+
+  const rules: [string, string][] = [
+    ["武器经验", `主光束照到敌人，每秒 +${LASER.xpPerSecond}，每轮最多 +${LASER.xpPerCycle}。同时照到多个敌人或多束集火都只计一份时间。余辉、残像和脉冲不计。`],
+    ["光束输出", "提高单束每秒伤害。每轮开始时确定基准，不含聚焦、暴击、增伤或敌人防御。"],
+    ["回充效率", `缩短两轮之间的等待，聚焦速度不变。${p.upCounts["余能回收"] ? "先减去击杀回收的时间，再算效率。" : ""}回充开始时最短 ${LASER.minRecharge} 秒。${p.upCounts["冷却滑行"] ? "回充中首次冲刺可再减半剩余时间。" : ""}`],
+  ];
+  if (hasLock) {
+    const grace = p.upCounts["预热电池"] ? 0.4 : LASER.focusGrace;
+    rules.push(["锁相", `持续照射锁定目标，通常 ${LASER.focusTime} 秒蓄满，对它最多增伤 ${pct(LASER_DAMAGE.focusBonus)}。回充时保留焦点。照偏超过 ${grace} 秒或失去锁定会清空。${p.upCounts["猎手接力"] ? `主光束击杀锁定目标时保留 ${pct(LASER_DAMAGE.focusRelay)} 焦点。` : ""}`]);
+    if (p.upCounts["远距校准"])
+      rules.push(["远距校准", `目标距离达到射程的 60% 时，焦点积累速度 ×${LASER_DAMAGE.farFocusSpeed}。`]);
+    if (p.upCounts["热穿"])
+      rules.push(["热穿", `焦点达到 ${pct(LASER_DAMAGE.highFocus)}，主光束穿过锁定目标后不再继续衰减。前面的衰减仍保留。`]);
+  }
+  const collapse = core.laserUpgrades.includes("collapse");
+  const melt = !!p.upCounts["熔断"];
+  if (melt || collapse) {
+    const pulse = [
+      collapse ? `坍缩脉冲造成 ${pct(LASER_DAMAGE.collapse)} 攻击伤害。` : "",
+      melt ? `满焦点时熔断造成 ${pct(LASER_DAMAGE.meltdown)} 攻击伤害，并清空该束焦点。` : "",
+      melt && collapse ? `同一束同时触发时合为 ${pct(LASER_DAMAGE.collapse + LASER_DAMAGE.meltdown)}。` : "",
+    ].join("");
+    rules.push(["照射结束", pulse + "脉冲逐个贯穿衰减，不暴击、不吸血、不触发命中特效。"]);
+  }
+  rules.push(
+    ["暴击与命中", `同一敌人每 ${LASER.procInterval} 秒最多判定一次暴击、触发一次命中特效。多束共用这次判定。`],
+    ["吸血", lifestealRule("主光束", LASER_DAMAGE.lifesteal, LASER.lifeStealHpPerSecond, healing, "每秒")],
+  );
+  return { rows, rules };
 }
 
 const DIMMABLE_ZERO_LABELS = new Set([
@@ -772,8 +848,8 @@ export class StatsPanelUI {
       const lv = this.core.laserLevel;
       const maxLv = LASER_XP.length;
       const need = LASER_XP[lv - 1];
-      const pct = need == null ? 100 : Math.max(0, Math.min(100, (this.core.laserXp / need) * 100));
-      const txt = need == null ? "已满级" : `${this.core.laserXp.toFixed(1)}/${need} 秒照射`;
+      const pct = need == null ? 100 : laserProgress((this.core.laserXp / need) * 100, 100, 1);
+      const txt = this.core.tutorialMode ? "练习不计" : need == null ? "已满级" : `${laserProgress(this.core.laserXp, need)}/${need} 点经验`;
       progressHtml = this.heroProgressBar(`武器 Lv.${lv}/${maxLv}`, txt, pct, "cyan");
     } else if (isMissile) {
       const lv = this.core.missile.level;
@@ -822,7 +898,7 @@ export class StatsPanelUI {
         : isWarrior
           ? `穿甲 ${Math.round(WARRIOR_BALANCE.armorPen * 100)}%`
           : isLaser
-            ? `DPS ${laserDps(p, this.core.laserLevel).toFixed(1)}`
+            ? `单束 ${laserDps(p, this.core.laserLevel).toFixed(1)}/秒`
             : isMissile
               ? `主弹基准 ${missileDamage(this.core).toFixed(1)}`
               : `强化基准 ${chargedStats(this.core).special.toFixed(1)}`;
@@ -1199,7 +1275,7 @@ export class StatsPanelUI {
           : isLaser
             ? ([
                 [
-                  lbl("laser", "单束基础 DPS"),
+                  lbl("laser", "单束每秒伤害"),
                   laserDps(p, this.core.laserLevel).toFixed(1),
                 ],
               ] as [string, string | number][])
@@ -1224,7 +1300,7 @@ export class StatsPanelUI {
           ]
         : isLaser
           ? [
-              lbl("lightning", "光束输出速率"),
+              lbl("lightning", "光束输出"),
               "×" + (laserOutputRate(p) / statBase("shooter").fireRate).toFixed(2),
             ]
           : isMissile
@@ -1280,7 +1356,9 @@ export class StatsPanelUI {
               ] as [string, string | number][])
             : []
           : isLaser
-            ? ([[lbl("laser", "贯穿"), "整条束线 · 逐目标衰减"]] as [
+            ? ([[lbl("laser", "每次贯穿"), `保留 ${pct(laserPierceRetention(
+                this.core.laserUpgrades.includes("pierce"), !!p.upCounts["偏振穿透"],
+              ))} 伤害`]] as [
                 string,
                 string | number,
               ][])
@@ -1416,6 +1494,7 @@ export class StatsPanelUI {
           ][])
         : isLaser
           ? ([
+              [lbl("globe", "光束宽度"), laserWidth(this.core).toFixed(1) + " px"],
               [
                 lbl("battery", "回充效率"),
                 "+" + ((p.laserRechargeEfficiency ?? 0) * 100).toFixed(1) + "%",
@@ -1546,7 +1625,7 @@ export class StatsPanelUI {
       specialTitle.textContent = isMage
         ? "元素使"
         : isLaser
-          ? "激光武器"
+          ? `激光 · ${laserBeamCount(this.core)} 束`
           : isMissile
             ? "导弹"
             : "强化弹";
@@ -1556,66 +1635,9 @@ export class StatsPanelUI {
     if (specialEl) {
       specialEl.style.display = isShooter || isMage ? "" : "none";
       if (isShooter && isLaser) {
-        const level = this.core.laserLevel;
-        const l = this.core.laser;
-        specialEl.innerHTML = renderRows([
-          [lbl("laser", "光束数量"), `${laserBeamCount(this.core)} 束`],
-          [lbl("lightning", "单束基础 DPS"), laserDps(p, level).toFixed(1)],
-          [lbl("clock", "每轮照射"), laserDuration(this.core).toFixed(2) + "s"],
-          [lbl("battery", "常规回充"), laserRecharge(this.core).toFixed(2) + "s"],
-          [
-            lbl("recycle", "回充效率"),
-            "+" + ((p.laserRechargeEfficiency ?? 0) * 100).toFixed(1) + "%",
-          ],
-          [
-            lbl("repeat", "当前阶段"),
-            l.phase === "channel"
-              ? `照射 · 剩${l.remaining.toFixed(2)}s`
-              : l.phase === "recharge"
-                ? `回充 · 剩${l.remaining.toFixed(2)}s`
-                : "等待目标",
-          ],
-          [lbl("ruler", "光束射程"), laserRange(this.core).toFixed(0) + " px"],
-          [lbl("globe", "光束宽度"), laserWidth(this.core).toFixed(1) + " px"],
-          [
-            lbl("arrowRight", "贯穿保留"),
-            (
-              laserPierceRetention(
-                this.core.laserUpgrades.includes("pierce"),
-                !!p.upCounts["偏振穿透"],
-              ) * 100
-            ).toFixed(0) + "%/目标",
-          ],
-          [
-            laserBeamCount(this.core) === 3
-              ? lbl("target", "主/副束焦点")
-              : lbl("target", "当前焦点"),
-            (laserBeamCount(this.core) === 3
-              ? [l, l.sideAims[-1], l.sideAims[1]]
-              : [l]
-            )
-              .map((aim) => (aim.focus * 100).toFixed(0) + "%")
-              .join("/"),
-          ],
-        ]);
-        if (rulesList)
-          rulesList.innerHTML = renderRows([
-            [
-              "输出",
-              "基础 DPS 不含聚焦、暴击、增伤与敌方防御；光束输出只提高每秒伤害",
-            ],
-            [
-              "回充",
-              "「余能回收」按主束击杀缩短回充，再计算回充效率，最低 0.05 秒。「冷却滑行」使回充期间首次冲刺将剩余时间减半。",
-            ],
-            ["聚焦", "学会「锁相」后持续照射同一目标积累焦点，回充期间保留焦点。"],
-            ["成长", "主束最多 1 经验/秒，每轮最多 1；多束共享，附属束不计"],
-            [
-              "吸血",
-              lifestealRule("主束", LASER_DAMAGE.lifesteal, LASER.lifeStealHpPerSecond, healing, "每秒"),
-            ],
-            ["暴击与命中", "每个目标每 0.4 秒最多一次判定，多束共享时间窗"],
-          ]);
+        const { rows, rules } = laserReadout(this.core, healing);
+        specialEl.innerHTML = renderRows(rows);
+        if (rulesList) rulesList.innerHTML = renderRows(rules);
         const upgrades = LASER_UPGRADES.filter((u) =>
           this.core.laserUpgrades.includes(u.id),
         );
@@ -1630,7 +1652,7 @@ export class StatsPanelUI {
                     `<div class="special-upgrade"><span class="su-name">${esc(u.name)}</span><span class="su-desc">${esc(compactSep(u.desc))}</span></div>`,
                 )
                 .join("")
-            : '<div class="special-upgrade-empty">Lv.4 起，每级获得一条武器升级</div>';
+            : '<div class="special-upgrade-empty">Lv.4 起，每级随机获得一项不重复的升级</div>';
       } else if (isShooter && isMissile) {
         const m = this.core.missile;
         const twin = m.upgrades.includes("twin");

@@ -3,6 +3,7 @@ import type { CodexEntry } from "./codexData";
 import { SPECIAL_LEVELS, SPECIAL_UPGRADES } from "../data/specialShot";
 import { SPECIAL_SHOT_EVERY } from "../data/constants";
 import { LASER, LASER_UPGRADES, LASER_XP } from "../data/laser";
+import { LASER_DAMAGE } from "../data/combatBalance";
 import { MISSILE, MISSILE_UPGRADES, MISSILE_XP } from "../data/missile";
 import { MAGE_ELEMENTS, MAGE_REACTIONS, MAGE_STAFF_UPGRADES, STAFF_LEVELS, MAGE_CASTS_PER_ELEMENT,
   MAGE_REACTION_SOURCES, PRISM_TARGETS, reactionLabel } from "../data/elementalMage";
@@ -43,9 +44,9 @@ export const OTHER_WEAPON_ENTRIES: readonly CodexEntry[] = [
     "upgrade", `Lv.${firstSpecialUpgradeLevel + u.minPick - 1} 起进入升级池`)),
 
   reference("laser", "", "激光",
-    `自动锁定并持续照射，可边移动边输出。基础照射${LASER.duration}秒、回充${LASER.recharge}秒；学习「锁相」后持续照射同一目标积累焦点，回充期间保留焦点，回充效率缩短回充。三联升级让三束各自索敌，目标不足时可集火。`, "overview", "主武器"),
+    `自动锁敌，可边移动边照射。尽量让敌人排成一线。初始每轮照射 ${LASER.duration} 秒，再回充 ${LASER.recharge} 秒。「光束输出」提高单束每秒伤害，「回充效率」缩短两轮之间的等待。学会「锁相」后持续照射锁定目标，${LASER.focusTime} 秒蓄满焦点，对它最多增伤 ${LASER_DAMAGE.focusBonus * 100}%。回充时保留焦点，失去锁定通常会清空。`, "overview", "主武器"),
   reference("laser", "growth", "激光成长",
-    `武器经验按主束有效照射时间累计，每轮最多${LASER.xpPerCycle}经验，多目标与三束共用预算；余辉、残像与脉冲不加速成长。每级所需：${xpText(LASER_XP)}。Lv.4起每级获得一项升级。`),
+    `主光束照到敌人才计时，每秒得 ${LASER.xpPerSecond} 点武器经验，每轮最多 ${LASER.xpPerCycle} 点。多束激光或同时打中多个敌人，时间都只计一次。余辉、残像与脉冲不计。Lv.4 起每级随机获得一项不重复的升级。每级所需经验为 ${xpText(LASER_XP)}。`),
   ...LASER_UPGRADES.map(u => reference("laser", `upgrade-${u.id}`, u.name, u.desc, "upgrade", `Lv.${u.minLevel} 起进入升级池`)),
 
   reference("missile", "", "导弹",

@@ -271,7 +271,7 @@ function resolveStatCap(core: GameCore, stat: StatId): number | null {
 function speedMeasure(core: GameCore, stat: "fireRate" | "moveSpeed", p: Player) {
   if (stat === "moveSpeed") return { value: p.speed, digits: 1, unit: "" };
   if (core.prof === "shooter" && core.shooterWeapon === "laser")
-    return { value: laserDps(p, core.laserLevel), digits: 1, unit: " DPS" };
+    return { value: laserDps(p, core.laserLevel), digits: 1, unit: "/秒" };
   if (core.prof === "shooter" && core.shooterWeapon === "missile")
     return { value: missileReload(core, p), digits: 3, unit: "秒", durationLabel: "装填用时" };
   if (core.prof === "mage") {
@@ -317,7 +317,7 @@ function weaponNote(core: GameCore, stat: StatId): string | undefined {
     if (core.prof === "mage" && core.mageWeapon === "arcane")
       return `下波本体 ${pct(healing)}，棱镜、分影不吸血`;
     if (core.prof === "shooter" && core.shooterWeapon === "laser")
-      return `下波仅主束 ${effective(LASER_DAMAGE.lifesteal)}，每秒至多 ${effective(LASER.lifeStealHpPerSecond)} 最大生命`;
+      return `下波仅主光束 ${effective(LASER_DAMAGE.lifesteal)}，每秒至多 ${effective(LASER.lifeStealHpPerSecond)} 最大生命`;
     if (core.prof === "shooter" && core.shooterWeapon === "missile")
       return `下波仅主爆炸 ${effective(MISSILE_DAMAGE.lifesteal)}，每秒至多 ${effective(MISSILE.healHpPerSecond)} 最大生命`;
     if (core.prof === "mage" && core.mageWeapon === "domain")
@@ -328,10 +328,11 @@ function weaponNote(core: GameCore, stat: StatId): string | undefined {
     if (core.prof === "mage") return core.mageWeapon === "domain"
       ? "缩短布场间隔，连斩频率与坍缩锁不变"
       : "含施法准备和间隔";
-    if (core.prof === "shooter" && core.shooterWeapon === "laser") return "单束秒伤，不含聚焦和临时加速";
+    if (core.prof === "shooter" && core.shooterWeapon === "laser") return "单束每秒伤害，回充时间不变";
     if (core.prof === "shooter" && core.shooterWeapon === "missile") return "常规装填用时，不含临时加速";
   }
-  if (stat === "laserRechargeEfficiency") return "常规回充用时，不含击杀回收";
+  if (stat === "laserRechargeEfficiency") return core.player.upCounts["余能回收"]
+    ? "两轮间的回充时间，未扣击杀回收" : "缩短两轮间的等待，聚焦速度不变";
   if (stat === "area" && core.prof === "shooter" && core.shooterWeapon === "missile")
     return "小弹和共振同步扩大";
   if (stat === "area" && core.prof === "mage")

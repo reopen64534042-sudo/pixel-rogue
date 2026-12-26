@@ -814,7 +814,7 @@ export class StartMenuUI {
     element("charged-cycle").textContent = String(SPECIAL_SHOT_EVERY);
     const weaponMetaMap: Record<PreviewKey, string> = {
       "shooter-charged": `射程 ${shooterBase.attackRange} · 攻速 ${shooterBase.fireRate}/s`,
-      "shooter-laser": `射程 ${shooterBase.attackRange} · 照射 ${LASER.duration}s / 回充 ${LASER.recharge}s`,
+      "shooter-laser": `射程 ${shooterBase.attackRange} · 照射 ${LASER.duration} 秒 · 回充 ${LASER.recharge} 秒`,
       "shooter-missile": `装填 ${MISSILE.reload}s · 爆炸半径 ${MISSILE.mainRadius}`,
       "mage-arcane": `射程 ${MAGE_BALANCE.castRange} · 法阵半径 ${MAGE_BALANCE.circleRadius}`,
       "mage-domain": `射程 ${MAGE_BALANCE.castRange} · 领域值 ${DOMAIN.valueBase}–${DOMAIN.valueCap}`,
@@ -1178,8 +1178,8 @@ export class StartMenuUI {
         };
       if (this.core.shooterWeapon === "laser")
         return {
-          title: "连续切割束",
-          body: "保持在六成射程到射程上限之间，累计照射木桩 2 秒。回充时可以移动，试着让敌人排成一线。正式对局中按主光束照射时间获得经验，多束共享每轮上限。",
+          title: "激光 · 照射与回充",
+          body: `站在射程内，离木桩至少六成射程，累计照射 2 秒。每照射 ${LASER.duration} 秒，回充 ${LASER.recharge} 秒。正式对局中，主光束照到敌人每秒得 ${LASER.xpPerSecond} 点武器经验，每轮最多 ${LASER.xpPerCycle} 点。`,
         };
       return {
         title: "强化弹",
