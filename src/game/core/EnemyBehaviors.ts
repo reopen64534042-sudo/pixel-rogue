@@ -7,6 +7,7 @@ import type { Enemy, EnemyAction, EnemyActionKind, Point } from "./types";
 import type { GameCore } from "./GameCore";
 import { enemySkillDamage } from "./DamageMath";
 import { isParalyzed } from "./ElementMath";
+import { chase, keepDistance } from "./EnemyMovement";
 import { addHostileHazard } from "./HostileHazards";
 import { emitEnemyVisual } from "./EnemyVisualEvents";
 import { applyPlayerKnock } from "./PlayerSystem";
@@ -132,13 +133,6 @@ function advance(core: GameCore, e: Enemy, a: EnemyAction, dt: number, aura: num
   }
 }
 
-function keepDistance(e: Enemy, target: Point, speed: number, dt: number, near: number, far: number): void {
-  const dx = target.x - e.x, dy = target.y - e.y, d = Math.hypot(dx, dy) || 1;
-  const direction = d < near ? -1 : d > far ? 1 : 0;
-  e.x += dx / d * speed * direction * dt;
-  e.y += dy / d * speed * direction * dt;
-}
-
 /** Only new species and the existing brute elite enter this dispatcher. Old AI and RNG stay in place. */
 export function updateEnemyBehavior(core: GameCore, e: Enemy, target: Point, speed: number, aura: number, dt: number): boolean {
   const behavior = ETYPES[e.type]?.behavior;
@@ -182,11 +176,11 @@ export function updateEnemyBehavior(core: GameCore, e: Enemy, target: Point, spe
     else e.actionCd = S[kind].cooldown * cdMul;
     core.audio.beep(kind === "lob" ? 180 : 420, 0.1, "triangle", 0.03, 80);
   } else {
-    if (behavior === "lobber") keepDistance(e, target, speed, dt, 140, 280);
-    else if (behavior === "tether") keepDistance(e, target, speed, dt, 120, 220);
-    else if (behavior === "eyeElite") keepDistance(e, target, speed, dt, 160, 240);
-    else if (behavior === "drummerElite") keepDistance(e, target, speed, dt, 100, 160);
-    else keepDistance(e, target, speed, dt, 0, 0);
+    if (behavior === "lobber") keepDistance(e, angle, d, speed * dt, 140, 280);
+    else if (behavior === "tether") keepDistance(e, angle, d, speed * dt, 120, 220);
+    else if (behavior === "eyeElite") keepDistance(e, angle, d, speed * dt, 160, 240);
+    else if (behavior === "drummerElite") keepDistance(e, angle, d, speed * dt, 100, 160);
+    else chase(core, e, target, angle, speed * dt);
   }
   return true;
 }

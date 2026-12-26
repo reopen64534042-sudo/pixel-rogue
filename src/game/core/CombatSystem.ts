@@ -32,6 +32,7 @@ import {
 import { calculateDamage } from "./DamageSystem";
 import { getEnemyCombatStats, getPlayerCombatStats } from "./CombatStats";
 import { extendFrostLock, isFrostLocked } from "./ElementMath";
+import { moveOnGround } from "./EnemyMovement";
 import { mageSpellPen, spreadMageAuraOnDeath } from "./ElementSystem";
 import type {
   AttackProfile,
@@ -117,8 +118,7 @@ export function applyArenaControl(
     if (e.noKnock || isFrostLocked(e)) continue;
     // 同心时按该敌人的稳定方向分散。带眩晕的敌人会跳过 AI 的末尾钳位。
     const angle = distance > 0 ? Math.atan2(dy, dx) : e.seed * Math.PI * 2;
-    e.x = clamp(e.x + Math.cos(angle) * effect.knock, 20, WORLD.w - 20);
-    e.y = clamp(e.y + Math.sin(angle) * effect.knock, 20, WORLD.h - 20);
+    moveOnGround(e, Math.cos(angle) * effect.knock, Math.sin(angle) * effect.knock);
   }
 }
 
@@ -438,8 +438,7 @@ export function hurtEnemy(
           currentHealingEfficiency(this),
     );
   if ((kx || ky) && !e.noKnock && !e.boss && !isFrostLocked(e)) {
-    e.x += kx;
-    e.y += ky;
+    moveOnGround(e, kx, ky);
   }
   if (!opts.noOnHit && this.player.slow) {
     e.slowT = 1.2;

@@ -4,6 +4,7 @@ import { MISSILE_NOSE } from "../data/missileGeometry";
 import { MISSILE_VFX } from "../data/missileVfx";
 import { MISSILE_DAMAGE as MD } from "../data/combatBalance";
 import { WORLD } from "../data/constants";
+import { moveOnGround } from "./EnemyMovement";
 import { statBase } from "../data/stats";
 import { getPlayerCombatStats } from "./CombatStats";
 import { laserOutputRate, missileBaseDamage } from "./DamageMath";
@@ -177,8 +178,7 @@ function escape(core: GameCore) {
     const dx = e.x - p.x, dy = e.y - p.y, d = Math.hypot(dx, dy);
     const a = d ? Math.atan2(dy, dx) : angle;
     if (d > M.escapeRange + e.r || Math.abs(Math.atan2(Math.sin(a - angle), Math.cos(a - angle))) > M.escapeArc / 2) continue;
-    e.x = Math.max(e.r, Math.min(WORLD.w - e.r, e.x + Math.cos(a) * M.escapeKnock));
-    e.y = Math.max(e.r, Math.min(WORLD.h - e.r, e.y + Math.sin(a) * M.escapeKnock));
+    moveOnGround(e, Math.cos(a) * M.escapeKnock, Math.sin(a) * M.escapeKnock);
   }
 }
 
