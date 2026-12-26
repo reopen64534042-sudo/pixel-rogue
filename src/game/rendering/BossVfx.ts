@@ -260,6 +260,8 @@ export function drawBossWorld(core: BossView, ctx: PixelPainter): void {
   ctx.globalAlpha = 1;
 }
 
+const BOSS_HIT_LIGHT = Number.parseInt(P.bone.slice(1), 16);
+
 export function drawAnimatedBoss(core: BossView, ctx: PixelPainter): boolean {
   const s = core.bossState;
   if (!s || s.enemy.dead || !ctx.hasTexture(BOSS_ATLAS)) return false;
@@ -274,7 +276,14 @@ export function drawAnimatedBoss(core: BossView, ctx: PixelPainter): boolean {
       y: Math.round(y - Math.sin(s.angle) * i * 14), angle: 0, scaleX: 1, scaleY: 1, originX: 0.5, originY: 0.5 });
   }
   ctx.globalAlpha = 1;
-  ctx.spriteFrame(BOSS_ATLAS, pose, { x: Math.round(e.x), y, angle: 0, scaleX: 1, scaleY: 1, originX: 0.5, originY: 0.5 });
+  const body = { x: Math.round(e.x), y, angle: 0, scaleX: 1, scaleY: 1, originX: 0.5, originY: 0.5 };
+  ctx.spriteFrame(BOSS_ATLAS, pose, body);
+  if (e.flash > 0) {
+    // 用受击当帧的轮廓，保留三颗头各自的颜色和前景元素。
+    ctx.globalAlpha = Math.min(0.38, e.flash * 6);
+    ctx.spriteFrame(BOSS_ATLAS, pose, { ...body, silhouette: BOSS_HIT_LIGHT });
+    ctx.globalAlpha = 1;
+  }
   const head = generatedBossHeadPosition(pose, s.phase - 1);
   const headX = e.x + head.x, headY = y + head.y;
   for (let i = 0; i < 5; i++) {
@@ -284,10 +293,6 @@ export function drawAnimatedBoss(core: BossView, ctx: PixelPainter): boolean {
     if (s.phase === 1) ctx.beam(x, py, x + 1, py - 3, 1, P.fireOrange, (1 - k) * 0.7);
     else if (s.phase === 2) shard(ctx, x, py, 1, 3, a, (1 - k) * 0.6);
     else if (i % 2 === 0) ctx.beam(headX, headY, x, py, 1, P.fireYellow, (1 - k) * 0.8);
-  }
-  if (e.flash > 0) {
-    ctx.beam(e.x - 17, y - 22, e.x + 10, y - 24, 1, P.bone, 0.65);
-    ctx.beam(e.x - 22, y - 19, e.x - 26, y - 10, 1, P.bone, 0.5);
   }
   ctx.globalAlpha = 1;
   return true;

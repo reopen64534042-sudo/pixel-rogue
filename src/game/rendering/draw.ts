@@ -5,7 +5,7 @@ import { drawMonsterProjectile } from "./MonsterVfx";
 import { bossSpriteKey, drawBossGround, drawBossHead, drawBossHud, drawFrostRingGuide } from "./BossRenderer";
 import { drawLaser, drawLaserResources } from "./LaserRenderer";
 import { drawMissile, drawMissileGround, drawMissileResources } from "./MissileRenderer";
-import { drawDomainGround, drawDomainEffects, drawDomainResources, drawDomainOverloadBody } from './DomainRenderer';
+import { drawDomainGround, drawDomainEffects, drawDomainResources } from './DomainRenderer';
 import type { GameCore } from "../core/GameCore";
 import { drawIaiSpinSlash } from "./vfx/iaiSpinSlash";
 import type { Enemy, FloatingText, Point } from "../core/types";
@@ -13,6 +13,7 @@ import type { PixelPainter } from "./PixelPainter";
 import type { ShooterEchoDrawing } from "./characters/ShooterCharacter";
 import { MAGE_STATUS, type MageVfx } from "./vfx/MageVfx";
 import { W, H, VIEW, WORLD, clamp, fmtTime, fmtHp } from "../data/constants";
+import { PALETTE_HEX as P } from "../data/palette";
 import { keyLabel } from "../data/keybindings";
 import { isBrittle, isFrostLocked, isFrozen, isParalyzed, isShocked } from "../core/ElementMath";
 import { mageCircleRadius, mageWindup } from "../core/MageSystem";
@@ -109,6 +110,10 @@ function spriteRect(key: string, cx: number, cy: number, scale = 1) {
 
 type CharacterDrawing = (x: number, y: number) => boolean;
 
+const SLOW_TINT = Number.parseInt(P.iceCyan.slice(1), 16);
+const BURN_TINT = Number.parseInt(P.fireOrange.slice(1), 16);
+const SHOCK_TINT = Number.parseInt(P.psiPurple.slice(1), 16);
+
 /** 六反应飘字配色：前元素外圈 → 反应强调色内圈 → 后元素主体。 */
 const REACTION_TEXT: Record<
   MageReactionId,
@@ -140,11 +145,12 @@ function drawFrozenOverlay(
   y: number,
   w: number,
   h: number,
+  locked: boolean,
 ) {
   // 顶部冷光：一条细高光 + 左上小霜点
   ctx.globalAlpha = 0.55;
   ctx.fillStyle = "#e8f7ff";
-  ctx.fillRect(x + 1, y, Math.max(1, w - 2), 1);
+  ctx.fillRect(x + 3, y, Math.max(1, Math.floor(w / 3)), 1);
   ctx.fillRect(x + 2, y + 2, 2, 1);
   // 底部冰棱：三根短刺，中间略高
   const mid = x + Math.floor(w / 2);
@@ -163,6 +169,21 @@ function drawFrozenOverlay(
   ctx.fillStyle = "#e8f7ff";
   ctx.fillRect(x, y + Math.floor(h / 2), 1, 1);
   ctx.fillRect(x + w - 1, y + Math.floor(h / 2) - 1, 1, 1);
+  if (locked) {
+    // 霜牢在两侧立起冰棱，底端钉在地面，避免四边连成选择框。
+    ctx.globalAlpha = 0.9;
+    for (const side of [-1, 1]) {
+      const edge = side < 0 ? x : x + w - 1;
+      ctx.fillStyle = P.iceDeep;
+      ctx.fillRect(edge, baseY - 6, 1, 7);
+      ctx.fillRect(edge + side, baseY - 4, 1, 5);
+      ctx.fillStyle = P.iceCyan;
+      ctx.fillRect(edge, baseY - 7, 1, 5);
+      ctx.fillRect(edge - side, baseY - 4, 1, 4);
+      ctx.fillStyle = P.bone;
+      ctx.fillRect(edge, baseY - 7, 1, 2);
+    }
+  }
   ctx.globalAlpha = 1;
 }
 /**
@@ -827,6 +848,8 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
 
   // 敌人
   for (const e of this.enemies) {
+    // 地下土流和出土预警由 drawEnemySkills 绘制。潜地时连同附身状态、血条一并隐藏。
+    if (e.type === "burrower" && e.burrowState === "under") continue;
     if (e.boss && drawAnimatedBoss(this, ctx)) continue;
     // 精英优先用独立贴图；没有时退回「同系列贴图 ×1.8」。
     // 命名统一为 `${spr}_elite`，与 sprites.ts 的注册键一致（如 brute_elite）。
@@ -838,73 +861,44 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       : spriteRect(e.boss ? bossSpriteKey(this) : e.spr, e.x, e.y, e.elite ? 1.8 : 1);
     if (!rect) continue;
     const { x, y, w, h } = rect;
-    const burrowHidden =
-      e.type === "burrower" && e.burrowState === "under";
-    // 冰冻染色
-    if (e.slowT > 0) ctx.globalAlpha = 0.9;
-    if (e.action?.kind === "blink" && e.action.phase === "windup") ctx.globalAlpha = Math.max(0.15, e.action.t / e.action.max);
-    if (e.type === "burrower" && e.burrowState === "dive") ctx.globalAlpha = 0.55;
+    let opacity = 1;
+    if (e.action?.kind === "blink" && e.action.phase === "windup") opacity = Math.max(0.15, e.action.t / e.action.max);
+    if (e.type === "burrower" && e.burrowState === "dive") opacity = 0.55;
     const hitFlash = e.flash > 0;
-    let drewSprite = false;
-    if (!burrowHidden) {
-      if (hitFlash) ctx.silhouetteOverride = 0xffffff;
-      drewSprite = monsterDrawing?.(e) ?? false;
-      if (!drewSprite) {
-        drewSprite = ctx.hasTexture(rect.tex);
-        ctx.sprite(rect.tex, x, y, w, h, hitFlash && drewSprite);
+    // 重用同一动作帧和锚点做着色，静态回退也沿用贴图的透明边缘。
+    const body = (color: number | null, alpha: number) => {
+      ctx.globalAlpha = alpha * opacity;
+      ctx.silhouetteOverride = color;
+      try {
+        if (!monsterDrawing?.(e)) ctx.sprite(rect.tex, x, y, w, h);
+      } finally {
+        ctx.silhouetteOverride = null;
+        ctx.globalAlpha = 1;
       }
-      if (hitFlash) ctx.silhouetteOverride = null;
-      if (e.boss) drawBossHead(this, ctx);
-    }
-    ctx.globalAlpha = 1;
+    };
+    body(hitFlash ? 0xffffff : null, 1);
+    if (e.boss) drawBossHead(this, ctx);
 
-    // S3 法师：新素材状态先画，旧全身方框只作缺图兜底。
+    const overloaded = (e.domainStunUntil ?? 0) > this.time;
+    if (!hitFlash && (e.slowT > 0 || overloaded)) body(SLOW_TINT, e.slowT > 0 ? 0.38 : 0.22);
+    // 法师状态优先用独立素材，缺图才叠加剪影。受击白闪优先于染色。
     const mageStatus = mageVfx?.drawEnemy(ctx, e, w, h) ?? 0;
-    if (e.slowT > 0) {
-      ctx.globalAlpha = 0.35;
-      ctx.fillStyle = "#57e6ff";
-      ctx.fillRect(x, y, w, h);
-      ctx.globalAlpha = 1;
-    }
-    // Issue #38：冰冻泛蓝（旧表 frozenT 与法师冻结统一由下方冰壳表现）
-    // S3 法师：元素印记旧染色仅在新素材缺失时兜底；层数只体现在浓度上。
-    if (e.elemFire?.length && !(mageStatus & MAGE_STATUS.fire)) {
-      ctx.globalAlpha = Math.min(0.55, 0.18 + e.elemFire.length * 0.1);
-      ctx.fillStyle = "#ff6a2b";
-      ctx.fillRect(x, y, w, h);
-      ctx.globalAlpha = 1;
+    if (!hitFlash && e.elemFire?.length && !(mageStatus & MAGE_STATUS.fire)) {
+      body(BURN_TINT, Math.min(0.55, 0.18 + e.elemFire.length * 0.1));
     }
     if (
-      e.elemFrost?.length &&
+      !hitFlash && e.elemFrost?.length &&
       !(mageStatus & (MAGE_STATUS.frost | MAGE_STATUS.freeze)) &&
       !isFrozen(e) &&
       !isFrostLocked(e)
     ) {
-      ctx.globalAlpha = Math.min(0.5, 0.16 + e.elemFrost.length * 0.11);
-      ctx.fillStyle = "#9fe1ff";
-      ctx.fillRect(x, y, w, h);
-      ctx.globalAlpha = 1;
+      body(SLOW_TINT, Math.min(0.5, 0.16 + e.elemFrost.length * 0.11));
     }
-    // 冻结冰壳（旧 frozenT 与法师冻结共用，替代「冻结」飘字）
-    if (e.frozenT > 0 || isFrozen(e))
-      drawFrozenOverlay(ctx, x, y, w, h);
-    // 霜牢：比冻结更重的冰壳 + 深蓝外框，表示锚定且优先级更高。
-    if (isFrostLocked(e)) {
-      drawFrozenOverlay(ctx, x, y, w, h);
-      ctx.globalAlpha = 0.85;
-      ctx.fillStyle = "#57e6ff";
-      ctx.fillRect(x - 1, y - 1, w + 2, 1);
-      ctx.fillRect(x - 1, y + h, w + 2, 1);
-      ctx.fillRect(x - 1, y, 1, h);
-      ctx.fillRect(x + w, y, 1, h);
-      ctx.globalAlpha = 1;
+    if (!hitFlash && isParalyzed(e) && !(mageStatus & MAGE_STATUS.shock)) {
+      body(SHOCK_TINT, 0.4);
     }
-    if (isParalyzed(e) && !(mageStatus & MAGE_STATUS.shock)) {
-      ctx.globalAlpha = 0.4;
-      ctx.fillStyle = "#c07bff";
-      ctx.fillRect(x, y, w, h);
-      ctx.globalAlpha = 1;
-    }
+    const locked = isFrostLocked(e);
+    if (e.frozenT > 0 || isFrozen(e) || locked) drawFrozenOverlay(ctx, x, y, w, h, locked);
     // 雷印：紫色电弧点；脆化：淡金裂纹色。都只做低强度提示，不遮挡血条。
     if (isShocked(e)) {
       ctx.globalAlpha = 0.35 + Math.sin(this.time * 18 + e.seed) * 0.12;
@@ -919,13 +913,6 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       ctx.fillRect(x, y + h - 1, w, 1);
       ctx.globalAlpha = 1;
     }
-    if (hitFlash && !burrowHidden && !drewSprite) {
-      ctx.globalAlpha = 0.7;
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(x, y, w, h);
-      ctx.globalAlpha = 1;
-    }
-    drawDomainOverloadBody(this,ctx,e,x,y,w,h);
     // v128 三段斩震地眩晕：与角兽撞墙共用转星读法。
     if ((e.stunT ?? 0) > 0 || e.chargeState === "stun") {
       ctx.fillStyle = "#ffd24a";

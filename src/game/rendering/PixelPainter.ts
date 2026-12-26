@@ -3,7 +3,7 @@ import Phaser from "phaser";
 /** 与 src/styles/tokens.css 的 @font-face 及 --font-pixel 保持一致。 */
 export const PIXEL_FONT_FAMILY = '"Fusion Pixel 12px", monospace';
 
-interface AtlasSpritePose {
+export interface AtlasSpritePose {
   readonly x: number;
   readonly y: number;
   readonly angle: number;

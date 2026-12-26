@@ -277,6 +277,7 @@ interface BossStrike {
 ### 8.3 贴图
 
 - 基础：`boss_three`，72×56，透明底，居中；正式八姿态图集覆盖静态回退，图鉴使用同源 idle 帧。
+- v277 受击亮光直接复用当前姿态、原点和整数位置，沿用 `enemy.flash` 淡出。冲锋残影和当前苏醒头部的元素提示不参与亮光。
 - 可选阶段变体：`boss_three_fire` / `boss_three_frost` / `boss_three_lightning`，同尺寸、同轮廓、仅当前苏醒的头与光效不同。
 - 正式动画共用同一张八姿态图集，以火星 / 冰晶 / 电弧表示当前苏醒的头；静态阶段变体仅在动画素材加载失败的回退路径中查找。缺失则使用基础图。
 - 图鉴条目 `e:boss_three` 使用 `spr: "boss_three"`。
