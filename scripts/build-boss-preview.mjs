@@ -31,9 +31,9 @@ function visualFrame(id, t) {
   const phase = ["nova", "spikes"].includes(id) ? 2 : ["marks", "chain"].includes(id) ? 3 : 1;
   const enemy = { x: id === "nova" || id === "stomp" ? 220 : 105, y: 151, r: 24, hp: 100, maxhp: 100, flash: 0, dead: false };
   const player = { x: 328, y: 150, r: 5 };
-  const s = { enemy, phase, action: "windup", actionT: BOSS_ATTACKS[id]?.windup ?? 1.2, attack: id, angle: 0 };
+  const s = { enemy, phase, action: "windup", actionT: BOSS_ATTACKS[id]?.windup ?? BOSS.intro, attack: id, angle: 0 };
   const view = { bossState: s, bossHazards: [], bossStrikes: [], bossImpacts: [], time: t, state: "play", player, enemies: [] };
-  const warn = BOSS_ATTACKS[id]?.windup ?? 1.2, release = t - warn;
+  const warn = s.actionT, release = t - warn;
   s.actionT = Math.max(0, warn - t);
   const impact = (attack, age, at = enemy, r = 0, innerR = 0) => {
     const max = attack === "spikes" ? 0.85 : attack === "breath" ? 0.38 : 0.55;
@@ -43,13 +43,14 @@ function visualFrame(id, t) {
     if (elapsed >= 0 && elapsed < windup) view.bossStrikes.push({ ...at, attack, type: attack === "marks" ? "lightning" : "frost", windup, t: windup - elapsed, r, innerR });
   };
   if (release >= 0) { s.action = "recover"; s.actionT = Math.max(0, BOSS.recover - release); }
-  if (id === "intro") { s.action = t < 1.2 ? "intro" : "chase"; s.actionT = Math.max(0, 1.2 - t); s.attack = null; }
+  if (id === "intro") { s.action = release < 0 ? "intro" : "chase"; s.attack = null; }
   if (id === "stomp") impact(id, release, enemy, BOSS_STOMP_RADIUS);
   if (id === "charge" && release >= 0) {
     enemy.x += Math.min(BOSS.charge.duration, release) * BOSS.charge.speed;
-    s.action = release < BOSS.charge.duration ? "dash" : "stagger";
-    s.actionT = release < BOSS.charge.duration ? BOSS.charge.duration - release : Math.max(0, 1 - release + BOSS.charge.duration);
-    impact(id, release - BOSS.charge.duration, enemy, 55);
+    const landing = warn + BOSS.charge.duration, end = landing + BOSS.charge.stagger;
+    s.action = t < landing ? "dash" : t < end ? "stagger" : "chase";
+    s.actionT = t < landing ? landing - t : Math.max(0, end - t);
+    impact(id, t - landing, enemy, 55);
   }
   if (id === "breath" && release >= 0) {
     if (release < BOSS.breath.duration) {
@@ -202,12 +203,21 @@ const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>三
 <style>body{background:#10141e;color:#d9e2eb;font:16px system-ui;margin:24px}canvas{width:min(960px,100%);image-rendering:pixelated;border:1px solid #394150}button,select,input{margin:8px;padding:8px;background:#252c3d;color:#fff;border:1px solid #52617a}p{max-width:900px;line-height:1.7}</style>
 <h1>三首巨兽 · 动作与特效重绘</h1><p>正式 BossVfx 绘制代码 + 生图 Boss 八姿态和六套技能图集（参照 PR #220 太刀人物）。离线素材编排，可查看动作、预警和爆发；不执行战斗伤害或代表实机难度验收。</p>
 <select id="scene">${cases.map(x => '<option>' + x + '</option>').join('')}</select><button id="pause">暂停</button><select id="speed"><option value="1">原速</option><option value="0.25">0.25 倍速</option></select><input id="seek" type="range" min="0" max="2.5" step="0.01" value="0"><br><canvas id="canvas" width="480" height="270"></canvas>
-<script type="module">import{drawBossWorld,drawAnimatedBoss}from ${JSON.stringify(vfxUrl)};import{BOSS,BOSS_ATTACKS,BOSS_STOMP_RADIUS}from ${JSON.stringify(dataUrl)};
+<script type="module">import{bossNotice,drawBossWorld,drawAnimatedBoss}from ${JSON.stringify(vfxUrl)};import{BOSS,BOSS_ATTACKS,BOSS_STOMP_RADIUS}from ${JSON.stringify(dataUrl)};
 const visualFrame=${visualFrame.toString()};const frames=${JSON.stringify(frameData)},fxFrames=${JSON.stringify(fxFrameData)};const image=new Image();image.src=${JSON.stringify("data:image/png;base64," + pngBytes.toString("base64"))};const fxImage=new Image();fxImage.src=${JSON.stringify("data:image/png;base64," + fxBytes.toString("base64"))};await Promise.all([image.decode(),fxImage.decode()]);const textures={"boss-three-poses":{image,frames},"boss-three-generated-fx":{image:fxImage,frames:fxFrames}};
 const canvas=document.querySelector('canvas'),c=canvas.getContext('2d'),scene=document.querySelector('#scene'),seek=document.querySelector('#seek'),speed=document.querySelector('#speed');let time=0,playing=true,last=0;
 const painter={fillStyle:'#fff',strokeStyle:'#fff',globalAlpha:1,font:'8px monospace',textAlign:'left',fillRect(x,y,w,h){c.fillStyle=this.fillStyle;c.globalAlpha=this.globalAlpha;c.fillRect(x,y,w,h)},beam(x,y,x2,y2,w,color,a){c.globalAlpha=a;c.strokeStyle=color;c.lineWidth=w;c.beginPath();c.moveTo(x,y);c.lineTo(x2,y2);c.stroke()},polygon(p,color,a){c.globalAlpha=a;c.fillStyle=color;c.beginPath();c.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)c.lineTo(p[i],p[i+1]);c.closePath();c.fill()},beginPath(){c.globalAlpha=this.globalAlpha;c.strokeStyle=this.strokeStyle;c.lineWidth=1;c.beginPath()},moveTo(x,y){c.moveTo(x,y)},lineTo(x,y){c.lineTo(x,y)},arc(x,y,r,a,b){c.arc(x,y,r,a,b)},stroke(){c.stroke()},hasTexture(){return true},spriteFrame(key,name,p){const t=textures[key],r=t.frames[name].frame;c.save();c.globalAlpha=this.globalAlpha;c.translate(p.x,p.y);c.rotate(p.angle);c.scale(p.scaleX,p.scaleY);c.drawImage(t.image,r.x,r.y,r.w,r.h,-r.w*p.originX,-r.h*p.originY,r.w,r.h);c.restore()},fillText(s,x,y){c.globalAlpha=this.globalAlpha;c.fillStyle=this.fillStyle;c.font=this.font;c.textAlign=this.textAlign;c.fillText(s,x,y)}};
-document.querySelector('#pause').onclick=()=>{playing=!playing;document.querySelector('#pause').textContent=playing?'暂停':'播放'};seek.oninput=()=>{time=Number(seek.value);playing=false};scene.onchange=()=>time=0;
-function tick(now){if(playing)time=(time+Math.min(.05,(now-last)/1000)*Number(speed.value))%2.5;last=now;seek.value=time;c.globalAlpha=1;c.fillStyle='#13171e';c.fillRect(0,0,480,270);c.imageSmoothingEnabled=false;const view=visualFrame(scene.value,time);drawBossWorld(view,painter);drawAnimatedBoss(view,painter);c.globalAlpha=1;c.fillStyle='#3d6de0';c.fillRect(view.player.x-3,view.player.y-1,6,7);c.fillStyle='#f4a940';c.fillRect(view.player.x-3,view.player.y-5,6,4);requestAnimationFrame(tick)}requestAnimationFrame(tick);</script></html>`;
+const pause=document.querySelector('#pause');
+function setPlaying(value){playing=value;pause.textContent=playing?'暂停':'播放'}
+pause.onclick=()=>setPlaying(!playing);seek.oninput=()=>{time=Number(seek.value);setPlaying(false)};scene.onchange=()=>time=0;
+function tick(now){if(playing)time=(time+Math.min(.05,(now-last)/1000)*Number(speed.value))%2.5;last=now;seek.value=time;c.globalAlpha=1;c.fillStyle='#13171e';c.fillRect(0,0,480,270);c.imageSmoothingEnabled=false;const view=visualFrame(scene.value,time);drawBossWorld(view,painter);drawAnimatedBoss(view,painter);
+const label=bossNotice(view.bossState);
+if(label){
+  painter.globalAlpha=Math.min(1,label.life*3);painter.font='12px monospace';painter.textAlign='center';
+  painter.fillStyle='#07080f';painter.fillText(label.s,label.x+1,label.y+1);
+  painter.fillStyle=label.c;painter.fillText(label.s,label.x,label.y);painter.globalAlpha=1;
+}
+c.globalAlpha=1;c.fillStyle='#3d6de0';c.fillRect(view.player.x-3,view.player.y-1,6,7);c.fillStyle='#f4a940';c.fillRect(view.player.x-3,view.player.y-5,6,4);requestAnimationFrame(tick)}requestAnimationFrame(tick);</script></html>`;
 writeFileSync(resolve(out, "index.html"), html);
 mkdirSync(resolve(root, "public/boss-preview"), { recursive: true });
 writeFileSync(resolve(root, "public/boss-preview/index.html"), html);

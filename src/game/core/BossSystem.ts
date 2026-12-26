@@ -47,7 +47,6 @@ export function spawnBoss(core: GameCore): void {
   };
   core.shake = Math.max(core.shake, 2);
   core.audio.beep(65, 0.5, "sawtooth", 0.07, -25);
-  core.addText(e.x, e.y - 28, BOSS.name, "#ff8c3a", true);
 }
 
 /** 直伤和各 DoT 扣血后立即检查；同一帧后续命中也会受到转换无敌保护。 */
@@ -72,7 +71,6 @@ export function syncBossPhase(core: GameCore, e: Enemy): void {
   core.bossImpacts = [];
   core.bossSlowT = 0;
   core.shake = Math.max(core.shake, 3);
-  core.addText(e.x, e.y - 28, `${BOSS_PHASES[phase].name} · 苏醒`, BOSS_PHASES[phase].color, true);
   core.audio.beep(85, 0.35, "sawtooth", 0.07, 45);
 }
 
@@ -384,7 +382,6 @@ export function updateBosses(core: GameCore, dt: number): boolean {
       s.action = "stagger";
       s.actionT = BOSS.charge.stagger;
       impact(core, s, "charge", e, 55);
-      core.addText(e.x, e.y - 24, "硬直 · 易伤", "#ffd24a");
       core.shake = Math.max(core.shake, 2);
     }
   } else if (s.action === "recover" || s.action === "stagger") {

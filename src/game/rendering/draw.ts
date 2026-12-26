@@ -1,4 +1,4 @@
-import { breathPulsesPending, drawAnimatedBoss, forEachSummonWarning } from "./BossVfx";
+import { bossNotice, breathPulsesPending, drawAnimatedBoss, forEachSummonWarning } from "./BossVfx";
 import { bossChainRelay } from "../core/BossSystem";
 import { drawEnemySkills } from "./EnemySkillRenderer";
 import { drawMonsterProjectile } from "./MonsterVfx";
@@ -1551,7 +1551,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   // 避免文字过期后槽位整体前移导致的每帧纹理重建。
   ctx.textAlign = "center";
   const slotState = floatingTextSlots(this);
-  const progress: ProgressLabel[] = [];
+  const progress: NoticeLabel[] = [];
   const arena: FloatingText[] = [];
   let levelNotice: string | undefined;
   const activeTexts = new Set(this.texts);
@@ -1739,7 +1739,11 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
   }
   if (progress.length) layoutProgressNotices(this, progress, viewY);
-  for (const text of arena) drawArenaNotice(this, ctx, text, progress, viewY);
+  const boss = drawBossNotice(this, ctx, progress, viewY, damageMode);
+  if (arena.length) {
+    const occupied = boss ? [...progress, boss] : progress;
+    for (const text of arena) drawArenaNotice(this, ctx, text, occupied, viewY);
+  }
   ctx.globalAlpha = 1;
 
   ctx.screen(); // 结束镜头缩放，以下 HUD 用全分辨率绘制
@@ -1749,7 +1753,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   // 排除 start / stats / pause / over，避免全屏遮罩边缘透出 Canvas HUD 文字。
   if (this.state === "play") {
     for (const label of progress) drawNotice(ctx, label.text, label.x, label.y);
-    drawOffscreenIndicators(this, ctx);
+    drawOffscreenIndicators(this, ctx, Boolean(boss));
     drawTopHud(this, ctx, levelNotice);
     if (iaiOwned(this) && !this.tutorialMode) drawKatanaHud(this, ctx);
     drawBossHud(this, ctx);
@@ -1770,8 +1774,8 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   }
 }
 
-interface ProgressLabel {
-  text: FloatingText;
+interface NoticeLabel {
+  text: Pick<FloatingText, "s" | "c" | "life">;
   width: number;
   x: number;
   y: number;
@@ -1779,21 +1783,57 @@ interface ProgressLabel {
 
 const NOTICE_PITCH = 15;
 
-function drawNotice(ctx: PixelPainter, text: FloatingText, x: number, y: number) {
+function drawNotice(ctx: PixelPainter, text: NoticeLabel["text"], x: number, y: number, outline = false) {
   ctx.font = HUD_FONT;
   ctx.textPaddingBottom = 3;
   ctx.globalAlpha = Math.min(1, text.life * 3);
   ctx.fillStyle = "#07080f";
-  ctx.fillNoticeText(text.s, x + 1, y + 1);
+  if (outline) {
+    // 冲撞落地的亮色碎石和易伤文字同为金色，四向描边隔开笔画与特效。
+    ctx.fillNoticeText(text.s, x - 1, y);
+    ctx.fillNoticeText(text.s, x + 1, y);
+    ctx.fillNoticeText(text.s, x, y - 1);
+    ctx.fillNoticeText(text.s, x, y + 1);
+  } else ctx.fillNoticeText(text.s, x + 1, y + 1);
   ctx.fillStyle = text.c;
   ctx.fillNoticeText(text.s, x, y);
   ctx.textPaddingBottom = 0;
   ctx.globalAlpha = 1;
 }
 
-/** 机关提示跟随世界坐标。贴边时沿纵向就近避开角色、武器资源条和同列奖励。 */
+/** 首领动作另有固定标题。头顶空间不足时让位，不把提示挪向角色或落点。 */
+function drawBossNotice(
+  core: GameCore, ctx: PixelPainter, rewards: readonly NoticeLabel[], viewY: number, damageMode: DamageNumberMode,
+): NoticeLabel | undefined {
+  const state = core.bossState;
+  if (!state || core.state !== "play" || core.wavePhase !== "fight") return;
+  const text = bossNotice(state);
+  if (!text) return;
+  const width = measureHudText(text.s, HUD_FONT_SIZE), half = Math.ceil(width / 2) + 4;
+  const x = text.x - Math.round(core.cam.x), y = text.y - Math.round(viewY);
+  if (x < half || x > W - half || state.enemy.y - viewY >= H) return;
+  if (y < 44 || (y < 72 && Math.abs(x - W / 2) < 124 + half)) return;
+  const dy = text.y - core.player.y;
+  if (Math.abs(text.x - core.player.x) < half + 16 && dy > -26 && dy < 46) return;
+  if (rewards.some(r => Math.abs(r.x - x) < r.width / 2 + half && Math.abs(r.y - y) < NOTICE_PITCH)) return;
+  let nearSummon = false;
+  forEachSummonWarning(state, core.player.r, (sx, sy, r) => {
+    if (Math.abs(sx - text.x) < half + r && sy + r >= text.y - 14 && sy - r - 12 <= text.y + 3)
+      nearSummon = true;
+  });
+  if (nearSummon) return;
+  // 为可见飘字预留完整上浮行程，避免两次激光数字交接时只露出一帧招式。
+  for (const t of core.texts) {
+    if (t.progressNotice || t.arenaNotice || Math.abs(t.y - text.y) >= 2 * HUD_FONT_SIZE) continue;
+    if (Math.abs(t.x - text.x) < half + estimateHudTextWidth(t.s, 16) / 2 && shouldDrawFloatingText(t, damageMode)) return;
+  }
+  drawNotice(ctx, text, text.x, text.y, true);
+  return { text, x, y, width };
+}
+
+/** 机关提示跟随世界坐标。贴边时沿纵向就近避开角色、武器资源条和同列短提示。 */
 function drawArenaNotice(
-  core: GameCore, ctx: PixelPainter, text: FloatingText, rewards: readonly ProgressLabel[], viewY: number,
+  core: GameCore, ctx: PixelPainter, text: FloatingText, labels: readonly NoticeLabel[], viewY: number,
 ) {
   const half = Math.ceil(measureHudText(text.s, HUD_FONT_SIZE) / 2) + 4;
   const x = clamp(Math.round(text.x) - core.cam.x, half, W - half);
@@ -1805,7 +1845,7 @@ function drawArenaNotice(
     const playerY = core.player.y - viewY;
     occupied.push([playerY - 26, playerY + 46]);
   }
-  for (const r of rewards) {
+  for (const r of labels) {
     if (Math.abs(r.x - x) < r.width / 2 + half)
       occupied.push([r.y - NOTICE_PITCH, r.y + NOTICE_PITCH]);
   }
@@ -1819,9 +1859,9 @@ function drawArenaNotice(
 }
 
 /** 清场可能同时收球、开箱和发天赋。奖励短提示在留白足够时并排。 */
-function layoutProgressNotices(core: GameCore, labels: ProgressLabel[], viewY: number) {
+function layoutProgressNotices(core: GameCore, labels: NoticeLabel[], viewY: number) {
   const gap = 18;
-  const rows: { items: ProgressLabel[]; width: number }[] = [];
+  const rows: { items: NoticeLabel[]; width: number }[] = [];
   for (const label of labels) {
     const row = rows.at(-1);
     if (row && row.width + gap + label.width <= W - 16) {

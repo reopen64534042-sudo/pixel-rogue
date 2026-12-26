@@ -6,12 +6,28 @@ import { bossChainRelay, bossSummonPoint, pendingBossSummon } from "../core/Boss
 import type { GameCore } from "../core/GameCore";
 import type { BossImpact, BossState, Point } from "../core/types";
 import type { PixelPainter } from "./PixelPainter";
-import { BOSS_ATLAS, BOSS_FRAME, bossPose } from "./BossAnimation";
+import { BOSS_ATLAS, bossPose } from "./BossAnimation";
 import { generatedBossHeadPosition } from "./BossGeneratedAssets";
 import { drawGeneratedBreath, drawGeneratedImpact } from "./BossGeneratedVfx";
 
 export type BossView = Pick<GameCore, "bossState" | "bossHazards" | "bossStrikes" | "bossImpacts" | "time" | "state" | "player" | "enemies">;
 export const BOSS_STAGGER_LABEL = `易伤 +${Math.round((BOSS_DAMAGE.vulnerability - 1) * 100)}%`;
+
+/** 头顶只留一行。切阶段立即撤销旧状态，不向伤害飘字队列写入独立计时的副本。 */
+export function bossNotice(state: BossState) {
+  const { action, actionT, attack, enemy } = state;
+  if (enemy.dead) return null;
+  const phase = BOSS_PHASES[state.phase];
+  // 贴近头顶，四字招式留在霜环的安全内圈中。
+  const x = Math.round(enemy.x), y = Math.round(enemy.y) - 22;
+  if (action === "windup" && attack) return { x, y, s: BOSS_ATTACKS[attack].name, c: phase.color, life: 1 };
+  if (action === "stagger") return { x, y, s: BOSS_STAGGER_LABEL, c: P.gold, life: 1 };
+  if (action !== "intro" && action !== "transition") return null;
+  const elapsed = (action === "intro" ? BOSS.intro : BOSS.transition) - actionT;
+  if (elapsed >= 0.7) return null;
+  const s = action === "intro" ? BOSS.name : `${phase.name} · 苏醒`;
+  return { x, y, s, c: phase.color, life: 0.7 - elapsed };
+}
 
 export function breathPulsesPending(s: BossState): boolean {
   return s.action === "cast" && s.attack === "breath" && s.castRepeats > 0;
@@ -247,7 +263,7 @@ export function drawBossWorld(core: BossView, ctx: PixelPainter): void {
 export function drawAnimatedBoss(core: BossView, ctx: PixelPainter): boolean {
   const s = core.bossState;
   if (!s || s.enemy.dead || !ctx.hasTexture(BOSS_ATLAS)) return false;
-  const e = s.enemy, pose = bossPose(s, core.time), color = BOSS_PHASES[s.phase].color;
+  const e = s.enemy, pose = bossPose(s, core.time);
   // Fixed anchor and integer placement; never resize each pose independently.
   const y = Math.round(e.y + (s.action === "chase" ? Math.sin(core.time * 14) > 0 ? 1 : 0 : 0));
   ctx.polygon([e.x - 27, e.y + 19, e.x - 19, e.y + 15, e.x + 20, e.y + 15,
@@ -273,10 +289,6 @@ export function drawAnimatedBoss(core: BossView, ctx: PixelPainter): boolean {
     ctx.beam(e.x - 17, y - 22, e.x + 10, y - 24, 1, P.bone, 0.65);
     ctx.beam(e.x - 22, y - 19, e.x - 26, y - 10, 1, P.bone, 0.5);
   }
-  const font = ctx.font, align = ctx.textAlign;
-  ctx.font = '8px "Press Start 2P", monospace'; ctx.textAlign = "center";
-  if (s.action === "stagger") { ctx.fillStyle = P.gold; ctx.fillText(`硬直 · ${BOSS_STAGGER_LABEL}`, e.x, y - BOSS_FRAME.height / 2 - 6); }
-  else if (s.action === "windup" && s.attack) { ctx.fillStyle = color; ctx.fillText(BOSS_ATTACKS[s.attack].name, e.x, y - BOSS_FRAME.height / 2 - 6); }
-  ctx.font = font; ctx.textAlign = align; ctx.globalAlpha = 1;
+  ctx.globalAlpha = 1;
   return true;
 }

@@ -224,7 +224,7 @@ function drawCyanOffsetCue(ctx: PixelPainter, edge: EdgeProjection, pulse: numbe
  * - 纯 fillRect 像素块：符合 PixelPainter 原语约束。
  * - 仅在 state === "play" && wavePhase === "fight" 时绘制。
  */
-export function drawOffscreenIndicators(core: GameCore, ctx: PixelPainter): void {
+export function drawOffscreenIndicators(core: GameCore, ctx: PixelPainter, bossNoticeVisible = false): void {
   if (core.state !== "play" || core.wavePhase !== "fight") return;
 
   const camX = core.cam.x;
@@ -309,7 +309,8 @@ export function drawOffscreenIndicators(core: GameCore, ctx: PixelPainter): void
     const sx = nearest.x - camX;
     const sy = nearest.y - camY;
     if (isOnscreen(sx, sy)) {
-      drawOverheadCyanMarker(ctx, sx, sy, nearest.r, pulse);
+      // 首领短提示已标明位置，避免折角盖住招式。离屏箭头不受影响。
+      if (!nearest.boss || !bossNoticeVisible) drawOverheadCyanMarker(ctx, sx, sy, nearest.r, pulse);
     } else if (redDrawn.has(nearest)) {
       drawCyanOffsetCue(ctx, projectToEdge(sx, sy), pulse, Boolean(nearest.boss));
     } else {
