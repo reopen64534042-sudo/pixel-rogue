@@ -12,7 +12,11 @@ export const SHOOTER_CHARACTER = {
 } as const;
 export type ShooterEchoDrawing = (x: number, y: number, angle: number, alpha: number) => boolean;
 const WEAPON_ROW: Readonly<Record<ShooterWeapon, number>> = { charged: 0, laser: 1, missile: 2 };
-const ECHO_COLOR = Number.parseInt(C.iceCyan.slice(1), 16);
+const CYAN = Number.parseInt(C.iceCyan.slice(1), 16);
+const TOP_LIGHT = Number.parseInt(C.steelLight.slice(1), 16);
+const SIDE_LIGHT = Number.parseInt(C.iceDeep.slice(1), 16);
+// Start just behind the grip (17, 12). Leave the stock and trigger in shadow.
+const BARREL_CROP = { x: 14, y: 0, width: 18, height: 24 } as const;
 type BodyAction = "idle" | "run" | "brace" | "dash";
 const BODY_START: Readonly<Record<BodyAction, number>> = { idle: 0, run: 4, brace: 12, dash: 16 };
 const RUN_LIFT = [0, 0, 1, 1, 0, 0, 1, 1] as const;
@@ -157,17 +161,40 @@ export class ShooterCharacter {
     });
   }
 
-  private device(painter: PixelPainter, weapon: ShooterWeapon, frame: number, x: number, y: number, angle: number, silhouette?: number): void {
+  private device(painter: PixelPainter, weapon: ShooterWeapon, frame: number, x: number, y: number, angle: number, effect?: "echo" | "rim"): void {
     painter.spriteFrame(SHOOTER_CHARACTER.weaponKey, String(WEAPON_ROW[weapon] * 4 + frame), {
       x: Math.round(x), y: Math.round(y) - 3, originX: 17 / 32, originY: 0.5,
-      angle, scaleX: 1, scaleY: Math.cos(angle) < 0 ? -1 : 1, silhouette,
+      angle, scaleX: 1, scaleY: Math.cos(angle) < 0 ? -1 : 1,
+      silhouette: effect ? CYAN : undefined, crop: effect === "rim" ? BARREL_CROP : undefined,
     });
+  }
+
+  private barrelLight(painter: PixelPainter, dx: number, dy: number, alpha: number): void {
+    if (alpha < 1 / 255) return;
+    painter.globalAlpha = alpha;
+    this.device(painter, this.weapon, this.weaponFrame, this.x + dx, this.y + dy, this.angle, "rim");
   }
 
   drawBody(painter: PixelPainter, x: number, y: number): boolean {
     if (!this.ready(painter) || this.frame === null) return false;
     this.bodyAlpha = painter.globalAlpha;
-    this.body(painter, this.frame, x, y - this.runLift);
+    const bodyY = y - this.runLift;
+    if (this.bodyAlpha !== 1 || painter.alphaScale !== 1 || painter.silhouetteOverride !== null) {
+      this.body(painter, this.frame, x, bodyY);
+      return true;
+    }
+    // One-pixel highlights sit behind the opaque artwork. Keep them below bullets and shield arcs.
+    try {
+      painter.globalAlpha = 0.32;
+      this.body(painter, this.frame, x, bodyY - 1, TOP_LIGHT);
+      painter.globalAlpha = 0.34;
+      this.body(painter, this.frame, x - 1, bodyY, SIDE_LIGHT);
+      painter.globalAlpha = this.bodyAlpha;
+      this.body(painter, this.frame, x, bodyY);
+      // Blend top and side light as the barrel turns, without flipping at vertical aim.
+      this.barrelLight(painter, 0, -1, 0.56 * Math.abs(Math.cos(this.angle)));
+      this.barrelLight(painter, -1, 0, 0.58 * Math.abs(Math.sin(this.angle)));
+    } finally { painter.globalAlpha = this.bodyAlpha; }
     return true;
   }
 
@@ -186,8 +213,8 @@ export class ShooterCharacter {
     const previous = painter.globalAlpha;
     painter.globalAlpha = alpha;
     try {
-      this.body(painter, (Math.cos(angle) < 0 ? SHOOTER_CHARACTER.directionFrames : 0) + BODY_START.brace, x, y, ECHO_COLOR);
-      this.device(painter, "laser", 1, x, y, angle, ECHO_COLOR);
+      this.body(painter, (Math.cos(angle) < 0 ? SHOOTER_CHARACTER.directionFrames : 0) + BODY_START.brace, x, y, CYAN);
+      this.device(painter, "laser", 1, x, y, angle, "echo");
     } finally { painter.globalAlpha = previous; }
     return true;
   }

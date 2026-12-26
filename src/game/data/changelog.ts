@@ -8,6 +8,14 @@ export interface ChangelogEntry {
 /** 更新日志（最新在前）。约定：功能 PR 合并时递增版本号，且每条按【加强】【削弱】【调整】【新增】【清理】【修复】【说明】分类开头。 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v258",
+    date: "2026-12-26",
+    title: "射手战场轮廓",
+    items: [
+      "【调整】射手在暗色地面上多了一道细窄的侧光，枪管反光随瞄准方向变化。冲刺和折光步残像保留原来的半透明效果。",
+    ],
+  },
+  {
     version: "v257",
     date: "2026-12-26",
     title: "战士职业预览",
