@@ -8,7 +8,7 @@ export interface ChangelogEntry {
 /** 更新日志（最新在前）。约定：功能 PR 合并时递增版本号，且每条按【加强】【削弱】【调整】【新增】【清理】【修复】【说明】分类开头。 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "v285",
+    version: "v286",
     date: "2026-12-26",
     title: "混战中看清掉血、回血和敌弹",
     items: [
@@ -18,7 +18,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v284",
+    version: "v285",
     date: "2026-12-26",
     title: "分清凝视、电束和地面陷阱",
     items: [
@@ -28,7 +28,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v283",
+    version: "v284",
     date: "2026-12-26",
     title: "法师轮廓、怪物状态与首领受击",
     items: [
@@ -38,7 +38,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v282",
+    version: "v283",
     date: "2026-12-26",
     title: "脱离天赋留给真正的接触",
     items: [
@@ -46,7 +46,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v281",
+    version: "v282",
     date: "2026-12-26",
     title: "冲锋沿预警方向停在墙边",
     items: [
@@ -55,7 +55,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v280",
+    version: "v281",
     date: "2026-12-26",
     title: "怪群让行与墙边追击",
     items: [
@@ -65,7 +65,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v279",
+    version: "v280",
     date: "2026-12-26",
     title: "元素使 · 灼烧与凝冰按时消退",
     items: [
@@ -75,7 +75,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v278",
+    version: "v279",
     date: "2026-12-26",
     title: "练习场 · 看清目标与进度",
     items: [
@@ -85,7 +85,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v277",
+    version: "v278",
     date: "2026-12-26",
     title: "大剑 · 重斩与冲刺衔接",
     items: [
@@ -96,7 +96,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v276",
+    version: "v277",
     date: "2026-12-26",
     title: "坍缩领域 · 捕获与伤敌",
     items: [
@@ -106,7 +106,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v275",
+    version: "v276",
     date: "2026-12-26",
     title: "看懂激光照射、回充与锁相",
     items: [
@@ -116,7 +116,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v274",
+    version: "v275",
     date: "2026-12-26",
     title: "射手强化时机与武器经验",
     items: [
@@ -127,7 +127,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v273",
+    version: "v274",
     date: "2026-12-26",
     title: "选元素时看懂下一步能做什么",
     items: [
@@ -137,7 +137,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v272",
+    version: "v273",
     date: "2026-12-26",
     title: "看清本波回复和下波难度",
     items: [
@@ -147,7 +147,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v271",
+    version: "v272",
     date: "2026-12-26",
     title: "开波提示与深渊规则",
     items: [
@@ -156,7 +156,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v270",
+    version: "v271",
     date: "2026-12-26",
     title: "三首巨兽的招式与易伤提示",
     items: [
@@ -165,7 +165,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v269",
+    version: "v270",
     date: "2026-12-26",
     title: "飞行眼魔与缚电水母",
     items: [
@@ -174,7 +174,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v268",
+    version: "v269",
     date: "2026-12-26",
     title: "熔岩投手与织网蛛",
     items: [
@@ -183,7 +183,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v267",
+    version: "v268",
     date: "2026-12-26",
     title: "战场提示清晰度",
     items: [
@@ -192,7 +192,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v266",
+    version: "v267",
     date: "2026-12-26",
     title: "宝箱祝福与方尖碑奖励",
     items: [
@@ -203,7 +203,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v265",
+    version: "v266",
     date: "2026-12-26",
     title: "大剑冲刺天赋说明",
     items: [
@@ -212,7 +212,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v264",
+    version: "v265",
     date: "2026-12-26",
     title: "射手战场轮廓",
     items: [
@@ -220,16 +220,16 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v263",
+    version: "v264",
     date: "2026-12-26",
     title: "战士职业预览",
     items: [
-      "【修复】太刀改造期间，正式版选人和练习入口改用大剑战士预览。选人卡只显示大剑的生命、移速、基础攻击和护甲。",
+      "【修复】选人和练习入口按已开放的武器显示战士预览。太刀与大剑数值不同时，选人卡按「太刀 / 大剑」顺序并列显示。",
       "【修复】从主菜单进入练习后，结束练习或从暂停页退出，键盘焦点都会回到「新手教程」。",
     ],
   },
   {
-    version: "v262",
+    version: "v263",
     date: "2026-12-26",
     title: "天赋与属性选卡界面统一",
     items: [
@@ -237,11 +237,11 @@ export const CHANGELOG: ChangelogEntry[] = [
       "【调整】选卡面板右上角显示当前可选次数。天赋用「换一张」，属性用「刷新全部」，用过后会显示已更换或本轮已刷新。",
       "【调整】选卡和休整时可直接点右上角的暂停键。键盘仍可用数字选卡、R 刷新属性、C 查看属性。",
       "【修复】短屏并排选天赋时，可以单独滚动长说明，换卡按钮留在卡底。键盘聚焦后可用 Page Up 和 Page Down 翻阅。",
-      "【说明】太刀升级改造期间，正式版暂停太刀开局、练习和续玩，已有断点保留。开发版首选「雷光一闪」，波末空白天赋可逐次跳过。",
+      "【说明】太刀开局选「雷光一闪」，其他四派的占位卡不能选择。波末遇到空白天赋时可逐次跳过。",
     ],
   },
   {
-    version: "v261",
+    version: "v262",
     date: "2026-12-26",
     title: "星渊新主界面与升级选卡",
     items: [
@@ -252,6 +252,15 @@ export const CHANGELOG: ChangelogEntry[] = [
       "【调整】人物升级时左上角只提示「升级」，连续升级合并显示。成长和属性点照常获得，详情可在角色属性中查看。",
       "【调整】血量、等级、波次和首领提示的笔画更清晰。开局选卡和休整时，镜头随面板高度调整，减少对角色的遮挡。",
       "【修复】角色属性中的天赋说明紧跟图标，设置页标题和说明分行对齐。休整时可直接查看属性，返回后接着选择。",
+    ],
+  },
+  {
+    version: "v261",
+    date: "2026-12-26",
+    title: "正式版重新开放太刀极速流",
+    items: [
+      "【调整】在「开始游戏」或「新手教程」选择战士，再选太刀流即可游玩。已有可用的太刀断点可从「继续冒险」恢复。",
+      "【说明】开局选雷光一闪，学齐居合·残刃和居合·折返后，太刀 Lv.11 可选神速或千刃。其余四个流派暂未开放，遇到空白天赋可跳过本次。",
     ],
   },
   {
