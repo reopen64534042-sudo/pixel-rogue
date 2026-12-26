@@ -1,5 +1,38 @@
-import type { Talent } from "../../core/types";
-import { WARRIOR_BALANCE as WB, dashRechargeSeconds } from "../warriorBalance";
+import type { Player, Talent } from "../../core/types";
+import { WARRIOR_BALANCE as WB, dashRechargeSeconds, warriorTriDashCd } from "../warriorBalance";
+
+const tri = WB.triDash;
+const triLeapEffect = `起跳至落地后 ${tri.leapInvulnT} 秒无敌，震晕非首领 ${tri.stunT} 秒。`;
+const assaultRange = WB.leapRange * WB.leapRangeMul;
+const lianShan = WB.lianShan;
+
+function leapRecharge(dashMax: number): number {
+  return dashRechargeSeconds({ dashMax, upCounts: { "跃击": 1 } });
+}
+
+function triRecharge(p: Player): string {
+  return `每段独立回充 ${Number(warriorTriDashCd(p.dashMax, p.lvl).toFixed(1))} 秒`;
+}
+
+/** 选卡和已学详情只解释当前组合。图鉴继续通过 d 展示两条路线。 */
+function triDashDescription(p: Player): string {
+  const finish = p.upCounts["跃击"]
+    ? `扇斩 ${tri.dmgMul1 * 100}% → 旋斩 ${tri.dmgMul3 * 100}% → 跃击 ${tri.leapDmgMul * 100}%。${triLeapEffect}`
+    : `前两段各接 ${tri.dmgMul1 * 100}% 扇斩，末段接 ${tri.dmgMul3 * 100}% 旋斩。`;
+  const growth = p.lvl < tri.cdFullLevel ? `，${tri.cdFullLevel} 级降至 ${p.dashMax} 秒` : "";
+  return `冲刺可连用 3 次。${finish}${triRecharge(p)}${growth}。不影响普攻每 ${WB.heavyEvery} 刀一次的重斩。与「连闪」互斥。`;
+}
+
+function leapDescription(p: Player): string {
+  const extra = p.upCounts["强袭"] ? assaultRange : WB.leapRange;
+  const target = `锁定攻击距离 +${extra}px 内最密的敌群，无目标原地跳。`;
+  if (p.upCounts["三段斩"]) {
+    return `第二段改为 ${tri.dmgMul3 * 100}% 旋斩，第三段跃击 ${tri.leapDmgMul * 100}% 并击退周围敌人。` +
+      `${triLeapEffect}${target}${triRecharge(p)}。`;
+  }
+  return `冲刺改为蓄力跃击，落地造成 ${WB.leapDamageMul * 100}% 范围伤害并击退。${target}` +
+    `每格回充 ${leapRecharge(p.dashMax)} 秒，比冲刺多 ${WB.leapRechargeExtra} 秒。`;
+}
 
 /**
  * 战士池（S3b，基础可玩批次）。
@@ -416,7 +449,10 @@ export const WARRIOR_TALENTS: Talent[] = [
     warriorStyle: "greatsword",
     mech: 1,
     excludes: ["连闪"],
-    d: "获得 3 次冲刺充能，可一口气放完三段（与「连闪」互斥）。不持跃击：①短冲 + 130° 扇斩（120%）→②中冲 + 130° 扇斩（120%）→③远冲 + 360° 回旋斩（100%）；同时持有跃击：①扇斩→②旋斩→③锁定最密集敌群的跃击（160%、范围 1.3×、眩晕 0.6 秒；起手与落地 0.8 秒无敌）。每次冲刺结束推进；攻击不计入重斩。每槽冷却 1 级为 5 秒，随等级线性缩短，20 级等于基础冲刺冷却。",
+    d: `冲刺可连用 3 次。短冲和中冲各接 130° 扇斩（${tri.dmgMul1 * 100}%），远冲接 360° 旋斩（${tri.dmgMul3 * 100}%）。` +
+      `学会「跃击」后改为扇斩（${tri.dmgMul1 * 100}%）、旋斩（${tri.dmgMul3 * 100}%）、跃击（${tri.leapDmgMul * 100}%，半径为攻击距离的 ${tri.leapRadiusMul} 倍）。${triLeapEffect}` +
+      `每段独立回充，从 1 级的 ${tri.cdLv1} 秒逐级缩短，到 ${tri.cdFullLevel} 级等于基础冲刺冷却。不影响重斩计数，与「连闪」互斥。`,
+    dyn: triDashDescription,
     max: 1,
     pv: () => "3 段独立充能 · 无跃击：扇/扇/旋 · 有跃击：扇/旋/跃 · 冷却随等级成长",
     f: () => {},
@@ -432,11 +468,15 @@ export const WARRIOR_TALENTS: Talent[] = [
     prof: "warrior",
     warriorStyle: "greatsword",
     mech: 1,
-    d: "冲刺锁定攻击距离 +80px 内最密集敌群的落点，蓄力 0.24 秒后下落 0.12 秒，落地 140% 范围伤害 + 击退；无目标时在原地释放跃击。跃击占用冲刺充能，冷却比普通冲刺多 1.2 秒。持有三段斩时，跃击替换其第三段（三段组成变为扇斩→旋斩→跃击）。",
+    d: `锁定攻击距离 +${WB.leapRange}px 内最密集的敌群，无目标时原地跳。蓄力 ${WB.leapWindup} 秒后下落 ${WB.leapFall} 秒，落地造成范围伤害并击退。` +
+      `普通冲刺改为 ${WB.leapDamageMul * 100}% 跃击，每格回充多 ${WB.leapRechargeExtra} 秒。学会「三段斩」后，第二段改为旋斩，第三段才跃击（${tri.leapDmgMul * 100}%），各段回充不加时。${triLeapEffect}`,
+    dyn: leapDescription,
     max: 1,
-    pv: () => "跃向密集敌群 · 落地 140% AOE",
+    pv: (p) => p.upCounts["三段斩"]
+      ? `第三段跃击 · 落地 ${tri.leapDmgMul * 100}% 范围伤害`
+      : `跃向密集敌群 · 落地 ${WB.leapDamageMul * 100}% 范围伤害`,
     f: () => {},
-    cur: () => "冲刺变为跃击",
+    cur: (p) => p.upCounts["三段斩"] ? "第三段变为跃击" : "冲刺变为跃击",
   },
   {
     n: "强袭",
@@ -449,7 +489,8 @@ export const WARRIOR_TALENTS: Talent[] = [
     warriorStyle: "greatsword",
     requires: "跃击",
     mech: 1,
-    d: "跃击（含三段斩第三段）可锁定敌人的距离从「攻击距离 +80px」提高到「攻击距离 +104px」；落地后 4 秒内攻速 +40%。",
+    d: `跃击锁定距离从攻击距离 +${WB.leapRange}px 提至 +${assaultRange}px。落地后 ${WB.leapHasteWindow} 秒内攻速 +${WB.leapHasteMul * 100}%。三段斩的跃击也生效。`,
+    dyn: (p) => `${p.upCounts["三段斩"] ? "第三段" : ""}跃击锁定距离增加 ${assaultRange - WB.leapRange}px（攻击距离 +${assaultRange}px）。落地后 ${WB.leapHasteWindow} 秒内攻速 +${WB.leapHasteMul * 100}%。`,
     max: 1,
     pv: () => "跃击锁定距离 +24px · 落地攻速 +40%（4 秒）",
     f: () => {},
@@ -467,7 +508,9 @@ export const WARRIOR_TALENTS: Talent[] = [
     prof: "warrior",
     mech: 1,
     excludes: ["三段斩"],
-    d: "冲刺充能 +1 次（上限 2 次），基础冷却降至 1.6 秒（跃击另加 1.2 秒）；穿过敌人时每个返还 10% 冷却（每次最多 30%）并减速 30%/1.5 秒。太刀：冲刺后 2 秒暴击率与暴击伤害 +30%；大剑：冲刺结束或跃击落地后 2 秒内，下一次挥砍视为重斩（不推进重斩计数）。与「三段斩」互斥。",
+    d: `冲刺可存 2 次，每格回充 ${lianShan.cdTarget} 秒，改为跃击时每格 ${leapRecharge(lianShan.cdTarget)} 秒。` +
+      `每穿过一个敌人回充 ${lianShan.refundPerHit * 100}%（最多 ${lianShan.refundCap * 100}%），并使其减速 ${lianShan.slowF * 100}% 持续 ${lianShan.slowT} 秒。` +
+      `太刀冲刺后 ${lianShan.critWindow} 秒内近战暴击率和暴击伤害 +${lianShan.critBonus * 100}%。大剑冲刺结束或跃击落地后 ${lianShan.critWindow} 秒内，下一刀变为重斩，不影响普攻计数。与「三段斩」互斥。`,
     max: 1,
     pv: (p) =>
       `冲刺 ${1 + p.dashChargeLv}→${2 + p.dashChargeLv} 次 · 冷却 ${dashRechargeSeconds(p).toFixed(1)}→${dashRechargeSeconds(p, Math.min(p.dashMax, WB.lianShan.cdTarget)).toFixed(1)}s · 流派特化`,

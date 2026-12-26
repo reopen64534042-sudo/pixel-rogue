@@ -2,7 +2,7 @@
 
 > **初始基线**：`main@3109a9e`（v189）+ 实机 UI 截图评审
 >
-> **状态**：P2 的 WP-09 已完成开发（v212–216），v217–228 经过隔离试玩打磨，v255–257 已落实首轮界面反馈与太刀改造期入口适配，v258 以射手试做战场轮廓优化，待玩家验收。A1 秘境方尖碑可解锁，其他 16 个节点仅预览。未进入 WP-10。
+> **状态**：P2 的 WP-09 已完成开发（v212–216），v217–228 经过隔离试玩打磨，v255–257 已落实首轮界面反馈与太刀改造期入口适配，v258 以射手试做战场轮廓优化，v259 精简大剑冲刺天赋说明，待玩家验收。A1 秘境方尖碑可解锁，其他 16 个节点仅预览。未进入 WP-10。
 >
 > **目标**：先推出高完成度 **Steam 免费 Demo**（冲新品节与愿望单），最终面向 Steam 商业正式版（30 波标准通关 + 无尽模式）
 >
@@ -81,6 +81,7 @@
 - v256 根据复玩反馈补齐天赋竖卡、两类选卡的操作键、右侧状态和画面右上角暂停键。已在隔离生产版复查换卡、属性刷新和断点续选，详见[迁移记录](migration.md)末尾。
 - v257 正式版战士选人和练习预览跟随可用流派，一级属性与大剑卡一致。手动练习结束或暂停退出后，键盘焦点回到「新手教程」。首次开局引导仍衔接正式冒险。
 - v258 以射手核对选人、待机、跑动和开火帧。战场上为轮廓和枪管增加局部反光。三种武器、八向瞄准、冲刺和折光步的同帧复核见[射手美术记录](shooter-character-art.md)。
+- v259 选卡和 C 面板按当前大剑组合说明三段斩、跃击、连闪和强袭。普通跃击和第三段跃击分开显示，图鉴保留完整路线。
 
 **本轮实玩观察重点**
 
@@ -108,7 +109,7 @@
 - [ ] 2026-12-23 · **宝箱祝福辨识（补充 WP-04 §1.3、WP-08 v201）**。v255 已合并「原档／实得」，用同款宝箱徽记关联余额和受益卡，升档内框与外侧白色焦点角分开。已核对原生金卡、升档卡的消耗和减少动态效果。待观察新玩家跳过动画能否认出该选哪张、会消耗什么。
 - [x] 2026-12-23 · **人物升级提示（调整 WP-09 v224）**。v255 单次或连续升级都只在左上角短暂显示「升级」。不在人物头顶列级数、属性点或成长明细。实际点数、成长、C 面板明细和拾取提示保留。
 - [x] 2026-12-23 · **设置首页文字排版（补充 §1.2、WP-05 v194）**。v255 修复「画面与辅助」末字落单。入口按图标、左对齐的标题与说明、箭头排版。已复查三入口和包含「触屏操作」的四入口布局及短屏返回。多语巡检留在 WP-13。
-- [ ] 2026-12-23 · **首次做选择时看懂术语（补充 WP-08 v211、WP-09 v221，复用 WP-13 术语表）**。v255 首次强化说明每次消耗 1 属性点和 1 次选择额度，并显示当下可选次数。激光选项标明学会「锁相」后才有聚焦增伤，难度、方尖碑与下波提示补充生效条件。待新玩家实际走完选人到前三波，记录仍需停下来查的名词。
+- [ ] 2026-12-23 · **首次做选择时看懂术语（补充 WP-08 v211、WP-09 v221，复用 WP-13 术语表）**。v255 首次强化说明每次消耗 1 属性点和 1 次选择额度，并显示当下可选次数。激光选项标明学会「锁相」后才有聚焦增伤，难度、方尖碑与下波提示补充生效条件。v259 大剑选卡按已学天赋说明重斩计数、锁定距离和实际回充，第三段跃击标明眩晕对首领无效。待新玩家实际走完选人到前三波，记录仍需停下来查的名词。
 - [ ] 2026-12-23 · **局部字体发糊（补充 §1.2、WP-02、WP-05）**。v255 已定位顶栏数字和中文笔画的栅格化灰边。顶栏和首领提示单独使用 3 倍文字纹理，保留 480×270 逻辑视野和原飘字池。菜单、属性卡、设置和图鉴已调整字号与断行。待不同显示器复核铺满和严格整数倍画面。
 - [ ] 2026-12-23 · **人物清晰度与翻新评估（衔接 WP-04 选人预览、WP-15 美术）**。v255 选人预览改用整数倍显示。v258 对照了射手的原始像素、预览与战斗帧。已改善暗地面上的轮廓和枪管辨识，保留原图、动作和锚点。待玩家在混战中复核朝向、武器动作和人物质感，再决定是否重绘或将这种受光方式用于其他职业。
 - [ ] 2026-12-23 · **三首巨兽贴图与小怪画风不统一（补充 WP-15）**。以[现有小怪和精英](previews/monsters-v167/contact-sheet.png)为画风基准，调整[三首巨兽贴图](../public/assets/boss-three/boss.atlas.png)。先按实战比例同屏并排比较轮廓、色块、明暗层次和细节密度，保留三颗头的辨识度与首领体量。此项只针对贴图风格。
@@ -383,7 +384,7 @@ Phase 4 测试清债与 Demo 发售: 修复全量测试 · 7 武器平衡压测 
 | **P1** | **WP-06** | ✅ 已随 #287 合入上游（v195，`6a7cf19`） | **音频三轨框架升级**（Master/BGM/SFX 总线、Crossfade、暂停 Ducking、失焦静音、经验球音阶 + 56 领域 WAV→OGG -86.1%）；**⚠️ 商用 BGM/SFX 素材待人工提供** | P0 | `/spec-workflow` | `Helium (High)` | `src/services/AudioService.ts`、`AudioSettings.ts`、`public/assets/audio/` |
 | **P2** | **WP-07** | ✅ v196 与 WP-08 一并随 #287 合入上游 | **30 波通关 + 无尽模式 + A+C 透明平衡架构**（删 5% 品质 DR 与射手黑箱、W21–30 深渊规则、`HP_DAMAGE_CAP_MUL` 2→1、Tier 0–5 + 命运税 `+35%` 常量） | P0 | `/spec-workflow`（`pixel-rogue-combat`） | `Helium (XHigh)` | `src/game/data/difficulty.ts`、`WaveSystem.ts`、`CombatSystem.ts`、`GameCore.ts` |
 | **P2** | **WP-08** | ✅ v197–211 已随 #287 合入上游，待玩家反馈 | **波次休整断点续玩**（`RunSaveService.ts` / `pixelrogue_active_run_v1` + 主界面「继续冒险」+ 休整自动存档徽章 + `tests/run-save.test.ts`） | P0 | `/spec-workflow` | `Helium (XHigh)` | `src/services/RunSaveService.ts`、`GameCore.ts`、`StartMenuUI.ts` |
-| **P2** | **WP-09** | ✅ v212–228 已随 #287 合入上游，v255–258 界面与人物反馈，待玩家验收 | **战场交互底座 `ArenaObjectSystem` + 局外科技树框架**（零白值科技树 UI、自由开关/纯净模式、局外残片结算、统一机关生命周期与边缘指示器接入） | P0 | `/spec-workflow`（核心扩展契约，须走 `pixel-rogue-combat`） | `Helium (XHigh)` 或 `Orchestrator (Neon)` | `src/game/meta/`、`src/game/core/ArenaObjectSystem.ts`、`src/game/rendering/ArenaObjectRenderer.ts` |
+| **P2** | **WP-09** | ✅ v212–228 已随 #287 合入上游，v255–259 界面、人物与选卡反馈，待玩家验收 | **战场交互底座 `ArenaObjectSystem` + 局外科技树框架**（零白值科技树 UI、自由开关/纯净模式、局外残片结算、统一机关生命周期与边缘指示器接入） | P0 | `/spec-workflow`（核心扩展契约，须走 `pixel-rogue-combat`） | `Helium (XHigh)` 或 `Orchestrator (Neon)` | `src/game/meta/`、`src/game/core/ArenaObjectSystem.ts`、`src/game/rendering/ArenaObjectRenderer.ts` |
 | **P2** | **WP-10** | ⏳ 待 `WP-09` 玩家验收后启动 | **12 个战场交互机关 + 5 个策略辅翼节点落地**（A 方尖碑系 / B 晶簇连锁系 / C 星门与风道系 / D 盗贼、信标与空投系 + S Banish/Lock/余韵转化/奇物/情报） | P0/P1 | `/swarm`（按 A/B/C/D/S 5 组独立文件并发） | 协调者 `Helium (XHigh)` + Worker `Helium (High)` | `src/game/core/arena/`、`src/game/data/arenaObjects.ts` |
 | **P2** | **WP-11** | ⏳ 待开始 | **生涯战绩面板 + 成就系统（25–40 成就与局内弹窗）+ 元素使 P3 棱镜桥接与卡池补强** | P1 | `/spec-workflow` → `/swarm` | `Helium (High)` | `src/game/meta/achievements.ts`、`src/ui/`、`src/game/core/Mage*.ts` |
 | **P3** | **WP-12** | ⏳ 待开始 | **完整手柄支持 + DOM 全菜单焦点导航 + 动态键位图标（键鼠/Xbox/PS/Steam Deck）**（顺手把 `joypadSettings` 收口至 `SaveBackend`） | P0 | `/spec-workflow` → `/swarm` | `Helium (High)` | `src/input/`、`src/ui/` |
@@ -414,7 +415,7 @@ feat/wp-08-run-checkpoint 在 bc51a58 完成 WP-07（v196）与 WP-08（v197）�
 在 codex/wp-09-arena-tech 延续 WP-09。v212–216 已完成下列第 1、2 项与交付检查。按顶部实玩观察重点和第三节实施契约处理代玩发现和玩家反馈，不重复建分支或重做 A1。故障注入结果见 v219，区分生产版操作与受控验证。玩家验收通过后再进入第 3 步。
 1. 建立统一解耦的战场交互插件底座：src/game/data/arenaObjects.ts、src/game/core/ArenaObjectSystem.ts、src/game/rendering/ArenaObjectRenderer.ts（统一 spawn/update/onPlayerOverlap/onHit/clearOnRest 生命周期、挂接 OffscreenIndicators 边缘青/金方向指示器，所有机关伤害/元素/控制走 CombatSystem / ElementSystem 并在 attackProfiles.ts 注册，保证后续 WP-10 可按 A/B/C/D/S 五个独立文件并行扩展）。
 2. 建立零白值局外科技树与星渊残片持久化层（经由 SaveBackend 持久化、坏档不覆写）：消费 WP-07 预留的 FATE_TAX_REWARD_BONUS (+35%) 与 W30/阶段结算发放残片；严禁任何永久基础白值加成（攻/血/防/速/暴击等）；支持单节点自由勾选开关与「纯净模式」一键关闭；新增主界面「星渊科技树」像素风面板（沿用 tokens.css / .px-panel / .px-card / icons.ts，零系统 Emoji，适配 10 语种长文本弹性布局）。
-3. 交付前跑 node scripts/audit-combat-contracts.mjs（如有新受击调用点加 --write 刷新 docs/combat-coverage.md）、npm run typecheck、npm run build 与 git diff --check，按阶段本地提交并汇报。上游已合入 #287，本分支已同步太刀 v254，UI 为 v255–256。后续推送、提 PR 或合并按当次授权处理。
+3. 交付前跑 node scripts/audit-combat-contracts.mjs（如有新受击调用点加 --write 刷新 docs/combat-coverage.md）、npm run typecheck、npm run build 与 git diff --check，按阶段本地提交并汇报。上游已合入 #287，本分支已同步太刀 v254，首轮 UI 为 v255–256，体验打磨已到 v259。后续推送、提 PR 或合并按当次授权处理。
 ```
 
 ### 第 3 步（`WP-09` 验收通过后 · `WP-10`）：`/swarm` 五路并行落地 12 机关 + 5 策略辅翼

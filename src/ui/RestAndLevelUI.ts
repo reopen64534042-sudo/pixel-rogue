@@ -67,7 +67,7 @@ import {
   replaceEmojisWithIcons,
   type IconId,
 } from "./icons";
-import { DMG_NAMES, hide, lianShanDesc, obeliskRewardLabel } from "./uiShared";
+import { DMG_NAMES, hide, obeliskRewardLabel, talentDescription } from "./uiShared";
 
 const ATTR_STAT_ICON: Readonly<Partial<Record<StatId, IconId>>> = {
   attack: "sword",
@@ -691,12 +691,7 @@ export class RestAndLevelUI {
     this.core.slots.forEach((s, i) => {
       const u = s.u;
       const lv = this.core.player.upCounts[u.n] || 0;
-      const desc =
-        u.n === "连闪"
-          ? lianShanDesc(this.core.warriorStyle)
-          : u.dyn
-            ? u.dyn(this.core.player)
-            : u.d;
+      const desc = talentDescription(u, this.core);
       const displayTier = displayTalentTier(u, UPGRADES);
       const chain = isElementPick ? null : talentChain(u, UPGRADES);
       const requirement = isElementPick ? "" : talentRequirement(u);

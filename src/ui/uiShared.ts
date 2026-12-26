@@ -1,13 +1,13 @@
 import { resolveEnemySpawnStats } from "../game/core/EnemyStatSources";
 import type { GameCore } from "../game/core/GameCore";
-import type { ObeliskReward, Talent, WarriorStyle } from "../game/core/types";
+import type { ObeliskReward, Talent } from "../game/core/types";
 import { eliteQuotaForWave } from "../game/core/WaveSystem";
 import { BOSS, isBossWave, THREE_HEADED_BEAST } from "../game/data/boss";
 import { ABYSS_START_WAVE, difficultyPercent, resolveDifficulty } from "../game/data/difficulty";
 import { OVERFLOW_REWARD_XP } from "../game/data/constants";
 import { waveTheme } from "../game/data/enemies";
 import { UPGRADES, chainDisplayLayer, displayTalentTier } from "../game/data/talents";
-import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
+import { WARRIOR_BALANCE, dashRechargeSeconds } from "../game/data/warriorBalance";
 import { element } from "./dom";
 import { esc, renderSourceIcon, renderTalentIcon } from "./icons";
 
@@ -105,14 +105,17 @@ export function waveInfo(core: GameCore) {
   };
 }
 
-/** 连闪是共享卡，但锐势/重斩就绪互斥；面板与卡面只展示当前流派。 */
-export function lianShanDesc(style: WarriorStyle): string {
-  const base =
-    `冲刺充能 +1 次（上限 2 次），基础冷却 ${WARRIOR_BALANCE.lianShan.cdTarget.toFixed(1)} 秒${style === "greatsword" ? `（跃击另加 ${WARRIOR_BALANCE.leapRechargeExtra} 秒）` : ""}；` +
-    "冲刺穿过敌人时每个返还 10% 冷却（每次最多 30%）并减速 30%/1.5 秒。";
-  const branch =
-    style === "katana"
-      ? "太刀：冲刺后 2 秒暴击率与暴击伤害 +30%。"
-      : "大剑：冲刺结束或跃击落地后 2 秒内，下一次挥砍视为重斩（不推进重斩计数）。";
-  return base + branch + "与「三段斩」互斥。";
+/** 卡面和已学详情共用当前构筑。共享卡「连闪」还要区分战士流派。 */
+export function talentDescription(u: Talent, core: GameCore): string {
+  const p = core.player;
+  if (u.n !== "连闪") return u.dyn?.(p) ?? u.d;
+
+  const cfg = WARRIOR_BALANCE.lianShan;
+  const leap = core.warriorStyle === "greatsword" && p.upCounts["跃击"];
+  const seconds = dashRechargeSeconds(p, Math.min(p.dashMax, cfg.cdTarget));
+  const bonus = core.warriorStyle === "katana"
+    ? `冲刺后 ${cfg.critWindow} 秒内近战暴击率和暴击伤害 +${cfg.critBonus * 100}%。`
+    : `${leap ? "落地" : "冲刺结束"}后 ${cfg.critWindow} 秒内下一刀变为重斩，不影响普攻计数。`;
+  return `${leap ? "跃击" : "冲刺"}可存 2 次，每格回充 ${seconds} 秒。${bonus}` +
+    `每穿过一个敌人回充 ${cfg.refundPerHit * 100}%（最多 ${cfg.refundCap * 100}%），并使其减速 ${cfg.slowF * 100}% 持续 ${cfg.slowT} 秒。与「三段斩」互斥。`;
 }

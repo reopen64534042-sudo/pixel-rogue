@@ -93,7 +93,7 @@ import {
   replaceEmojisWithIcons,
   type IconId,
 } from "./icons";
-import { hide, lianShanDesc, renderTalentBadge, show, waveInfo } from "./uiShared";
+import { hide, renderTalentBadge, show, talentDescription, waveInfo } from "./uiShared";
 
 const compactSep = (value: string | number): string =>
   String(value)
@@ -2093,20 +2093,8 @@ export class StatsPanelUI {
       return;
     }
     const lv = p.upCounts[u.n] || 0;
-    const desc =
-      u.n === "连闪"
-        ? lianShanDesc(this.core.warriorStyle)
-        : u.dyn
-          ? u.dyn(p)
-          : u.d;
-    const curDesc =
-      u.n === "连闪"
-        ? this.core.warriorStyle === "katana"
-          ? "冲刺后 2 秒锐势：暴击率与暴击伤害 +30%"
-          : "冲刺后 2 秒内下一刀视为重斩"
-        : u.cur
-          ? u.cur(p)
-          : desc;
+    const desc = talentDescription(u, this.core);
+    const curDesc = u.cur?.(p) ?? desc;
     const catColor = CAT_COLOR[u.cat] || "#57e6ff";
     const chain = talentChain(u, UPGRADES);
     const requirement = talentRequirement(u);
