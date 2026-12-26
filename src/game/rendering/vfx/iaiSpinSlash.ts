@@ -1,86 +1,35 @@
 import type Phaser from "phaser";
+import type { Slash } from "../../core/types";
 import type { PixelPainter } from "../PixelPainter";
 
-/** Shared frame geometry for the shipped 5x2 sheet and the PixelPainter adapter. */
-export const IAI_SPIN_SLASH = {
-  image: "assets/vfx/iai-spin-slash-64x64-10f.png",
-  texturePrefix: "iai-spin-slash-",
-  frameSize: 64,
-  columns: 5,
-  rows: 2,
-  frameCount: 10,
-  frameRate: 60,
-  durationSeconds: 10 / 60,
-} as const;
+const FRAME_SIZE = 112;
+const FRAME_COUNT = 6;
+const ART_RADIUS = 52;
 
-/** Register once after image decoding; repeat calls reuse existing textures. */
-export function registerIaiSpinSlash(
-  textures: Phaser.Textures.TextureManager,
-  image: HTMLImageElement,
-): void {
-  const { frameSize, columns, rows, frameCount, texturePrefix } = IAI_SPIN_SLASH;
-  if (
-    image.naturalWidth !== columns * frameSize ||
-    image.naturalHeight !== rows * frameSize
-  ) {
-    throw new Error("Iai spin slash sheet must be 320x128 pixels");
-  }
-  for (let frame = 0; frame < frameCount; frame++) {
-    const key = `${texturePrefix}${frame}`;
-    if (textures.exists(key)) continue;
-    const canvas = document.createElement("canvas");
-    canvas.width = frameSize;
-    canvas.height = frameSize;
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Cannot create iai spin slash frame canvas");
-    context.imageSmoothingEnabled = false;
-    context.drawImage(
-      image,
-      (frame % columns) * frameSize,
-      Math.floor(frame / columns) * frameSize,
-      frameSize,
-      frameSize,
-      0,
-      0,
-      frameSize,
-      frameSize,
-    );
-    if (!textures.addCanvas(key, canvas)) {
-      throw new Error(`Cannot register iai spin slash texture: ${key}`);
-    }
+export function preloadKatanaSlashes(scene: Phaser.Scene): void {
+  for (const key of ["katana-slash", "katana-spin"]) {
+    scene.load.spritesheet(key, import.meta.env.BASE_URL + "assets/vfx/" + key + "-112x112-6f.png", {
+      frameWidth: FRAME_SIZE,
+      frameHeight: FRAME_SIZE,
+    });
   }
 }
 
-/**
- * Draw at the effect center with simulation-owned progress in [0, 1).
- * No animation timer: the caller's pause, expiry and reset control playback.
- * `scale` is an integer upscale for aligning the ring with the hit radius
- * (the shipped L3 uses 2×). Returns false before loading or outside the
- * lifetime so callers can fall back.
- */
-export function drawIaiSpinSlash(
-  painter: PixelPainter,
-  centerX: number,
-  centerY: number,
-  progress: number,
-  scale = 1,
-): boolean {
-  if (
-    !Number.isFinite(centerX) ||
-    !Number.isFinite(centerY) ||
-    !Number.isFinite(progress) ||
-    progress < 0 ||
-    progress >= 1
-  ) return false;
-  const frame = Math.floor(progress * IAI_SPIN_SLASH.frameCount);
-  const key = `${IAI_SPIN_SLASH.texturePrefix}${frame}`;
+/** 同一套锚点和取帧规则。左半场镜像挥砍，回旋斩保持原旋向。 */
+export function drawKatanaSlash(painter: PixelPainter, slash: Slash): boolean {
+  const key = slash.spin ? "katana-spin" : "katana-slash";
   if (!painter.hasTexture(key)) return false;
-  const previousAlpha = painter.globalAlpha;
+  const progress = 1 - slash.life / slash.max;
+  const frame = Math.max(0, Math.min(FRAME_COUNT - 1, Math.floor(progress * FRAME_COUNT)));
+  const scale = slash.r / ART_RADIUS;
+  const mirror = !slash.spin && Math.cos(slash.a) < 0;
+  const alpha = painter.globalAlpha;
   painter.globalAlpha = 1;
-  try {
-    painter.spriteRot(key, Math.round(centerX), Math.round(centerY), 0, scale);
-  } finally {
-    painter.globalAlpha = previousAlpha;
-  }
+  painter.spriteFrame(key, String(frame), {
+    x: Math.round(slash.x), y: Math.round(slash.y), originX: 0.5, originY: 0.5,
+    angle: slash.spin ? 0 : mirror ? slash.a - Math.PI : slash.a,
+    scaleX: mirror ? -scale : scale, scaleY: scale,
+  });
+  painter.globalAlpha = alpha;
   return true;
 }

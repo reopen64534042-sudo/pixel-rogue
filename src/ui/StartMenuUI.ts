@@ -1170,7 +1170,7 @@ export class StartMenuUI {
       return this.core.warriorStyle === "katana"
         ? {
             title: "势与居合",
-            body: `移动或挥砍命中木桩，积满 8 层势即可过关。实战中${this.touchPractice ? "点冲刺" : `按 ${keyLabel(kb.iai)} 或 ${keyLabel(kb.dash)}`}释放居合。`,
+            body: `移动或挥砍命中木桩，积满 8 层势即可过关。实战中脚下势条开始呼吸时，${this.touchPractice ? "点冲刺" : `按 ${keyLabel(kb.iai)} 或 ${keyLabel(kb.dash)}`}释放居合。`,
           }
         : {
             title: "重斩",

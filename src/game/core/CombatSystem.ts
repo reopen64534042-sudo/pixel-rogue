@@ -321,6 +321,13 @@ export function hurtEnemy(
       opts.iaiHit === true,
       opts.triHit === true,
     );
+    // 只缩小折返连击与归位时的残刃飘字。保留 iaiDmg，沿用居合数字的显示设置。
+    if (opts.iaiHit && (opts.skillId === PA.warriorStar.skillId ||
+        (opts.skillId === PA.warriorAfterblade.skillId && this.iaiStar))) {
+      mainText.small = true;
+      mainText.life = 0.38;
+      mainText.c = "#a7edff";
+    }
     if (opts.domainHit) {
       mainText.domainDmg=opts.domainHit;
       mainText.domainTrue=trueDamage;

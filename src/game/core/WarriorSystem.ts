@@ -1,3 +1,4 @@
+import { iaiFlashProgress, iaiFoldClock, iaiRushProgress } from "./IaiMotion";
 import { currentHealingEfficiency } from "./CombatSystem";
 import { katanaIaiCap, katanaLevel, KATANA_THRESHOLDS } from "../data/katanaGrowth";
 import {
@@ -146,7 +147,7 @@ export function warriorIaiGainDistance(core: GameCore, px: number, source: "move
     core.warriorIaiDist -= step;
     core.warriorIaiStacks++;
   }
-  if (core.warriorIaiStacks > WB.iai.cap && core.warriorIaiStacks > before) {
+  if (core.warriorIaiStacks >= WB.iai.cap && core.warriorIaiStacks > before) {
     core.katanaIaiOverchargeAt = core.time;
   }
   if (core.warriorIaiStacks >= cap) core.warriorIaiDist = 0;
@@ -306,10 +307,10 @@ export function updateWarriorIaiRush(this: GameCore, dt: number) {
     advanceFlash(this, rush, dt);
     return;
   }
+  const before = iaiRushProgress(rush.t);
   rush.t += dt;
   const p = this.player;
-  const speed = WB.iai.rushDist / WB.iai.rushDuration;
-  const step = Math.min(speed * dt, WB.iai.rushDist - rush.traveled);
+  const step = (iaiRushProgress(rush.t) - before) * WB.iai.rushDist;
   const prevX = p.x;
   const prevY = p.y;
   const cx = clamp(prevX + rush.dx * step, 24, WORLD.w - 24);
@@ -360,17 +361,21 @@ function sweepWarriorIaiPath(
       const level = katanaLevel(core.katanaXp);
       if (rush.extreme && level >= WB.extreme.level) {
         const heal = Math.min(p.maxhp - p.hp, p.maxhp * WB.extreme.healRatio * currentHealingEfficiency(core));
-        if (heal > 0) {
-          p.hp += heal;
-          core.addText(p.x, p.y - 25, "流·极 +" + +heal.toFixed(1), "#70ffbb");
-        }
+        if (heal > 0) p.hp += heal;
+        // 满血时仍提示满势命中，只有有效回复才附加绿色数字。
+        const amount = heal < 0.05 ? "<0.1" : String(+heal.toFixed(1));
+        const text = core.addText(p.x, p.y - 29, heal > 0 ? "流·极 +" + amount : "流·极",
+          heal > 0 ? "#80ffcd" : "#ffdf81");
+        text.katanaNotice = {
+          kind: "extreme", born: core.time, hitX: e.x, hitY: e.y, angle: rush.angle, healed: heal > 0,
+        };
       }
       if (rush.countsForClarity && level >= WB.clarity.level && core.katanaClarityT <= 0) {
         core.katanaClarityCount++;
         if (core.katanaClarityCount >= WB.clarity.hits) {
           core.katanaClarityCount = 0;
           core.katanaClarityT = WB.clarity.duration;
-          core.addText(p.x, p.y - 34, "刀心通明", "#ffe38a", true);
+          core.addText(p.x, p.y - 44, "刀心通明", "#ffe38a", true).katanaNotice = { kind: "clarity" };
         }
       }
     }
@@ -480,7 +485,7 @@ function advanceFlash(core: GameCore, rush: WarriorIaiRushState, dt: number): vo
   }
   const x = p.x, y = p.y;
   rush.t += dt;
-  const t = Math.min(1, rush.t / WB.iai.flash.duration);
+  const t = iaiFlashProgress(rush.t, rush.record.followUps);
   p.x = result.endX = rush.fromX + (flash.toX - rush.fromX) * t;
   p.y = result.endY = rush.fromY + (flash.toY - rush.fromY) * t;
   traceBladeStep(rush, x, y, p.x, p.y);
@@ -502,7 +507,7 @@ function advanceFlash(core: GameCore, rush: WarriorIaiRushState, dt: number): vo
       result.killed = killed;
     }
   }
-  if (t >= 1) settleWarriorIaiRush(core, rush);
+  if (rush.t >= WB.iai.flash.duration) settleWarriorIaiRush(core, rush);
 }
 
 // 合并相邻同向直线，保留撞墙时的转折，避免生成起终点间的虚假斜线。
@@ -542,23 +547,45 @@ function updateAfterblades(core: GameCore, dt: number) {
   while (paths.length && paths[0].age >= delay + fade) paths.shift();
 }
 
-// 星阵只移动残影。以追击落点为固定顶点，优先覆盖附近首领、精英与密集敌群。
+/** 折返独立于追击选一次阵心。沿用一闪的索敌半径，优先首领，再按最大生命和距离择强。 */
+function foldbackCenter(core: GameCore): Point {
+  const p = core.player;
+  let best: Enemy | undefined;
+  let bestDistance = Infinity;
+  for (const e of core.enemies) {
+    if (!(e.boss || e.elite) || !canAimIaiAt(core, e)) continue;
+    const distance = Math.hypot(e.x - p.x, e.y - p.y);
+    if (distance > WB.iai.flash.radius) continue;
+    if (!best || (e.boss && !best.boss) ||
+        (!!e.boss === !!best.boss && (e.maxhp > best.maxhp ||
+          (e.maxhp === best.maxhp && distance < bestDistance)))) {
+      best = e;
+      bestDistance = distance;
+    }
+  }
+  return best ?? p;
+}
+
+// 只记录发动时的坐标，不追踪目标或移动真身。无可选强敌时仍在角色脚下展开。
 function beginStar(core: GameCore, rush: WarriorIaiRushState) {
-  const { x, y } = core.player;
+  const { x, y } = foldbackCenter(core);
   const { radius, maxHits } = WB.iai.foldback;
   const nearby = core.enemies.filter(e => canAimIaiAt(core, e) &&
-    Math.hypot(e.x - x, e.y - y) <= 2 * radius + WB.iai.pathHalfWidth + e.r);
+    Math.hypot(e.x - x, e.y - y) <= radius + WB.iai.pathHalfWidth + e.r);
   let vertices: Point[] = [];
   let best = -Infinity;
+  // 正五角星每转 72° 重合。只比较朝向，不再通过平移圆心追怪。
+  const turn = 2 * Math.PI / 5;
   for (let j = 0; j < 24; j++) {
-    const angle = rush.angle + Math.PI * j / 12;
-    const cx = x + radius * Math.cos(angle), cy = y + radius * Math.sin(angle);
-    const path = [{ x, y }];
+    const angle = rush.angle + (j - 12) * turn / 24;
+    const path: Point[] = [];
     let score = Math.cos(angle - rush.angle) * 0.01;
-    for (let i = 1; i < 5; i++) {
-      const a = angle + Math.PI + i * 4 * Math.PI / 5;
-      const v = { x: cx + radius * Math.cos(a), y: cy + radius * Math.sin(a) };
-      score -= 100 * (Math.abs(v.x - clamp(v.x, 0, WORLD.w)) + Math.abs(v.y - clamp(v.y, 0, WORLD.h)));
+    for (let i = 0; i < 5; i++) {
+      const a = angle + i * 2 * turn;
+      const v = { x: x + radius * Math.cos(a), y: y + radius * Math.sin(a) };
+      // 贴墙只在覆盖相当时优先少出界的朝向，不挤扁星形，也不移动角色。
+      const spill = Math.abs(v.x - clamp(v.x, 0, WORLD.w)) + Math.abs(v.y - clamp(v.y, 0, WORLD.h));
+      score -= spill * 0.0001;
       path.push(v);
     }
     path.push(path[0]);
@@ -568,6 +595,11 @@ function beginStar(core: GameCore, rush: WarriorIaiRushState) {
     }
     if (score > best) { best = score; vertices = path; }
   }
+  // 靠墙时可从同一组顶点的另一笔起手，确保残影从场内出现。
+  const first = vertices.findIndex(v => v.x >= 0 && v.x <= WORLD.w && v.y >= 0 && v.y <= WORLD.h);
+  if (first > 0) {
+    vertices = vertices.slice(first, 5).concat(vertices.slice(0, first + 1));
+  }
   rush.record.styles.push("居合·折返");
   // 追击最多 0.24 秒，首刀残刃尚未引爆。接管同一轮刀痕，直到归位统一结算。
   const held = [];
@@ -576,7 +608,7 @@ function beginStar(core: GameCore, rush: WarriorIaiRushState) {
     held.push(paths.pop()!);
   }
   core.iaiStar = {
-    held,
+    center: { x, y }, held,
     vertices, age: 0, damage: warriorStarDamage(rush.dmg),
     afterblade: !!core.player.upCounts["居合·残刃"], hits: new Map(), edgeHits: new Set(), landed: false,
   };
@@ -603,7 +635,7 @@ function advanceStar(core: GameCore, dt: number): boolean {
   const end = cfg.duration + cfg.delay;
   const active = prev < cfg.duration;
   if (active) {
-    const from = prev / cfg.duration * 5, to = Math.min(5, star.age / cfg.duration * 5);
+    const from = iaiFoldClock(prev), to = Math.min(5, iaiFoldClock(star.age));
     for (let i = Math.floor(from); i < to; i++) {
       if (i >= from) star.edgeHits.clear();
       const a = path[i], b = path[i + 1];

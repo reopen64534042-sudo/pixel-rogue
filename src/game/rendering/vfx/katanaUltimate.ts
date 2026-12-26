@@ -16,10 +16,6 @@ export function drawKatanaUltimate(core: GameCore, ctx: PixelPainter, character?
   if (bladeFinish) drawBladeFinish(core, ctx, bladeFinish);
 }
 
-export function dockIaiHint(core: GameCore) {
-  return core.ultimate.charge.active || !!core.ultimate.bladeFinish || core.time - core.ultimate.releasedAt < 0.45;
-}
-
 const ink = "#080d1c", pearl = "#f4fcff";
 const storm = {
   light: "#90f6ff", mid: "#34c6ff", shade: "#406deb", base: "#172e59", glow: 0x319aff,
@@ -107,7 +103,7 @@ function gauge(ctx: PixelPainter, x: number, y: number, width: number, ratio: nu
 
 type Measure = (label: string, size: number) => number;
 
-// 键帽只在可操作时出现。较长的改键名放在徽记上方，与右侧的居合提示错开。
+// 键帽只在可操作时出现。较长的改键名放在徽记上方，避免挤占终极名称。
 const shortKeys: Readonly<Record<string, string>> = {
   control: "Ctrl", backspace: "Bksp", delete: "Del", enter: "Ent", shift: "Shft", capslock: "Caps",
   pageup: "PgUp", pagedown: "PgDn", insert: "Ins", numlock: "Num", scrolllock: "Scr",
@@ -145,37 +141,6 @@ function keycap(ctx: PixelPainter, x: number, y: number, key: ReturnType<typeof 
     ctx.fillText(label, x + 8, y + 11);
     drawHudBitmap(ctx, SHIFT_ARROW, x + 15, y + 3, { "#": pearl });
   } else ctx.fillText(label, x + Math.floor(width / 2), y + 11);
-}
-
-/** 满势后两个键独立可用。空格键使用键盘上的长槽符号，保持提示以人物为中心。 */
-export function drawIaiHint(core: GameCore, ctx: PixelPainter, cx: number, y: number, measure: Measure) {
-  const { iai, dash } = core.keybinds;
-  const left = hotkey(iai, measure);
-  const right = dash === " " ? { label: "", width: 16 } : hotkey(dash, measure);
-  const value = core.warriorIaiStacks;
-  const caption = value >= WB.iai.overflowCap ? "居合·极" : value > WB.iai.cap ? "居合·蓄势" : "居合";
-  const width = left.width + right.width + 7 + measure(caption, 12);
-  const x = Math.round(cx - width / 2);
-  const align = ctx.textAlign, fill = ctx.fillStyle, font = ctx.font, alpha = ctx.globalAlpha;
-  ctx.font = '12px "Fusion Pixel 12px", monospace';
-  ctx.globalAlpha = 0.80 + 0.20 * Math.abs(Math.sin(core.time * 5));
-  keycap(ctx, x, y - 11, left, storm);
-  const next = x + left.width + 2;
-  keycap(ctx, next, y - 11, right, storm);
-  if (dash === " ") {
-    rect(ctx, next + 3, y - 5, 1, 3, pearl);
-    rect(ctx, next + 12, y - 5, 1, 3, pearl);
-    rect(ctx, next + 3, y - 2, 10, 1, pearl);
-  }
-  ctx.textAlign = "left";
-  ctx.fillStyle = ink;
-  ctx.fillText(caption, next + right.width + 5, y + 1);
-  ctx.fillStyle = value > WB.iai.cap ? "#ffe2a1" : pearl;
-  ctx.fillText(caption, next + right.width + 5, y);
-  ctx.font = font;
-  ctx.fillStyle = fill;
-  ctx.textAlign = align;
-  ctx.globalAlpha = alpha;
 }
 
 // 与场上悬刃相同的斜断口和白色刃脊。回收时尖端朝内。
@@ -242,19 +207,6 @@ export function drawUltimateHud(core: GameCore, ctx: PixelPainter, x: number, y:
   if (value) {
     ctx.fillStyle = active && remaining <= 1 ? "#ffbf90" : active || ready ? pearl : "#acc2dc";
     ctx.fillText(value, right, y - 10);
-  }
-  if (dockIaiHint(core) && core.wavePhase === "fight" && core.warriorIaiStacks >= WB.iai.cap) {
-    const level = core.warriorIaiStacks;
-    const suffix = level >= WB.iai.overflowCap ? "·极" : level > WB.iai.cap ? "·蓄势" : "";
-    const key = hotkey(core.keybinds.iai, measure);
-    const hint = "居合" + suffix;
-    ctx.globalAlpha = 0.84;
-    rect(ctx, left, y - 40, Math.min(KATANA_HUD.bladeWidth, measure(hint, 12) + key.width + 9), 17, ink);
-    ctx.globalAlpha = 1;
-    keycap(ctx, left + 1, y - 39, key, storm);
-    ctx.textAlign = "left";
-    ctx.fillStyle = suffix ? storm.light : pearl;
-    ctx.fillText(hint, left + key.width + 5, y - 27);
   }
   ctx.font = font;
   ctx.textAlign = align;

@@ -791,6 +791,10 @@ export interface Particle extends Point {
   c: string;
 }
 export interface FloatingText extends Point {
+  /** 首段实际扣血后才生成，保存命中点供刃痕使用。只随飘字存活。 */
+  katanaNotice?:
+    | { kind: "extreme"; born: number; hitX: number; hitY: number; angle: number; healed: boolean }
+    | { kind: "clarity" };
   /** 机关说明使用原生像素字号，不套用伤害数字样式。 */
   arenaNotice?: boolean;
   /** 只合并尚未消失的同波提示，不参与升级、奖励或断点结算。 */
@@ -809,7 +813,7 @@ export interface FloatingText extends Point {
   specialDmg?: boolean;
   /** 暴击专属样式：橙红外圈 + 金色主体；强化弹暴击会再叠青色内圈 */
   critDmg?: boolean;
-  /** 附带真实伤害的补充数字：小一号，显示在主伤害右侧 */
+  /** 小号飘字：附带真实伤害的补充数字、折返连击与归位残刃 */
   small?: boolean;
   /**
    * 太刀「居合斩」专属样式：全场最大字号 + 冰白主体 + 双层青蓝描边。
@@ -870,7 +874,7 @@ export interface Slash extends Point {
   c: string;
   /** 近战武器类型：太刀/大剑使用各自刀光，旧卡使用同心弧。 */
   weapon?: "katana" | "greatsword";
-  /** 360° 回旋斩：使用 iai-spin-slash 素材，绘制在玩家中心。 */
+  /** 360° 回旋斩：以出刀位置为中心，按本次半径绘制。 */
   spin?: boolean;
   /** 本次挥砍是否为重斩，仅供表现选择；不参与命中与伤害。 */
   heavy?: boolean;
@@ -993,6 +997,8 @@ export const silentView: GameView = {
 };
 
 export interface IaiStar {
+  /** 折返开始时锁定的强敌或角色坐标，残刃复斩仍使用同一阵心。 */
+  center: Readonly<Point>;
   vertices: Point[];
   age: number;
   damage: number;
