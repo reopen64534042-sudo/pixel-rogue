@@ -58,7 +58,7 @@ export const MAGE_ELEMENTS: Record<MageElement, MageElementDef> = {
     color: "#ff6a2b",
     damageMul: 0.6,
     statusName: "灼烧",
-    desc: "法阵造成 60% 元素伤害；命中施加灼烧，最多 3 层，每 0.5 秒按层数 × 20% 元素伤害结算，每层独立持续 3 秒",
+    desc: "火系直伤倍率 60%。灼烧最多 3 层，每层独立持续 3 秒。每 0.5 秒每层造成元素基准 20% 的伤害。急淬或超载会消耗灼烧。",
   },
   frost: {
     id: "frost",
@@ -67,7 +67,7 @@ export const MAGE_ELEMENTS: Record<MageElement, MageElementDef> = {
     color: "#9fe1ff",
     damageMul: 1,
     statusName: "凝冰",
-    desc: "法阵造成 100% 元素伤害；命中施加凝冰，最多 3 层，每层减速 5%；满 3 层冻结 1.5 秒",
+    desc: "冰系直伤倍率 100%。每层凝冰减速 5%，持续 3 秒。叠到 2 层时两层刷新到 6 秒，3 层冻结 1.5 秒。冻结或霜牢期间暂停计时。首领只减速。融化或超导会消耗凝冰。",
   },
   lightning: {
     id: "lightning",
@@ -76,7 +76,7 @@ export const MAGE_ELEMENTS: Record<MageElement, MageElementDef> = {
     color: "#c07bff",
     damageMul: 0.8,
     statusName: "雷印",
-    desc: "法阵造成 80% 元素伤害；命中施加麻痹与雷印；30% 概率触发闪电链，最多 3 个目标、各 40% 元素伤害",
+    desc: "雷系直伤倍率 80%。命中施加雷印和麻痹，首领免疫麻痹。目标存活时有 30% 概率连锁至最多 3 名其他敌人，各受元素基准 40% 的伤害。",
   },
 };
 
@@ -93,6 +93,8 @@ export interface MageReactionDef {
   readonly to: MageElement;
   readonly suit: MageSuit;
   readonly color: string;
+  /** 选卡先解释收益，完整倍率与例外在属性页、图鉴查看。 */
+  readonly effect: string;
   readonly desc: string;
 }
 
@@ -104,7 +106,8 @@ export const MAGE_REACTIONS: Record<MageReactionId, MageReactionDef> = {
     to: "frost",
     suit: "A",
     color: "#9fe1ff",
-    desc: "冰击命中带灼烧的目标：消耗灼烧、挂脆化，按灼烧层数 × 80% 结算，并留 1 层凝冰",
+    effect: "冰击消耗灼烧，使敌人多受 15% 反应伤害。",
+    desc: "冰击消耗灼烧，每层造成 80% 伤害，并留下 1 层凝冰。敌人脆化 4 秒，期间受到的反应伤害提高 15%。",
   },
   melt: {
     id: "melt",
@@ -113,7 +116,8 @@ export const MAGE_REACTIONS: Record<MageReactionId, MageReactionDef> = {
     to: "fire",
     suit: "B",
     color: "#e8f7ff",
-    desc: "火击命中带凝冰的目标：退出冻结/霜牢、清空凝冰，按凝冰层数 × 95% 结算，并留 1 层灼烧",
+    effect: "火击消耗凝冰并解冻，层数越多伤害越高。",
+    desc: "火击消耗凝冰，每层造成 95% 伤害。解除冻结或霜牢，留下 1 层灼烧。",
   },
   overload: {
     id: "overload",
@@ -122,7 +126,8 @@ export const MAGE_REACTIONS: Record<MageReactionId, MageReactionDef> = {
     to: "lightning",
     suit: "B",
     color: "#ff9a3d",
-    desc: "直接雷击命中带灼烧目标：消耗灼烧，按层数 × 125% 结算；链上目标不触发",
+    effect: "雷击引爆全部灼烧，层数越多伤害越高。",
+    desc: "雷击引爆灼烧，每层造成 125% 伤害。闪电链不会引爆灼烧。",
   },
   blaze: {
     id: "blaze",
@@ -131,7 +136,8 @@ export const MAGE_REACTIONS: Record<MageReactionId, MageReactionDef> = {
     to: "fire",
     suit: "A",
     color: "#ff6a2b",
-    desc: "火击命中带雷印目标：消耗雷印，主目标爆炸 + 附近 3 个小爆炸，并留 1 层灼烧",
+    effect: "火击引爆雷印，最多波及附近 3 个敌人。",
+    desc: "火击引爆雷印，主目标受到 120% 伤害并获得 1 层灼烧。附近最多 3 名敌人各受 60% 伤害，优先波及带雷印的敌人。",
   },
   superconduct: {
     id: "superconduct",
@@ -140,7 +146,8 @@ export const MAGE_REACTIONS: Record<MageReactionId, MageReactionDef> = {
     to: "lightning",
     suit: "A",
     color: "#d9a6ff",
-    desc: "雷击命中带凝冰的目标：退出冻结、清空凝冰，按凝冰层数 × 45% 结算，必定触发闪电链并 +1 跳，链上目标获得雷印",
+    effect: "雷击消耗凝冰，本体必定连锁并多跳 1 次。",
+    desc: "雷击消耗凝冰并解除冻结，每层造成 45% 伤害。本体法阵必定触发闪电链，多跳 1 次，沿途施加雷印。棱镜与残影不会连锁。",
   },
   frostbind: {
     id: "frostbind",
@@ -149,7 +156,8 @@ export const MAGE_REACTIONS: Record<MageReactionId, MageReactionDef> = {
     to: "frost",
     suit: "B",
     color: "#57e6ff",
-    desc: "冰击命中带雷印目标：清空雷印，造成 40% 反应伤害，施加霜牢；霜牢优先于冻结",
+    effect: "冰击消耗雷印，用霜牢困敌。首领免疫霜牢。",
+    desc: "冰击消耗雷印，造成 40% 反应伤害。霜牢使敌人无法移动，受击会延长控制时间。首领免疫霜牢。",
   },
 };
 
@@ -191,7 +199,7 @@ export function elementOrderLabel(elements: readonly MageElement[]): string {
  *
  * v185 P1：元素在 Lv1/4/7；Lv2 固定咏唱调律，Lv3 基础棱镜，Lv5/8/9
  * 反应专精，Lv10/11 分影/双影协奏，Lv12 为元素大法师觉醒。
- * 经验来源：每次本体法阵实际命中至少 1 个敌人 +1。
+ * 经验来源：本体法阵锁定目标并完成施法 +1。
  */
 export interface StaffLevelDef {
   readonly xpToNext: number | null;
@@ -202,12 +210,12 @@ export const STAFF_LEVELS: readonly StaffLevelDef[] = [
   { xpToNext: 12, note: "选择第一元素" },
   { xpToNext: 24, note: "固定：咏唱调律" },
   { xpToNext: 32, note: "元素棱镜（基础）" },
-  { xpToNext: 40, note: "选择第二元素，领悟 R1 反应" },
-  { xpToNext: 48, note: "R1 专精" },
+  { xpToNext: 40, note: "选择第二元素，学会首个反应" },
+  { xpToNext: 48, note: "强化首个反应" },
   { xpToNext: 56, note: "元素棱镜·史诗" },
-  { xpToNext: 64, note: "选择第三元素，补齐 R2/R3" },
-  { xpToNext: 72, note: "R2 专精（与 R3 随机顺序）" },
-  { xpToNext: 80, note: "R3 专精" },
+  { xpToNext: 64, note: "选择第三元素，补齐两个反应" },
+  { xpToNext: 72, note: "随机强化一个新反应" },
+  { xpToNext: 80, note: "强化剩下的反应" },
   { xpToNext: 88, note: "分影" },
   { xpToNext: 96, note: "双影协奏" },
   { xpToNext: null, note: "元素大法师觉醒：选择主元素" },
@@ -247,7 +255,7 @@ export const MAGE_SPECIALIZATIONS: Record<
     id: "specMelt",
     name: "余炽",
     ico: "♨️",
-    desc: "融化后额外施加 1 层灼烧；对冻结/霜牢目标，融化伤害 +20% 且控制延长 0.5 秒",
+    desc: "融化后多施加 1 层灼烧。若目标正被冰冻或困在霜牢中，融化伤害提高 20%，并保留 0.5 秒控制。",
   },
   overload: {
     reaction: "overload",
@@ -315,7 +323,7 @@ const PRISM = {
   minSep: 50,
 } as const;
 
-export const PRISM_TARGETS = "A 套装最多分成两个落点，平分伤害。B 套装集中在主落点。";
+export const PRISM_TARGETS = "选第二元素前集中在主法阵。A 套装最多分两处，平分伤害。B 套装集中在主法阵。";
 export const MAGE_REACTION_SOURCES = "每次施法，本体与棱镜对同一目标合计最多触发一次反应。每个分影独立计算，连锁和持续伤害不触发。";
 
 export const MAGE_STAFF_UPGRADES: readonly MageStaffUpgradeDef[] = [
@@ -342,19 +350,19 @@ export const MAGE_STAFF_UPGRADES: readonly MageStaffUpgradeDef[] = [
     id: "splitShadow",
     name: "分影",
     ico: "👥",
-    desc: "每个元素第 4 下攻击召唤左右 2 个残影，各持另外两种元素；法阵为主角 80%，不结算直伤，只挂附着/触发反应；反应伤害为正常的 60%",
+    desc: "每 4 次施法，左右残影在第 4 次各用另一种元素协助。法阵半径为本体的 80%，只施加状态和触发反应，反应伤害为正常的 60%。",
   },
   {
     id: "splitShadowPlus",
     name: "双影协奏",
     ico: "👥",
-    desc: "左右 2 个残影常驻；每个元素第 2、第 4 下协同攻击；法阵与主角同大，不结算直伤，反应伤害为正常的 80%；残影独立反应预算、无视本体 ICD",
+    desc: "左右残影常驻，每轮第 2 和第 4 次施法都能协助。法阵与本体同大，仍无直接伤害，反应伤害提高到正常的 80%。每个残影可独立触发反应，无需等待。",
   },
   {
     id: "grandmaster",
     name: "元素大法师",
     ico: "✧",
-    desc: "Lv12 选择主元素；每 4 拍 副1→副2→主基础→主强；副元素 0.8×、主基础 1.3×、主强 1.6×；主强形态：火「陨火天降」/ 冰「极寒新星」/ 雷「雷暴」；解锁全部六反应，专精仍只保留本局三条",
+    desc: "法杖 Lv.12 选定主元素，学会全部六种反应，保留已有三项专精。每轮先各施放一次副元素（×0.8），再施放主元素（×1.3）和强化主元素（×1.6）。休整时可交换两个副元素的顺序。",
   },
 ];
 
@@ -517,7 +525,7 @@ export const MAGE_BUILD = {
 } as const;
 
 /**
- * 元素选择面板的伪卡。它们**不进 UPGRADES**，只在法杖 Lv1/4/7 的
+ * 元素选择面板的伪卡。它们**不进 UPGRADES**，只在法杖 Lv.1/4/7/12 的
  * 强制选择里作为 `slots` 展示；选择结果写入 GameCore.mageElements，
  * 不写 upCounts/picks。
  */

@@ -19,19 +19,24 @@ export function renderMonsterPreview(p, card, time, C, fx, warningCircle, warnin
   const u = ((time % 2.8) + 2.8) % 2.8 / 2.8, preparing = u < 0.3, active = u >= 0.3 && u < 0.78;
   const prep = u / 0.3, k = Math.max(0, Math.min(1, (u - 0.3) / 0.48));
   const lane = ["shot", "beam", "gaze", "lightning", "breath"].includes(effect);
-  const x = box.x + (lane || effect === "lob" ? 45 : box.w / 2), y = box.y + Math.round(box.h * 0.52);
+  const targeted = effect === "lob" || effect === "web";
+  const x = box.x + (lane || targeted ? 45 : box.w / 2), y = box.y + Math.round(box.h * 0.52);
   const targetX = box.x + 139, targetY = y, seed = 7;
   // Keep the normalized art preview in step with the elite stomp nerf (110px -> 80px).
   const radius = key === "brute_elite" && effect === "stone" ? 27 : effect === "aura" ? 55 : 37;
   const geometry = { x, y, radius, seed, time, angle: 0, width: effect === "beam" ? 12 : 10, length: 125, arc: 1.1 };
   p.polygon([x - 17, y + 9, x, y + 4, x + 17, y + 9, x, y + 13], C.ink0, 0.35);
   if (effect === "aura") fx(p, "aura", 0, geometry, C);
+  else if (effect === "beam" && active && showWarnings) warningLane(p, { ...geometry, laneCue: "channel" }, 1, C);
   else if (showWarnings && preparing && !["impact", "shot", "slime", "blink", "summon"].includes(effect)) {
-    if (lane) warningLane(p, geometry, prep, C);
-    else warningCircle(p, effect === "lob" || effect === "rift" ? targetX : x, y, radius, prep, C, 0, effect === "frost");
+    if (lane) warningLane(p, { ...geometry, laneCue: effect === "beam" ? "tether" : effect === "gaze" ? "gaze" : undefined }, prep, C);
+    else warningCircle(p, targeted || effect === "rift" ? targetX : x, y, radius, prep, C, 0,
+      targeted || effect === "frost" ? effect : undefined);
+    if (effect === "web") fx(p, "web-anchor", prep, { ...geometry, x: targetX }, C);
   }
   if (effect === "crystal") fx(p, "guard", active ? k : 0, { x, y, radius: 21, angle: 0, arc: 2.1 }, C);
   if (effect === "lob" && preparing) fx(p, "lob-flight", prep, { ...geometry, endX: targetX, endY: targetY }, C);
+  if (effect === "web" && preparing) fx(p, "silk", prep, { ...geometry, radius: 23 }, C);
   if (effect === "emerge" && preparing) fx(p, "burrow", 0, { ...geometry, radius: 12 }, C);
   if (effect === "blink" && preparing) fx(p, "rift", prep * 0.5, { ...geometry, x: x + 50, radius: 18 }, C);
   if (active) {
@@ -39,18 +44,20 @@ export function renderMonsterPreview(p, card, time, C, fx, warningCircle, warnin
       fx(p, "muzzle", k, { ...geometry, radius: 12 }, C);
       fx(p, "projectile", 0, { ...geometry, x: x + 10 + k * 125, radius: 2 }, C);
     } else if (effect === "lob") {
-      if (k < 0.55) fx(p, "fire", k / 0.55, { ...geometry, x: targetX }, C);
-      fx(p, "fire-ground", k > 0.9 ? (k - 0.9) * 10 : 0, { ...geometry, x: targetX, radius: 18 }, C);
+      fx(p, "lava", k > 0.9 ? (k - 0.9) * 10 : 0, { ...geometry, x: targetX, radius: 18 }, C);
+      if (k < 0.49) fx(p, "lob-impact", k / 0.49, { ...geometry, x: targetX }, C);
     } else if (effect === "blink") {
       fx(p, "rift", k, { ...geometry, radius: 18 }, C);
       fx(p, "rift", k * 0.7, { ...geometry, x: x + 50, radius: 18 }, C);
-    } else if (effect === "web") fx(p, "web", 0, { ...geometry, time }, C);
+    } else if (effect === "web") fx(p, "web", k / 0.15, { ...geometry, x: targetX }, C);
     else if (effect === "dash") {
       fx(p, "dash", k, { ...geometry, x: x + k * 25, radius: 33 }, C);
       if (k > 0.5) fx(p, "stone", (k - 0.5) * 2, { ...geometry, x: x + 28, radius: 24 }, C);
     } else if (effect === "aura") fx(p, "pulse", k, { ...geometry, radius: 18 }, C);
     else if (effect === "rift") fx(p, effect, k, { ...geometry, x: targetX, radius: 35 }, C);
-    else fx(p, effect, effect === "beam" || effect === "gaze" || effect === "breath" ? 0.15 : k,
+    else if (effect === "beam") fx(p, "beam", (k * 4) % 1, geometry, C);
+    else if (effect === "gaze") fx(p, "gaze", k / 0.49, geometry, C);
+    else fx(p, effect, effect === "breath" ? 0.15 : k,
       { ...geometry, radius: effect === "breath" ? 102 : radius }, C);
   }
   let pose = preparing ? prep < 0.55 ? 3 : 4 : active ? k < 0.25 ? 5 : k < 0.75 ? 6 : 7 : Math.floor(time * 7) % 2 ? 1 : 2;

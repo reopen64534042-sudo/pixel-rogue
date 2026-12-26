@@ -1,6 +1,5 @@
 import { katanaLevel } from "../game/data/katanaGrowth";
 import { SPEED_ADVANCED } from "../game/data/talents/warrior";
-import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
 import { isKatanaRun, KATANA_OPENING_PLACEHOLDERS } from "../game/data/katanaRework";
 import { ENEMY_ENTRIES, ENEMY_ID_PREFIX } from "../game/codex/codexData";
 import { attributeStatSources } from "../game/core/AttributeSources";
@@ -33,11 +32,12 @@ import { TALENT_FALLBACK_POINTS, fmtTime } from "../game/data/constants";
 import {
   ABYSS_START_WAVE,
   STANDARD_VICTORY_WAVE,
+  difficultyEffects,
   difficultyPercent,
   resolveDifficulty,
   resolveHealingEfficiency,
 } from "../game/data/difficulty";
-import { MAGE_ELEMENTS, MAGE_REACTIONS } from "../game/data/elementalMage";
+import { MAGE_CASTS_PER_ELEMENT, MAGE_ELEMENTS, MAGE_REACTIONS } from "../game/data/elementalMage";
 import {
   ETYPES,
   eliteSpeciesForSlot,
@@ -47,6 +47,7 @@ import {
 import { keyLabel } from "../game/data/keybindings";
 import { SPECIAL_LIFESTEAL_MUL } from "../game/data/specialShot";
 import { statBase } from "../game/data/stats";
+import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
 import {
   CAT_COLOR,
   CAT_ICO,
@@ -58,6 +59,7 @@ import {
   physMitPct,
 } from "../game/data/talents";
 import { SHARD_MILESTONES, shardReward } from "../game/meta/techTree";
+import { CHOICE_SIGIL, choiceFrame } from "./choiceArt";
 import { element } from "./dom";
 import {
   esc,
@@ -67,7 +69,7 @@ import {
   replaceEmojisWithIcons,
   type IconId,
 } from "./icons";
-import { DMG_NAMES, hide, lianShanDesc, obeliskRewardLabel } from "./uiShared";
+import { DMG_NAMES, hide, obeliskRewardLabel, talentDescription } from "./uiShared";
 
 const ATTR_STAT_ICON: Readonly<Partial<Record<StatId, IconId>>> = {
   attack: "sword",
@@ -87,11 +89,11 @@ const ATTR_STAT_ICON: Readonly<Partial<Record<StatId, IconId>>> = {
   laserRechargeEfficiency: "battery",
 };
 
-const GROUP_STYLE: Readonly<Record<AttrGroup, { icon: IconId; cls: string }>> = {
-  offense: { icon: "sword", cls: "grp-offense" },
-  defense: { icon: "shield", cls: "grp-defense" },
-  special: { icon: "fang", cls: "grp-special" },
-  utility: { icon: "compass", cls: "grp-utility" },
+const GROUP_ICON: Readonly<Record<AttrGroup, IconId>> = {
+  offense: "sword",
+  defense: "shield",
+  special: "fang",
+  utility: "compass",
 };
 
 const DMG_BAR_COLOR: Readonly<Record<string, string>> = {
@@ -128,38 +130,23 @@ const ENEMY_NAME_MAP: ReadonlyMap<string, string> = new Map(
   ]),
 );
 
-const STAT_SHORT_NOTE: Readonly<Partial<Record<StatId, string>>> = {
-  attack: "提升基础伤害基准",
-  fireRate: "提升基础攻击频率",
-  critChance: "提高触发暴击概率",
-  critMultiplier: "提高暴击伤害倍率",
-  globalDamageBonus: "放大全来源输出伤害",
-  maxHp: "按当前比例同步提升生命",
-  dodge: "概率完全免除单次伤害",
-  lifesteal: "命中按比例回复生命",
-  regen: "每秒持续回复生命",
-  moveSpeed: "提升角色移动速度",
-  attackRange: "扩大索敌与攻击距离",
-  area: "扩大技能与法阵半径",
-};
-
 const SVG_SPLIT_RE = /(<svg\b[\s\S]*?<\/svg>)/gi;
 const NUM_HIGHLIGHT_RE =
   /(?:&[a-zA-Z0-9#]+;)|(?<![A-Za-z_])([+\-−×]?\d+(?:\.\d+)?(?:\s*(?:%|px|秒|次|层|发|把|道|格|段|只|点|倍))?)/g;
 
 interface AttrPreview {
+  label: string;
   gainText: string;
+  gainUnit?: string;
   capLabel: string;
   beforeText: string;
   afterText: string;
-  cap: number | null;
   capText: string | null;
-  pctBefore: number;
-  pctAfter: number;
   capState: "none" | "near" | "at" | "already";
   derivedMitBefore: number | null;
   derivedMitAfter: number | null;
   blessed: AttrChoice | null;
+  cappedWithoutBoost: boolean;
   qualityDelta: number;
 }
 
@@ -227,8 +214,7 @@ function readStatValue(p: Player, stat: StatId): number {
 }
 
 function formatStatNum(v: number, digits = 1): string {
-  const fixed = v.toFixed(digits);
-  return fixed.replace(/\.0+$/, "");
+  return String(Number(v.toFixed(digits)));
 }
 
 function formatStatValue(stat: StatId, value: number): string {
@@ -238,8 +224,6 @@ function formatStatValue(stat: StatId, value: number): string {
     case "domainValue":
     case "defense":
       return formatStatNum(value);
-    case "fireRate":
-      return `${value.toFixed(2)}/秒`;
     case "critChance":
     case "dodge":
     case "lifesteal":
@@ -249,9 +233,9 @@ function formatStatValue(stat: StatId, value: number): string {
       return `${formatStatNum(value * 100)}%`;
     case "globalDamageBonus":
     case "laserRechargeEfficiency":
-      return `+${formatStatNum(value * 100)}%`;
+      return `${value > 0 ? "+" : ""}${formatStatNum(value * 100)}%`;
     case "regen":
-      return `${value.toFixed(1)}/秒`;
+      return `${formatStatNum(value)}/秒`;
     case "moveSpeed":
       return formatStatNum(value, 1);
     case "attackRange":
@@ -287,30 +271,42 @@ function resolveStatCap(core: GameCore, stat: StatId): number | null {
   }
 }
 
-/** 比较数字用武器的实际单位，进度条仍按底层属性离上限有多远计算。 */
+/** 攻速可能体现为每秒伤害、攻击频率或一个完整周期的用时。 */
+function speedMeasure(core: GameCore, stat: "fireRate" | "moveSpeed", p: Player) {
+  if (stat === "moveSpeed") return { value: p.speed, digits: 1, unit: "" };
+  if (core.prof === "shooter" && core.shooterWeapon === "laser")
+    return { value: laserDps(p, core.laserLevel), digits: 1, unit: "/秒" };
+  if (core.prof === "shooter" && core.shooterWeapon === "missile")
+    return { value: missileReload(core, p), digits: 3, unit: "秒", durationLabel: "装填用时" };
+  if (core.prof === "mage") {
+    const domain = core.mageWeapon === "domain";
+    const value = domain
+      ? domainCastInterval(p.fireRate)
+      : mageWindup(core, p.fireRate) + mageInterval(core, p.fireRate);
+    return { value, digits: 3, unit: "秒", durationLabel: domain ? "布场间隔" : "施法周期" };
+  }
+  return { value: p.fireRate, digits: 2, unit: "/秒" };
+}
+
+/** 选前、选后用武器的实际单位，上限判断仍按底层属性计算。 */
 function formatProjectedStat(core: GameCore, stat: StatId, p: Player): string {
-  const seconds = (v: number) => `${v.toFixed(3).replace(/0$/, "")}秒`;
+  if (stat === "fireRate" || stat === "moveSpeed") {
+    const { value, digits, unit } = speedMeasure(core, stat, p);
+    return formatStatNum(value, digits) + unit;
+  }
   const radius = (v: number) => `${formatStatNum(v)}px`;
   if (stat === "attackRange" && isKatanaRun(core)) return `${Number(p.attackRange.toFixed(2))}px`;
   if (core.prof === "shooter") {
     if (core.shooterWeapon === "laser") {
-      if (stat === "fireRate") return `${laserDps(p, core.laserLevel).toFixed(1)} DPS`;
       if (stat === "attackRange") return radius(laserRange(core, p));
-      if (stat === "laserRechargeEfficiency") return seconds(laserRecharge(core, 0, p));
+      if (stat === "laserRechargeEfficiency") return `${formatStatNum(laserRecharge(core, 0, p), 3)}秒`;
     } else if (core.shooterWeapon === "missile") {
-      if (stat === "fireRate") return seconds(missileReload(core, p));
       if (stat === "attackRange") return radius(missileRange(core, p));
       if (stat === "area") return radius(missileRadius(core, p));
     }
   }
-  if (core.prof === "mage") {
-    if (stat === "fireRate") {
-      return core.mageWeapon === "domain"
-        ? seconds(domainCastInterval(p.fireRate))
-        : seconds(mageWindup(core, p.fireRate) + mageInterval(core, p.fireRate));
-    }
-    if (stat === "area" && core.mageWeapon === "arcane") return radius(mageCircleRadius(core, p));
-  }
+  if (stat === "area" && core.prof === "mage" && core.mageWeapon === "arcane")
+    return radius(mageCircleRadius(core, p));
   return formatStatValue(stat, readStatValue(p, stat));
 }
 
@@ -320,64 +316,54 @@ function weaponNote(core: GameCore, stat: StatId): string | undefined {
     const healing = resolveHealingEfficiency(core.waveN + 1, core.difficultyTier);
     const effective = (n: number) => pct(n * healing);
     if (stat === "regen")
-      return healing < 1 ? `下波受腐化影响，按 ${pct(healing)} 回复` : undefined;
+      return healing < 1 ? `下波回复效率 ${pct(healing)}` : undefined;
     if (core.prof === "shooter" && core.shooterWeapon === "charged")
-      return `下波吸血效率 · 普通弹 ${pct(healing)} · 强化弹及轨迹 ${effective(SPECIAL_LIFESTEAL_MUL)}`;
+      return `下波普通弹 ${pct(healing)}，强化弹及轨迹 ${effective(SPECIAL_LIFESTEAL_MUL)}`;
     if (core.prof === "mage" && core.mageWeapon === "arcane")
-      return `下波本体吸血效率 ${pct(healing)}，棱镜与分影不吸血`;
+      return `下波本体 ${pct(healing)}，棱镜、分影不吸血`;
     if (core.prof === "shooter" && core.shooterWeapon === "laser")
-      return `下波仅主束 · ${effective(LASER_DAMAGE.lifesteal)} 效率 · 每秒上限 ${effective(LASER.lifeStealHpPerSecond)} 最大生命`;
+      return `下波仅主光束 ${effective(LASER_DAMAGE.lifesteal)}，每秒至多 ${effective(LASER.lifeStealHpPerSecond)} 最大生命`;
     if (core.prof === "shooter" && core.shooterWeapon === "missile")
-      return `下波仅主爆炸 · ${effective(MISSILE_DAMAGE.lifesteal)} 效率 · 每秒上限 ${effective(MISSILE.healHpPerSecond)} 最大生命`;
+      return `下波仅主爆炸 ${effective(MISSILE_DAMAGE.lifesteal)}，每秒至多 ${effective(MISSILE.healHpPerSecond)} 最大生命`;
     if (core.prof === "mage" && core.mageWeapon === "domain")
-      return `下波仅形成爆发 · ${effective(DOMAIN_DAMAGE.lifesteal)} 效率 · 每次上限 ${effective(DOMAIN_DAMAGE.lifestealCap)} 最大生命`;
-    if (healing < 1) return `下波受腐化影响，吸血效率 ${pct(healing)}`;
+      return `下波仅黑洞主爆发 ${effective(DOMAIN_DAMAGE.lifesteal)}，每次至多 ${effective(DOMAIN_DAMAGE.lifestealCap)} 最大生命`;
+    if (healing < 1) return `下波吸血效率 ${pct(healing)}`;
   }
   if (stat === "fireRate") {
     if (core.prof === "mage") return core.mageWeapon === "domain"
-      ? "缩短布场间隔，连斩频率与坍缩锁不变"
-      : "当前拍周期，含施法前摇与间隔";
-    if (core.prof === "shooter" && core.shooterWeapon === "laser") return "单束基础秒伤，不含聚焦和临时加速";
+      ? "加快布场，不缩短两次收拢的最短间隔"
+      : "含施法准备和间隔";
+    if (core.prof === "shooter" && core.shooterWeapon === "laser") return "单束每秒伤害，回充时间不变";
     if (core.prof === "shooter" && core.shooterWeapon === "missile") return "常规装填用时，不含临时加速";
   }
-  if (stat === "laserRechargeEfficiency") return "常规回充用时，不含击杀回收";
+  if (stat === "laserRechargeEfficiency") return core.player.upCounts["余能回收"]
+    ? "两轮间的回充时间，未扣击杀回收" : "缩短两轮间的等待，聚焦速度不变";
   if (stat === "area" && core.prof === "shooter" && core.shooterWeapon === "missile")
-    return "显示主弹半径，小弹和共振范围也会扩大";
+    return "小弹和共振同步扩大";
   if (stat === "area" && core.prof === "mage")
     return core.mageWeapon === "domain" ? "扩大普通领域与黑洞半径" : "显示法阵半径，含咏唱调律";
-  if (stat === "dodge") return `达到 ${pct(DODGE_OFFER_LIMIT)} 后不再抽到，本次增量全部生效`;
+  if (stat === "maxHp") return "保持当前生命比例";
+  if (stat === "domainValue") return "增强伤害、牵引和控制，不扩大范围";
+  if (stat === "attack" && core.prof === "mage" && core.mageWeapon === "domain")
+    return "黑洞按敌人生命造成的伤害上限也提高";
   return undefined;
 }
 
-function computeAttrPreview(core: GameCore, choice: AttrChoice): AttrPreview {
-  const { choice: effective, blessed, qualityDelta } = resolveAttrChoice(core, choice);
-  const simBefore = clonePlayerForPreview(core.player);
-  const simAfter = clonePlayerForPreview(core.player);
-  const attrsBefore = attributeStatSources(core.attributePicks);
-  const attrsAfter = attributeStatSources([
-    ...core.attributePicks,
-    toAttributePoint(effective),
-  ]);
-  const persistent = { potionMaxHpGrow: core.potionMaxHpGrow };
+/** 选前、原卡和升档卡都按相同的永久属性来源投影，不修改候选或玩家。 */
+function projectAttrPlayer(core: GameCore, extra?: AttrChoice): Player {
+  const player = clonePlayerForPreview(core.player);
+  const attrs = attributeStatSources(extra
+    ? [...core.attributePicks, toAttributePoint(extra)] : core.attributePicks);
   applyTalentStatProjection(
-    simBefore,
-    persistent,
-    attrsBefore.scalars,
-    core.prof,
-    core.warriorStyle,
-    core.mageWeapon,
-    attrsBefore.keyed,
+    player, { potionMaxHpGrow: core.potionMaxHpGrow }, attrs.scalars,
+    core.prof, core.warriorStyle, core.mageWeapon, attrs.keyed,
   );
-  applyTalentStatProjection(
-    simAfter,
-    persistent,
-    attrsAfter.scalars,
-    core.prof,
-    core.warriorStyle,
-    core.mageWeapon,
-    attrsAfter.keyed,
-  );
+  return player;
+}
 
+function computeAttrPreview(core: GameCore, choice: AttrChoice, simBefore: Player): AttrPreview {
+  const { choice: effective, blessed, qualityDelta } = resolveAttrChoice(core, choice);
+  const simAfter = projectAttrPlayer(core, effective);
   const stat = effective.def.stat;
   const before = readStatValue(simBefore, stat);
   const after = readStatValue(simAfter, stat);
@@ -390,19 +376,34 @@ function computeAttrPreview(core: GameCore, choice: AttrChoice): AttrPreview {
     stat === "laserRechargeEfficiency" ? "最快回充" :
     stat === "fireRate" && core.prof === "mage" ? "最短周期" :
     stat === "fireRate" && core.prof === "shooter" && core.shooterWeapon === "missile" ? "最快装填" : "上限";
-  const gainText = cap !== null && effective.def.stage === "flat"
-    ? formatAttrDelta(effective.def, Math.max(0, after - before))
-    : effective.text;
 
-  let pctBefore = 0;
-  let pctAfter = 0;
   let capState: AttrPreview["capState"] = "none";
   if (cap !== null && cap > 0) {
-    pctBefore = clampPct((before / cap) * 100);
-    pctAfter = clampPct((after / cap) * 100);
     if (before >= cap - 1e-6) capState = "already";
     else if (after >= cap - 1e-6) capState = "at";
     else if (after / cap >= 0.8) capState = "near";
+  }
+  // 只有触顶才需多投影一次。闪避只停止出卡，越过阈值的部分仍然生效。
+  const cappedWithoutBoost = blessed && stat !== "dodge" && cap !== null &&
+    (capState === "at" || capState === "already") &&
+    readStatValue(projectAttrPlayer(core, choice), stat) >= cap - 1e-6;
+
+  let label = choice.label;
+  let gainUnit = effective.def.unit;
+  let gainText = cap !== null && effective.def.stage === "flat"
+    ? formatAttrDelta(effective.def, Math.max(0, after - before))
+    : effective.text;
+  // 触顶时不能继续宣传完整的加成百分比，按卡面实际单位显示差值。
+  if ((capState === "at" || capState === "already") && (stat === "fireRate" || stat === "moveSpeed")) {
+    const start = speedMeasure(core, stat, simBefore);
+    const end = speedMeasure(core, stat, simAfter);
+    const diff = end.value - start.value;
+    const rounded = Number(end.value.toFixed(end.digits)) - Number(start.value.toFixed(start.digits));
+    const amount = rounded ? formatStatNum(Math.abs(rounded), end.digits)
+      : formatStatNum(Math.abs(diff), end.digits + 2);
+    label = end.durationLabel ?? label;
+    gainUnit = end.unit;
+    gainText = `${diff < 0 ? "−" : "+"}${amount}${gainUnit}`;
   }
 
   let derivedMitBefore: number | null = null;
@@ -413,20 +414,32 @@ function computeAttrPreview(core: GameCore, choice: AttrChoice): AttrPreview {
   }
 
   return {
+    label,
     gainText,
+    gainUnit,
     capLabel,
     beforeText: formatProjectedStat(core, stat, simBefore),
     afterText: formatProjectedStat(core, stat, simAfter),
-    cap,
     capText,
-    pctBefore,
-    pctAfter,
     capState,
     derivedMitBefore,
     derivedMitAfter,
     blessed: blessed ? effective : null,
+    cappedWithoutBoost,
     qualityDelta,
   };
+}
+
+/** 闪避的阈值只控制后续候选。秒数越小越快，沿用武器自己的极限单位。 */
+function capNote(stat: StatId, preview: AttrPreview): string {
+  const { capState, capText, capLabel } = preview;
+  if (capState === "none" || !capText) return "";
+  if (stat === "dodge") return capState === "near"
+    ? `达到 ${capText} 后停止出卡` : `本次全额生效，之后停止出卡`;
+  if (preview.cappedWithoutBoost) return "不升档也达上限，仍扣 1 次祝福";
+  // 触顶时，箭头右侧已是上限值。只在尚未达到时补充具体上限。
+  if (capState === "near") return `${capLabel} ${capText}`;
+  return `${capState === "at" ? "本次达到" : "已达"}${capLabel}`;
 }
 
 /** 只列命运税本身的倍率。W20 起首领生命走独立成长。 */
@@ -459,6 +472,28 @@ function formatTalentDesc(text: string): string {
     .join("");
 }
 
+/** 两类选卡共用标题、星纹和次数标记。图标单独传入以兼容元素和武器天赋。 */
+function choiceHeading(name: string, icon: string): string {
+  return `<span class="choice-name">${esc(name)}</span>` +
+    `<span class="choice-symbol">${CHOICE_SIGIL}${icon}</span>`;
+}
+
+function choiceCount(count: number): string {
+  return `<span class="choice-count">${renderIcon("check", 16)} 可选 <b>${count}</b> 次</span>`;
+}
+
+/** 开发中的流派与波末空位仅展示，不能进入实际候选、键盘焦点或换卡流程。 */
+function katanaPlaceholder(school?: string, name?: string): HTMLButtonElement {
+  const card = document.createElement("button");
+  card.type = "button";
+  card.disabled = true;
+  card.className = "card px-card katana-blank";
+  card.innerHTML = choiceFrame(0) + (school && name
+    ? `<small>${esc(school)}</small><strong>${esc(name)}</strong><small>${renderIcon("lock", 16)} 开发中</small>`
+    : `${renderIcon("diamondHollow", 24)}<span>空白天赋</span>`);
+  return card;
+}
+
 function renderChainBar(u: Talent, meta: ReturnType<typeof talentChain>, requirement: string): string {
   const req = requirement ? `<span class="chain-req">${esc(requirement)}</span>` : "";
   if (meta) {
@@ -475,12 +510,12 @@ function renderChainBar(u: Talent, meta: ReturnType<typeof talentChain>, require
     }
     const next = meta.steps[meta.current]?.map((card) => card.n).join(" / ");
     const preview = next ? `<span class="chain-req">→ ${esc(next)}</span>` : "";
-    return `<div class="chain-row"><span class="chain-dots" aria-hidden="true">${dots.join("")}</span><span class="chain-label">L${meta.current}/${meta.max}</span>${req}${preview}</div>`;
+    return `<span class="chain-row"><span class="chain-dots" aria-hidden="true">${dots.join("")}</span><span class="chain-label">L${meta.current}/${meta.max}</span>${req}${preview}</span>`;
   }
   if (u.slot === "秘传") {
-    return `<div class="chain-row is-secret"><span class="chain-secret-tag">${renderIcon("crown", "0.95em")} 秘传</span>${req}</div>`;
+    return `<span class="chain-row is-secret"><span class="chain-secret-tag">${renderIcon("crown", "0.95em")} 秘传</span>${req}</span>`;
   }
-  return req ? `<div class="chain-row">${req}</div>` : "";
+  return req ? `<span class="chain-row">${req}</span>` : "";
 }
 
 /** 短提示只在保底或新加入普通池时出现，完整数值留给图鉴。 */
@@ -554,13 +589,16 @@ function ensureStatsButton(
   const btn = document.createElement("button");
   btn.id = id;
   btn.type = "button";
-  btn.className = "btn bp-sub-btn";
+  btn.className = "btn bp-sub-btn choice-action";
   btn.onclick = onClick;
   parent.insertBefore(btn, insertBefore ?? null);
   return btn;
 }
 
 export class RestAndLevelUI {
+  // 每次发牌、刷新和恢复都会生成新的候选数组。重画同一组时不重复播放升档。
+  private displayedChoices?: readonly AttrChoice[];
+
   constructor(
     private readonly core: GameCore,
     private readonly hasOverlay: () => boolean,
@@ -606,10 +644,10 @@ export class RestAndLevelUI {
         : this.core.lastRunSaveError ? "进度未保存，继续下一波" : "开始下一波";
       nextBtn.innerHTML = `${renderIcon("play", "1.05em")} <span>${label}</span> <span class="px-keycap keycap-on-primary">${esc(nextKey)}</span>`;
     }
-    for (const id of ["bp-attr-stats", "bp-level-stats"]) {
+    for (const id of ["bp-attr-stats", "bp-level-stats", "bp-rest-stats"]) {
       const btn = document.getElementById(id);
       if (btn) {
-        btn.innerHTML = `${renderIcon("chart", "1em")} <span>查看属性</span> <span class="px-keycap">${esc(statsKey)}</span>`;
+        btn.innerHTML = `${renderIcon("chart", 16)} <span>查看属性</span> <span class="px-keycap">${esc(statsKey)}</span>`;
       }
     }
     this.syncRefreshButton();
@@ -640,113 +678,98 @@ export class RestAndLevelUI {
 
   drawCards(hasReplacement = this.core.hasTalentReplacement()): void {
     const box = element("bp-cards");
+    box.scrollTop = 0;
     box.innerHTML = "";
+    const opening = this.core.katanaOpening;
     // 仅在选择核心或第二项进阶时并排显示四个流派。占位不写入 slots。
     const offerSchools = isKatanaRun(this.core) && this.core.bpMode === "level" &&
       (this.core.slots[0]?.u.cat === "核心" ||
         (this.core.slots[0]?.u.cat === "进阶" && SPEED_ADVANCED.some(card => this.core.player.upCounts[card.n])));
     box.classList.toggle("katana-opening", offerSchools);
     if (this.core.blankKatanaChoice) {
-      for (let i = 0; i < 3; i++) {
-        const card = document.createElement("button");
-        card.type = "button";
-        card.disabled = true;
-        card.className = "card px-card katana-blank";
-        card.innerHTML = '<span aria-hidden="true">◇</span><span>空白天赋</span>';
-        box.appendChild(card);
-      }
+      for (let i = 0; i < 3; i++) box.appendChild(katanaPlaceholder());
       return;
     }
     const firstPick = this.core.player.picks.length === 0;
     const isElementPick = this.core.mageElementPickPending !== null;
-    const showKeycap = this.core.bpMode === "level" || this.core.bpMode === "box";
     this.core.slots.forEach((s, i) => {
       const u = s.u;
       const lv = this.core.player.upCounts[u.n] || 0;
-      const desc =
-        u.n === "连闪"
-          ? lianShanDesc(this.core.warriorStyle)
-          : u.dyn
-            ? u.dyn(this.core.player)
-            : u.d;
+      // 选卡先说明触发、收益和代价，完整细节保留在已学天赋与图鉴。
+      const greatsword = u.prof === "warrior" && this.core.prof === "warrior" && this.core.warriorStyle === "greatsword";
+      const desc = u.max === 1 && (greatsword || (!u.dyn && (u.prof === "shooter" || u.mageWeapon === "domain")))
+        ? u.pv(this.core.player)
+        : talentDescription(u, this.core);
       const displayTier = displayTalentTier(u, UPGRADES);
       const chain = isElementPick ? null : talentChain(u, UPGRADES);
       const requirement = isElementPick ? "" : talentRequirement(u);
       const next = chain?.steps[chain.current]?.map((card) => card.n).join(" 或 ");
       const isNew = lv === 0 && (u.mech || firstPick) && !isElementPick;
+      const categoryName = opening ? "极速流" : isElementPick ? u.pv(this.core.player) : u.cat;
       const catColor = CAT_COLOR[u.cat] ?? "#eef1fb";
       const el = document.createElement("div");
       el.className =
         `card px-card px-card-r${displayTier} talent-card` +
         (isNew ? " new" : "");
-      el.tabIndex = 0;
-      el.setAttribute("role", "button");
-      el.setAttribute(
+      // 让可滚动的正文自身成为选卡按钮，避免浏览器把长说明当成额外的 Tab 停靠点。
+      // 标签覆盖整个卡面，换卡是标签外的独立按钮，已用过的换卡键也不会选中天赋。
+      const label = document.createElement("label");
+      label.className = "talent-select";
+      const face = document.createElement("span");
+      face.className = "choice-face";
+      const pick = document.createElement("button");
+      pick.type = "button";
+      pick.className = "talent-pick";
+      pick.setAttribute(
         "aria-label",
-        [`第 ${i + 1} 项：${u.n}`, TIERS[displayTier], chain && `第 ${chain.current} 层，共 ${chain.max} 层`, requirement, next && `后续可选 ${next}`, desc].filter(Boolean).join("，"),
+        [`第 ${i + 1} 项：${u.n}`, categoryName, TIERS[displayTier], chain && `第 ${chain.current} 层，共 ${chain.max} 层`, requirement, next && `后续可选 ${next}`, desc].filter(Boolean).join("，"),
       );
-      el.onkeydown = (event) => {
-        if (activateCard(event)) this.choose(i);
-      };
-
-      const tierBadge =
-        displayTier > 0
-          ? `<span class="ribbon-tier">${renderIcon("diamond", "0.9em")} ${esc(TIERS[displayTier])}</span>`
-          : `<span class="ribbon-tier is-common">${esc(TIERS[0])}</span>`;
-      const category = this.core.katanaOpening ? "极速流" : u.cat;
-      const catChip = `<span class="ribbon-cat" style="color:${esc(catColor)}">${renderTalentIcon(CAT_ICO[u.cat] ?? "", "1em")} <span>${esc(category)}</span></span>`;
-      const keycapHtml = showKeycap
-        ? `<span class="px-keycap card-keycap">${i + 1}</span>`
-        : "";
-      const newBadge = isNew
-        ? `<span class="new-badge">${renderIcon("star", "0.85em")} NEW</span>`
-        : "";
+      const category = `<span class="talent-category" style="--category:${esc(catColor)}">${renderTalentIcon(CAT_ICO[u.cat] ?? "", 16)} ${esc(categoryName)}</span>`;
+      const newBadge = isNew && !firstPick ? `<span class="new-badge">${renderIcon("star", 16)} 新</span>` : "";
       const chainHtml = isElementPick ? "" : renderChainBar(u, chain, requirement);
+      face.innerHTML = choiceFrame(displayTier) +
+        choiceHeading(u.n, renderTalentIcon(u.ico, "var(--choice-icon)")) +
+        `<span class="talent-meta">${category}${newBadge}</span>`;
+      const paragraphs = isElementPick ? desc.split("\n") : [desc];
+      pick.innerHTML = paragraphs
+        .map((line) => `<span class="ds">${formatTalentDesc(line)}</span>`)
+        .join("") + chainHtml;
+      // 短屏上的长说明可用翻页键阅读，方向键仍按原有移动键处理。
+      pick.onkeydown = (event) => {
+        if (event.key !== "PageDown" && event.key !== "PageUp") return;
+        if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing ||
+            Object.values(this.core.keybinds).includes(event.key.toLowerCase()) ||
+            pick.scrollHeight <= pick.clientHeight) return;
+        event.preventDefault();
+        pick.scrollTop += (event.key === "PageDown" ? 1 : -1) * Math.max(16, pick.clientHeight - 18);
+      };
+      pick.onclick = () => this.choose(i);
+      face.appendChild(pick);
+      label.appendChild(face);
+      el.appendChild(label);
 
-      el.innerHTML =
-        `<div class="card-ribbon r${displayTier}">` +
-        `<div class="ribbon-left">${tierBadge}${catChip}</div>` +
-        keycapHtml +
-        `</div>` +
-        `<div class="talent-head">` +
-        `<span class="ico-frame">${renderTalentIcon(u.ico, 24)}</span>` +
-        `<div class="talent-title-col">` +
-        `<div class="nm">${esc(u.n)}</div>` +
-        newBadge +
-        `</div></div>` +
-        chainHtml +
-        `<div class="ds"><span class="ds-inner">${formatTalentDesc(desc)}</span></div>`;
-
-      if (!s.used && hasReplacement) {
+      if (hasReplacement) {
         const rb = document.createElement("button");
         rb.type = "button";
-        rb.className = "refr";
-        rb.innerHTML = `${renderIcon("refresh", "0.95em")} <span>换一张</span>`;
-        rb.setAttribute("aria-label", `刷新第 ${i + 1} 张卡片（限一次）`);
-        rb.onclick = (e) => {
-          e.stopPropagation();
-          if (this.core.refreshSlot(i)) {
-            const nextCard = box.querySelectorAll<HTMLElement>(".card")[i];
-            if (e.detail === 0) nextCard?.focus();
-            nextCard?.scrollIntoView({ block: "nearest" });
-          }
+        rb.className = s.used ? "choice-action replaced" : "choice-action refr";
+        rb.disabled = s.used;
+        rb.innerHTML = s.used
+          ? `${renderIcon("check", 16)} <span>已更换</span>`
+          : `${renderIcon("refresh", 16)} <span>换一张</span>`;
+        rb.setAttribute("aria-label", s.used ? `已更换第 ${i + 1} 张卡片` : `换一张，第 ${i + 1} 张卡片限换一次`);
+        rb.onclick = (event) => {
+          if (!this.core.refreshSlot(i)) return;
+          const nextCard = box.querySelectorAll<HTMLButtonElement>(".talent-pick")[i];
+          if (event.detail === 0) nextCard?.focus({ preventScroll: true });
+          nextCard?.closest(".talent-card")?.scrollIntoView({ block: "nearest" });
         };
         el.appendChild(rb);
       }
-      el.onclick = () => {
-        this.choose(i);
-      };
       box.appendChild(el);
     });
     if (offerSchools) {
       for (const [school, name] of KATANA_OPENING_PLACEHOLDERS) {
-        const card = document.createElement("button");
-        card.type = "button";
-        card.disabled = true;
-        card.className = "card px-card katana-blank";
-        card.innerHTML = '<small>' + esc(school) + '</small><strong>' +
-          (this.core.katanaOpening ? esc(name) : "空白天赋") + '</strong><small>开发中</small>';
-        box.appendChild(card);
+        box.appendChild(katanaPlaceholder(school, opening ? name : "空白天赋"));
       }
     }
   }
@@ -766,10 +789,12 @@ export class RestAndLevelUI {
     const pending = this.core.mageElementPickPending;
     const title = document.querySelector<HTMLElement>("#bp-level .bp-title");
     if (title) {
-      title.innerHTML = speedStage === "核心" ? "太刀 · 选择流派核心"
+      const katanaTitle = speedStage === "核心" ? "太刀 · 选择流派核心"
         : speedStage === "进阶" ? "极速流 · 居合进阶"
         : speedStage === "终极" ? "极速流 · 终极二选一"
         : blank ? `太刀 Lv.${katanaLevel(this.core.katanaXp)} · 天赋选择`
+        : undefined;
+      title.innerHTML = katanaTitle ? `${renderIcon("dagger", "1.1em")} <span>${katanaTitle}</span>`
         : box
         ? `${renderIcon("gift", "1.1em")} <span>开启宝箱</span>`
         : pending === "grandmaster"
@@ -780,26 +805,19 @@ export class RestAndLevelUI {
     }
     const pills = document.getElementById("level-pills");
     if (pills) {
-      const items: string[] = [];
-      if (box) {
-        items.push(
-          `<span class="bp-pill is-gold">剩余强化 ${this.core.boxPicks} 次</span>`,
-        );
-      } else if (pending === "grandmaster") {
-        items.push('<span class="bp-pill is-gold">选择主元素</span>');
+      if (blank) {
+        pills.innerHTML = `<span class="choice-resource is-special">待跳过 <b>${this.core.pendingLevels}</b> 次</span>`;
+      } else if (box) {
+        pills.innerHTML = choiceCount(this.core.boxPicks);
       } else if (pending) {
-        items.push(
-          `<span class="bp-pill is-cyan">选择第${pending === "first" ? "一" : pending === "second" ? "二" : "三"}元素</span>`,
-        );
+        const prompt = pending === "grandmaster" ? "选择主元素"
+          : `选择第${pending === "first" ? "一" : pending === "second" ? "二" : "三"}元素`;
+        pills.innerHTML = `<span class="choice-resource is-special">${renderIcon("orb", 16)} ${prompt}</span>`;
       } else {
-        if (this.core.startTalentPending) {
-          items.push('<span class="bp-pill is-gold">开局首卡</span>');
-        }
-        items.push(
-          `<span class="bp-pill is-cyan">待选 ${this.core.pendingLevels}</span>`,
-        );
+        const opening = this.core.startTalentPending
+          ? `<span class="choice-resource is-special">${renderIcon("star", 16)} 开局首卡</span>` : "";
+        pills.innerHTML = opening + choiceCount(this.core.pendingLevels);
       }
-      pills.innerHTML = items.join("");
     }
     const hasReplacement = this.core.hasTalentReplacement();
     const hint = document.querySelector<HTMLElement>(
@@ -823,10 +841,14 @@ export class RestAndLevelUI {
           : "本次天赋尚未开放，跳过不影响 Lv.11 的终极选择。";
         hint.classList.remove("hidden");
       } else if (pending === "grandmaster") {
-        hint.textContent = "每 4 拍：副1 → 副2 → 主基础 → 主强";
+        hint.textContent = "六种反应全开，主元素固定，休整可调整副元素顺序";
         hint.classList.remove("hidden");
       } else if (pending) {
-        hint.textContent = "仅显示尚未持有的元素";
+        hint.textContent = pending === "first"
+          ? "法杖 Lv.4 再选一种元素"
+          : pending === "second"
+            ? "按顺序击中同一敌人"
+            : `每施法 ${MAGE_CASTS_PER_ELEMENT} 次切换元素`;
         hint.classList.remove("hidden");
       } else if (!box && !hasReplacement) {
         hint.textContent = "当前可选天赋已全部列出";
@@ -840,6 +862,7 @@ export class RestAndLevelUI {
     this.syncChoiceWarning();
     this.drawCards(hasReplacement);
     element("bp-attr").classList.add("hidden");
+    element("bp-level").classList.toggle("safe-choice", this.core.startTalentPending || this.core.wavePhase === "rest");
     element("bp-level").classList.remove("hidden");
     element("bp-level").scrollTop = 0;
     element("bp-rest").classList.add("hidden");
@@ -861,7 +884,7 @@ export class RestAndLevelUI {
   }
 
   /**
-   * 属性强化面板（S1）：四方向各一格 + 整体刷新一次 + 决策对照条。
+   * 属性强化面板。对照数值直接放在各自的卡片上，整组可刷新一次。
    */
   openAttrPanel(): void {
     if (this.core.bpMode !== "attr") {
@@ -870,9 +893,9 @@ export class RestAndLevelUI {
     }
     this.ensureStructure();
     const g = this.core;
-    // 刷新会替换整组 DOM。只有键盘焦点原本在卡片或刷新键上时才把它移到新卡。
+    // 刷新和连选都会替换整组 DOM。只在键盘操作后恢复原卡位。
     const focus = document.activeElement;
-    const focusIndex = !g.attrRefreshUsed || !focus?.matches(":focus-visible") ? -1
+    const focusIndex = !focus?.matches(":focus-visible") ? -1
       : focus.id === "attr-refresh" ? 0 : Array.from(element("attr-cards").children).indexOf(focus);
     const title = document.querySelector<HTMLElement>("#attr-title");
     if (title) {
@@ -881,29 +904,26 @@ export class RestAndLevelUI {
     const pills = document.getElementById("attr-pills");
     if (pills) {
       const list = [
-        `<span class="bp-pill is-cyan">属性点 ${g.attributePoints}</span>`,
-        `<span class="bp-pill">选择额度 ${g.attrPicks}</span>`,
-        `<span class="bp-pill is-green">可选 ${Math.min(g.attributePoints, g.attrPicks)} 次</span>`,
+        `<span class="choice-resource">${renderIcon("diamond", 16)} 属性点 <b>${g.attributePoints}</b></span>`,
+        `<span class="choice-resource">${renderIcon("scroll", 16)} 选择额度 <b>${g.attrPicks}</b></span>`,
+        choiceCount(Math.min(g.attributePoints, g.attrPicks)),
       ];
       if (g.attrQualityBoosts > 0) {
-        list.push(
-          `<span class="bp-pill is-gold">${renderIcon("sparkle", "0.95em")} 祝福 ×${g.attrQualityBoosts}</span>`,
+        list.unshift(
+          `<span class="choice-resource attr-boost is-special" role="img" aria-label="宝箱祝福剩余 ${g.attrQualityBoosts} 次，选带宝箱的卡消耗一次" title="选择带宝箱标记的卡会消耗一次祝福">` +
+          `${renderIcon("blessedChest", "var(--resource-icon)")} ×${g.attrQualityBoosts}</span>`,
         );
       }
-      if (g.fateTax) {
-        list.push('<span id="attr-tax" class="bp-pill is-gold"></span>');
-      }
       pills.innerHTML = list.join("");
-    }
-    const hint = document.querySelector<HTMLElement>("#attr-hint");
-    if (hint) {
-      hint.textContent = "";
-      hint.classList.add("hidden");
+      const tax = element("attr-tax");
+      tax.classList.toggle("hidden", !g.fateTax);
+      tax.textContent = "";
     }
     this.syncKeyLabel();
     this.syncChoiceWarning();
     this.drawAttrCards();
     const panel = element("bp-attr");
+    panel.classList.toggle("safe-choice", g.wavePhase === "rest");
     panel.classList.remove("hidden");
     panel.scrollTop = 0;
     if (focusIndex >= 0) element("attr-cards").querySelectorAll<HTMLElement>(".card")[focusIndex]?.focus();
@@ -914,19 +934,34 @@ export class RestAndLevelUI {
 
   drawAttrCards(): void {
     const box = element("attr-cards");
+    box.scrollTop = 0;
     box.innerHTML = "";
     const tax = this.core.fateTax ? document.getElementById("attr-tax") : null;
     const currentTax = tax ? nextWaveTax(this.core, 0) : null;
     const taxLabel = `W${this.core.waveN + 1} 命运税`;
     const currentText = currentTax ? `${taxLabel} · 当前 · ${currentTax.text}` : "";
     if (tax) tax.textContent = currentText;
+    const reveal = this.displayedChoices !== this.core.attrChoices;
+    this.displayedChoices = this.core.attrChoices;
+    const before = projectAttrPlayer(this.core);
+    const previews = this.core.attrChoices.map(c => computeAttrPreview(this.core, c, before));
+    const hint = element("attr-hint");
+    const rules: string[] = [];
+    if (this.core.attributePicks.length === 0)
+      rules.push("<span>每张用 1 属性点和 1 次额度</span>");
+    if (this.core.attrQualityBoosts > 0) {
+      const cost = previews.some(p => p.blessed)
+        ? "带宝箱的卡另用 1 次祝福" : "本组不消耗祝福";
+      rules.push(`<span class="attr-boost-rule">${renderIcon("blessedChest", 16)} ${cost}</span>`);
+    }
+    hint.innerHTML = rules.join("");
+    hint.classList.toggle("hidden", rules.length === 0);
     this.core.attrChoices.forEach((c, i) => {
-      const preview = computeAttrPreview(this.core, c);
-      const grp = GROUP_STYLE[c.def.group];
-      const iconId = ATTR_STAT_ICON[c.def.stat] ?? grp.icon;
+      const preview = previews[i];
+      const iconId = ATTR_STAT_ICON[c.def.stat] ?? GROUP_ICON[c.def.group];
       const effectiveRarity = preview.blessed ? preview.blessed.rarity : c.rarity;
       const el = document.createElement("div");
-      el.className = `card px-card px-card-r${c.rarity} attr-card`;
+      el.className = `card px-card px-card-r${effectiveRarity} attr-card`;
       el.tabIndex = 0;
       el.setAttribute("role", "button");
       let taxTag = "";
@@ -936,97 +971,53 @@ export class RestAndLevelUI {
         const same = currentTax.hp === after.hp && currentTax.attack === after.attack && currentTax.dr === after.dr;
         const change = same ? "same" : preview.qualityDelta > 0 ? "up" : "down";
         const label = change === "same" ? "税不变" : change === "up" ? "增税" : "减税";
-        taxTag = `<span class="attr-tax-change is-${change}">${label}</span>`;
+        const touchInfo = same ? "" : `<span class="tax-outcome">后 · ${esc(after.text)}</span>`;
+        taxTag = `<span class="attr-tax-change is-${change}">${label}${touchInfo}</span>`;
         taxDetail = `，${label}，选后${taxLabel} · ${after.text}`;
-        const showTax = () => { tax.textContent = `${taxLabel} · 选 ${i + 1} 后 · ${after.text}`; };
-        const resetTax = () => { tax.textContent = currentText; };
+        const showTax = () => { tax.textContent = el.dataset.taxPreview ?? currentText; };
+        const resetTax = () => {
+          const other = box.querySelector<HTMLElement>(".card:focus-visible, .card:hover");
+          tax.textContent = other?.dataset.taxPreview || currentText;
+        };
+        el.dataset.taxPreview = `${taxLabel} · 选${preview.label}后 · ${after.text}`;
         el.onmouseenter = showTax;
         el.onfocus = showTax;
         el.onmouseleave = resetTax;
         el.onblur = resetTax;
       }
-      const atLimit = preview.capState === "at" || preview.capState === "already";
-      const capMsg = preview.capText && (atLimit || preview.capState === "near")
-        ? `，${preview.capLabel} ${preview.capText}`
-        : "";
-      const noteText =
-        weaponNote(this.core, c.def.stat) ??
-        c.hint ??
-        (c.def.stat === "defense" ? "按护甲公式减免物理伤害" : null) ??
-        STAT_SHORT_NOTE[c.def.stat] ??
-        "";
+      const cap = capNote(c.def.stat, preview);
+      const condition = preview.derivedMitBefore !== null && preview.derivedMitAfter !== null
+        ? `物理减伤 ${preview.derivedMitBefore}% → ${preview.derivedMitAfter}%`
+        : weaponNote(this.core, c.def.stat) ?? c.hint;
+      const boost = preview.blessed
+        ? preview.cappedWithoutBoost ? "，宝箱祝福升档" : "，宝箱祝福升档，选取消耗一次"
+        : this.core.attrQualityBoosts > 0 ? "，保留宝箱祝福" : "";
+      const benefit = `${preview.label} ${preview.gainText}，${groupLabel(c.def.group)}，${rarityLabel(effectiveRarity)}${boost}`;
+      const notes = [cap, condition].filter(Boolean).map(note => `，${note}`).join("");
       el.setAttribute(
         "aria-label",
-        `第 ${i + 1} 项：${c.label} ${preview.gainText}，${rarityLabel(effectiveRarity)}，当前 ${preview.beforeText} 到 ${preview.afterText}${capMsg}${noteText ? "，" + noteText : ""}${taxDetail}`,
+        `第 ${i + 1} 项：${benefit}，当前 ${preview.beforeText} 到 ${preview.afterText}${notes}${taxDetail}`,
       );
       el.onkeydown = (event) => {
         if (activateCard(event)) this.core.chooseAttr(i);
       };
 
-      const blessHtml = preview.blessed
-        ? `<span class="bless-chip">${renderIcon("sparkle", "0.9em")} ${c.def.stage === "flat" ? "实得" : "祝福"} ${esc(preview.gainText)} (${esc(rarityLabel(effectiveRarity))})</span>`
-        : "";
-      const capBadge = c.def.stat === "dodge"
-        ? (atLimit ? '<span class="cap-tag is-at">不再出现</span>' : "")
-        : preview.capState === "already"
-          ? '<span class="cap-tag is-at">已达上限</span>'
-          : preview.capState === "at"
-            ? '<span class="cap-tag is-at">将达上限</span>'
-            : preview.capState === "near"
-              ? '<span class="cap-tag is-near">接近上限</span>'
-              : "";
-
-      let barHtml = "";
-      if (preview.cap !== null && preview.capText) {
-        const gainPct = Math.max(0, preview.pctAfter - preview.pctBefore);
-        barHtml =
-          `<div class="cmp-bar-meta"><span>${preview.capLabel} ${esc(preview.capText)}</span>${capBadge}</div>` +
-          `<div class="cmp-bar" aria-hidden="true">` +
-          `<span class="cmp-bar-curr" style="width:${preview.pctBefore.toFixed(1)}%"></span>` +
-          `<span class="cmp-bar-gain${preview.capState === "at" ? " is-cap" : ""}" style="left:${preview.pctBefore.toFixed(1)}%;width:${gainPct.toFixed(1)}%"></span>` +
-          `</div>`;
-      } else if (
-        preview.derivedMitBefore !== null &&
-        preview.derivedMitAfter !== null
-      ) {
-        const mitGain = Math.max(
-          0,
-          preview.derivedMitAfter - preview.derivedMitBefore,
-        );
-        barHtml =
-          `<div class="cmp-bar-meta"><span>物理减伤 ${preview.derivedMitBefore}% → ${preview.derivedMitAfter}%</span></div>` +
-          `<div class="cmp-bar" aria-hidden="true">` +
-          `<span class="cmp-bar-curr" style="width:${clampPct(preview.derivedMitBefore).toFixed(1)}%"></span>` +
-          `<span class="cmp-bar-gain" style="left:${clampPct(preview.derivedMitBefore).toFixed(1)}%;width:${clampPct(mitGain).toFixed(1)}%"></span>` +
-          `</div>`;
-      }
-
+      const badge = preview.blessed
+        ? `<span class="attr-blessed">${renderIcon("blessedChest", "var(--badge-size)")}</span>` : "";
+      const unit = preview.gainUnit;
+      const gain = unit && preview.gainText.endsWith(unit)
+        ? `${esc(preview.gainText.slice(0, -unit.length))}<small>${esc(unit)}</small>`
+        : esc(preview.gainText);
       el.innerHTML =
-        `<div class="card-ribbon r${c.rarity}">` +
-        `<div class="ribbon-left">` +
-        `<span class="ribbon-tier">${renderIcon("diamond", "0.9em")} ${esc(rarityLabel(c.rarity))}</span>` +
-        `<span class="ribbon-cat ${grp.cls}">${renderIcon(grp.icon, "0.95em")} <span>${esc(groupLabel(c.def.group))}</span></span>` +
-        `</div>` +
-        `<span class="px-keycap card-keycap">${i + 1}</span>` +
-        `</div>` +
-        `<div class="attr-head">` +
-        `<span class="ico-frame attr-ico-32">${renderIcon(iconId, 32)}</span>` +
-        `<div class="nm attr-name">${esc(c.label)}</div>` +
-        taxTag +
-        `</div>` +
-        `<div class="attr-delta-row">` +
-        `<span class="attr-delta r${c.rarity}">${preview.blessed ? "原档 " + esc(c.text) : esc(preview.gainText)}</span>` +
-        blessHtml +
-        `</div>` +
-        `<div class="attr-compare">` +
-        `<div class="cmp-values">` +
-        `<span class="cmp-before">${esc(preview.beforeText)}</span>` +
-        `<span class="cmp-arrow" aria-hidden="true">→</span>` +
-        `<span class="cmp-after">${esc(preview.afterText)}</span>` +
-        `</div>` +
-        barHtml +
-        `</div>` +
-        (noteText ? `<div class="attr-note">${esc(noteText)}</div>` : "");
+        `<div class="choice-face">${choiceFrame(effectiveRarity, reveal ? c.rarity : undefined)}${badge}` +
+        choiceHeading(preview.label, renderIcon(iconId, "var(--choice-icon)")) +
+        `<div class="attr-delta">${gain}</div>` +
+        `<div class="attr-compare"><span class="cmp-before">${esc(preview.beforeText)}</span>` +
+        `<span class="cmp-arrow" aria-hidden="true">→</span><span class="cmp-after">${esc(preview.afterText)}</span></div>` +
+        `<div class="attr-note">` +
+        (cap ? `<span class="cap-tag">${esc(cap)}</span>` : "") +
+        (condition ? `<span>${esc(condition)}</span>` : "") + taxTag +
+        `</div></div>`;
 
       el.onclick = () => this.core.chooseAttr(i);
       box.appendChild(el);
@@ -1103,7 +1094,7 @@ export class RestAndLevelUI {
     const title = document.querySelector<HTMLElement>("#bp-rest .rest-title");
     if (title) {
       const iconId: IconId = isBossWave(g.waveN) ? "crown" : "check";
-      title.innerHTML = `${renderIcon(iconId, "1.1em")} <span>第 ${g.waveN} 波 · 清场完成</span>`;
+      title.innerHTML = `<span class="rest-seal">${renderIcon(iconId, "1.2em")}</span> <span>第 ${g.waveN} 波 · 清场完成</span>`;
     }
     const badges = document.getElementById("rest-badges");
     if (badges) {
@@ -1117,11 +1108,15 @@ export class RestAndLevelUI {
         `<div class="rest-badge">${renderIcon("clock", "1.05em")} <span class="badge-k">用时${suffix}</span> <strong class="badge-v">${esc(fmtTime(stats.elapsed))}</strong></div>` +
         `<div class="rest-badge">${renderIcon("skull", "1.05em")} <span class="badge-k">击杀${suffix}</span> <strong class="badge-v">${stats.kills}</strong></div>` +
         dmgBadge;
-      // 所有来源的未用额度都会跨波保留。没有属性点时不会再打开选卡面板。
-      if (g.attributePoints === 0 && g.attrPicks > 0 && !g.tutorialMode) {
+      // 点数和额度缺一都会结束选卡，战报只列实际剩余的资源。
+      if (!g.tutorialMode && (g.attributePoints > 0 || g.attrPicks > 0 || g.attrQualityBoosts > 0)) {
+        const carry: string[] = [];
+        if (g.attributePoints > 0) carry.push(`${g.attributePoints} 属性点`);
+        if (g.attrPicks > 0) carry.push(`${g.attrPicks} 次选择额度`);
+        if (g.attrQualityBoosts > 0) carry.push(`${g.attrQualityBoosts} 次宝箱祝福`);
         badges.insertAdjacentHTML("beforeend",
-          `<div class="rest-badge is-carry" title="获得属性点后，可在休整时继续使用这些选择额度。">` +
-          `<span class="badge-k">属性点 0</span> <span>保留 ${g.attrPicks} 次额度</span></div>`);
+          `<div class="rest-badge is-carry"><span class="badge-k">带入下波</span>` +
+          `<span>${carry.join(" · ")}</span></div>`);
       }
       const reward = g.waveResult?.obeliskReward;
       if (reward) {
@@ -1244,15 +1239,8 @@ export class RestAndLevelUI {
     if (isAbyssStart) {
       chips.push('<span class="intel-chip is-abyss">深渊狂潮开启</span>');
     }
-    if (nextDiff.totalDr > 0) {
-      chips.push(
-        `<span class="intel-chip is-abyss">总韧性 ${esc(difficultyPercent(nextDiff.totalDr))}</span>`,
-      );
-    }
-    if (nextDiff.inAbyss) {
-      chips.push(
-        `<span class="intel-chip is-abyss">腐化 ${esc(difficultyPercent(nextDiff.healingDecay))}</span>`,
-      );
+    for (const effect of difficultyEffects(nextDiff)) {
+      chips.push(`<span class="intel-chip is-abyss">${esc(effect)}</span>`);
     }
     if (boss) {
       if (isFinalBoss) {
@@ -1312,8 +1300,8 @@ export class RestAndLevelUI {
     const used = this.core.attrRefreshUsed;
     btn.disabled = used;
     btn.innerHTML = used
-      ? `${renderIcon("refresh", "1em")} <span>本轮已刷新</span>`
-      : `${renderIcon("refresh", "1em")} <span>刷新</span> <span class="px-keycap">R</span>`;
+      ? `${renderIcon("check", 16)} <span>本轮已刷新</span>`
+      : `${renderIcon("refresh", 16)} <span>刷新全部</span> <span class="px-keycap">R</span>`;
   }
 
   private ensureStructure(): void {
@@ -1338,7 +1326,7 @@ export class RestAndLevelUI {
     const blankSkip = element("bp-katana-skip");
     if (blankSkip.parentElement !== levelFooter) levelFooter.appendChild(blankSkip);
     const boxSkip = element("bp-boxskip");
-    boxSkip.classList.add("bp-sub-btn");
+    boxSkip.classList.add("bp-sub-btn", "choice-action");
     if (boxSkip.parentElement !== levelFooter) {
       levelFooter.appendChild(boxSkip);
     }
@@ -1357,7 +1345,7 @@ export class RestAndLevelUI {
     }
     const attrFooter = ensureChildDiv(attrPanel, "attr-footer", "bp-footer");
     const refreshBtn = element("attr-refresh");
-    refreshBtn.classList.add("bp-sub-btn");
+    refreshBtn.classList.add("bp-sub-btn", "choice-action");
     if (refreshBtn.parentElement !== attrFooter) {
       attrFooter.appendChild(refreshBtn);
     }
@@ -1378,9 +1366,11 @@ export class RestAndLevelUI {
       if (secTitle && !document.getElementById("rest-total-dmg")) {
         secTitle.classList.add("rest-section-head");
         secTitle.innerHTML =
-          '<span>本波伤害构成</span><span id="rest-total-dmg" class="rest-total-chip">总伤害 0</span>';
+          `<span>${renderIcon("chart", 16)} 本波伤害构成</span><span id="rest-total-dmg" class="rest-total-chip">总伤害 0</span>`;
       }
     }
+    const actions = restPanel.querySelector<HTMLElement>(".bp-actions");
+    if (actions) ensureStatsButton(actions, "bp-rest-stats", () => this.core.toggleStats(), element("bp-subswap"));
     element("bp-next").classList.add("rest-next-btn");
   }
 }

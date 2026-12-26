@@ -1,19 +1,21 @@
 import { iaiFlashProgress, iaiRushProgress } from "../core/IaiMotion";
-import { breathPulsesPending, drawAnimatedBoss, forEachSummonWarning } from "./BossVfx";
-import { bossChainRelay } from "../core/BossSystem";
+import { bossNotice, breathPulsesPending, drawAnimatedBoss, forEachSummonWarning } from "./BossVfx";
+import { bossChainRelay, bossChargeLane } from "../core/BossSystem";
 import { drawEnemySkills } from "./EnemySkillRenderer";
 import { drawMonsterProjectile } from "./MonsterVfx";
 import { bossSpriteKey, drawBossGround, drawBossHead, drawBossHud, drawFrostRingGuide } from "./BossRenderer";
 import { drawLaser, drawLaserResources } from "./LaserRenderer";
 import { drawMissile, drawMissileGround, drawMissileResources } from "./MissileRenderer";
-import { drawDomainGround, drawDomainEffects, drawDomainResources, drawDomainOverloadBody } from './DomainRenderer';
+import { drawDomainGround, drawDomainEffects, drawDomainResources } from './DomainRenderer';
 import type { GameCore } from "../core/GameCore";
 import { drawKatanaSlash } from "./vfx/iaiSpinSlash";
-import type { Enemy, FloatingText } from "../core/types";
+import type { Enemy, FloatingText, Point } from "../core/types";
 import type { PixelPainter } from "./PixelPainter";
 import type { ShooterEchoDrawing } from "./characters/ShooterCharacter";
 import { MAGE_STATUS, type MageVfx } from "./vfx/MageVfx";
 import { W, H, VIEW, WORLD, clamp, fmtTime, fmtHp } from "../data/constants";
+import { PALETTE_HEX as P } from "../data/palette";
+import { keyLabel } from "../data/keybindings";
 import { isBrittle, isFrostLocked, isFrozen, isParalyzed, isShocked } from "../core/ElementMath";
 import { mageCircleRadius, mageWindup } from "../core/MageSystem";
 import { mageCurrentElement, mageElementForBeat, mageBeatKind, mageIsGrandmaster } from "../core/MageProgressionSystem";
@@ -22,7 +24,6 @@ import type { MageReactionId } from "../data/elementalMage";
 import { drawKatanaLevelHud } from "./katanaLevelHud";
 import { drawDashPips } from "./dashPips";
 import { iaiOwned, warriorIaiStep } from "../core/WarriorSystem";
-import { keyLabel } from "../data/keybindings";
 import { MAGE_BALANCE as MB } from "../data/mageBalance";
 import {
   WARRIOR_BALANCE as WB,
@@ -78,7 +79,7 @@ const MAGE_BAR_W =
   (MAGE_CASTS_PER_ELEMENT - 1) * MAGE_BAR_GAP_W;
 
 interface FloatingTextSlotState {
-  /** 每条飘字绑定的固定 label 槽位组；普通 2 层、真实 1 层、真实暴击 3 层 */
+  /** 每条伤害飘字绑定固定的 2–4 层文字槽。 */
   slots: Map<FloatingText, number[]>;
   free: number[];
   next: number;
@@ -116,6 +117,10 @@ function spriteRect(key: string, cx: number, cy: number, scale = 1) {
 
 type CharacterDrawing = (x: number, y: number) => boolean;
 
+const SLOW_TINT = Number.parseInt(P.iceCyan.slice(1), 16);
+const BURN_TINT = Number.parseInt(P.fireOrange.slice(1), 16);
+const SHOCK_TINT = Number.parseInt(P.psiPurple.slice(1), 16);
+
 /** 六反应飘字配色：前元素外圈 → 反应强调色内圈 → 后元素主体。 */
 const REACTION_TEXT: Record<
   MageReactionId,
@@ -147,11 +152,12 @@ function drawFrozenOverlay(
   y: number,
   w: number,
   h: number,
+  locked: boolean,
 ) {
   // 顶部冷光：一条细高光 + 左上小霜点
   ctx.globalAlpha = 0.55;
   ctx.fillStyle = "#e8f7ff";
-  ctx.fillRect(x + 1, y, Math.max(1, w - 2), 1);
+  ctx.fillRect(x + 3, y, Math.max(1, Math.floor(w / 3)), 1);
   ctx.fillRect(x + 2, y + 2, 2, 1);
   // 底部冰棱：三根短刺，中间略高
   const mid = x + Math.floor(w / 2);
@@ -170,11 +176,26 @@ function drawFrozenOverlay(
   ctx.fillStyle = "#e8f7ff";
   ctx.fillRect(x, y + Math.floor(h / 2), 1, 1);
   ctx.fillRect(x + w - 1, y + Math.floor(h / 2) - 1, 1, 1);
+  if (locked) {
+    // 霜牢在两侧立起冰棱，底端钉在地面，避免四边连成选择框。
+    ctx.globalAlpha = 0.9;
+    for (const side of [-1, 1]) {
+      const edge = side < 0 ? x : x + w - 1;
+      ctx.fillStyle = P.iceDeep;
+      ctx.fillRect(edge, baseY - 6, 1, 7);
+      ctx.fillRect(edge + side, baseY - 4, 1, 5);
+      ctx.fillStyle = P.iceCyan;
+      ctx.fillRect(edge, baseY - 7, 1, 5);
+      ctx.fillRect(edge - side, baseY - 4, 1, 4);
+      ctx.fillStyle = P.bone;
+      ctx.fillRect(edge, baseY - 7, 1, 2);
+    }
+  }
   ctx.globalAlpha = 1;
 }
 
 export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => boolean, character?: CharacterDrawing,
-  shooterWeapon?: () => void, shooterEcho?: ShooterEchoDrawing, mageVfx?: MageVfx, domainNumber?: (t: FloatingText) => boolean, monsterDrawing?: (e: Enemy) => boolean) {
+  shooterWeapon?: () => void, shooterEcho?: ShooterEchoDrawing, mageVfx?: MageVfx, domainNumber?: (t: FloatingText) => boolean, monsterDrawing?: (e: Enemy) => boolean, viewY = this.cam.y) {
   const displayPrefs = getDisplayPreferences();
   const allyFxAlpha = Math.max(0.3, Math.min(1, displayPrefs.allyFxOpacity));
   const highContrast = displayPrefs.highContrastTelegraph;
@@ -184,7 +205,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     th = WORLD.h / TS;
 
   const cx = this.cam.x,
-    cy = this.cam.y;
+    cy = viewY;
 
   const fade = timeCutFade(this);
   ctx.worldFade = fade;
@@ -757,6 +778,8 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   // 敌人。保留彩色危险区和高对比提示，人物与攻击特效位于褪色层上方。
   ctx.worldFade = fade;
   for (const e of this.enemies) {
+    // 地下土流和出土预警由 drawEnemySkills 绘制。潜地时连同附身状态、血条一并隐藏。
+    if (e.type === "burrower" && e.burrowState === "under") continue;
     if (e.boss && drawAnimatedBoss(this, ctx)) continue;
     // 精英优先用独立贴图；没有时退回「同系列贴图 ×1.8」。
     // 命名统一为 `${spr}_elite`，与 sprites.ts 的注册键一致（如 brute_elite）。
@@ -768,72 +791,44 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       : spriteRect(e.boss ? bossSpriteKey(this) : e.spr, e.x, e.y, e.elite ? 1.8 : 1);
     if (!rect) continue;
     const { x, y, w, h } = rect;
-    const burrowHidden =
-      e.type === "burrower" && e.burrowState === "under";
-    // 冰冻染色
-    if (e.slowT > 0) ctx.globalAlpha = 0.9;
-    if (e.action?.kind === "blink" && e.action.phase === "windup") ctx.globalAlpha = Math.max(0.15, e.action.t / e.action.max);
-    if (e.type === "burrower" && e.burrowState === "dive") ctx.globalAlpha = 0.55;
+    let opacity = 1;
+    if (e.action?.kind === "blink" && e.action.phase === "windup") opacity = Math.max(0.15, e.action.t / e.action.max);
+    if (e.type === "burrower" && e.burrowState === "dive") opacity = 0.55;
     const hitFlash = e.flash > 0 && !this.ultimate.cut;
-    let drewSprite = false;
-    if (!burrowHidden) {
-      if (hitFlash) ctx.silhouetteOverride = 0xffffff;
-      drewSprite = monsterDrawing?.(e) ?? false;
-      if (!drewSprite) {
-        drewSprite = ctx.hasTexture(rect.tex);
-        ctx.sprite(rect.tex, x, y, w, h, hitFlash && drewSprite);
+    // 重用同一动作帧和锚点做着色，静态回退也沿用贴图的透明边缘。
+    const body = (color: number | null, alpha: number) => {
+      ctx.globalAlpha = alpha * opacity;
+      ctx.silhouetteOverride = color;
+      try {
+        if (!monsterDrawing?.(e)) ctx.sprite(rect.tex, x, y, w, h);
+      } finally {
+        ctx.silhouetteOverride = null;
+        ctx.globalAlpha = 1;
       }
-      if (hitFlash) ctx.silhouetteOverride = null;
-      if (e.boss) drawBossHead(this, ctx);
-    }
-    ctx.globalAlpha = 1;
+    };
+    body(hitFlash ? 0xffffff : null, 1);
+    if (e.boss) drawBossHead(this, ctx);
 
-    // S3 法师：新素材状态先画，旧全身方框只作缺图兜底。
+    const overloaded = (e.domainStunUntil ?? 0) > this.time;
+    if (!hitFlash && (e.slowT > 0 || overloaded)) body(SLOW_TINT, e.slowT > 0 ? 0.38 : 0.22);
+    // 法师状态优先用独立素材，缺图才叠加剪影。受击白闪优先于染色。
     const mageStatus = mageVfx?.drawEnemy(ctx, e, w, h) ?? 0;
-    if (e.slowT > 0) {
-      ctx.globalAlpha = 0.35;
-      ctx.fillStyle = "#57e6ff";
-      ctx.fillRect(x, y, w, h);
-      ctx.globalAlpha = 1;
-    }
-    // S3 法师：元素印记旧染色仅在新素材缺失时兜底；层数只体现在浓度上。
-    if (e.elemFire?.length && !(mageStatus & MAGE_STATUS.fire)) {
-      ctx.globalAlpha = Math.min(0.55, 0.18 + e.elemFire.length * 0.1);
-      ctx.fillStyle = "#ff6a2b";
-      ctx.fillRect(x, y, w, h);
-      ctx.globalAlpha = 1;
+    if (!hitFlash && e.elemFire?.length && !(mageStatus & MAGE_STATUS.fire)) {
+      body(BURN_TINT, Math.min(0.55, 0.18 + e.elemFire.length * 0.1));
     }
     if (
-      e.elemFrost?.length &&
+      !hitFlash && e.elemFrost?.length &&
       !(mageStatus & (MAGE_STATUS.frost | MAGE_STATUS.freeze)) &&
       !isFrozen(e) &&
       !isFrostLocked(e)
     ) {
-      ctx.globalAlpha = Math.min(0.5, 0.16 + e.elemFrost.length * 0.11);
-      ctx.fillStyle = "#9fe1ff";
-      ctx.fillRect(x, y, w, h);
-      ctx.globalAlpha = 1;
+      body(SLOW_TINT, Math.min(0.5, 0.16 + e.elemFrost.length * 0.11));
     }
-    // 法师冻结冰壳
-    if (isFrozen(e))
-      drawFrozenOverlay(ctx, x, y, w, h);
-    // 霜牢：比冻结更重的冰壳 + 深蓝外框，表示锚定且优先级更高。
-    if (isFrostLocked(e)) {
-      drawFrozenOverlay(ctx, x, y, w, h);
-      ctx.globalAlpha = 0.85;
-      ctx.fillStyle = "#57e6ff";
-      ctx.fillRect(x - 1, y - 1, w + 2, 1);
-      ctx.fillRect(x - 1, y + h, w + 2, 1);
-      ctx.fillRect(x - 1, y, 1, h);
-      ctx.fillRect(x + w, y, 1, h);
-      ctx.globalAlpha = 1;
+    if (!hitFlash && isParalyzed(e) && !(mageStatus & MAGE_STATUS.shock)) {
+      body(SHOCK_TINT, 0.4);
     }
-    if (isParalyzed(e) && !(mageStatus & MAGE_STATUS.shock)) {
-      ctx.globalAlpha = 0.4;
-      ctx.fillStyle = "#c07bff";
-      ctx.fillRect(x, y, w, h);
-      ctx.globalAlpha = 1;
-    }
+    const locked = isFrostLocked(e);
+    if (e.frozenT > 0 || isFrozen(e) || locked) drawFrozenOverlay(ctx, x, y, w, h, locked);
     // 雷印：紫色电弧点；脆化：淡金裂纹色。都只做低强度提示，不遮挡血条。
     if (isShocked(e)) {
       ctx.globalAlpha = 0.35 + Math.sin(this.time * 18 + e.seed) * 0.12;
@@ -848,13 +843,6 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       ctx.fillRect(x, y + h - 1, w, 1);
       ctx.globalAlpha = 1;
     }
-    if (hitFlash && !burrowHidden && !drewSprite) {
-      ctx.globalAlpha = 0.7;
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(x, y, w, h);
-      ctx.globalAlpha = 1;
-    }
-    drawDomainOverloadBody(this,ctx,e,x,y,w,h);
     // v128 三段斩震地眩晕：与角兽撞墙共用转星读法。
     if ((e.stunT ?? 0) > 0 || e.chargeState === "stun") {
       ctx.fillStyle = "#ffd24a";
@@ -1342,13 +1330,8 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
 
   drawFrostRingGuide(this, ctx, highContrast);
 
-  // Enemy projectile core and directional tail share the new monster materials.
-  for (const b of this.ebullets) {
-    if (highContrast && !b.reflected) {
-      drawHighContrastProjectileRim(ctx, b.x, b.y, b.r);
-    }
-    drawMonsterProjectile(ctx, b, this.enemyTime);
-  }
+  // 已反射的弹丸属于友方，保留在粒子和武器下层。
+  for (const b of this.ebullets) if (b.reflected) drawMonsterProjectile(ctx, b, this.enemyTime);
 
   // 粒子
   ctx.alphaScale = allyFxAlpha;
@@ -1365,8 +1348,11 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   // 避免文字过期后槽位整体前移导致的每帧纹理重建。
   ctx.textAlign = "center";
   const slotState = floatingTextSlots(this);
-  const progress: ProgressLabel[] = [];
-  const notices: ProgressLabel[] = [];
+  const progress: NoticeLabel[] = [];
+  const arena: FloatingText[] = [];
+  const notices: FloatingText[] = [];
+  const health: HealthLabel[] = [];
+  let levelNotice: string | undefined;
   const activeTexts = new Set(this.texts);
   for (const [text, slots] of slotState.slots) {
     if (!activeTexts.has(text)) {
@@ -1375,7 +1361,33 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
   }
   for (const t of this.texts) {
-    if (!shouldDrawFloatingText(t, damageMode)) continue;
+    // 低频短提示不占用伤害飘字槽。升级只在左上角的等级徽章显示。
+    if (t.progressNotice) {
+      if (t.progressNotice.kind === "level") levelNotice = t.s;
+      else if (this.state === "play") {
+        if (t.progressNotice.kind === "wave" && (this.wavePhase !== "fight" ||
+          (this.bossState ? this.bossState.action !== "intro" : this.spawnedThisWave > 0))) continue;
+        progress.push({ text: t, width: measureHudText(t.s, HUD_FONT_SIZE), x: 0, y: 0 });
+      }
+      continue;
+    }
+    if (t.katanaNotice) {
+      notices.push(t);
+      continue;
+    }
+    if (t.arenaNotice) {
+      arena.push(t);
+      continue;
+    }
+    if (t.playerHealth) health.push({ text: t, width: measureHudText(t.s, HUD_FONT_SIZE), x: 0, y: 0 });
+  }
+  if (progress.length) layoutProgressNotices(this, progress, viewY);
+  if (health.length) layoutHealthChanges(this, health, progress, viewY);
+  for (const t of this.texts) {
+    if (t.progressNotice || t.arenaNotice || t.playerHealth || t.katanaNotice) continue;
+    const numeric = DAMAGE_NUMBER.test(t.s);
+    if (!shouldDrawFloatingText(t, damageMode, numeric)) continue;
+    ctx.alphaScale = numeric ? nearbyNumberAlpha(t, this.player, health, cx, cy) : 1;
     if (t.domainDmg && domainNumber?.(t)) continue;
     const largeIai = t.iaiDmg && !t.small;
     const layers = t.reactionName
@@ -1406,23 +1418,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     ctx.globalAlpha = Math.min(1, t.life * 3);
     const x = Math.round(t.x);
     const y = Math.round(t.y);
-    if (t.progressNotice) {
-      progress.push({ text: t, slots, width: measureHudText(t.s, HUD_FONT_SIZE) });
-    } else if (t.katanaNotice) {
-      notices.push({ text: t, slots, width: measureHudText(t.s, 12) });
-    } else if (t.arenaNotice) {
-      // 首次提示跟随方尖碑，避开角色脚下。碑身靠近屏幕边缘时仍须读得完整。
-      const halfWidth = Math.ceil(measureHudText(t.s, 12) / 2) + 4;
-      const tx = Math.round(clamp(x - this.cam.x, halfWidth, W - halfWidth) + this.cam.x);
-      const ty = Math.round(clamp(y - this.cam.y, isBossWave(this.waveN) ? 76 : 44, H - 6) + this.cam.y);
-      ctx.font = '12px "Fusion Pixel 12px", monospace';
-      ctx.textPaddingBottom = 3;
-      ctx.fillStyle = "#07080f";
-      ctx.fillTextSlot(slots[0], t.s, tx + 1, ty + 1);
-      ctx.fillStyle = t.c;
-      ctx.fillTextSlot(slots[1], t.s, tx, ty);
-      ctx.textPaddingBottom = 0;
-    } else if (t.reactionName) {
+    if (t.reactionName) {
       // 反应名与六反应伤害数字同套配色：前元素外圈 → 深色落影 → 后元素主体。
       // 比旧版缩小一号（12/11px），中文回退字形额外留 4px 底部内边距。
       const style = t.reactionId ? REACTION_TEXT[t.reactionId] : null;
@@ -1540,39 +1536,40 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
         ctx.fillTextSlot(slots[2], t.s, x, y);
       }
     } else if (t.critDmg) {
-      // 普通暴击：8px 金色主体 + 9px 橙红外圈。
-      ctx.font = '9px "Press Start 2P", monospace';
+      // 普通暴击的金色主体与白字等大，保留橙红外圈。
+      ctx.font = '10px "Fusion Pixel 12px", monospace';
       ctx.fillStyle = "#ff8a3d";
       ctx.fillTextSlot(slots[0], t.s, x, y);
-      ctx.font = '8px "Press Start 2P", monospace';
+      ctx.font = '9px "Fusion Pixel 12px", monospace';
       ctx.fillStyle = "#10131f";
       ctx.fillTextSlot(slots[1], t.s, x + 1, y + 1);
       ctx.fillStyle = t.c;
       ctx.fillTextSlot(slots[2], t.s, x, y);
     } else {
-      ctx.font = '8px "Press Start 2P", monospace';
+      ctx.font = numeric ? '9px "Fusion Pixel 12px", monospace' : '8px "Fusion Pixel 12px", monospace';
       ctx.fillStyle = "#10131f";
       ctx.fillTextSlot(slots[0], t.s, x + 1, y + 1);
       ctx.fillStyle = t.c;
       ctx.fillTextSlot(slots[1], t.s, x, y);
     }
   }
-  // 首段触发的两条提示在伤害字之上排版。靠近画面上沿时给通明留出一行。
-  if (notices.length) {
-    const top = isBossWave(this.waveN) ? 76 : 44;
-    let ceiling = H - 6;
-    for (const { text, slots, width } of notices) {
-      const notice = text.katanaNotice;
-      if (!notice) continue;
-      const half = Math.ceil(width / 2);
-      const x = Math.round(clamp(text.x - cx, half + 10, W - half - 10) + cx);
-      const y = clamp(text.y - cy, notice.kind === "extreme" ? top + 15 : top, ceiling);
-      ctx.globalAlpha = Math.min(1, text.life * 3);
-      drawKatanaNotice(ctx, text, notice, slots, x, Math.round(y + cy), half);
-      ceiling = y - 15;
-    }
+  ctx.globalAlpha = ctx.alphaScale = 1;
+  for (const label of health) drawNotice(ctx, label.text, Math.round(label.x + cx), Math.round(label.y + cy), true);
+  const labels = health.length || notices.length ? [...progress, ...health] : progress;
+  // 流·极、刀心通明沿用首段命中时的坐标，给生命变化与奖励行让位。
+  for (const text of notices) labels.push(drawWorldNotice(this, ctx, text, labels, viewY));
+  const boss = drawBossNotice(this, ctx, labels, viewY, damageMode);
+  if (arena.length) {
+    const occupied = boss ? [...labels, boss] : labels;
+    for (const text of arena) drawWorldNotice(this, ctx, text, occupied, viewY);
   }
   ctx.globalAlpha = 1;
+  // 保证敌弹弹芯与高对比边缘不会被数字、枪管或粒子抹掉。只绘制一次。
+  for (const b of this.ebullets) {
+    if (b.reflected) continue;
+    drawProjectileRim(ctx, b.x, b.y, b.r, highContrast);
+    drawMonsterProjectile(ctx, b, this.enemyTime);
+  }
 
   ctx.screen(); // 结束镜头缩放，以下 HUD 用全分辨率绘制
 
@@ -1580,9 +1577,9 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   // 仅在非全屏模态的局内状态（state === "play"，涵盖 phase 的 play/levelup/report）绘制顶部 HUD 与 Boss 血条，
   // 排除 start / stats / pause / over，避免全屏遮罩边缘透出 Canvas HUD 文字。
   if (this.state === "play") {
-    if (progress.length) drawProgressNotices(this, ctx, progress);
-    drawOffscreenIndicators(this, ctx);
-    drawTopHud(this, ctx);
+    for (const label of progress) drawNotice(ctx, label.text, label.x, label.y);
+    drawOffscreenIndicators(this, ctx, Boolean(boss));
+    drawTopHud(this, ctx, levelNotice);
     if (iaiOwned(this) && !this.tutorialMode) drawKatanaHud(this, ctx);
     drawBossHud(this, ctx);
   }
@@ -1602,22 +1599,153 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   }
 }
 
-interface ProgressLabel {
-  text: FloatingText;
-  slots: number[];
+interface NoticeLabel {
+  text: Pick<FloatingText, "s" | "c" | "life" | "progressNotice">;
   width: number;
+  x: number;
+  y: number;
 }
 
-/** 清场可能同时收球、开箱和发天赋。升级明细单独一行，其余短提示在留白足够时并排。 */
-function drawProgressNotices(core: GameCore, ctx: PixelPainter, labels: ProgressLabel[]) {
-  const gap = 18, pitch = 15;
-  // 先列升级和成长，再排奖励。拾取与升级交替发生也能把短提示排到同一行。
-  labels.sort((a, b) => Number(a.text.progressNotice?.kind === "reward") - Number(b.text.progressNotice?.kind === "reward"));
-  const rows: { items: ProgressLabel[]; width: number }[] = [];
+const NOTICE_PITCH = 15;
+
+function drawNotice(ctx: PixelPainter, text: NoticeLabel["text"], x: number, y: number, outline = false) {
+  ctx.font = HUD_FONT;
+  ctx.textPaddingBottom = 3;
+  ctx.globalAlpha = Math.min(1, text.life * 3);
+  ctx.fillStyle = "#07080f";
+  if (outline) {
+    // 冲撞落地的亮色碎石和易伤文字同为金色，四向描边隔开笔画与特效。
+    ctx.fillNoticeText(text.s, x - 1, y);
+    ctx.fillNoticeText(text.s, x + 1, y);
+    ctx.fillNoticeText(text.s, x, y - 1);
+    ctx.fillNoticeText(text.s, x, y + 1);
+  } else ctx.fillNoticeText(text.s, x + 1, y + 1);
+  ctx.fillStyle = text.c;
+  ctx.fillNoticeText(text.s, x, y);
+  ctx.textPaddingBottom = 0;
+  ctx.globalAlpha = 1;
+}
+
+/** 首领动作另有固定标题。头顶空间不足时让位，不把提示挪向角色或落点。 */
+function drawBossNotice(
+  core: GameCore, ctx: PixelPainter, rewards: readonly NoticeLabel[], viewY: number, damageMode: DamageNumberMode,
+): NoticeLabel | undefined {
+  const state = core.bossState;
+  if (!state || core.state !== "play" || core.wavePhase !== "fight") return;
+  const text = bossNotice(state);
+  if (!text) return;
+  const width = measureHudText(text.s, HUD_FONT_SIZE), half = Math.ceil(width / 2) + 4;
+  const x = text.x - Math.round(core.cam.x), y = text.y - Math.round(viewY);
+  if (x < half || x > W - half || state.enemy.y - viewY >= H) return;
+  if (y < 44 || (y < 72 && Math.abs(x - W / 2) < 124 + half)) return;
+  const dy = text.y - core.player.y;
+  if (Math.abs(text.x - core.player.x) < half + 16 && dy > -26 && dy < 46) return;
+  if (rewards.some(r => Math.abs(r.x - x) < r.width / 2 + half && Math.abs(r.y - y) < NOTICE_PITCH)) return;
+  let nearSummon = false;
+  forEachSummonWarning(state, core.player.r, (sx, sy, r) => {
+    if (Math.abs(sx - text.x) < half + r && sy + r >= text.y - 14 && sy - r - 12 <= text.y + 3)
+      nearSummon = true;
+  });
+  if (nearSummon) return;
+  // 为可见飘字预留完整上浮行程，避免两次激光数字交接时只露出一帧招式。
+  for (const t of core.texts) {
+    if (t.progressNotice || t.arenaNotice || t.playerHealth || t.katanaNotice || Math.abs(t.y - text.y) >= 2 * HUD_FONT_SIZE) continue;
+    if (Math.abs(t.x - text.x) < half + estimateHudTextWidth(t.s, 16) / 2 && shouldDrawFloatingText(t, damageMode)) return;
+  }
+  drawNotice(ctx, text, text.x, text.y, true);
+  return { text, x, y, width };
+}
+
+/** 机关和刀术的短提示跟随世界坐标。贴边时沿纵向就近避开角色、武器资源条和其他提示。 */
+function drawWorldNotice(
+  core: GameCore, ctx: PixelPainter, text: FloatingText, labels: readonly NoticeLabel[], viewY: number,
+): NoticeLabel {
+  const width = measureHudText(text.s, HUD_FONT_SIZE);
+  const half = Math.ceil(width / 2) + (text.katanaNotice ? 10 : 4);
+  const x = clamp(Math.round(text.x) - core.cam.x, half, W - half);
+  const top = (isBossWave(core.waveN) ? 76 : 44) + (text.katanaNotice?.kind === "extreme" ? NOTICE_PITCH : 0);
+  const bottom = H - 6;
+  let y = clamp(Math.round(text.y) - viewY, top, bottom);
+  const occupied: [number, number][] = [];
+  if (Math.abs(core.player.x - core.cam.x - x) < half + 16) {
+    const playerY = core.player.y - viewY;
+    occupied.push([playerY - 26, playerY + 46]);
+  }
+  for (const r of labels) {
+    if (Math.abs(r.x - x) < r.width / 2 + half)
+      occupied.push([r.y - NOTICE_PITCH, r.y + NOTICE_PITCH]);
+  }
+  const fits = (at: number) => at >= top && at <= bottom && occupied.every(([a, b]) => at <= a || at >= b);
+  if (!fits(y)) {
+    const edges = occupied.flat().filter(fits);
+    edges.sort((a, b) => Math.abs(a - y) - Math.abs(b - y));
+    y = edges[0] ?? y;
+  }
+  const tx = Math.round(x + core.cam.x), ty = Math.round(y + viewY);
+  if (text.katanaNotice) {
+    ctx.globalAlpha = Math.min(1, text.life * 3);
+    drawKatanaNotice(ctx, text, text.katanaNotice, tx, ty, Math.ceil(width / 2));
+    ctx.globalAlpha = 1;
+  } else drawNotice(ctx, text, tx, ty);
+  return { text, x, y, width: half * 2 };
+}
+
+// 保留开波提示的屏幕位置，只有角色或首领进入这块区域时才重新避让。
+const WAVE_POSITION = new WeakMap<NoticeLabel["text"], Point>();
+
+function wavePosition(core: GameCore, title: NoticeLabel, labels: NoticeLabel[], viewY: number) {
+  const half = Math.ceil(Math.max(...labels.map(label => label.width)) / 2);
+  const block = (labels.length - 1) * NOTICE_PITCH;
+  const boss = core.bossState?.enemy;
+  const playerY = core.player.y - viewY;
+  const top = boss ? 72 : 41, bottom = H - 32 - block;
+  const fits = ({ x, y }: Point, pad = 0) => {
+    if (y < top || y > bottom || x < half + 8 || x > W - half - 8) return false;
+    if (Math.abs(x - core.player.x + core.cam.x) < half + 20 + pad &&
+      y + block > playerY - 26 - pad && y < playerY + 46 + pad) return false;
+    return !boss || Math.abs(x - boss.x + core.cam.x) >= half + 42 + pad ||
+      y + block <= boss.y - viewY - 42 - pad || y >= boss.y - viewY + 52 + pad;
+  };
+  const previous = WAVE_POSITION.get(title.text);
+  if (previous && fits(previous)) return previous;
+  const choices = [{ x: W / 2, y: top }, { x: W / 2, y: bottom }];
+  if (boss) {
+    // 角色和入场圈各占一端时，先找中间空隙，再试首领对侧。留出离屏箭头的位置。
+    const by = boss.y - viewY, below = by > H / 2;
+    choices.push(
+      { x: W / 2, y: below ? Math.floor(by - 46 - block) : Math.ceil(by + 56) },
+      { x: W / 2, y: Math.round((top + bottom) / 2) },
+      { x: boss.x - core.cam.x > W / 2 ? half + 24 : W - half - 24, y: below ? bottom : top },
+    );
+  }
+  const pos = choices.find(p => fits(p, 4)) ?? choices.find(p => fits(p));
+  if (pos) WAVE_POSITION.set(title.text, pos);
+  return pos;
+}
+
+function layoutProgressNotices(core: GameCore, labels: NoticeLabel[], viewY: number) {
+  const wave = labels.find(label => label.text.progressNotice?.kind === "wave");
+  if (wave) {
+    const pos = wavePosition(core, wave, labels, viewY);
+    if (pos) {
+      labels.forEach((label, i) => {
+        label.x = pos.x;
+        label.y = pos.y + i * NOTICE_PITCH;
+      });
+      return;
+    }
+    // 空间不足时让开战场，仍然显示实际获得的奖励。
+    for (let i = labels.length - 1; i >= 0; i--) {
+      if (labels[i].text.progressNotice?.kind === "wave") labels.splice(i, 1);
+    }
+  }
+
+  // 清场可能同时收球、开箱和发天赋。奖励短提示在留白足够时并排。
+  const gap = 18;
+  const rows: { items: NoticeLabel[]; width: number }[] = [];
   for (const label of labels) {
     const row = rows.at(-1);
-    if (row && label.text.progressNotice?.kind === "reward" &&
-        row.items[0].text.progressNotice?.kind === "reward" && row.width + gap + label.width <= W - 16) {
+    if (row && row.width + gap + label.width <= W - 16) {
       row.items.push(label);
       row.width += gap + label.width;
     } else {
@@ -1625,40 +1753,82 @@ function drawProgressNotices(core: GameCore, ctx: PixelPainter, labels: Progress
     }
   }
   const left = core.player.x - core.cam.x;
-  const playerY = core.player.y - core.cam.y;
+  const playerY = core.player.y - viewY;
   const fight = core.wavePhase === "fight";
   const top = core.bossState && fight ? 72 : 41;
-  const block = (rows.length - 1) * pitch;
+  const block = (rows.length - 1) * NOTICE_PITCH;
   // 战斗时避开角色附近与首领血条。贴近世界上沿时换到下方，收球、选卡时留出下半屏。
   let y = fight
     ? (playerY - 36 >= top + block ? top : H - 26 - block)
     : Math.round(Math.max(top, Math.min(playerY, H / 2) - 44 - block));
-  ctx.font = HUD_FONT;
-  ctx.textPaddingBottom = 3;
   for (const row of rows) {
     let x = clamp(left - row.width / 2, 8, W - 8 - row.width);
-    for (const { text, width, slots } of row.items) {
-      const center = Math.round(x + width / 2);
-      ctx.globalAlpha = Math.min(1, text.life * 3);
-      ctx.fillStyle = "#07080f";
-      ctx.fillTextSlot(slots[0], text.s, center + 1, y + 1);
-      ctx.fillStyle = text.c;
-      ctx.fillTextSlot(slots[1], text.s, center, y);
-      x += width + gap;
+    for (const label of row.items) {
+      label.x = Math.round(x + label.width / 2);
+      label.y = y;
+      x += label.width + gap;
     }
-    y += pitch;
+    y += NOTICE_PITCH;
   }
-  ctx.textPaddingBottom = 0;
-  ctx.globalAlpha = 1;
+}
+
+const DAMAGE_NUMBER = /^\+?\d+(?:\.\d+)?$/;
+
+/** 角色、脚下资源条与生命变化优先。只和少量生命提示比较，不做伤害数字两两碰撞。 */
+function nearbyNumberAlpha(t: FloatingText, player: Point, health: readonly NoticeLabel[], cx: number, cy: number): number {
+  const half = t.domainDmg ? 14 + t.s.length * 5 : t.s.length * 3;
+  const dx = Math.abs(t.x - player.x) - half - 9;
+  const dy = Math.abs(t.y - player.y - 6) - 18;
+  const large = t.domainDmg === "collapse" || t.domainDmg === "terminal";
+  const emphasis = t.critDmg || t.trueDmg || t.iaiDmg || t.triDmg || t.reactionId;
+  const floor = large ? 0.2 : emphasis ? 0.48 : 0.32;
+  let alpha = floor + (1 - floor) * clamp(Math.max(dx, dy) / 24, 0, 1);
+  for (const label of health) {
+    const gapX = Math.abs(t.x - cx - label.x) - half - label.width / 2 - 2;
+    const gapY = Math.abs(t.y - cy - label.y) - (large ? 17 : 9);
+    const fade = clamp(1 - Math.max(gapX, gapY) / 9, 0, 1) * Math.min(1, label.text.life * 3);
+    alpha = Math.min(alpha, 1 - 0.86 * fade);
+  }
+  return alpha;
+}
+
+type HealthLabel = NoticeLabel & { text: FloatingText };
+
+// 生命提示随角色移动，以原速上浮。保留已选位置，只有贴边或新出现的奖励行才能挤动它。
+const HEALTH_OFFSET = new WeakMap<FloatingText, number>();
+function layoutHealthChanges(core: GameCore, health: HealthLabel[], progress: readonly NoticeLabel[], viewY: number) {
+  const top = isBossWave(core.waveN) ? 76 : 38;
+  const playerY = Math.round(core.player.y - viewY);
+  let above = playerY - 22, below = playerY + 46;
+  for (const label of health) {
+    const { text, width } = label;
+    const half = Math.ceil(width / 2) + 3;
+    label.x = clamp(Math.round(core.player.x - core.cam.x), half, W - half);
+    const rise = Math.ceil(-text.vy * text.life);
+    const offset = HEALTH_OFFSET.get(text);
+    const previous = offset === undefined ? 0 : text.y + offset;
+    let high = Math.min(above, playerY + previous);
+    let low = Math.max(below, playerY + 46 + rise, playerY + previous);
+    // 奖励可能与受击同时到来，也可能晚一帧。给同列文字留出上浮的空间。
+    for (const r of progress) {
+      if (Math.abs(r.x - label.x) >= r.width / 2 + half) continue;
+      if (r.y > high - rise - NOTICE_PITCH && r.y < high + NOTICE_PITCH) high = r.y - NOTICE_PITCH;
+      if (r.y > low - rise - NOTICE_PITCH && r.y < low + NOTICE_PITCH) low = r.y + NOTICE_PITCH + rise;
+    }
+    const useLow = (previous > 0 || high - rise < top) && low <= H - 6;
+    const target = clamp(useLow ? low : high, top, H - 6);
+    if (target !== playerY + previous) HEALTH_OFFSET.set(text, target - playerY - text.y);
+    label.y = Math.round(target);
+    if (useLow) below = target + NOTICE_PITCH;
+    else above = target - NOTICE_PITCH;
+  }
 }
 
 /** 根据 DisplayPreferences.damageNumbers 过滤飘字；系统/波次/升级/状态提示始终保留。 */
-function shouldDrawFloatingText(t: FloatingText, mode: DamageNumberMode): boolean {
+function shouldDrawFloatingText(t: FloatingText, mode: DamageNumberMode, isNumeric = DAMAGE_NUMBER.test(t.s)): boolean {
   if (mode === "all") return true;
-  const isNumeric = /^\+?\d+(?:\.\d+)?$/.test(t.s);
-  const isHealing = t.s.startsWith("+") && t.c === "#4dff88" && !t.trueDmg;
   const isDamageLike =
-    (isNumeric && !isHealing) ||
+    isNumeric ||
     Boolean(
       t.domainDmg ||
         t.iaiDmg ||
@@ -1675,20 +1845,22 @@ function shouldDrawFloatingText(t: FloatingText, mode: DamageNumberMode): boolea
   return false;
 }
 
-/** 高对比敌方弹幕外圈轮廓：暗底外框 + 亮红预警描边，不改动判定半径。 */
-function drawHighContrastProjectileRim(ctx: PixelPainter, x: number, y: number, r: number): void {
+/** 暗底分开弹芯和亮色文字。高对比额外保留白色描边，判定半径不变。 */
+function drawProjectileRim(ctx: PixelPainter, x: number, y: number, r: number, highContrast: boolean): void {
   const rx = Math.round(x);
   const ry = Math.round(y);
-  const outer = Math.max(3, Math.round(r) + 2);
-  ctx.globalAlpha = 0.9;
+  const outer = Math.max(3, Math.round(r) + (highContrast ? 2 : 1));
+  ctx.globalAlpha = highContrast ? 0.9 : 0.76;
   ctx.fillStyle = "#07080f";
   ctx.fillRect(rx - outer, ry - outer + 1, outer * 2, outer * 2 - 2);
   ctx.fillRect(rx - outer + 1, ry - outer, outer * 2 - 2, outer * 2);
-  ctx.globalAlpha = 0.95;
-  ctx.strokeStyle = "#ffffff";
-  ctx.beginPath();
-  ctx.arc(rx, ry, Math.max(2, Math.round(r) + 1), 0, Math.PI * 2);
-  ctx.stroke();
+  if (highContrast) {
+    ctx.globalAlpha = 0.95;
+    ctx.strokeStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(rx, ry, Math.max(2, Math.round(r) + 1), 0, Math.PI * 2);
+    ctx.stroke();
+  }
   ctx.globalAlpha = 1;
 }
 
@@ -1788,15 +1960,8 @@ function drawHighContrastTelegraphs(core: GameCore, ctx: PixelPainter): void {
     if (s.attack === "stomp") {
       drawContrastRing(ctx, e.x, e.y, BOSS_STOMP_RADIUS, "#ff4d6d", true);
     } else if (s.attack === "charge") {
-      drawContrastLane(
-        ctx,
-        e.x - Math.cos(s.angle) * e.r,
-        e.y - Math.sin(s.angle) * e.r,
-        s.angle,
-        BOSS.charge.speed * BOSS.charge.duration + e.r * 2,
-        (e.r + core.player.r) * 2,
-        "#ff4d6d",
-      );
+      const path = bossChargeLane(s, core.player.r);
+      drawContrastLane(ctx, path.x, path.y, s.angle, path.length, path.width, "#ff4d6d");
     } else if (s.attack === "breath") {
       const a0 = s.angle - BOSS.breath.arc / 2;
       const a1 = s.angle + BOSS.breath.arc / 2;
@@ -2065,18 +2230,18 @@ function drawHudKeycap(
   y: number,
   w: number,
   h: number,
-  active: boolean,
+  highlighted: boolean,
 ) {
   ctx.fillStyle = HUD_COLORS.voidBg;
   ctx.fillRect(x + 1, y, w - 2, h);
   ctx.fillRect(x, y + 1, w, h - 2);
-  ctx.fillStyle = active ? HUD_COLORS.gold : HUD_COLORS.borderKeycap;
+  ctx.fillStyle = highlighted ? HUD_COLORS.iceDeep : HUD_COLORS.borderKeycap;
   ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
   ctx.fillStyle = HUD_COLORS.surfaceL3Shadow;
   ctx.fillRect(x + 1, y + h - 3, w - 2, 2);
   ctx.fillStyle = HUD_COLORS.surfaceL3;
   ctx.fillRect(x + 2, y + 2, w - 4, h - 5);
-  ctx.globalAlpha = active ? 0.2 : 0.12;
+  ctx.globalAlpha = highlighted ? 0.2 : 0.12;
   ctx.fillStyle = HUD_COLORS.white;
   ctx.fillRect(x + 2, y + 2, w - 4, 1);
   ctx.globalAlpha = 1;
@@ -2089,7 +2254,7 @@ function drawKatanaHud(core: GameCore, ctx: PixelPainter) {
   drawUltimateHud(core, ctx, HUD_EDGE_PAD, y - 16, measureHudText);
 }
 
-function drawTopHud(core: GameCore, ctx: PixelPainter) {
+function drawTopHud(core: GameCore, ctx: PixelPainter, levelNotice?: string) {
   if (core.state !== "play") return;
 
   ctx.globalAlpha = 1;
@@ -2129,7 +2294,7 @@ function drawTopHud(core: GameCore, ctx: PixelPainter) {
   const waveText = "W" + Math.max(1, Math.floor(core.waveN));
   const summonsLeft = !bossActive && !core.tutorialMode && core.wavePhase === "fight" && isBossWave(core.waveN)
     ? core.enemies.reduce((count, e) => count + (e.bossSummon && !e.dead ? 1 : 0), 0) : 0;
-  const stateText = summonsLeft ? `随从 ×${summonsLeft}` : isRest ? "REST" : fmtTime(Math.max(0, core.time));
+  const stateText = summonsLeft ? `随从 ×${summonsLeft}` : isRest ? "休整" : fmtTime(Math.max(0, core.time));
   const waveTextW = measureHudText(waveText, HUD_FONT_SIZE);
   const stateTextW = measureHudText(stateText, HUD_FONT_SIZE);
   const centerPadX = 5;
@@ -2143,20 +2308,22 @@ function drawTopHud(core: GameCore, ctx: PixelPainter) {
 
   // 3. 左上角：等级徽章、延迟扣血与生命值。小数上限的精度与属性页一致。
   const lvText = "Lv." + Math.max(1, Math.floor(core.player.lvl));
-  const lvTextW = measureHudText(lvText, HUD_FONT_SIZE);
+  const lvTextW = Math.max(measureHudText(lvText, HUD_FONT_SIZE), HUD_FONT_SIZE * 2);
   const lvPadX = 4;
   const lvIconW = 3;
   const lvGap = 2;
   const lvW = Math.max(32, lvPadX * 2 + lvIconW + lvGap + lvTextW);
   const lvX = HUD_EDGE_PAD;
 
-  drawHudCapsule(ctx, lvX, HUD_Y, lvW, HUD_H, HUD_COLORS.borderRidge, HUD_COLORS.gold);
+  drawHudCapsule(ctx, lvX, HUD_Y, lvW, HUD_H,
+    levelNotice ? HUD_COLORS.gold : HUD_COLORS.borderRidge,
+    levelNotice ? HUD_COLORS.white : HUD_COLORS.gold);
   drawHudBitmap(ctx, ICON_LV_DIAMOND, lvX + lvPadX, HUD_Y + 7, {
     "1": HUD_COLORS.gold,
     "2": HUD_COLORS.white,
   });
-  ctx.fillStyle = HUD_COLORS.gold;
-  ctx.fillText(lvText, lvX + lvPadX + lvIconW + lvGap, HUD_TEXT_Y);
+  ctx.fillStyle = levelNotice ? HUD_COLORS.white : HUD_COLORS.gold;
+  ctx.fillText(levelNotice ?? lvText, lvX + lvPadX + lvIconW + lvGap, HUD_TEXT_Y - (levelNotice ? 1 : 0));
 
   const maxHp = Number.isFinite(core.player.maxhp) && core.player.maxhp > 0 ? core.player.maxhp : 1;
   const curHp = Number.isFinite(core.player.hp) ? Math.max(0, Math.min(maxHp, core.player.hp)) : 0;
@@ -2224,10 +2391,17 @@ function drawTopHud(core: GameCore, ctx: PixelPainter) {
     ctx.globalAlpha = 1;
   }
 
+  // 四等分刻度只压住血条两侧一像素，保持残血和白色延迟条可读。
+  ctx.fillStyle = HUD_COLORS.voidBg;
+  for (let step = 1; step < 4; step++) {
+    const tickX = barX + Math.round(barInnerW * step / 4);
+    ctx.fillRect(tickX, barY + 1, 1, 1);
+    ctx.fillRect(tickX, barY + 6, 1, 1);
+  }
   ctx.fillStyle = lowHp ? HUD_COLORS.danger : HUD_COLORS.textPrimary;
   ctx.fillText(hpText, barX + barOuterW + barGap, HUD_TEXT_Y);
 
-  // 4. 中上方：波次胶囊 + 计时/REST + 清场进度细条（Boss 波让位给 Boss 血条）
+  // 4. 中上方：波次胶囊 + 计时/休整 + 清场进度细条（Boss 波让位给 Boss 血条）
   const centerRidge = bossActive ? HUD_COLORS.stoneRed : HUD_COLORS.borderRidge;
   const centerAccent = bossActive
     ? HUD_COLORS.gold
@@ -2270,7 +2444,7 @@ function drawTopHud(core: GameCore, ctx: PixelPainter) {
       : bossActive
         ? HUD_COLORS.white
         : HUD_COLORS.textPrimary;
-  ctx.fillText(stateText, waveTextX + waveTextW + centerSepW, HUD_TEXT_Y);
+  ctx.fillText(stateText, waveTextX + waveTextW + centerSepW, HUD_TEXT_Y - (isRest || summonsLeft ? 1 : 0));
 
   if (!bossActive && !summonsLeft && !core.tutorialMode) {
     const totalQuota = Math.max(1, core.quota);
@@ -2307,7 +2481,8 @@ function drawTopHud(core: GameCore, ctx: PixelPainter) {
     }
   }
 
-  // 5. 右上角：像素骷髅击杀胶囊 + 立体像素暂停键帽（仅在 state === "play" 渲染）
+  // 5. 底板打开时右上角兼作暂停按钮（命中区见 touch.css），和面板共用金色计数、冰蓝操作色。
+  const panelOpen = core.bpMode !== null;
   const pauseKey = keyLabel(core.keybinds?.pause ?? "p");
   const pauseKeyW = measureHudText(pauseKey, HUD_FONT_SIZE);
   const pausePadX = 4;
@@ -2316,9 +2491,9 @@ function drawTopHud(core: GameCore, ctx: PixelPainter) {
   const pauseW = Math.max(22, pausePadX * 2 + pauseIconW + pauseIconGap + pauseKeyW);
   const pauseX = W - HUD_EDGE_PAD - pauseW;
 
-  drawHudKeycap(ctx, pauseX, HUD_Y, pauseW, HUD_H, false);
+  drawHudKeycap(ctx, pauseX, HUD_Y, pauseW, HUD_H, panelOpen);
   drawHudBitmap(ctx, ICON_PAUSE_BARS, pauseX + pausePadX, HUD_Y + 5, {
-    "1": HUD_COLORS.textSecondary,
+    "1": panelOpen ? HUD_COLORS.iceCyan : HUD_COLORS.textSecondary,
   });
   ctx.fillStyle = HUD_COLORS.textPrimary;
   ctx.fillText(pauseKey, pauseX + pausePadX + pauseIconW + pauseIconGap, HUD_TEXT_Y - 1);
@@ -2331,13 +2506,14 @@ function drawTopHud(core: GameCore, ctx: PixelPainter) {
   const killW = Math.max(30, killPadX * 2 + skullW + skullGap + killTextW);
   const killX = pauseX - HUD_GAP - killW;
 
-  drawHudCapsule(ctx, killX, HUD_Y, killW, HUD_H, HUD_COLORS.borderRidge, HUD_COLORS.steelMid);
+  drawHudCapsule(ctx, killX, HUD_Y, killW, HUD_H, HUD_COLORS.borderRidge,
+    panelOpen ? HUD_COLORS.gold : HUD_COLORS.steelMid);
   drawHudBitmap(ctx, ICON_SKULL, killX + killPadX, HUD_Y + 5, {
     "0": HUD_COLORS.ink0,
     "1": HUD_COLORS.bone,
     "2": HUD_COLORS.white,
     "3": HUD_COLORS.steelLight,
   });
-  ctx.fillStyle = HUD_COLORS.textPrimary;
+  ctx.fillStyle = panelOpen ? HUD_COLORS.gold : HUD_COLORS.textPrimary;
   ctx.fillText(killText, killX + killPadX + skullW + skullGap, HUD_TEXT_Y);
 }

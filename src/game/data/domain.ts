@@ -31,19 +31,19 @@ export const DOMAIN_UPGRADE_STATS={
   horizonRadius:1.1,horizonSlow:.1,confluencePull:1.5,
 } as const;
 export const DOMAIN_MILESTONES=[
-  {id:'slash',name:'斩击领域',minLevel:DOMAIN_UNLOCK_LEVELS.slash,desc:'固定解锁：领域与黑洞每 0.1 秒斩击域内所有敌人，每个命中目标身上连续出现刀光；重叠目标同轮一刀，数字按 0.3 秒合并，不限制目标数'},
-  {id:'void',name:'无量空处',minLevel:DOMAIN_UNLOCK_LEVELS.void,desc:'固定解锁：展开深空领域，信息灌满后目标连续过载停滞，期间暂停自主行动和领域牵引，恢复后继续吸入；附加信息侵蚀伤害，共享递减/Boss 硬控免疫保留'},
+  {id:'slash',name:'斩击领域',minLevel:DOMAIN_UNLOCK_LEVELS.slash,desc:'领域和黑洞每 0.1 秒斩击圈内所有敌人。多个普通领域重叠时，同一轮每个目标只挨一刀。伤害数字每 0.3 秒合并显示一次'},
+  {id:'void',name:'无量空处',minLevel:DOMAIN_UNLOCK_LEVELS.void,desc:'敌人在圈内停留一会儿就会过载，短暂停止行动和牵引，恢复后可再次过载。普通领域的持续伤害提高。连续停滞时长递减，首领免疫停滞'},
 ] as const;
 export const DOMAIN_RANDOM_UPGRADES=[
   {id:'radius',name:'奇点半径',minLevel:2,desc:'普通领域与黑洞半径 +15%'},
-  {id:'pull',name:'引力增幅',minLevel:2,desc:'普通领域与黑洞牵引 +25%，黑洞巡游速度 24 → 30px/s'},
-  {id:'duration',name:'视界扩张',minLevel:6,desc:'黑洞持续 +0.6 秒，基础 1.0 → 1.6 秒'},
-  {id:'projection',name:'质量投射',minLevel:6,desc:'领域、连斩与黑洞攻击力伤害 +20%，不放大生命压缩'},
-  {id:'extension',name:'领域延展',minLevel:3,desc:'领域半径 +15%，减速 +5 个百分点'},
+  {id:'pull',name:'引力增幅',minLevel:2,desc:'普通领域与黑洞牵引 +25%，黑洞追向敌群的速度从每秒 24 像素提高到 30 像素'},
+  {id:'duration',name:'视界扩张',minLevel:6,desc:'黑洞多持续 0.6 秒，基础时长从 1 秒提高到 1.6 秒'},
+  {id:'projection',name:'质量投射',minLevel:6,desc:'领域、连斩与黑洞伤害 +20%，生命压缩除外'},
+  {id:'extension',name:'领域延展',minLevel:3,desc:'普通领域半径 +15%，减速 +5 个百分点'},
   {id:'horizon',name:'事件视界',minLevel:6,desc:'普通领域与黑洞减速 +10 个百分点，黑洞半径 +10%'},
-  {id:'ember',name:'奇点余烬',minLevel:7,desc:'自然结束留下 1.2 秒、40% 跳伤与牵引的余烬'},
-  {id:'confluence',name:'引力汇流',minLevel:9,desc:'收拢牵引 ×1.5；重叠领域的第二份跳伤由 60% 提至 80%，连斩仍去重，始终三领域坍缩'},
-  {id:'terminal',name:'终末奇点',minLevel:11,desc:'自然结束追加 120% 攻击引力爆发，不暴击'},
+  {id:'ember',name:'奇点余烬',minLevel:7,desc:'黑洞自然消失后，留下持续 1.2 秒的余烬，保留黑洞 40% 的持续伤害与牵引'},
+  {id:'confluence',name:'引力汇流',minLevel:9,desc:'三个领域收拢时牵引力 ×1.5。两个普通领域重叠时，第二份持续伤害从 60% 提高到 80%。同一轮连斩仍只命中一次'},
+  {id:'terminal',name:'终末奇点',minLevel:11,desc:'黑洞自然消失时，再造成 120% 攻击伤害的引力爆发，不会暴击'},
 ] as const;
 export const DOMAIN_UPGRADES=[...DOMAIN_MILESTONES,...DOMAIN_RANDOM_UPGRADES] as const;
 export type DomainUpgradeId=typeof DOMAIN_UPGRADES[number]['id'];

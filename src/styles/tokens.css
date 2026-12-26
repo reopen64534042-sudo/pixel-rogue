@@ -3,7 +3,7 @@
  *
  * Reusable utility classes:
  *   .px-mask      L0 modal backdrop mask (rgba(7, 8, 15, 0.92))
- *   .px-panel     L1 main panel surface with stepped double border & corner dots
+ *   .px-panel     L1 main panel surface with stepped crystal trim
  *   .px-card      L2 card / group block surface with hover/focus elevation
  *   .px-card-r0   Common rarity accent stripe/border modifier
  *   .px-card-r1   Uncommon rarity accent stripe/border modifier
@@ -113,19 +113,8 @@
 .px-panel {
   position: relative;
   background-color: var(--px-surface-l1);
-  background-image:
-    linear-gradient(var(--px-corner-dot), var(--px-corner-dot)),
-    linear-gradient(var(--px-corner-dot), var(--px-corner-dot)),
-    linear-gradient(var(--px-corner-dot), var(--px-corner-dot)),
-    linear-gradient(var(--px-corner-dot), var(--px-corner-dot));
-  background-size: 2px 2px;
-  background-repeat: no-repeat;
-  background-position:
-    2px 2px,
-    calc(100% - 2px) 2px,
-    2px calc(100% - 2px),
-    calc(100% - 2px) calc(100% - 2px);
   border: 2px solid var(--px-border-outer);
+  border-image: url("./panel-trim.svg") 20 / var(--px-trim, 20px);
   box-shadow:
     inset 0 0 0 2px var(--px-border-ridge),
     inset 0 2px 0 2px rgba(238, 241, 251, 0.06),
@@ -135,6 +124,50 @@
   font-family: var(--font-pixel);
   font-variant-numeric: tabular-nums;
   font-feature-settings: var(--font-num-features);
+}
+
+/* 双侧留出弹性空间，标题按内容居中，细线和星点不占用文字宽度。 */
+.px-heading {
+  display: flex;
+  width: 100%;
+  gap: 9px;
+  justify-content: center;
+  align-items: center;
+  font-size: 24px;
+  letter-spacing: 2px;
+  font-weight: 400;
+  color: var(--px-accent-gold);
+  line-height: 1.25;
+  text-shadow: 0 2px 0 #592d23;
+  text-wrap: balance;
+}
+.px-heading::before,
+.px-heading::after {
+  content: "";
+  flex: 1 1 0;
+  min-width: 0;
+  height: 12px;
+  background:
+    linear-gradient(currentColor 0 0) right 4px center / 4px 12px,
+    linear-gradient(currentColor 0 0) right center / 12px 4px,
+    linear-gradient(90deg, transparent, var(--px-border-keycap), #b39854) left center / calc(100% - 16px) 2px;
+  background-repeat: no-repeat;
+}
+.px-heading::after { transform: scaleX(-1); }
+@container stage (max-height: 500px) {
+  .px-panel { --px-trim: 12px; }
+  .px-heading { font-size: 18px; letter-spacing: 1px; gap: 6px; }
+}
+
+/* 清场或胜利只在亮相时提亮徽记，UI 导航和静态阅读不循环闪动。 */
+@media (prefers-reduced-motion: no-preference) {
+  .rest-seal .px-icon, .is-victory .over-title .px-icon {
+    animation: reward-shine .55s steps(6, end) 1;
+  }
+}
+@keyframes reward-shine {
+  0%, 100% { filter: brightness(1); }
+  45% { filter: brightness(1.65) drop-shadow(0 0 4px #ffd24a99); }
 }
 
 /* ---- L2 Elevated Pixel Card ---- */

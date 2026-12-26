@@ -1,3 +1,4 @@
+import { remainingAttrGrants } from "../game/core/AttributeSystem";
 import type { GameCore } from "../game/core/GameCore";
 import { ARENA_OBJECTS } from "../game/data/arenaObjects";
 import { isBossWave } from "../game/data/boss";
@@ -43,6 +44,30 @@ const MODAL_OVERLAY_IDS = [
 
 const COUNTDOWN_BLOCKED_IDS = ["bp-level", "bp-attr", "bp-rest", "tutorial-hud", "btn-dash"] as const;
 
+/** 拾取前只说明当前还能增加多少次，普通徽记也可能先用掉这份额度。 */
+function obeliskPauseDetail(core: GameCore): string {
+  const spec = ARENA_OBJECTS.obelisk;
+  if (core.obeliskReward) return ` · 本波已激活\n已领取 · ${obeliskRewardLabel(core.obeliskReward)}`;
+  const obelisk = core.arena.objects.find(object => object.kind === "obelisk" && object.activatedAt === null);
+  let detail: string;
+  if (core.boxes.some(box => box.source === "obelisk")) {
+    detail = "已激活\n徽记待拾取，清场自动回收";
+  } else if (obelisk) {
+    const percent = Math.floor(obelisk.progress * 100 + 1e-8);
+    const seconds = Math.ceil((1 - obelisk.progress) * spec.holdSeconds * 10 - 1e-8) / 10;
+    detail = `蓄能 ${percent}%\n圈内还需 ${seconds} 秒，离圈每秒回退 ${spec.decayPerSecond} 秒`;
+  } else if (core.wavePhase === "fight" && core.runTech.enabled.includes(spec.node)) {
+    const when = isBossWave(core.waveN) ? "首领半血" : "半数敌人登场";
+    detail = `${when}时出现\n在圈内累计停留 ${spec.holdSeconds} 秒激活，离圈缓慢回退`;
+  } else return "";
+
+  const room = remainingAttrGrants(core);
+  const reward = room > 0
+    ? `选择额度 +1，本波还可加 ${room} 次`
+    : obeliskRewardLabel("overflow");
+  return ` · ${detail}\n成长徽记 · ${reward}`;
+}
+
 export class GameUI {
   /** 图鉴面板：开始界面与暂停界面共用同一实例（Issue #78） */
   readonly codex: CodexUI;
@@ -61,6 +86,10 @@ export class GameUI {
   private lowHpEl: HTMLElement | null = null;
   /** 监听模态层 class 切换，统一维护 #stage.modal-open 状态。 */
   private modalObserver: MutationObserver | null = null;
+  private statsOrigin: HTMLElement | null = null;
+  private panelObserver: ResizeObserver | null = null;
+  /** 开局和休整时面板上方的可见比例。只在尺寸变化时测量，不在帧循环中读取布局。 */
+  freeStageRatio = 1;
 
   constructor(public core: GameCore, clearInput: () => void) {
     this.codex = new CodexUI(core);
@@ -73,6 +102,7 @@ export class GameUI {
     core.keybinds = loadKeyBindings();
     core.view = {
       reset: () => {
+        this.statsOrigin = null;
         clearInput();
         this.reset();
       },
@@ -126,9 +156,16 @@ export class GameUI {
       stats: (open) => {
         if (open) {
           clearInput();
+          this.statsOrigin = document.activeElement instanceof HTMLElement
+            ? document.activeElement : null;
           this.statsPanel.open();
         } else this.statsPanel.close();
         this.syncModalState();
+        if (!open) {
+          // 等底部卡片重新可见后再回焦，保留短屏原有阅读位置。
+          this.statsOrigin?.focus({ preventScroll: true });
+          this.statsOrigin = null;
+        }
       },
       level: () => this.openLevelPanel(),
       attr: () => this.openAttrPanel(),
@@ -169,9 +206,23 @@ export class GameUI {
     this.restAndLevel.bind();
     this.hydrateIcons();
     this.observeModalOverlays();
+    this.observeBottomPanels();
     // #182：按钮上的键位文案跟随已保存的键位，不再依赖 index.html 的硬编码
     this.syncKeyLabels();
     this.syncModalState();
+  }
+
+  private observeBottomPanels(): void {
+    if (typeof ResizeObserver === "undefined") return;
+    this.panelObserver?.disconnect();
+    const stage = element("stage");
+    const panels = ["bp-level", "bp-attr", "bp-rest"].map(element);
+    this.panelObserver = new ResizeObserver(() => {
+      const height = stage.clientHeight;
+      const occupied = Math.max(...panels.map(panel => panel.offsetHeight));
+      this.freeStageRatio = occupied && height ? Math.max(0, 1 - (occupied + 6) / height) : 1;
+    });
+    for (const el of [stage, ...panels]) this.panelObserver.observe(el);
   }
 
   /** 将 index.html 中静态 `[data-icon]` 占位符统一水合为 icons.ts 像素 SVG。 */
@@ -276,6 +327,8 @@ export class GameUI {
   dispose(): void {
     this.modalObserver?.disconnect();
     this.modalObserver = null;
+    this.panelObserver?.disconnect();
+    this.panelObserver = null;
     this.disarmRestart();
     this.startMenu.dispose();
     this.settings.dispose();
@@ -466,20 +519,7 @@ export class GameUI {
     const talentCount = Object.keys(core.player.upCounts).length;
     const stats = [`第 ${core.waveN} 波 · ${fmtTime(core.time)} · Lv.${core.player.lvl} ｜ 击杀 ${core.kills} · 天赋 ${talentCount}`];
     if (!core.tutorialMode) {
-      const spec = ARENA_OBJECTS.obelisk;
-      const obelisk = core.arena.objects.find((object) => object.kind === "obelisk" && object.activatedAt === null);
-      let detail = "";
-      if (core.obeliskReward) {
-        detail = " · 本波已激活 · " + obeliskRewardLabel(core.obeliskReward);
-      } else if (core.boxes.some((box) => box.source === "obelisk")) {
-        detail = " · 已激活，成长徽记待拾取，清场自动回收";
-      } else if (obelisk) {
-        detail = ` · 蓄能 ${Math.floor(obelisk.progress * 100 + 1e-8)}%（圈内累计 ${spec.holdSeconds} 秒，离圈回退）`;
-      } else if (core.wavePhase === "fight" && core.runTech.enabled.includes(spec.node)) {
-        const when = isBossWave(core.waveN) ? "首领半血" : "半数敌人登场";
-        detail = ` · ${when}时出现，圈内累计 ${spec.holdSeconds} 秒激活`;
-      }
-      stats.push(`本局 · ${techLoadoutLabel(core.runTech)}${detail}`);
+      stats.push(`本局 · ${techLoadoutLabel(core.runTech)}${obeliskPauseDetail(core)}`);
     }
     element("pause-stats").textContent = stats.join("\n");
     element("pause-version").textContent = `Pixel Rogue · ${CURRENT_VERSION}`;
@@ -513,6 +553,8 @@ export class GameUI {
    * 职业重建一次再被覆盖。
    */
   private returnToStart(): void {
+    // 练习结束和暂停退出共用此处。重置后会丢失手动练习与首次开局引导的区别。
+    const fromPractice = this.startMenu.isManualPractice;
     const leavingVictory =
       this.core.state === "over" && this.core.victory && !this.core.endlessMode;
     this.disarmRestart();
@@ -540,6 +582,7 @@ export class GameUI {
     this.startMenu.resetState();
     this.startMenu.showStart();
     this.syncModalState();
+    if (fromPractice) element("btn-tutorial").focus();
   }
 
   /** 重新开始需二次确认：首次点击只改按钮文案，4 秒内没有第二次点击则自动复原。 */

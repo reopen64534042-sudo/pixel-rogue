@@ -1,4 +1,5 @@
 import type { CombatStatsSnapshot, Enemy } from "../core/types";
+import { MISSILE_DAMAGE } from "./combatBalance";
 
 export const MISSILE = {
   reload: 1.1, eject: 0.12, ignite: 0.18, ejectSpeed: 90, turnRate: 7.5,
@@ -17,14 +18,14 @@ export const MISSILE = {
 export const MISSILE_XP: readonly (number | null)[] = [4, 7, 11, 16, 22, 29, 37, 46, 56, 67, 79, null];
 export const MISSILE_UPGRADES = [
   { id: "radius", name: "扩容战斗部", minLevel: 4, desc: "主弹、小弹与共振半径 +20%" },
-  { id: "range", name: "远程火控", minLevel: 4, desc: "索敌射程 +20%，路径预算与电弧距离同步增长" },
+  { id: "range", name: "远程火控", minLevel: 4, desc: "索敌射程 +20%，导弹能飞得更远，电弧也能打到更远的敌人" },
   { id: "vector", name: "矢量喷口", minLevel: 4, desc: "所有制导弹转向速度 +35%" },
   { id: "motor", name: "助推发动机", minLevel: 5, desc: "所有制导弹巡航速度 +25%" },
   { id: "eject", name: "快速出舱", minLevel: 5, desc: "出舱时间 0.12 → 0.08 秒" },
   { id: "reload", name: "自动装填机", minLevel: 5, desc: "装填间隔缩短 15%" },
-  { id: "liner", name: "高密度衬层", minLevel: 7, desc: "基础主弹及其派生参考伤害 +12%" },
-  { id: "twin", name: "双联挂架", minLevel: 10, desc: "每轮错时发射 2 枚主弹，各 65% 伤害；经验与派生预算共用" },
-  { id: "pressure", name: "重型增压弹", minLevel: 11, desc: "每第 3 轮主弹伤害 ×1.35、半径 ×1.15，不倍增附属输出" },
+  { id: "liner", name: "高密度衬层", minLevel: 7, desc: "主弹基准伤害 +12%。按主弹基准计算的小弹、电弧和余烬也会变强" },
+  { id: "twin", name: "双联挂架", minLevel: 10, desc: `每轮先后发射 2 枚主弹，每枚造成基准伤害的 ${Math.round(MISSILE_DAMAGE.twin * 100)}%。共用暴击判定，每轮最多得 1 点经验、触发一次离子电弧` },
+  { id: "pressure", name: "重型增压弹", minLevel: 11, desc: `每 ${MISSILE.cycle} 轮增压一次，主弹伤害 ×${MISSILE_DAMAGE.pressure}，爆炸半径 ×${MISSILE_DAMAGE.pressureRadius}。小弹、电弧和余烬伤害不变` },
 ] as const;
 export type MissileUpgradeId = (typeof MISSILE_UPGRADES)[number]["id"];
 export const MISSILE_TALENT_NAMES = ["猎杀信标", "弱点破译", "终结指令", "蜂巢弹舱", "分导协同", "蜂群回收", "离子战斗部", "电弧接力", "过载共振", "惯性装填", "近炸保险", "弹幕掩护", "余烬滞留", "应急装甲"] as const;

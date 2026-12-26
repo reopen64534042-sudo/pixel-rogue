@@ -1,10 +1,12 @@
 import { KATANA_KILL_XP, KATANA_PICK_LEVELS, KATANA_THRESHOLDS } from "../data/katanaGrowth";
 import type { CodexEntry } from "./codexData";
 import { SPECIAL_LEVELS, SPECIAL_UPGRADES } from "../data/specialShot";
+import { SPECIAL_SHOT_EVERY } from "../data/constants";
 import { LASER, LASER_UPGRADES, LASER_XP } from "../data/laser";
+import { LASER_DAMAGE } from "../data/combatBalance";
 import { MISSILE, MISSILE_UPGRADES, MISSILE_XP } from "../data/missile";
 import { MAGE_ELEMENTS, MAGE_REACTIONS, MAGE_STAFF_UPGRADES, STAFF_LEVELS, MAGE_CASTS_PER_ELEMENT,
-  MAGE_REACTION_SOURCES, reactionLabel } from "../data/elementalMage";
+  MAGE_REACTION_SOURCES, PRISM_TARGETS, reactionLabel } from "../data/elementalMage";
 import { MAGE_BALANCE } from "../data/mageBalance";
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { BLADE_DAMAGE } from "../data/combatBalance";
@@ -37,32 +39,32 @@ const firstSpecialUpgradeLevel = SPECIAL_LEVELS.findIndex(level => level.grantsU
 /** Public reference data; these entries never become collectible talent save keys. */
 export const OTHER_WEAPON_ENTRIES: readonly CodexEntry[] = [
   reference("charged", "", "强化弹",
-    `射手开局可选主武器。普通自动攻击中每4发出现1发强化弹；强化弹每直击一个目标获得 1 点武器经验，穿透可连续获得经验。满级Lv.${SPECIAL_LEVELS.length}，Lv.${firstSpecialUpgradeLevel}起每级获得一项升级，穿透与伤害随等级提升。升级效果与强化弹专属天赋分别成长。`, "overview", "主武器"),
+    `每射击 ${SPECIAL_SHOT_EVERY} 次强化一次。齐射和连发都只算一次射击。每颗强化弹直击一个目标就得 1 点武器经验，穿透后还能再得。试着让敌人排成一线。天赋额外装填的强化弹不会重置射击计数。`, "overview", "主武器"),
   reference("charged", "growth", "强化弹成长",
-    `每级所需武器经验：${xpText(SPECIAL_LEVELS.map(l => l.xpToNext))}。Lv.3起无限飞行，穿透耗尽或越过世界边界消失；基础形态首抽开放，进阶效果第二抽开放，完全追踪与完全真实伤害第八抽起开放。`),
+    `Lv.3 起强化弹能飞出射程，索敌距离不变。Lv.${firstSpecialUpgradeLevel}–${SPECIAL_LEVELS.length} 每级随机获得一项不重复的升级。Lv.5 起可能获得过载等效果，Lv.11 起才可能获得完全追踪或完全真实伤害。每级所需直击次数为 ${xpText(SPECIAL_LEVELS.map(l => l.xpToNext))}。`),
   ...SPECIAL_UPGRADES.map(u => reference("charged", `upgrade-${u.id}`, u.name, u.desc,
     "upgrade", `Lv.${firstSpecialUpgradeLevel + u.minPick - 1} 起进入升级池`)),
 
   reference("laser", "", "激光",
-    `自动锁定并持续照射，可边移动边输出。基础照射${LASER.duration}秒、回充${LASER.recharge}秒；学习「锁相」后持续照射同一目标积累焦点，回充期间保留焦点，回充效率缩短回充。三联升级让三束各自索敌，目标不足时可集火。`, "overview", "主武器"),
+    `自动锁敌，可边移动边照射。尽量让敌人排成一线。初始每轮照射 ${LASER.duration} 秒，再回充 ${LASER.recharge} 秒。「光束输出」提高单束每秒伤害，「回充效率」缩短两轮之间的等待。学会「锁相」后持续照射锁定目标，${LASER.focusTime} 秒蓄满焦点，对它最多增伤 ${LASER_DAMAGE.focusBonus * 100}%。回充时保留焦点，失去锁定通常会清空。`, "overview", "主武器"),
   reference("laser", "growth", "激光成长",
-    `武器经验按主束有效照射时间累计，每轮最多${LASER.xpPerCycle}经验，多目标与三束共用预算；余辉、残像与脉冲不加速成长。每级所需：${xpText(LASER_XP)}。Lv.4起每级获得一项升级。`),
+    `主光束照到敌人才计时，每秒得 ${LASER.xpPerSecond} 点武器经验，每轮最多 ${LASER.xpPerCycle} 点。多束激光或同时打中多个敌人，时间都只计一次。余辉、残像与脉冲不计。Lv.4 起每级随机获得一项不重复的升级。每级所需经验为 ${xpText(LASER_XP)}。`),
   ...LASER_UPGRADES.map(u => reference("laser", `upgrade-${u.id}`, u.name, u.desc, "upgrade", `Lv.${u.minLevel} 起进入升级池`)),
 
   reference("missile", "", "导弹",
-    `独立装填、出舱、制导与爆破的主武器，可移动发射。基础装填${MISSILE.reload}秒，每第${MISSILE.cycle}轮按持有天赋加入蜂群或离子机制。主弹、蜂群、电弧和余烬分别结算伤害，双联主弹共享每轮经验与派生预算。`, "overview", "主武器"),
+    `边移动边发射，导弹自动追踪目标。主弹直击伤害最高，爆炸波及的敌人离爆心越远，伤害越低。基础装填 ${MISSILE.reload} 秒，射程内有目标才开火。每 ${MISSILE.cycle} 轮同时触发已获得的蜂巢弹舱、离子战斗部和重型增压弹。换波接着计数。`, "overview", "主武器"),
   reference("missile", "growth", "导弹成长",
-    `主弹爆炸造成生命损失时获得 1 点经验，每轮限一次；蜂群、电弧、余烬与其他派生伤害不计。每级所需：${xpText(MISSILE_XP)}。Lv.4起每级获得一项硬件升级，专属天赋发展信标、蜂群与离子打法。`),
+    `主弹爆炸让敌人损失生命，每轮得 1 点武器经验。双联主弹或一次炸中多个目标也只算一轮。小弹、追击弹、电弧和余烬不计。Lv.4 起每级随机获得一项不重复的升级。每级所需伤敌轮数为 ${xpText(MISSILE_XP)}。`),
   ...MISSILE_UPGRADES.map(u => reference("missile", `upgrade-${u.id}`, u.name, u.desc, "upgrade", `Lv.${u.minLevel} 起进入升级池`)),
 
   reference("arcane", "", "元素使",
-    `自动法阵攻击最近目标，移动也能施法；每${MAGE_CASTS_PER_ELEMENT}次成功施法轮换元素，Lv.12进阶元素大法师后改为4拍循环。Lv.1/4/7选择第一、第二、第三元素，元素顺序决定A/B套装与反应方向。法杖升级、人物升级和专属天赋分别成长。`, "overview", "主武器"),
+    `边走边对最近的敌人施放法阵。法杖 Lv.1、4、7 依次选择元素，每完成 ${MAGE_CASTS_PER_ELEMENT} 次施法按顺序切换。让同一敌人先灼烧再受冰击，可触发急淬。反过来先冰后火则是融化。要先学会对应反应。${PRISM_TARGETS}`, "overview", "主武器"),
   reference("arcane", "growth", "法杖成长与反应",
-    `锁定目标并完成施法获得 1 点法杖经验，目标在前摇中死亡仍计入。无目标、被打断或派生攻击不计。每级所需：${xpText(STAFF_LEVELS.map(l => l.xpToNext))}。Lv.2固定咏唱调律，Lv.3基础棱镜，Lv.4第二元素与R1，Lv.5/8/9反应专精，Lv.6棱镜史诗，Lv.7第三元素并补齐R2/R3，Lv.10分影，Lv.11双影协奏，Lv.12元素大法师。反应需先领悟。${MAGE_REACTION_SOURCES}目标带对应元素附着即可触发，层数只提高反应强度；反应后留 1 层触发附着。元素大法师选择主元素后，每4拍 副1→副2→主基础→主强，副0.8×、主1.3×、主强1.6×，并解锁全部六反应（专精仍只保留本局三条）。`),
+    `锁定目标并完成施法获得 1 点法杖经验，目标提前死亡也算。没有目标、施法中断或额外攻击都不计。每级所需为 ${xpText(STAFF_LEVELS.map(l => l.xpToNext))}。Lv.2 加快施法并扩大法阵，Lv.3 获得棱镜，Lv.6 强化棱镜。Lv.4 学会首个反应，Lv.7 再学两个，Lv.5、8、9 各强化一个反应。Lv.10 获得分影，Lv.11 升为双影协奏。Lv.12 确定主元素后学会全部六种反应，保留已有专精。${MAGE_REACTION_SOURCES}`),
   ...Object.values(MAGE_ELEMENTS).map(e => reference("arcane", `element-${e.id}`, `${e.name}元素 · ${e.statusName}`,
-    `${e.desc}。上述元素倍率以完整元素基准为单位；本体法阵直伤另乘${MAGE_BALANCE.directDamageMul}，状态与链使用完整基准。`, "mechanic", "Lv.1 / 4 / 7 可选择", e.ico)),
+    `${e.desc}法阵基础伤害为元素基准 ×${MAGE_BALANCE.directDamageMul} × 该元素直伤倍率。灼烧和闪电链单独计算，不乘法阵倍率。`, "mechanic", "法杖 Lv.1、4、7 可选", e.ico)),
   ...Object.values(MAGE_REACTIONS).map(r => reference("arcane", `reaction-${r.id}`, reactionLabel(r.id),
-    `${r.desc}。所属套装：${r.suit}；先领悟此反应后，目标带对应附着时可由本体、棱镜或分影触发，不要求冻结/叠满。`, "mechanic", `元素反应 · 套装 ${r.suit}`, "☯️")),
+    `${r.desc} 学会后，按箭头顺序命中同一敌人即可，无需叠满或冻结。两种元素的增伤都生效，按${MAGE_ELEMENTS[r.to].name}系抗性减伤。`, "mechanic", `${r.suit} 套装 · 棱镜${r.suit === "A" ? "分散" : "集火"}`, "☯️")),
   ...MAGE_STAFF_UPGRADES.map(u => reference("arcane", `upgrade-${u.id}`, u.name, u.desc, "upgrade", "Lv.2–12 等级成长", u.ico)),
 
   reference("katana", "", "太刀",
@@ -76,7 +78,8 @@ export const OTHER_WEAPON_ENTRIES: readonly CodexEntry[] = [
   reference("katana", "blades", "千刃 · 留刃与召回",
     `${WB.ultimate.bladeDuration} 秒内，每次普攻留 1 枚碎刃，乱刃、引风斩、回旋斩各留 2 枚，居合及追击每段、折返每笔各留 1 枚。再次施放或时间结束时，等已起手的乱刃和居合连招留完碎刃再一起召回。新招式不再留刃，残刃复斩不影响召回。碎刃飞向召回开始时你所在的位置。留刃时每枚造成 ${BLADE_DAMAGE.place * 100}% 普攻伤害。同次召回对同一目标，前 ${BLADE_DAMAGE.fullHits} 枚各造成 ${BLADE_DAMAGE.early * 100}%，之后每枚 ${BLADE_DAMAGE.late * 100}%。每 ${BLADE_DAMAGE.burstEvery} 枚贯穿触发爆刃，目标受 ${BLADE_DAMAGE.burst * 100}%，${WB.ultimate.burstRadius}px 内其他敌人受 ${BLADE_DAMAGE.splash * 100}%，每敌每轮最多受到 ${BLADE_DAMAGE.splashLimit} 次溅射。碎刃为物理近战伤害，不暴击、不吸血、不积势。`, "mechanic", "极速流终极", "🗡✧"),
   reference("greatsword", "", "大剑",
-    `战士重型近战流派，基础攻击${WB.styles.greatsword.damage}、攻速${WB.styles.greatsword.fireRate}/秒、范围${WB.styles.greatsword.range}px。自带重斩，破甲、剑气、裂地及三段斩等能力通过天赋获得；没有独立武器经验等级。`, "overview", "近战流派"),
+    `靠近敌人，自动朝最近的目标挥砍，能同时击中前方多个敌人。基础伤害 ${WB.styles.greatsword.damage}，常规挥砍每秒 ${WB.styles.greatsword.fireRate} 次，范围 ${WB.styles.greatsword.range}px。近战攻击无视目标剩余护甲的 ${WB.armorPen * 100}%。大剑自带重斩，没有独立武器等级。捡球提升人物等级，选天赋可依次学会「破甲」「剑气」「裂地」。`, "overview", "近战流派"),
   reference("greatsword", "heavy", "重斩",
-    `每第${WB.heavyEvery}次普通挥砍触发重斩，基础伤害×${WB.heavyDamageMul}、攻击范围×${WB.heavyRangeMul}。破甲→剑气→裂地按天赋前置发展；跃击可搭配连闪，落地后 2 秒内下一刀重斩，不推进自然重斩计数。三段斩与连闪互斥。`),
+    `每挥砍 ${WB.heavyEvery} 刀，最后一刀是重斩。伤害 ×${WB.heavyDamageMul}，范围 ×${WB.heavyRangeMul}，到下一刀的间隔 ×${WB.heavyIntervalMul}。一刀打中几只都只算一刀，暂时离开敌人也保留计数。\n` +
+    `冲刺和跃击本身不计刀数。学会「连闪」后，冲刺结束或跃击落地后 ${WB.lianShan.critWindow} 秒内的下一刀变成重斩，保留原计数。若已挥砍 ${WB.heavyEvery - 1} 刀，就能连续打出两次重斩。「三段斩」与「连闪」互斥。`),
 ];

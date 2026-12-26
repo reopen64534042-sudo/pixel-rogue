@@ -2,14 +2,16 @@ import { WORLD, VIEW, clamp } from "../data/constants";
 import { BURROWER, CHARGER_CHARGE, DRUMMER_AURA, ELITE_DRUMMER_AURA, ELITE_NOVA, MONSTER_SKILLS as S, WEB_ZONE } from "../data/enemies";
 import { PALETTE_HEX as C } from "../data/palette";
 import { isFrozen, isFrostLocked } from "../core/ElementMath";
+import { distanceToWall } from "../core/EnemyMovement";
+import { FIXED_STEP } from "../core/FixedClock";
 import type { GameCore } from "../core/GameCore";
 import type { Enemy, EnemyBullet, EnemyVisualKind } from "../core/types";
 import type { PixelPainter } from "./PixelPainter";
 import { drawMonsterEffect, monsterWarningCircle, monsterWarningLane, type MonsterFxKind } from "./MonsterFxRecipes";
 
 const RELEASE_FX: Readonly<Record<EnemyVisualKind, MonsterFxKind>> = {
-  contact: "impact", shot: "muzzle", explosion: "fire", split: "slime", web: "muzzle", emerge: "emerge",
-  charge: "stone", summon: "summon", nova: "frost", lob: "fire", thrust: "crystal", tether: "beam",
+  contact: "impact", shot: "muzzle", explosion: "fire", split: "slime", web: "silk", emerge: "emerge",
+  charge: "stone", summon: "summon", nova: "frost", lob: "lob-impact", thrust: "crystal", tether: "beam",
   stomp: "stone", gaze: "gaze", collapse: "rift", blink: "rift", sonic: "pulse",
 };
 function held(e: Enemy, time: number): boolean {
@@ -22,14 +24,17 @@ function visible(core: GameCore, x: number, y: number, radius: number): boolean 
 /** 角兽起手显示最远行程，冲出后按当前减速、定身剩余时间和墙距更新。 */
 function drawChargeLane(core: GameCore, ctx: PixelPainter, e: Enemy, highContrast: boolean): void {
   const dx = e.chargeDx ?? 1, dy = e.chargeDy ?? 0;
-  const toWall = (pos: number, dir: number, size: number) => dir === 0 ? Infinity :
-    ((dir < 0 ? 20 : size - 20) - pos) / dir;
   const windup = e.chargeState === "windup";
   const remaining = e.chargeT ?? 0;
-  const rooted = Math.max(0, (e.domainRootUntil ?? 0) - core.time);
+  // AI 在每个固定步先推进时钟再检查定身，恰好到期的那一步可以移动。只预测当前已知的定身。
+  let mobile = remaining;
+  const until = e.domainRootUntil ?? 0;
+  if (!windup && until > core.time) {
+    for (let t = core.time + FIXED_STEP; t < until && mobile > 0; t += FIXED_STEP) mobile -= FIXED_STEP;
+  }
   const travel = windup ? CHARGER_CHARGE.distance :
-    Math.max(0, remaining - rooted) * CHARGER_CHARGE.speed * (1 - (e.domainSlowF ?? 0));
-  const length = Math.max(0, Math.min(travel, toWall(e.x, dx, WORLD.w), toWall(e.y, dy, WORLD.h)));
+    Math.max(0, mobile) * CHARGER_CHARGE.speed * (1 - (e.domainSlowF ?? 0));
+  const length = Math.min(travel, distanceToWall(e, dx, dy));
   const radius = e.r + core.player.r;
   const progress = windup ? 1 - remaining / CHARGER_CHARGE.windup : 1;
   // 位移被完全封住时仍保留接触范围。
@@ -42,17 +47,16 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter, highContrast 
   for (const h of core.hazards) {
     // Boss has the same recipes through its own preview-compatible view adapter.
     if (h.source?.boss || !visible(core, h.x, h.y, h.r)) continue;
-    drawMonsterEffect(ctx, h.kind === "fire" ? "fire-ground" : h.kind === "frost" ? "frost-ground" : "lightning",
+    drawMonsterEffect(ctx, h.kind === "fire" ? "lava" : h.kind === "frost" ? "frost-ground" : "lightning",
       1 - Math.min(1, h.t / 0.5), { ...h, radius: h.r, time: core.time, seed: h.x + h.y }, C);
   }
   for (const z of core.webZones) {
     if (!visible(core, z.x, z.y, z.R)) continue;
-    if (z.arm > 0) monsterWarningCircle(ctx, z.x, z.y, z.R, 1 - z.arm / WEB_ZONE.arm, C);
-    else {
-      drawMonsterEffect(ctx, "web", 0, { ...z, radius: z.R, time: core.time }, C);
-      const since = WEB_ZONE.duration - z.t;
-      if (since < 0.2) drawMonsterEffect(ctx, "muzzle", since / 0.2, { ...z, radius: 10 }, C);
-    }
+    if (z.arm > 0) {
+      const progress = 1 - z.arm / WEB_ZONE.arm;
+      monsterWarningCircle(ctx, z.x, z.y, z.R, progress, C, 0, "web");
+      drawMonsterEffect(ctx, "web-anchor", progress, { ...z, radius: z.R }, C);
+    } else drawMonsterEffect(ctx, "web", (WEB_ZONE.duration - z.t) / 0.2, { ...z, radius: z.R }, C);
   }
   for (const e of core.enemies) {
     if (e.dead || e.boss || (!visible(core, e.x, e.y, 300) &&
@@ -78,7 +82,7 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter, highContrast 
     if (e.chargeState === "windup" || e.chargeState === "dash") drawChargeLane(core, ctx, e, highContrast);
     if (e.chargeState === "dash") drawMonsterEffect(ctx, "dash", (time * 5 + seed) % 1,
       { ...e, radius: 28, angle: Math.atan2(e.chargeDy ?? 0, e.chargeDx ?? 1), seed, time }, C);
-    if ((e.novaT ?? 0) > 0) monsterWarningCircle(ctx, e.x, e.y, ELITE_NOVA.radius, 1 - (e.novaT ?? 0) / ELITE_NOVA.windup, C, 0, true);
+    if ((e.novaT ?? 0) > 0) monsterWarningCircle(ctx, e.x, e.y, ELITE_NOVA.radius, 1 - (e.novaT ?? 0) / ELITE_NOVA.windup, C, 0, "frost");
     const a = e.action;
     if (!a) continue;
     const k = clamp(1 - a.t / a.max, 0, 1), geometry = { ...a, radius: 16, seed, time };
@@ -88,11 +92,14 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter, highContrast 
       const thrust = a.kind === "thrust";
       const pending = windup || (thrust && !a.hit) || (a.kind === "tether" && a.ticks < S.tether.ticks);
       if (pending) {
-        const length = a.kind === "thrust" ? S.thrust.distance * (windup ? 1 : 1 - k) : S[a.kind].length;
+        const length = a.kind === "thrust"
+          ? Math.min(S.thrust.distance * (windup ? 1 : 1 - k), distanceToWall(e, Math.cos(a.angle), Math.sin(a.angle)))
+          : S[a.kind].length;
         const origin = thrust ? e : a;
         const radius = S[a.kind].width / 2 + core.player.r;
+        const laneCue = a.kind === "thrust" ? undefined : windup ? a.kind : "channel";
         monsterWarningLane(ctx, { x: origin.x, y: origin.y, angle: a.angle, length,
-          radius, width: radius * 2 }, windup ? k : 1, C, true, highContrast);
+          radius, width: radius * 2, laneCue }, windup ? k : 1, C, true, highContrast);
       }
       if (windup) continue;
     }
@@ -103,10 +110,10 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter, highContrast 
         drawMonsterEffect(ctx, "rift", k * 0.7, { x, y, radius: 12, seed, time }, C);
       } else {
         const radius = a.kind === "lob" ? S.lob.radius : a.kind === "stomp" ? S.stomp.radius : a.kind === "collapse" ? S.collapse.radius : S.sonic.radius;
-        monsterWarningCircle(ctx, a.x, a.y, radius, k, C);
+        monsterWarningCircle(ctx, a.x, a.y, radius, k, C, 0, a.kind === "lob" ? "lob" : undefined);
         if (a.kind === "lob") drawMonsterEffect(ctx, "lob-flight", k, { x: e.x, y: e.y, radius: 4, endX: a.x, endY: a.y }, C);
       }
-    } else if (a.kind === "tether") drawMonsterEffect(ctx, "beam", 0.2,
+    } else if (a.kind === "tether") drawMonsterEffect(ctx, "beam", 1 - a.tickT / S.tether.tick,
       { ...geometry, length: S.tether.length, width: S.tether.width }, C);
     else if (a.kind === "thrust") drawMonsterEffect(ctx, "crystal", k, { ...geometry, x: e.x, y: e.y, radius: 20 }, C);
     else if (a.kind === "sonic") drawMonsterEffect(ctx, "pulse", k,

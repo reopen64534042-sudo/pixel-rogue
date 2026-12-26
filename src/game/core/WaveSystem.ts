@@ -1,19 +1,14 @@
 import { isKatanaRun } from "../data/katanaRework";
 import { KATANA_KILL_XP } from "../data/katanaGrowth";
-import { BOSS, isBossWave } from "../data/boss";
+import { isBossWave } from "../data/boss";
 import { clearBossTransient, spawnBoss } from "./BossSystem";
 import { clearMissileTransient } from "./MissileSystem";
 import { clearDomainTransient } from './DomainSystem';
 import { eliteSpeciesForSlot, waveTheme } from "../data/enemies";
 import { shieldRebuildSeconds } from "../data/warriorBalance";
-import {
-  ABYSS_START_WAVE,
-  STANDARD_VICTORY_WAVE,
-  difficultyPercent,
-  resolveDifficulty,
-} from "../data/difficulty";
+import { STANDARD_VICTORY_WAVE } from "../data/difficulty";
 import { attrPicksPerWave } from "./AttributeSystem";
-import { showReward } from "./ProgressNotices";
+import { showReward, showWaveStart } from "./ProgressNotices";
 import type { GameCore } from "./GameCore";
 function standardQuota(wave: number) {
   return Math.min(150, 20 + (wave - 1) * 10);
@@ -102,36 +97,7 @@ export function startNextWave(this: GameCore) {
   this.player.ndUsed = false; // 不屈战魂: 每波重置
   this.warriorBloodDebtStacks = 0;
   this.warriorBloodDebtT = 0;
-  const difficulty = resolveDifficulty(this.waveN, this.qualityScore, {
-    tier: this.difficultyTier,
-    fateTax: this.fateTax,
-  });
-  const difficultyParts: string[] = [];
-  if (difficulty.tier > 0 || difficulty.fateTax) {
-    difficultyParts.push(`T${difficulty.tier}${difficulty.fateTax ? "·命运税" : ""}`);
-  }
-  if (difficulty.inAbyss) {
-    difficultyParts.push(
-      `${this.waveN === ABYSS_START_WAVE ? "深渊开启" : "深渊"} 总韧性${difficultyPercent(difficulty.totalDr)} 腐化${difficultyPercent(difficulty.healingDecay)}`,
-    );
-  } else if (difficulty.totalDr > 0) {
-    difficultyParts.push(`总韧性${difficultyPercent(difficulty.totalDr)}`);
-  }
-  const difficultyText = difficultyParts.length
-    ? ` · ${difficultyParts.join(" · ")}`
-    : "";
-  const waveTitle = isBossWave(this.waveN)
-    ? this.waveN === STANDARD_VICTORY_WAVE && !this.endlessMode
-      ? `终极首领 · ${BOSS.name}`
-      : `首领 · ${BOSS.name}`
-    : theme.name;
-  this.addText(
-    this.player.x,
-    this.player.y - 18,
-    `WAVE ${this.waveN} · ${waveTitle}${difficultyText}`,
-    "#ff5b5b",
-    true,
-  );
+  showWaveStart(this, theme.name);
   this.audio.beep(160, 0.25, "sawtooth", 0.07, 60);
   return true;
 }

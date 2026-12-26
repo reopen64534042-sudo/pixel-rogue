@@ -67,23 +67,6 @@ export function drawBossHead(core: GameCore, ctx: PixelPainter): void {
   ctx.fillRect(Math.round(x - 3), Math.round(e.y - 8), 2, 1);
   ctx.fillRect(Math.round(x + 2), Math.round(e.y - 8), 2, 1);
   ctx.globalAlpha = 1;
-  if (s.action === "stagger") {
-    const font = ctx.font, align = ctx.textAlign;
-    ctx.fillStyle = "#ffd24a";
-    ctx.font = '8px "Press Start 2P", monospace';
-    ctx.textAlign = "center";
-    ctx.fillText(BOSS_STAGGER_LABEL, e.x, e.y - 24);
-    ctx.textAlign = align;
-    ctx.font = font;
-  } else if (s.action === "windup" && s.attack) {
-    const font = ctx.font, align = ctx.textAlign;
-    ctx.fillStyle = phase.color;
-    ctx.font = '8px "Press Start 2P", monospace';
-    ctx.textAlign = "center";
-    ctx.fillText(BOSS_ATTACKS[s.attack].name, e.x, e.y - 24);
-    ctx.textAlign = align;
-    ctx.font = font;
-  }
 }
 
 function bossHudTitle(s: BossState): string {

@@ -2,6 +2,7 @@ import type Phaser from 'phaser';
 import type { GameCore } from '../../core/GameCore';
 import type { PixelPainter } from '../PixelPainter';
 import { isDomain } from '../../core/DomainSystem';
+import { DOMAIN_LIGHT, drawCasterBody } from './CasterLighting';
 
 export const DOMAIN_CHARACTER={texture:'character-domain-warden',image:'assets/characters/domain-warden-64x64.png',
   seal:'character-domain-seal',sealImage:'assets/characters/domain-seal-8x10.png',runFrameDistance:8} as const;
@@ -49,8 +50,8 @@ export class DomainCharacter {
         Math.round(x+Math.cos(angle)*(this.active?17:12)),Math.round(y-13+Math.sin(angle)*6),Math.sin(angle)*.25,1);
     };
     for (let i=0;i<3;i++) if (Math.sin(this.time*(this.active?2.8:1.2)+i*Math.PI*2/3)<0) seal(i);
-    p.spriteFrame(DOMAIN_CHARACTER.texture,String(this.frame),{x:Math.round(x),y:Math.round(y)+5,
-      originX:.5,originY:59/64,scaleX:1,scaleY:1,angle:0});
+    drawCasterBody(p,DOMAIN_CHARACTER.texture,String(this.frame),{x:Math.round(x),y:Math.round(y)+5,
+      originX:.5,originY:59/64,scaleX:1,scaleY:1,angle:0},DOMAIN_LIGHT);
     for (let i=0;i<3;i++) if (Math.sin(this.time*(this.active?2.8:1.2)+i*Math.PI*2/3)>=0) seal(i);
     return true;
   }

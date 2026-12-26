@@ -139,6 +139,15 @@ export const ETYPES: Record<string, EnemyConfig> = {
   }, // 特殊: 钻地突进，地面预警后钻出
 };
 
+/** 普通怪地面移动。让行阈值是两者中心距离与半径之和的比值。 */
+export const ENEMY_WALK = {
+  margin: 20,
+  stopDistance: 1,
+  yieldStart: 0.9,
+  yieldStop: 0.65,
+  separation: 0.3,
+} as const;
+
 /** 角兽冲锋参数：判定与预警线共用，避免表现和实际距离漂移。 */
 export const CHARGER_CHARGE = {
   windup: 0.6,

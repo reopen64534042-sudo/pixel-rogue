@@ -7,6 +7,7 @@ import {
   MAGE_REACTIONS,
   STAFF_LEVELS,
   STAFF_XP_PER_CAST,
+  elementName,
   elementOfChoice,
   mageUpgradeName,
   reactionForPair,
@@ -19,6 +20,7 @@ import type {
   MageSuit,
   MageUpgradeId,
 } from "../data/elementalMage";
+import { mageBurnDamage, mageChainDamage, mageDirectHitDamage, mageElementDamageBase } from "./DamageMath";
 import type { GameCore } from "./GameCore";
 import type { Slot } from "./types";
 
@@ -70,9 +72,9 @@ export function mageBeatKind(core: GameCore): MageBeatKind | null {
 /** 当前拍标签（C 面板/提示共用）。 */
 export function mageBeatLabel(core: GameCore): string {
   const kind = mageBeatKind(core);
-  if (kind === "sub") return `副${core.mageCastsInPhase + 1}`;
-  if (kind === "main") return "主基础";
-  if (kind === "mainStrong") return "主强";
+  if (kind === "sub") return `副元素 ${core.mageCastsInPhase + 1}`;
+  if (kind === "main") return "主元素";
+  if (kind === "mainStrong") return "强化主元素";
   return "轮盘";
 }
 
@@ -151,50 +153,72 @@ export function mageElementPickSlots(core: GameCore): Slot[] {
         });
   return cards.map((card) => {
     const el = elementOfChoice(card.n);
-    const preview = el ? mageElementPreview(core, el) : "";
+    const preview = el && mageElementPreview(core, el);
     return {
-      u: {
-        ...card,
-        d: `${card.d}；【选择预览】${preview}`,
-      },
+      u: preview ? { ...card, d: preview.desc, pv: () => preview.title } : card,
       used: true,
     };
   });
 }
 
-/** 元素选择卡上的即时预览：A/B 套装、首条反应与轮盘路径。 */
-function mageElementPreview(core: GameCore, el: MageElement): string {
-  const name = (e: MageElement) => MAGE_ELEMENTS[e].name;
+/** 只给候选卡补充当前选择的收益，出卡与领悟仍按元素名处理。 */
+function mageElementPreview(core: GameCore, el: MageElement) {
   const pending = core.mageElementPickPending;
   if (pending === "first") {
-    return "第一元素起手；第二元素将决定 A/B 套装与首条反应";
+    const base = mageElementDamageBase(core.player.damage);
+    const direct = mageDirectHitDamage(base, mageDirectDamageMul(core), el);
+    const hit = `法阵基础伤害 ${direct.toFixed(1)}\n`;
+    const { burn, frost, chain } = ELEMENTAL_MAGE;
+    if (el === "fire") return {
+      title: "持续灼烧",
+      desc: hit + `灼烧最多叠 ${burn.stackCap} 层。每层每 ${burn.tick} 秒造成 ${mageBurnDamage(base, 1).toFixed(1)} 伤害。`,
+    };
+    if (el === "frost") return {
+      title: "减速冻结",
+      desc: hit + `每层凝冰减速 ${frost.slowPerStack * 100}%，${frost.stackCap} 层冻结 ${frost.freezeDuration} 秒。首领只减速。`,
+    };
+    return {
+      title: "闪电连锁",
+      desc: hit + `附加雷印。目标存活时有 ${chain.chance * 100}% 概率连锁，最多再打 ${chain.jumps} 个敌人，各受 ${mageChainDamage(base).toFixed(1)} 伤害。`,
+    };
   }
   if (pending === "grandmaster") {
-    const subs = core.mageElements.filter((x) => x !== el).map(name);
-    return `主 ${name(el)}；副 ${subs.join(" → ")}；每 4 拍 副1 → 副2 → 主基础 → 主强；解锁全部六反应`;
+    const subs = core.mageElements.filter((x) => x !== el).map(elementName);
+    const main = elementName(el);
+    const { forms } = ELEMENTAL_MAGE.grandmaster;
+    const effect = {
+      fire: "大范围陨火叠加灼烧，地面持续燃烧。",
+      frost: `${forms.frost.points} 处冰爆叠加凝冰，留下减速场。`,
+      lightning: `最多打击 ${forms.lightning.maxTargets} 个敌人，附加雷印和麻痹。`,
+    };
+    return {
+      title: forms[el].name,
+      desc: `${effect[el]}\n${subs.join("→")}→${main}→强化${main}`,
+    };
   }
-  if (pending === "second") {
-    const first = core.mageElements[0];
-    if (!first) return "";
-    const r = reactionForPair(first, el);
-    if (!r) return `轮盘 ${name(first)} → ${name(el)} → ${name(first)}`;
-    const suit = MAGE_REACTIONS[r].suit;
+  const [first, second] = core.mageElements;
+  if (pending === "second" && first) {
+    const id = reactionForPair(first, el);
+    if (!id) return null;
+    const { suit, effect } = MAGE_REACTIONS[id];
+    const prism = suit === "A" ? "棱镜最多分两处" : "棱镜集火主法阵";
     const rest = Object.values(MAGE_REACTIONS)
-      .filter((x) => x.suit === suit && x.id !== r)
-      .map((x) => x.name)
-      .join("/");
-    return `${suit} 套装；首条 ${reactionLabel(r)}；轮盘 ${name(first)} → ${name(el)} → ${name(first)}；第三元素补齐 ${rest}`;
+      .filter((r) => r.suit === suit && r.id !== id)
+      .map((r) => r.name)
+      .join("、");
+    return {
+      title: reactionLabel(id),
+      desc: `${effect}\n${suit} 套装 · ${prism}\nLv.7 再学${rest}`,
+    };
   }
-  const [a, b] = core.mageElements;
-  if (!a || !b) return "";
-  const r1 = reactionForPair(b, el);
-  const r2 = reactionForPair(el, a);
-  const candidates = [r1, r2]
-    .filter((r): r is MageReactionId => !!r)
-    .map((r) => reactionLabel(r))
-    .join(" / ");
-  const suit = core.mageSuit ?? suitOfPair(a, b) ?? "A";
-  return `${suit} 套装；轮盘 ${name(a)} → ${name(b)} → ${name(el)} → ${name(a)}；补齐反应 ${candidates}`;
+  if (pending !== "third" || !first || !second) return null;
+  const reactions = [reactionForPair(second, el), reactionForPair(el, first)]
+    .filter((id): id is MageReactionId => !!id)
+    .map((id) => `${reactionLabel(id)} ${MAGE_REACTIONS[id].effect}`);
+  return {
+    title: [first, second, el].map(elementName).join(" → "),
+    desc: reactions.join("\n"),
+  };
 }
 
 /**
@@ -324,7 +348,7 @@ function suitOfPair(a: MageElement, b: MageElement): MageSuit | null {
   return r ? MAGE_REACTIONS[r].suit : null;
 }
 
-/** 法杖升级：主施法成功命中后调用。 */
+/** 法杖升级：锁定目标并完成施法后调用。 */
 export function gainStaffXp(
   core: GameCore,
   amount = STAFF_XP_PER_CAST,

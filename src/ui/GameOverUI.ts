@@ -318,7 +318,7 @@ export class GameOverUI {
       : "";
     element("over-highlights").innerHTML = summary.highestHit.amount > 0 ?
       `<div class="over-subtitle">本局亮点</div>` +
-      `<div class="over-hit"><span title="不计最终韧性、首领易伤和为反应保留的生命">最高一击（最终修正前）</span><span>${num(summary.highestHit.amount)}</span><span>${renderDamageLabel(summary.highestHit.source)}</span></div>` : "";
+      `<div class="over-hit"><span title="不计难度带来的敌人减伤、首领易伤和为反应保留的生命">最高一击（最终修正前）</span><span>${num(summary.highestHit.amount)}</span><span>${renderDamageLabel(summary.highestHit.source)}</span></div>` : "";
 
 
     const dmgEntries = Object.keys(DMG_NAMES)

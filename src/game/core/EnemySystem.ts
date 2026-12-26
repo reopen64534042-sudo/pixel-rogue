@@ -1,4 +1,3 @@
-import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { WORLD, clamp, hash01 } from "../data/constants";
 import {
   BURROWER,
@@ -14,6 +13,7 @@ import {
   ELITE_DRUMMER_AURA,
 } from "../data/enemies";
 import { interruptEnemyAction, updateEnemyBehavior } from "./EnemyBehaviors";
+import { chase, distanceToWall, keepDistance, moveOnGround, separateEnemies } from "./EnemyMovement";
 import { emitEnemyVisual } from "./EnemyVisualEvents";
 import { ELEMENTAL_MAGE } from "../data/elementalMage";
 import { resolveDifficulty } from "../data/difficulty";
@@ -94,9 +94,16 @@ export function spawnEnemy(
     sy = this.player.y;
   for (let tries = 0; tries < 5; tries++) {
     const a = Math.random() * Math.PI * 2;
-    sx = clamp(this.player.x + Math.cos(a) * 300, 30, WORLD.w - 30);
-    sy = clamp(this.player.y + Math.sin(a) * 300, 30, WORLD.h - 30);
+    const x = this.player.x + Math.cos(a) * 300;
+    const y = this.player.y + Math.sin(a) * 300;
+    sx = clamp(x, 30, WORLD.w - 30);
+    sy = clamp(y, 30, WORLD.h - 30);
     if (Math.hypot(sx - this.player.x, sy - this.player.y) > 150) break;
+    if (tries === 4) {
+      // 五次都被墙角截短时，仅翻转最后一次越界的分量，不再抽随机数。
+      if (x !== sx) sx = clamp(2 * this.player.x - x, 30, WORLD.w - 30);
+      if (y !== sy) sy = clamp(2 * this.player.y - y, 30, WORLD.h - 30);
+    }
   }
   const speedJitter = 0.9 + Math.random() * 0.2;
   const spawnStats = resolveEnemySpawnStats(T, {
@@ -237,7 +244,7 @@ export function updateEnemies(this: GameCore, dt: number) {
     }
     const moveX0 = e.x;
     const moveY0 = e.y;
-    const committedCharge=e.chargeState==='dash';
+    const committedCharge = e.chargeState === "dash";
     // 表现层：精英滴熔岩、火囊虫奔袭掉火星。
     // 刻意用确定性相位而非 Math.random —— 后者会错开随机序列，破坏 parity 对照。
     if (e.elite && Math.sin(this.enemyTime * 7 + e.seed * 13) > 0.97) {
@@ -283,8 +290,6 @@ export function updateEnemies(this: GameCore, dt: number) {
     if ((e.domainStunUntil??0)>this.time) continue;
     // 明镜锁定最后可见位置。法师残影仍只改变原本受嘲讽的攻击。
     const visible = this.hostileTarget;
-    let targetX = visible.x;
-    let targetY = visible.y;
     let decoy: MageDecoy | null = null;
     if (this.mageDecoys.length) {
       let bestD = Infinity;
@@ -295,11 +300,9 @@ export function updateEnemies(this: GameCore, dt: number) {
           decoy = d;
         }
       }
-      if (decoy) {
-        targetX = decoy.x;
-        targetY = decoy.y;
-      }
     }
+    const target = decoy ?? visible;
+    const { x: targetX, y: targetY } = target;
     let a = Math.atan2(targetY - e.y, targetX - e.x);
     if (e.type === "bat") a += Math.sin(this.enemyTime * 6 + e.seed) * 0.5;
     const aura = drummerAura(e, drummers);
@@ -380,12 +383,11 @@ export function updateEnemies(this: GameCore, dt: number) {
       (e.slowT > 0 ? 1 - e.slowF : 1) *
       (1 - frostSlowFactor(e)) *
       (isParalyzed(e) ? 1 - ELEMENTAL_MAGE.paralyze.moveSlow : 1) * domainMove;
-    if (updateEnemyBehavior(this, e, { x: targetX, y: targetY }, spd, aura.dmg, dt)) {
+    if (updateEnemyBehavior(this, e, target, spd, aura.dmg, dt)) {
       if (this.state !== "play" || this.enemies !== waveEnemies) return true;
     } else if (e.type === "shooter") {
       // 远程: 远则靠近、近则后撤、中距离横向游走并射击
-      // S3：距离改用当前目标（默认玩家；存在镜像残影时是残影），
-      // 无残影时 target 就是玩家，行为与旧版逐位一致。
+      // 距离与射击方向共用当前可见目标。
       const d = Math.hypot(targetX - e.x, targetY - e.y);
       // #180 残局收拢：场上只剩少量敌人时，远程怪不再游走风筝，改为主动靠近。
       // 否则近战职业清到剩几只 shooter 会陷入「满地图追」的垃圾时间。
@@ -396,25 +398,8 @@ export function updateEnemies(this: GameCore, dt: number) {
       // 而同期测得的「扇形 100°→130°」只有 −1～2s（噪声内，因为 meleeSwing
       // 本来就是扇形内全命中、无目标上限，贴脸时 100° 已覆盖实际命中范围）。
       const fewLeft = this.enemies.filter((x) => !x.dead).length <= 12;
-      let mvx = 0,
-        mvy = 0;
-      if (fewLeft) {
-        if (d > 60) {
-          mvx = Math.cos(a);
-          mvy = Math.sin(a);
-        }
-      } else if (d > 150) {
-        mvx = Math.cos(a);
-        mvy = Math.sin(a);
-      } else if (d < 90) {
-        mvx = -Math.cos(a);
-        mvy = -Math.sin(a);
-      } else {
-        mvx = -Math.sin(a) * Math.sin(this.enemyTime * 1.5 + e.seed) * 0.7;
-        mvy = Math.cos(a) * Math.sin(this.enemyTime * 1.5 + e.seed) * 0.7;
-      }
-      e.x += mvx * spd * dt;
-      e.y += mvy * spd * dt;
+      if (fewLeft) keepDistance(e, a, d, spd * dt, 0, 60);
+      else keepDistance(e, a, d, spd * dt, 90, 150, Math.sin(this.enemyTime * 1.5 + e.seed) * 0.7);
       e.shootCd -= dt;
       if (e.shootCd <= 0 && d < 210) {
         // 元素法师：麻痹使攻击间隔 +30%。
@@ -438,8 +423,7 @@ export function updateEnemies(this: GameCore, dt: number) {
     } else if (e.type === "bomber") {
       // 特殊: 高速逼近 → 引爆 (0.5s 预警闪烁)
       if (!e.fuse) {
-        e.x += Math.cos(a) * spd * dt;
-        e.y += Math.sin(a) * spd * dt;
+        chase(this, e, target, a, spd * dt);
         if (Math.hypot(targetX - e.x, targetY - e.y) < 26) {
           e.fuse = 0.5;
           this.audio.beep(220, 0.2, "sawtooth", 0.05, 200);
@@ -486,20 +470,7 @@ export function updateEnemies(this: GameCore, dt: number) {
     } else if (e.type === "drummer") {
       // 战鼓手：保持 90–150px 的中后距离，不贴脸；光环在 spd/伤害结算时读取。
       const d = Math.hypot(targetX - e.x, targetY - e.y);
-      let mvx = 0;
-      let mvy = 0;
-      if (d > 150) {
-        mvx = Math.cos(a);
-        mvy = Math.sin(a);
-      } else if (d < 90) {
-        mvx = -Math.cos(a);
-        mvy = -Math.sin(a);
-      } else {
-        mvx = -Math.sin(a) * Math.sin(this.enemyTime * 1.8 + e.seed) * 0.6;
-        mvy = Math.cos(a) * Math.sin(this.enemyTime * 1.8 + e.seed) * 0.6;
-      }
-      e.x += mvx * spd * dt;
-      e.y += mvy * spd * dt;
+      keepDistance(e, a, d, spd * dt, 90, 150, Math.sin(this.enemyTime * 1.8 + e.seed) * 0.6);
       // 鼓点火星：确定性相位，避免推进 parity 的随机序列。
       if (Math.sin(this.enemyTime * 5 + e.seed * 17) > 0.93) {
         this.parts.push({
@@ -531,8 +502,8 @@ export function updateEnemies(this: GameCore, dt: number) {
       } else if (e.burrowState === "under") {
         const d = Math.hypot(targetX - e.x, targetY - e.y);
         if (d > 1) {
-          e.x += ((targetX - e.x) / d) * BURROWER.underSpeed * dt * domainMove;
-          e.y += ((targetY - e.y) / d) * BURROWER.underSpeed * dt * domainMove;
+          const step = Math.min(d, BURROWER.underSpeed * dt * domainMove);
+          moveOnGround(e, ((targetX - e.x) / d) * step, ((targetY - e.y) / d) * step);
         }
         e.burrowT = (e.burrowT ?? 0) - dt;
         if (Math.random() < dt * 12)
@@ -581,8 +552,7 @@ export function updateEnemies(this: GameCore, dt: number) {
           e.burrowT = BURROWER.dive;
           this.audio.beep(180, 0.08, "sine", 0.03, -60);
         } else {
-          e.x += Math.cos(a) * spd * dt;
-          e.y += Math.sin(a) * spd * dt;
+          chase(this, e, target, a, spd * dt);
         }
       }
     } else if (e.type === "spinner") {
@@ -590,20 +560,7 @@ export function updateEnemies(this: GameCore, dt: number) {
       if (e.webCd === undefined) e.webCd = 1.4 + Math.random() * 1.2;
       e.webCd = Math.max(0, e.webCd - dt);
       const d = Math.hypot(targetX - e.x, targetY - e.y);
-      let mvx = 0;
-      let mvy = 0;
-      if (d > 170) {
-        mvx = Math.cos(a);
-        mvy = Math.sin(a);
-      } else if (d < 100) {
-        mvx = -Math.cos(a);
-        mvy = -Math.sin(a);
-      } else {
-        mvx = -Math.sin(a) * Math.sin(this.enemyTime * 1.6 + e.seed) * 0.5;
-        mvy = Math.cos(a) * Math.sin(this.enemyTime * 1.6 + e.seed) * 0.5;
-      }
-      e.x += mvx * spd * dt;
-      e.y += mvy * spd * dt;
+      keepDistance(e, a, d, spd * dt, 100, 170, Math.sin(this.enemyTime * 1.6 + e.seed) * 0.5);
       if (
         e.webCd <= 0 &&
         d < WEB_ZONE.range &&
@@ -635,19 +592,17 @@ export function updateEnemies(this: GameCore, dt: number) {
       } else if (e.chargeState === "dash") {
         const dx = e.chargeDx ?? 0;
         const dy = e.chargeDy ?? 0;
-        const step = CHARGER_CHARGE.speed * dt * domainMove;
-        const nx = e.x + dx * step;
-        const ny = e.y + dy * step;
-        e.chargeT = (e.chargeT ?? 0) - dt;
-        const hitWall =
-          nx < 20 || nx > WORLD.w - 20 || ny < 20 || ny > WORLD.h - 20;
-        e.x = clamp(nx, 20, WORLD.w - 20);
-        e.y = clamp(ny, 20, WORLD.h - 20);
+        const remaining = Math.max(0, e.chargeT ?? 0);
+        const wall = distanceToWall(e, dx, dy);
+        const step = Math.min(wall, CHARGER_CHARGE.speed * Math.min(dt, remaining) * domainMove);
+        e.chargeT = remaining - dt;
+        const hitWall = domainMove > 0 && wall <= step + 1e-8;
+        moveOnGround(e, dx * step, dy * step);
         if (this.arena.acceptsHits) {
           this.arena.sweep(this, { source: "enemy", once: e, profile: HA.chargeContact },
             moveX0, moveY0, e, e.r);
         }
-        if (hitWall || e.chargeT <= 0) {
+        if (hitWall || e.chargeT <= 1e-8) {
           e.chargeState = "stun";
           emitEnemyVisual(this, e, "charge", e, 24, Math.atan2(e.chargeDy ?? 0, e.chargeDx ?? 1));
           e.chargeT = CHARGER_CHARGE.stun;
@@ -682,16 +637,12 @@ export function updateEnemies(this: GameCore, dt: number) {
           e.chargeDy = Math.sin(a);
           this.audio.beep(150, 0.1, "square", 0.04, 60);
         } else {
-          e.x += Math.cos(a) * spd * dt;
-          e.y += Math.sin(a) * spd * dt;
+          chase(this, e, target, a, spd * dt);
         }
       }
     } else {
-      e.x += Math.cos(a) * spd * dt;
-      e.y += Math.sin(a) * spd * dt;
+      chase(this, e, target, a, spd * dt);
     }
-    e.x = clamp(e.x, 20, WORLD.w - 20);
-    e.y = clamp(e.y, 20, WORLD.h - 20);
     if (!committedCharge) constrainDomainWalking(this,e,moveX0,moveY0);
     if (this.prof === "mage") {
       e.vx = (e.x - moveX0) / dt;
@@ -704,6 +655,12 @@ export function updateEnemies(this: GameCore, dt: number) {
       dy = p.y - e.y,
       rr = e.r + p.r;
     if (dx * dx + dy * dy < rr * rr) {
+      // 钻地各阶段与角兽硬直都没有接触，不能消耗射手的脱离天赋。
+      // 冲锋末步已切入硬直，但本步真实突进仍可命中。
+      const charging = e.type === "charger" &&
+        (e.chargeState === "dash" || (committedCharge && (e.x !== moveX0 || e.y !== moveY0)));
+      if ((e.type === "charger" && e.chargeState === "stun" && !charging) ||
+          (e.type === "burrower" && e.burrowState !== undefined)) continue;
       // S2 射手「脱离」槽：被贴身的自救手段。两者的共同前提是「接触」，
       // 但效果不同——惊弓把玩家推离（保距离），逆矢原地反击（换伤害）。
       // 都不消耗随机数，只写冷却，所以不改变 parity 的随机序列。
@@ -746,14 +703,7 @@ export function updateEnemies(this: GameCore, dt: number) {
         this.addText(p.x, p.y - 12, "逆矢", "#ffd24a");
       }
       // S3 法师「镜像」虚影期间无视碰撞：不结算接触伤害。
-      // 角兽撞墙硬直时不结算接触伤害，给玩家一个安全的惩罚窗口。
-      const chargerStunned =
-        e.type === "charger" && e.chargeState === "stun";
-      const burrowerHidden =
-        e.type === "burrower" && e.burrowState !== undefined;
       if (
-        !chargerStunned &&
-        !burrowerHidden &&
         this.time > this.warriorIaiContactUntil + 1e-8 &&
         p.hurtCd <= 0 &&
         !this.dashProtected &&
@@ -761,39 +711,16 @@ export function updateEnemies(this: GameCore, dt: number) {
         this.warriorLeapState?.triStage3 !== true &&
         this.magePhaseT <= 0
       ) {
-        const contactDmg = enemyContactDamage(e.dmg, e.type === "charger" && e.chargeState === "dash", aura.dmg);
+        const contactDmg = enemyContactDamage(e.dmg, charging, aura.dmg);
         const hit = this.damagePlayer(contactDmg, {
           melee: true,
           src: e,
           cause: "contact",
-          ...(e.type === "charger" && e.chargeState === "dash" ? HA.chargeContact : HA.contact),
+          ...(charging ? HA.chargeContact : HA.contact),
         });
         if (hit.killed) return true;
       }
     }
   }
-  // 敌人分离
-  for (let i = 0; i < this.enemies.length; i++) {
-    for (let j = i + 1; j < this.enemies.length; j++) {
-      const a = this.enemies[i],
-        b = this.enemies[j];
-      if (a.boss || b.boss || this.ultimate.frozen(a) || this.ultimate.frozen(b)) continue;
-      const dx = b.x - a.x,
-        dy = b.y - a.y;
-      const rr = a.r + b.r,
-        d2 = dx * dx + dy * dy;
-      if (d2 > 0.01 && d2 < rr * rr) {
-        const d = Math.sqrt(d2),
-          push = ((rr - d) / d) * 0.3 * (this.ultimate.cut ? WB.ultimate.enemyRate : 1);
-        if (!a.noKnock && !isFrostLocked(a)) {
-          a.x -= dx * push;
-          a.y -= dy * push;
-        }
-        if (!b.noKnock && !isFrostLocked(b)) {
-          b.x += dx * push;
-          b.y += dy * push;
-        }
-      }
-    }
-  }
+  separateEnemies(this);
 }

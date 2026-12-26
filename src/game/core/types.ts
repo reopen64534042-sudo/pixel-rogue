@@ -791,6 +791,8 @@ export interface Particle extends Point {
   c: string;
 }
 export interface FloatingText extends Point {
+  /** 玩家受伤或药水恢复，独立于输出数字的显示档位与颜色。 */
+  playerHealth?: boolean;
   /** 首段实际扣血后才生成，保存命中点供刃痕使用。只随飘字存活。 */
   katanaNotice?:
     | { kind: "extreme"; born: number; hitX: number; hitY: number; angle: number; healed: boolean }
@@ -799,8 +801,8 @@ export interface FloatingText extends Point {
   arenaNotice?: boolean;
   /** 只合并尚未消失的同波提示，不参与升级、奖励或断点结算。 */
   progressNotice?:
-    | { kind: "level"; levels: number }
-    | { kind: "growth" }
+    | { kind: "level" }
+    | { kind: "wave" }
     | { kind: "reward"; label: string; count: number };
   s: string;
   c: string;

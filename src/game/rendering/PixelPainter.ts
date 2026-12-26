@@ -3,7 +3,7 @@ import Phaser from "phaser";
 /** 与 src/styles/tokens.css 的 @font-face 及 --font-pixel 保持一致。 */
 export const PIXEL_FONT_FAMILY = '"Fusion Pixel 12px", monospace';
 
-interface AtlasSpritePose {
+export interface AtlasSpritePose {
   readonly x: number;
   readonly y: number;
   readonly angle: number;
@@ -27,21 +27,22 @@ interface TextDrawState {
 }
 
 /**
- * 一组 Phaser Text label。浮动文字用固定槽位池，HUD 用顺序池。
+ * 一组 Phaser Text label。伤害飘字用固定槽位池，HUD 和短提示各用一个顺序池。
  *
  * Phaser Text 每次 setText/setFontSize/setColor/setStroke 都会重绘内部 canvas
  * 并上传纹理；固定槽位让一条浮动文字在生命周期内复用同一个 label，
  * 只有内容真正变化（新文字占用该槽）时才重建。
  */
 class TextLabelPool {
-  private labels: Phaser.GameObjects.Text[] = [];
+  // 固定槽按首次实际绘制创建，较小的槽号可能尚未使用。
+  private labels: (Phaser.GameObjects.Text | undefined)[] = [];
   private labelVal: string[] = [];
   private labelSize: number[] = [];
   private labelColor: string[] = [];
   private labelPadding: number[] = [];
-  constructor(private scene: Phaser.Scene) {}
+  constructor(private scene: Phaser.Scene, private readonly resolution = 1) {}
   begin() {
-    for (const label of this.labels) label.setVisible(false);
+    for (const label of this.labels) label?.setVisible(false);
   }
   draw(index: number, value: string, x: number, y: number, state: TextDrawState) {
     let label = this.labels[index];
@@ -49,7 +50,7 @@ class TextLabelPool {
       label = this.scene.add.text(0, 0, "", {
         fontFamily: PIXEL_FONT_FAMILY,
         fontSize: 8,
-        resolution: 1,
+        resolution: this.resolution,
       });
       this.labels[index] = label;
     }
@@ -107,25 +108,32 @@ export class PixelPainter {
   private graphics: Phaser.GameObjects.Graphics[] = [];
   private images: Phaser.GameObjects.Image[] = [];
   private hudLabels: TextLabelPool;
+  private noticeLabels: TextLabelPool;
   private floatLabels: TextLabelPool;
   private gi = 0;
   private ii = 0;
   private hudIndex = 0;
+  private noticeIndex = 0;
   private depth = 0;
   private hud = false;
   private active: Phaser.GameObjects.Graphics | null = null;
   constructor(private scene: Phaser.Scene) {
-    this.hudLabels = new TextLabelPool(scene);
+    // 12px 字体直接栅格化会留下半透明笔画。奇数倍纹理配合最近邻采到像素中心。
+    // 短提示单独复用，出现和消失时不挤动顶栏槽位。高频伤害飘字仍用原分辨率。
+    this.hudLabels = new TextLabelPool(scene, 3);
+    this.noticeLabels = new TextLabelPool(scene, 3);
     this.floatLabels = new TextLabelPool(scene);
   }
   begin() {
     for (const g of this.graphics) g.setVisible(false).clear();
     for (const i of this.images) i.setVisible(false);
     this.hudLabels.begin();
+    this.noticeLabels.begin();
     this.floatLabels.begin();
     this.gi = 0;
     this.ii = 0;
     this.hudIndex = 0;
+    this.noticeIndex = 0;
     this.depth = 0;
     this.hud = false;
     this.active = null;
@@ -383,6 +391,10 @@ export class PixelPainter {
     this.active = null;
     this.hudLabels.draw(this.hudIndex++, value, x, y, this.textState());
   }
+  fillNoticeText(value: string, x: number, y: number) {
+    this.active = null;
+    this.noticeLabels.draw(this.noticeIndex++, value, x, y, this.textState());
+  }
   /** 浮动文字专用：slot 在文字生命周期内保持稳定，避免每帧重建纹理。 */
   fillTextSlot(slot: number, value: string, x: number, y: number) {
     this.active = null;
@@ -396,7 +408,7 @@ export class PixelPainter {
     return {
       graphics: this.graphics.length,
       images: this.images.length,
-      text: this.hudLabels.count + this.floatLabels.count,
+      text: this.hudLabels.count + this.noticeLabels.count + this.floatLabels.count,
     };
   }
 }

@@ -31,7 +31,7 @@ export function drawExtremeCut(ctx: PixelPainter, hit: Extract<Notice, { kind: "
 
 /** 原生 12px 字形配暗底，金线表示满势命中，翡翠色只给有效治疗。 */
 export function drawKatanaNotice(
-  ctx: PixelPainter, t: FloatingText, notice: Notice, slots: number[], x: number, y: number, half: number,
+  ctx: PixelPainter, t: FloatingText, notice: Notice, x: number, y: number, half: number,
 ) {
   const alpha = ctx.globalAlpha;
   const left = x - half - 3;
@@ -49,8 +49,8 @@ export function drawKatanaNotice(
   ctx.font = '12px "Fusion Pixel 12px", monospace';
   ctx.textPaddingBottom = 3;
   ctx.fillStyle = "#07080f";
-  ctx.fillTextSlot(slots[0], t.s, x, y + 1);
+  ctx.fillNoticeText(t.s, x, y + 1);
   ctx.fillStyle = t.c;
-  ctx.fillTextSlot(slots[1], t.s, x, y);
+  ctx.fillNoticeText(t.s, x, y);
   ctx.textPaddingBottom = 0;
 }

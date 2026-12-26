@@ -1,15 +1,15 @@
 import { resolveEnemySpawnStats } from "../game/core/EnemyStatSources";
 import type { GameCore } from "../game/core/GameCore";
-import type { ObeliskReward, Talent, WarriorStyle } from "../game/core/types";
+import type { ObeliskReward, Talent } from "../game/core/types";
 import { eliteQuotaForWave } from "../game/core/WaveSystem";
 import { BOSS, isBossWave, THREE_HEADED_BEAST } from "../game/data/boss";
-import { ABYSS_START_WAVE, difficultyPercent, resolveDifficulty } from "../game/data/difficulty";
-import { OVERFLOW_REWARD_XP } from "../game/data/constants";
+import { ABYSS_START_WAVE, difficultyEffects, difficultyPercent, resolveDifficulty } from "../game/data/difficulty";
+import { ATTRIBUTE_POINTS_PER_LEVEL, CHEST_BLESSING_CAP, OVERFLOW_REWARD_XP } from "../game/data/constants";
 import { waveTheme } from "../game/data/enemies";
 import { UPGRADES, chainDisplayLayer, displayTalentTier } from "../game/data/talents";
-import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
+import { WARRIOR_BALANCE, dashRechargeSeconds } from "../game/data/warriorBalance";
 import { element } from "./dom";
-import { esc, renderSourceIcon, renderTalentIcon } from "./icons";
+import { esc, renderSourceIcon, renderTalentIcon, type IconId } from "./icons";
 
 /** 七把武器共用选卡的显示颜色与进阶层级，天赋等级另计。 */
 export function renderTalentBadge(u: Talent, level: number): string {
@@ -26,8 +26,34 @@ export function obeliskRewardLabel(reward: ObeliskReward): string {
   return reward === "choice" ? "选择额度 +1" : `本波新增额度已满，经验 +${OVERFLOW_REWARD_XP} 和血包`;
 }
 
+/** 去掉浮点尾数。实际进度还没达到门槛时，不因四舍五入提前显示已满。 */
+export function displayProgress(value: number, cap: number, digits = 2): number {
+  if (value >= cap) return cap;
+  return Number(Math.min(value, cap - 10 ** -digits).toFixed(digits));
+}
+
+/** 普通武器和坍缩领域共用人物经验与休整资源。练习场不进入波末选卡。 */
+export function growthRows(core: GameCore): [string, string, IconId][] {
+  const { player, attributePoints, attrPicks, attrQualityBoosts } = core;
+  const rows: [string, string, IconId][] = [
+    ["人物经验", `${displayProgress(player.xp, player.xpNext)}/${player.xpNext}`, "book"],
+  ];
+  if (core.tutorialMode) return rows;
+  const count = Math.min(attributePoints, attrPicks);
+  const available = count > 0 ? `可选 ${count} 次`
+    : attributePoints > 0 ? "缺选择额度" : attrPicks > 0 ? "缺属性点" : "暂无次数";
+  rows.push(
+    ["属性点", `${attributePoints} 点 · 人物每升一级 +${ATTRIBUTE_POINTS_PER_LEVEL}`, "diamond"],
+    ["选择额度", `${attrPicks} 次 · 每波发放，成长徽记可追加`, "scroll"],
+    ["休整强化", `${available} · 每次各用 1，剩余跨波保留`, "check"],
+    ["宝箱祝福", `${attrQualityBoosts}/${CHEST_BLESSING_CAP} 次 · ${attrQualityBoosts
+      ? "带宝箱的卡升一档，选中用 1 次" : "普通宝箱可让属性卡升一档"}`, "blessedChest"],
+  );
+  return rows;
+}
+
 export const DMG_NAMES: Record<string, string> = {
-  bullet: "魔弹",
+  bullet: "普通弹与强化弹",
   laser: "激光",
   missileMain: "主导弹与追击",
   missileSwarm: "蜂群",
@@ -74,7 +100,7 @@ export function waveInfo(core: GameCore) {
   const wave = core.waveN + (preview ? 1 : 0);
   const boss = !core.tutorialMode && isBossWave(wave);
   const diff = resolveDifficulty(wave, core.qualityScore, { tier: core.difficultyTier, fateTax: core.fateTax });
-  const name = boss ? `首领 ${BOSS.name}` : waveTheme(wave).name;
+  const name = boss ? BOSS.name : waveTheme(wave).name;
   const title = core.tutorialMode ? "练习场" : `W${wave} · ${name}`;
   const quota = preview ? core.waveQuota(wave) : core.quota;
   const objective = core.tutorialMode ? "不推进波次" : boss ? "清除首领与随从" : `配额 ${quota}`;
@@ -85,35 +111,67 @@ export function waveInfo(core: GameCore) {
     const hp = resolveEnemySpawnStats(THREE_HEADED_BEAST, {
       wave, boss: true, elite: false, speedJitter: 1, hpMul: diff.hpMul,
     }).maxHp;
-    rules.push(`本体生命 ${Math.ceil(hp)} · 基础移速 ${THREE_HEADED_BEAST.speed}`);
+    rules.push(`本体生命 ${Math.ceil(hp)}`, `基础移速 ${THREE_HEADED_BEAST.speed}`);
   }
-  const mul = (n: number) => `×${Number(n.toFixed(4))}`;
-  if (diff.hpMul !== 1 || diff.speedMul !== 1) {
-    rules.push(`${boss ? "随从" : "敌方"}生命${mul(diff.hpMul)} · 移速${mul(diff.speedMul)}`);
-  }
-  if (eliteQuotaForWave(wave) && diff.eliteHpMul > 1) rules.push(`精英生命额外${mul(diff.eliteHpMul)}`);
-  if (diff.attackMul !== 1 || diff.armorAdd !== 0) {
-    rules.push(`敌方攻击${mul(diff.attackMul)} · 护甲+${Number(diff.armorAdd.toFixed(1))}`);
-  }
-  if (diff.totalDr > 0) rules.push(`总韧性 ${difficultyPercent(diff.totalDr)}`);
-  rules.push(diff.inAbyss ? `深渊治疗效率 ${difficultyPercent(diff.healingEfficiency)}` :
-    `治疗 100% · W${ABYSS_START_WAVE} 进入深渊`);
+  const bonus = (label: string, multiplier: number) => {
+    if (multiplier === 1) return;
+    const pct = difficultyPercent(multiplier - 1);
+    const sign = multiplier < 1 ? " " : pct.startsWith("<") ? "增幅 " : " +";
+    rules.push(`${label}${sign}${pct}`);
+  };
+  const group = boss ? "随从" : "敌人";
+  bonus(`${group}生命`, diff.hpMul);
+  bonus(`${group}移速`, diff.speedMul);
+  if (eliteQuotaForWave(wave)) bonus("精英生命额外", diff.eliteHpMul);
+  bonus("敌人攻击", diff.attackMul);
+  if (diff.armorAdd) rules.push(`敌人护甲 +${Number(diff.armorAdd.toFixed(1))}`);
+  const effects = core.tutorialMode ? [] : difficultyEffects(diff);
+  rules.push(...effects);
+  if (!diff.inAbyss) rules.push(`W${ABYSS_START_WAVE} 起进入深渊狂潮`);
   return {
-    preview, boss, diff, tier,
+    preview, boss, diff, tier, effects,
     label: preview ? `下波 ${title}` : title,
     waveText: `${title} · ${objective}`,
-    rules: core.tutorialMode ? "练习不计入冒险战绩" : rules.join(" · "),
+    // 数字跟着对应的规则换行，避免窄栏把降幅单独挤到下一行。
+    rules: core.tutorialMode ? "练习不计入冒险战绩" : rules.map(rule => rule.replaceAll(" ", "\u00a0")).join("\u00a0· "),
   };
 }
 
-/** 连闪是共享卡，但锐势/重斩就绪互斥；面板与卡面只展示当前流派。 */
-export function lianShanDesc(style: WarriorStyle): string {
-  const base =
-    `冲刺充能 +1 次（上限 2 次），基础冷却 ${WARRIOR_BALANCE.lianShan.cdTarget.toFixed(1)} 秒${style === "greatsword" ? `（跃击另加 ${WARRIOR_BALANCE.leapRechargeExtra} 秒）` : ""}；` +
-    "冲刺穿过敌人时每个返还 10% 冷却（每次最多 30%）并减速 30%/1.5 秒。";
-  const branch =
-    style === "katana"
-      ? "太刀：冲刺后 2 秒暴击率与暴击伤害 +30%。"
-      : "大剑：冲刺结束或跃击落地后 2 秒内，下一次挥砍视为重斩（不推进重斩计数）。";
-  return base + branch + "与「三段斩」互斥。";
+/** 吸血比例和回复上限都按本波折算，休整时也不预扣下一波的降幅。 */
+export function lifestealRule(
+  source: string, base: number, cap: number, healing: number, period: "每秒" | "每次",
+): string {
+  const rate = healing < 1
+    ? `本波吸血属性按 ${difficultyPercent(base * healing)} 生效（基础 ${difficultyPercent(base)}）`
+    : `吸血属性按 ${difficultyPercent(base)} 生效`;
+  return `仅${source}按目标实际损失的生命吸血。${rate}，${period}上限为最大生命的 ${difficultyPercent(cap * healing)}。`;
+}
+
+/** 正在生效的短倒计时不显示为 0 秒。 */
+export function warriorTimeLeft(seconds: number): string {
+  return seconds < 0.1 ? "不足 0.1 秒" : `剩 ${seconds.toFixed(1)} 秒`;
+}
+
+/** 只读挥砍进度。连闪的限时重斩优先，消耗时保留普通挥砍计数。 */
+export function greatswordHeavyHint(core: GameCore): string {
+  if (core.warriorHeavyReadyT > 0) {
+    return `连闪重斩 · ${warriorTimeLeft(core.warriorHeavyReadyT)}`;
+  }
+  const remaining = WARRIOR_BALANCE.heavyEvery - core.warriorSwingCount;
+  return remaining === 1 ? "下一刀重斩" : `再挥 ${remaining} 刀触发重斩`;
+}
+
+/** 已学详情按当前构筑说明。共享卡「连闪」还要区分战士流派。 */
+export function talentDescription(u: Talent, core: GameCore): string {
+  const p = core.player;
+  if (u.n !== "连闪") return u.dyn?.(p) ?? u.d;
+
+  const cfg = WARRIOR_BALANCE.lianShan;
+  const leap = core.warriorStyle === "greatsword" && p.upCounts["跃击"];
+  const seconds = dashRechargeSeconds(p, Math.min(p.dashMax, cfg.cdTarget));
+  const bonus = core.warriorStyle === "katana"
+    ? `冲刺后 ${cfg.critWindow} 秒内近战暴击率和暴击伤害 +${cfg.critBonus * 100}%。`
+    : `${leap ? "落地" : "冲刺结束"}后 ${cfg.critWindow} 秒内下一刀变为重斩，不影响普攻计数。`;
+  return `${leap ? "跃击" : "冲刺"}可存 2 次，每格回充 ${seconds} 秒。${bonus}` +
+    `每穿过一个敌人回充 ${cfg.refundPerHit * 100}%（最多 ${cfg.refundCap * 100}%），并使其减速 ${cfg.slowF * 100}% 持续 ${cfg.slowT} 秒。与「三段斩」互斥。`;
 }

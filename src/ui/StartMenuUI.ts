@@ -7,11 +7,15 @@ import type {
   WarriorStyle,
 } from "../game/core/types";
 import { CHANGELOG, CURRENT_VERSION } from "../game/data/changelog";
+import { SPECIAL_SHOT_EVERY } from "../game/data/constants";
 import {
+  ABYSS_FULL_WAVE,
+  ABYSS_START_WAVE,
   DIFFICULTY_TIERS,
   FATE_TAX_REWARD_BONUS,
   difficultyPercent,
   difficultyTierConfig,
+  resolveDifficulty,
   type DifficultyTier,
 } from "../game/data/difficulty";
 import { DOMAIN, DOMAIN_UNLOCK_LEVELS } from "../game/data/domain";
@@ -36,7 +40,7 @@ import {
 import { element, elementWithin } from "./dom";
 import { esc, renderIcon, replaceEmojisWithIcons, type IconId } from "./icons";
 import { TechTreeUI, techLoadoutLabel } from "./TechTreeUI";
-import { hide, show } from "./uiShared";
+import { greatswordHeavyHint, hide, show } from "./uiShared";
 
 const START_BUTTON_IDS = [
   "btn-start",
@@ -67,6 +71,7 @@ const PICK_OVERLAY_IDS = [
 const PREVIEW_FOOT_X = 24;
 const PREVIEW_FOOT_Y = 40;
 const PREVIEW_FRAME_MS = 100;
+const WARRIOR_PREVIEW = KATANA_ENTRY_PAUSED ? "warrior-greatsword" : "warrior-katana";
 
 const BUILD_BASE_STATS: Record<
   PreviewKey,
@@ -172,6 +177,12 @@ export class StartMenuUI {
     const katana = element("btn-warrior-katana");
     const role = elementWithin(katana, ".prof-card-role");
     if (KATANA_ENTRY_PAUSED) {
+      for (const id of ["btn-pick-warrior", "btn-tutorial-warrior"]) {
+        const card = element(id);
+        elementWithin(card, "canvas[data-preview]").dataset.preview = WARRIOR_PREVIEW;
+        elementWithin(card, ".prof-card-role").textContent =
+          id === "btn-pick-warrior" ? "近战 · 大剑" : "大剑 · 贴身挥砍";
+      }
       katana.setAttribute("disabled", "");
       katana.setAttribute("aria-label", "太刀流 · " + KATANA_PAUSE_LABEL);
       role.textContent = KATANA_PAUSE_LABEL;
@@ -251,6 +262,10 @@ export class StartMenuUI {
 
   hideStart(): void {
     hide("ov-start");
+  }
+
+  get isManualPractice(): boolean {
+    return this.manualPractice;
   }
 
   resetState(): void {
@@ -410,7 +425,7 @@ export class StartMenuUI {
     } else {
       btn.classList.add("btn-primary");
       btn.classList.remove("px-card", "start-secondary");
-      btn.innerHTML = `${renderIcon("play", "1em")} 开 始 游 戏`;
+      btn.innerHTML = `${renderIcon("play", "1em")} 开始游戏`;
     }
   }
 
@@ -441,6 +456,10 @@ export class StartMenuUI {
     const fateTax = this.core.fateTax;
     const cfg = difficultyTierConfig(tier);
     if (host) {
+      // 开局尚无选卡品质。命运税随本局实际选择变化，不能算进固定预告。
+      const full = resolveDifficulty(ABYSS_FULL_WAVE, 0, { tier });
+      const abyss = `W${ABYSS_START_WAVE} 起深渊狂潮，W${ABYSS_FULL_WAVE} 敌人减伤升至 ${difficultyPercent(full.totalDr)}` +
+        `${fateTax ? "（命运税另计）" : ""}，你的治疗和吸血降低 ${difficultyPercent(full.healingDecay)}`;
       host.innerHTML =
         `<div class="diff-top-row">` +
         `<span class="diff-label">${renderIcon("shield", "1.05em")} 难度阶层</span>` +
@@ -456,7 +475,7 @@ export class StartMenuUI {
         `</label>` +
         `</div>` +
         `<div class="diff-rules-row">` +
-        cfg.rules
+        [...cfg.rules, abyss]
           .map((rule) => `<span class="diff-rule-item">· ${esc(rule)}</span>`)
           .join("") +
         (fateTax
@@ -721,7 +740,7 @@ export class StartMenuUI {
   private renderProfessionStats(): void {
     const domainUnlocks = document.getElementById("domain-weapon-unlocks");
     if (domainUnlocks) {
-      domainUnlocks.textContent = `武器Lv.${DOMAIN_UNLOCK_LEVELS.slash}解锁空间斩，Lv.${DOMAIN_UNLOCK_LEVELS.void}解锁无量空处；领域值独立强化伤害、控制与辅助效果。`;
+      domainUnlocks.textContent = `领域武器 Lv.${DOMAIN_UNLOCK_LEVELS.slash} 解锁连斩，Lv.${DOMAIN_UNLOCK_LEVELS.void} 可让敌人停滞。领域值增强伤害、牵引和控制。`;
     }
 
     // 1. 一级职业选择页（射手 / 法师 / 战士）
@@ -732,12 +751,12 @@ export class StartMenuUI {
         if (!prof) return;
         const primary =
           prof === "warrior"
-            ? BUILD_BASE_STATS["warrior-katana"]
+            ? BUILD_BASE_STATS[WARRIOR_PREVIEW]
             : prof === "mage"
               ? BUILD_BASE_STATS["mage-arcane"]
               : BUILD_BASE_STATS["shooter-charged"];
         const secondary =
-          prof === "warrior"
+          prof === "warrior" && !KATANA_ENTRY_PAUSED
             ? BUILD_BASE_STATS["warrior-greatsword"]
             : prof === "mage"
               ? BUILD_BASE_STATS["mage-domain"]
@@ -752,8 +771,8 @@ export class StartMenuUI {
               : key === "defense" && !a
                 ? "—"
                 : String(a);
-          const extra =
-            prof === "warrior" && key === "damage" ? " <i>太刀 / 大剑</i>" : "";
+          const order = prof === "warrior" ? "太刀 / 大剑" : "元素使 / 坍缩领域";
+          const hint = a === b ? "" : ` title="${order}"`;
           const peak = Math.max(a, b);
           const pct =
             STAT_MAX[key] > 0
@@ -761,7 +780,7 @@ export class StartMenuUI {
               : 0;
           return (
             `<span class="prof-stat-block">` +
-            `<span class="prof-stat"><span class="prof-stat-lbl">${renderIcon(icon, "1.05em")} ${esc(label)}</span><b><span data-prof="${prof}" data-stat="${key}">${esc(text)}</span>${extra}</b></span>` +
+            `<span class="prof-stat"><span class="prof-stat-lbl">${renderIcon(icon, "1.05em")} ${esc(label)}</span><b><span data-prof="${prof}" data-stat="${key}"${hint}>${esc(text)}</span></b></span>` +
             `<span class="prof-bar"><i data-bar-prof="${prof}" data-bar-stat="${key}" data-empty="${pct === 0 ? "1" : "0"}" style="width:${pct}%"></i></span>` +
             `</span>`
           );
@@ -792,14 +811,15 @@ export class StartMenuUI {
       });
 
     const shooterBase = statBase("shooter");
+    element("charged-cycle").textContent = String(SPECIAL_SHOT_EVERY);
     const weaponMetaMap: Record<PreviewKey, string> = {
       "shooter-charged": `射程 ${shooterBase.attackRange} · 攻速 ${shooterBase.fireRate}/s`,
-      "shooter-laser": `射程 ${shooterBase.attackRange} · 照射 ${LASER.duration}s / 回充 ${LASER.recharge}s`,
-      "shooter-missile": `装填 ${MISSILE.reload}s · 爆径 ${MISSILE.mainRadius}`,
+      "shooter-laser": `射程 ${shooterBase.attackRange} · 照射 ${LASER.duration} 秒 · 回充 ${LASER.recharge} 秒`,
+      "shooter-missile": `装填 ${MISSILE.reload}s · 爆炸半径 ${MISSILE.mainRadius}`,
       "mage-arcane": `射程 ${MAGE_BALANCE.castRange} · 法阵半径 ${MAGE_BALANCE.circleRadius}`,
-      "mage-domain": `射程 ${MAGE_BALANCE.castRange} · 领域值 ${DOMAIN.valueBase}–${DOMAIN.valueCap}`,
+      "mage-domain": `射程 ${MAGE_BALANCE.castRange} · 每 ${DOMAIN.castInterval} 秒布场一次`,
       "warrior-katana": `射程 ${WARRIOR_BALANCE.styles.katana.range} · 攻速 ${WARRIOR_BALANCE.styles.katana.fireRate}/s`,
-      "warrior-greatsword": `射程 ${WARRIOR_BALANCE.styles.greatsword.range} · 攻速 ${WARRIOR_BALANCE.styles.greatsword.fireRate}/s`,
+      "warrior-greatsword": `近战范围 ${WARRIOR_BALANCE.styles.greatsword.range} · 重斩伤害 ×${WARRIOR_BALANCE.heavyDamageMul}`,
     };
     document
       .querySelectorAll<HTMLElement>("[data-weapon-meta]")
@@ -1016,7 +1036,7 @@ export class StartMenuUI {
     const total = tutorialTotalSteps(prof, this.core.mageWeapon);
     const kb = this.core.keybinds;
     const progress = this.core.tutorialStepReady ? "" : this.lessonHint(prof, step);
-    const sig = `${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady ? 1 : 0}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.iai}:${kb.pause}:${kb.stats}`;
+    const sig = `${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady}:${this.manualPractice}:${this.touchPractice}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.iai}:${kb.pause}:${kb.stats}`;
     // 进度变化只更新标题，保持教程按钮与键盘焦点稳定。
     if (sig === this.tutorialSig && progress === this.lessonProgress) return;
     this.lessonProgress = progress;
@@ -1036,7 +1056,7 @@ export class StartMenuUI {
       ? ` <span class="px-keycap">${key.toUpperCase()}</span>` : "";
     const next = keycap(TUTORIAL_NEXT_KEY);
     element("tutorial-body").textContent = this.manualPractice && step >= total
-      ? "练习完成。返回主菜单后，已有冒险进度会保留。"
+      ? "返回主菜单后，已有的冒险进度会保留。"
       : content.body;
     element("btn-tutorial-skip").innerHTML =
       (this.manualPractice ? "结束练习" : "跳过教程") + keycap(TUTORIAL_SKIP_KEY);
@@ -1061,18 +1081,22 @@ export class StartMenuUI {
     const g = this.core;
     if (prof === "shooter" && (step === 2 || step === 3)) {
       const { current, goal, atRange, tooFar } = shooterLessonProgress(g);
-      if (tooFar) return "超出射程，靠近木桩";
-      if (step === 2) return "";
-      const distance = atRange ? "保持距离" : "后退到六成射程";
+      if (step === 2) return tooFar ? "靠近史莱姆" : "";
+      const distance = tooFar ? "靠近史莱姆" : atRange ? "保持距离" : "后退一点";
       const count = g.shooterWeapon === "laser"
         ? `${(Math.floor(current * 10) / 10).toFixed(1)} / ${goal} 秒`
         : `${current} / ${goal} ${g.shooterWeapon === "missile" ? "轮" : "次"}`;
-      return `${count} · ${distance}`;
+      return `${distance} · ${count}`;
+    }
+    if (isDomain(g)) {
+      // 和 updateTutorial 的达成条件一致。同一刻命中多个目标只计一次。
+      if (step === DS.field) return `持续伤害 ${g.tutorialDomain.fieldTicks} / 3 次`;
+      if (step === DS.slash) return `命中 ${g.tutorialDomain.slashTicks} / 5 轮`;
     }
     if (prof === "warrior" && step === 4) {
       return g.warriorStyle === "katana"
         ? `势 ${g.warriorIaiStacks}/${WARRIOR_BALANCE.iai.cap}`
-        : `${g.warriorSwingCount} / ${WARRIOR_BALANCE.heavyEvery} 刀`;
+        : greatswordHeavyHint(g);
     }
     return "";
   }
@@ -1089,102 +1113,120 @@ export class StartMenuUI {
       return {
         title: "移动",
         body: this.touchPractice
-          ? "在左下方按住并拖动摇杆，松手停下。试着画个圈。"
+          ? "拖动左下角的摇杆移动，松手停下。"
           : `用 ${keyLabel(kb.up)} / ${keyLabel(kb.left)} / ${keyLabel(kb.down)} / ${keyLabel(kb.right)} 或方向键移动。松开就会停下。`,
       };
     if (step === 1)
       return {
         title: "冲刺",
         body: this.touchPractice
-          ? "点右侧「冲刺」沿最近方向冲出。也可拖住摇杆选方向，短暂无敌。"
+          ? "用摇杆选方向，点右侧「冲刺」。冲刺时短暂无敌。"
           : `按 ${keyLabel(kb.dash)} 沿最近的移动方向冲刺。也可先按住方向选路，冲刺时短暂无敌。`,
       };
     if (isDomain(this.core)) {
       if (step === DS.field)
         return {
-          title: "领域 · 持续吸入与伤害",
-          body: "领域在最近的木桩旁展开。看紫条闪动 3 次，吸入途中和中心都有伤害。",
+          title: "自动布场",
+          body: "留在绿色史莱姆附近。领域会把圈内的敌人拉向中心，持续造成伤害。",
         };
       if (step === DS.collapse)
         return {
-          title: "三域收拢 · 黑洞命中",
-          body: "等三域收拢。正式局黑洞形成时命中才得 1 点武器经验，练习不计。",
+          title: "三个领域合成黑洞 · 命中史莱姆",
+          body: "实战中，只有黑洞形成时伤敌才给武器经验。每个黑洞最多 1 点。",
         };
       if (step === DS.slash)
         return {
-          title: `空间斩 · 临时演示 Lv.${DOMAIN_UNLOCK_LEVELS.slash}`,
-          body: `观察刀光命中 5 轮，同轮多个目标只计一次。正式局武器 Lv.${DOMAIN_UNLOCK_LEVELS.slash} 解锁。`,
+          title: `斩击领域 · 武器 Lv.${DOMAIN_UNLOCK_LEVELS.slash}`,
+          body: "观察圈内的刀光。领域和黑洞都能连斩，同时打中多只也只算一轮。",
         };
       if (step === DS.void)
         return {
-          title: `无量空处 · 临时演示 Lv.${DOMAIN_UNLOCK_LEVELS.void}`,
-          body: "青白标记亮起时，行动和牵引暂停。精英停滞较短，首领免疫停滞。",
+          title: `无量空处 · 武器 Lv.${DOMAIN_UNLOCK_LEVELS.void} · 圈内过载`,
+          body: "青白标记表示停滞，不能行动也不受牵引。精英停滞较短，首领免疫停滞。",
         };
       if (step === DS.growth)
         return {
-          title: "领域值与两种成长",
-          body: `${this.touchPractice ? "" : `按 ${keyLabel(kb.stats)} 或`}点「查看属性」，关闭后继续。领域值从 100 起，最高 200，增强伤害、牵引与控制。脚下依次为冲刺、领域数和武器经验。`,
+          title: "查看属性 · 领域值",
+          body: `${this.touchPractice ? "" : `按 ${keyLabel(kb.stats)} 或`}点「查看属性」，找到「领域值」后关闭面板。领域值从 ${DOMAIN.valueBase} 起，最高 ${DOMAIN.valueCap}，提高伤害、牵引和控制效果。`,
         };
       if (step === DS.gems)
         return {
-          title: "人物经验 · 拾取经验球",
-          body: "走近地上的经验球。正式对局中它提升人物等级和属性点；黑洞命中积累的是另一条武器经验。领域师每升人物等级，基础伤害 +0.4、领域值 +0.5。",
+          title: "靠近蓝色经验球 · 人物经验",
+          body: "实战中人物升级得属性点和领域值。捡球不会增加武器经验。",
         };
       return {
         title: "领域师教程完成",
-        body: "三域收拢、黑洞命中、空间斩与无量已练习完毕。点击开始正式战斗，将以领域武器 Lv.1 开局；教程的临时升级和练习数据不会带入。",
+        body: "正式战斗从武器 Lv.1 开始。让敌人留在圈内，等三个领域收拢。",
       };
     }
+    const greatsword = prof === "warrior" && this.core.warriorStyle === "greatsword";
+    if (step === 2 && greatsword)
+      return {
+        title: "自动挥砍",
+        body: "靠近绿色史莱姆，大剑会自动朝最近的目标挥砍。练习用的史莱姆不会反击。",
+      };
+    if (step === 2 && prof === "shooter")
+      return {
+        title: "自动射击",
+        body: "你会自动攻击射程内的绿色史莱姆。下一步与它相隔至少六成射程。",
+      };
     if (step === 2)
       return {
         title: "自动攻击",
-        body: "靠近敌人就会自动出手，不需要按键。",
+        body: "靠近绿色史莱姆就会自动攻击。练习场的史莱姆不会反击。",
       };
     if (step === 3) {
       if (prof === "mage")
         return {
-          title: "元素法阵",
-          body: "边走边施法，让一次法阵命中至少 2 个木桩。正式对局中，锁定目标并完成一次施法就能获得 1 点法杖经验。",
+          title: "火焰法阵 · 一次打中至少 2 只史莱姆",
+          body: "练习用火，正式开局再选元素。实战每完成一次施法，法杖经验 +1。",
         };
       if (prof === "warrior")
         return {
           title: "贴身挥砍",
-          body: "贴近敌人自动挥砍，扇形内所有敌人一起受伤；离得越近越容易打满。试着一次命中至少 2 个木桩。",
+          body: greatsword
+            ? "靠近中间的史莱姆，一刀打中至少 2 只。一次打中多只也只算挥了 1 刀。"
+            : "靠近中间的史莱姆，让扇形挥砍一次打中至少 2 只。",
         };
       if (this.core.shooterWeapon === "missile")
         return {
-          title: "重型制导导弹",
-          body: "保持在六成射程到射程上限之间，让主弹爆炸命中木桩 3 轮。正式对局中，主弹造成伤害每轮最多获得 1 点经验。学会蜂群或离子天赋后，每第 3 轮触发。",
+          title: "主弹爆炸",
+          body: "实战中主弹炸伤敌人才得武器经验，一轮打中多只也只得 1 点。",
         };
       if (this.core.shooterWeapon === "laser")
         return {
-          title: "连续切割束",
-          body: "保持在六成射程到射程上限之间，累计照射木桩 2 秒。回充时可以移动，试着让敌人排成一线。正式对局中按主光束照射时间获得经验，多束共享每轮上限。",
+          title: "激光照射",
+          body: `每照射 ${LASER.duration} 秒回充 ${LASER.recharge} 秒。实战主光束命中每秒得 ${LASER.xpPerSecond} 点武器经验，每轮上限 ${LASER.xpPerCycle} 点。`,
         };
       return {
-        title: "强化弹",
-        body: "保持在六成射程到射程上限之间，让强化弹命中木桩 3 次。默认每 4 发有 1 发强化弹，每直击一个目标得 1 点武器经验。穿透可命中一排。",
+        title: "强化弹直击",
+        body: `每 ${SPECIAL_SHOT_EVERY} 枪强化一次。实战每直击一只，武器经验 +1，穿透后再命中也算。`,
       };
     }
     if (prof === "warrior" && step === 4) {
       return this.core.warriorStyle === "katana"
         ? {
             title: "势与居合",
-            body: `移动或挥砍命中木桩，积满 8 层势即可过关。实战中脚下势条开始呼吸时，${this.touchPractice ? "点冲刺" : `按 ${keyLabel(kb.iai)} 或 ${keyLabel(kb.dash)}`}释放居合。`,
+            body: `移动或挥砍命中史莱姆，积满 ${WARRIOR_BALANCE.iai.cap} 层势即可过关。实战中脚下势条开始呼吸时，${this.touchPractice ? "点冲刺" : `按 ${keyLabel(kb.iai)} 或 ${keyLabel(kb.dash)}`}释放居合。`,
           }
         : {
-            title: "重斩",
-            body: "大剑自带重斩：每第 3 次挥砍重击，范围 +50%。破甲→剑气→裂地会依次强化它；试着打出一次重斩。",
+            title: "保持近身",
+            body: `用第 ${WARRIOR_BALANCE.heavyEvery} 刀重斩击中史莱姆。伤害 ×${WARRIOR_BALANCE.heavyDamageMul}，范围 +${Math.round((WARRIOR_BALANCE.heavyRangeMul - 1) * 100)}%。学会「破甲」还能降低护甲。`,
           };
     }
+    if (greatsword && step === tutorialGemStep(prof, this.core.mageWeapon))
+      return {
+        title: "拾取经验球",
+        body: "靠近蓝色经验球。实战中人物升级得属性点。大剑没有单独等级，开局和第 3 波后可选天赋。",
+      };
     if (step === tutorialGemStep(prof, this.core.mageWeapon))
       return {
-        title: "经验球",
-        body: "地上有一颗经验球，走过去即可拾取。正式战斗中清完怪也会掉落，升级和波末会给你属性 / 天赋选择。",
+        title: "靠近蓝色经验球 · 人物经验",
+        body: "实战升级得属性点。休整强化一次，消耗 1 属性点和 1 次选择额度。",
       };
     return {
       title: "教程完成",
-      body: "练习完成。选择「开始正式战斗」即可开局，练习数据不会带入。",
+      body: "选择「开始正式战斗」进入新局，练习进度不会带入。",
     };
   }
 }

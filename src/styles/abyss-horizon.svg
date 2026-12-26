@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270" viewBox="0 0 480 270" shape-rendering="crispEdges">
+  <!-- 星渊远景。天空保留透明度，让场景原有的星尘穿过。 -->
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#1e3a8a" stop-opacity=".08"/>
+      <stop offset=".39" stop-color="#3d6de0" stop-opacity=".28"/>
+      <stop offset=".65" stop-color="#8a5cff" stop-opacity=".53"/>
+      <stop offset=".74" stop-color="#b05cff" stop-opacity=".62"/>
+      <stop offset="1" stop-color="#1a0a2a"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#57e6ff" stop-opacity=".64"/>
+      <stop offset=".5" stop-color="#3d6de0" stop-opacity=".26"/>
+      <stop offset="1" stop-color="#1e3a8a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="mist">
+      <stop stop-color="#8a5cff" stop-opacity=".5"/>
+      <stop offset="1" stop-color="#8a5cff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="stream" x2="0" y2="1">
+      <stop stop-color="#57e6ff"/>
+      <stop offset=".25" stop-color="#3d6de0"/>
+      <stop offset="1" stop-color="#8a5cff" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="stars" width="89" height="73" patternUnits="userSpaceOnUse">
+      <path fill="#a7b3d6" d="M7 28h1v1H7ZM41 14h1v1h-1ZM19 56h1v1h-1ZM84 37h1v1h-1Z"/>
+      <path fill="#57e6ff" d="M27 34h1v1h-1ZM68 65h1v1h-1Z"/>
+      <path fill="#465783" d="M6 7h1v1H6ZM55 33h1v1h-1ZM39 46h1v1h-1ZM79 22h2v1h-2ZM30 69h1v1h-1Z"/>
+    </pattern>
+    <path id="star" d="M0-3h1v3h3v1H1v3H0V1h-3V0h3Z"/>
+    <g id="spire">
+      <path d="M-6 40V19h-1v-2h2v-5h1V9h2V5h1V0h1v5h1v4h2v3h1v5h2v2H5v21Z"/>
+      <path fill="#57e6ff" opacity=".54" d="M-1 0h1v5h-1ZM-5 17H5v1H-5ZM-2 22h1v5h-1ZM2 22h1v5H2Z"/>
+    </g>
+    <g id="crag">
+      <path fill="#121629" d="M0 0h43v4h-4v3h-4v6h-3v10h-3v-9h-2v3h-4v5h-2v5h-3v-7h-3v-6h-4v-4H6V7H2Z"/>
+      <path fill="#2e3b66" d="M0 0h43v2H29v3H13V3H3ZM30 8h2v6h-2ZM7 6h3v3H7ZM18 14h2v5h-2Z"/>
+      <path fill="#667bb5" d="M2 0h15v1H2ZM30 1h10v1H30Z"/>
+    </g>
+    <path id="pine" d="M0 0h1v4h1v4h1v2h2v2H2v2h2v2h2v2h2v2H3v2h3v2h2v2h2v3H2v5h-3v-5h-9v-2h2v-3h2v-2h3v-2h-4v-2h2v-2h2v-2h2v-2h-3v-2h2V8h1V4h1Z"/>
+    <g id="shard">
+      <path fill="#1e3a8a" d="M-6 1v-11h1v-4h1v-3h1v-4h2v-4h2v3h1v3h2v4h1v5h1V1Z"/>
+      <path fill="#1a9fd4" d="M-5-1v-10h1v-3h1v-3h1v-4h2v9h-1v9Z"/>
+      <path fill="#57e6ff" d="M-4-9v-5h1v-4h1v-3h1v-3h1v12ZM0-12v-9h1v4h2v3h1v5Z"/>
+      <path fill="#e8e8f0" d="M-1-23h1v9h-1ZM-3-14h1v2h-1Z"/>
+      <path fill="#3d6de0" d="M0-11l4 3v5L0-2Z"/>
+    </g>
+    <g id="rock">
+      <path fill="#181e36" d="M-8 0v-3h3v-2h8v2h3v2h3v3H-8Z"/>
+      <path fill="#3d4a7a" d="M-7-3h3v-2h6v2h-5v2h-4Z"/>
+    </g>
+  </defs>
+
+  <path fill="url(#sky)" d="M0 0H480V270H0Z"/>
+  <ellipse fill="url(#mist)" cx="60" cy="128" rx="152" ry="126"/>
+  <ellipse fill="url(#halo)" cx="395" cy="69" rx="130" ry="112"/>
+  <path fill="url(#stars)" opacity=".62" d="M0 0H480V160H0Z"/>
+  <g fill="#57e6ff">
+    <use href="#star" x="54" y="41"/><use href="#star" x="128" y="77"/>
+    <use href="#star" x="187" y="22"/><use href="#star" x="322" y="56"/>
+    <use href="#star" x="435" y="25"/><use href="#star" x="467" y="85"/>
+  </g>
+  <g fill="#ffd9a0">
+    <use href="#star" x="17" y="88"/><use href="#star" x="116" y="17"/>
+    <use href="#star" x="353" y="97"/><use href="#star" x="299" y="13"/>
+  </g>
+  <!-- 断月与轨道 -->
+  <g transform="translate(395 70)">
+    <circle r="38" fill="none" stroke="#57e6ff" stroke-opacity=".25"/>
+    <circle r="34" fill="none" stroke="#57e6ff" stroke-opacity=".11"/>
+    <path fill="#57e6ff" d="M-8-29H8v2h5v2h4v3h4v4h3v5h2v4h2V8h-2v5h-2v4h-3v4h-4v3h-5v2H8v2H-8v-2h-5v-2h-5v-3h-3v-4h-3v-4h-2V8h-2V-9h2v-4h2v-5h3v-4h3v-3h5v-2h5Z"/>
+    <path fill="#e8e8f0" d="M-8-29H8v2h5v2h4v2H6v2h-8v2h-6v4h-4v4h-3v6h-2V6h2v5h-7V8h-5V-8h2v-5h2v-4h3v-4h3v-3h4v-2h5Z"/>
+    <path fill="#1e3a8a" d="M-2-22h17v2h5v3h5v3h3v6h3V9h-3v5h-3v3h-4v3H6v-1H1v-2h-5v-3h-4v-4h-3V6h-2V-8h2v-5h3v-4h3v-3h3Z"/>
+    <path fill="#3d6de0" d="M0-19h9v1H0ZM-10-11h2v2h-2ZM-7-14h4v2h-4ZM0 16h5v1H0Z"/>
+    <path fill="#57e6ff" d="M-24 3h6v3h-6ZM-23-6h4v1h-4ZM-15-17h3v2h-3Z"/>
+    <use href="#star" fill="#e8e8f0" x="8" y="-5"/>
+    <use href="#star" fill="#57e6ff" x="0" y="-38"/>
+    <path fill="#a7b3d6" opacity=".75" d="M-49 18h12v-2h10v-2h9v-2h10v-2H1V8h8V6h10V4h7V2h10V0h10v1h-8v2h-8v2h-8v2H12v2H5v2h-9v2h-10v2h-9v2h-10v2h-16Z"/>
+  </g>
+
+  <!-- 紫色层云与悬浮城塞 -->
+  <path fill="#667bb5" opacity=".45" d="M0 89h10v-3h8v-4h5v-2h13v3h5v3h8v3h7v2h8v2H0ZM84 103h28v-2h11v-3h12v-3h15v2h10v3h9v3h16v2H84ZM367 116h35v-3h14v-3h8v-5h7v-3h17v3h13v3h19v10H367Z"/>
+  <path fill="#a7b3d6" opacity=".45" d="M6 96h39v1H6ZM123 107h19v1h-19ZM399 111h21v1h-21ZM432 99h13v1h-13Z"/>
+  <path fill="#3d4a7a" d="M0 110h24v3h6v4h9v3h21v2h16v3H0ZM480 99h-13v-3h-8v-3h-15v4h-8v3h-6v4h-9v2h59Z"/>
+  <g opacity=".82">
+    <use href="#crag" transform="translate(122 123) scale(.43)"/>
+    <use href="#crag" transform="translate(329 114) scale(.48)"/>
+    <use href="#crag" transform="translate(435 72) scale(.34)"/>
+    <path fill="url(#stream)" d="M339 114h2v40h-2ZM440 73h1v21h-1Z"/>
+  </g>
+  <path fill="#4d5f94" opacity=".7" d="M0 147h13v-3h6v-2h13v2h5v3h6v5h11v3h22v3H0ZM320 144h31v-4h10v-4h8v-2h16v3h8v2h9v2h12v4h9v2h12v4H320Z"/>
+  <g fill="#181e36">
+    <use href="#spire" x="63" y="92"/>
+    <use href="#spire" x="90" y="90"/>
+    <use href="#spire" transform="translate(76 65) scale(1.4 1.7)"/>
+    <path d="M45 131v-10h6v-10h3v6h6v-6h4v7h23v-10h5v8h4v-4h4v5h6v6h5v8Z"/>
+    <path fill="#2e3b66" d="M64 105h21v2H64ZM70 89h12v3H70ZM87 112h5v11h-5ZM60 111h3v12h-3ZM58 125h28v5H58Z"/>
+    <path fill="#57e6ff" d="M75 65h2v12h-2ZM74 95h3v7h-3ZM71 115v-4h2v-2h5v2h2v4Z"/>
+    <path fill="#ffd24a" d="M68 97h1v4h-1ZM81 97h1v4h-1ZM62 117h1v3h-1ZM89 116h1v3h-1ZM51 123h2v3h-2ZM97 120h2v3h-2Z"/>
+    <path fill="#8a5cff" d="M68 93h16v1H68ZM73 120h6v2h-6Z"/>
+    <use href="#star" x="76" y="62" fill="#ffd24a"/>
+    <use href="#crag" transform="translate(33 129) scale(2 1.6)"/>
+    <path fill="url(#stream)" d="M52 131h3v58h-3ZM57 131h1v40h-1ZM88 131h5v70h-5ZM95 131h1v61h-1Z"/>
+    <path fill="#57e6ff" d="M86 129h10v2H86ZM52 129h6v3h-6ZM77 175h2v3h-2ZM107 143h3v3h-3Z"/>
+  </g>
+  <!-- 远处山脊与断桥，越近越暗 -->
+  <path fill="#29335e" d="M0 153l20-14 4 6 6-3 14 20 9-9 11 11 8-2 23 12 16-28 11 11 5-4 18 27 42-37 18 28h90l17-17 6 4 7-12 10 8 10-17 5 1 4-10 8 4 4-6 16 27 11-6 8 10 15-12 6-13 8 5 12-24 10 9 14-12 15 18v140H0Z"/>
+  <path fill="#465783" d="M111 146l-4 17 6-7 9 1ZM355 129l-2 14 4-4 11 5-7-12ZM440 113l-3 14 7-4 8-1Z"/>
+  <path fill="#1a203f" d="M0 151h20v12h26v8h22v13h23v-7h11v-5h14v-6h14v-8h23v-5h18v30h124v-12h28v-14h27v10h17v10h23v-10h14v-14h33v-21h43v138H0Z"/>
+  <g fill="#161b36">
+    <use href="#pine" x="16" y="132"/><use href="#pine" x="29" y="144"/>
+    <use href="#pine" x="118" y="142"/><use href="#pine" x="131" y="139"/>
+    <use href="#pine" x="345" y="139"/><use href="#pine" x="356" y="146"/>
+    <use href="#pine" x="428" y="130"/><use href="#pine" x="446" y="125"/>
+  </g>
+  <ellipse fill="url(#mist)" cx="238" cy="198" rx="248" ry="65"/>
+  <path fill="#121629" d="M0 174h38v9h26v5h39v6H84v3H78v5h-3v21H60v-18h-4v-5h-6v-3H34v64H0ZM343 173h38v-4h37v-15h62v115H399v-79h-7v-6h-14v5h-6v7h-4v26h-10v-33h-4v-6h-6v-3h-5Z"/>
+  <path fill="#3d4a7a" d="M42 187h60v2H42ZM341 173h41v2h-41ZM354 193h19v2h-19ZM60 206h16v2H60Z"/>
+  <path fill="#8a5cff" d="M47 186h18v1H47ZM68 188h9v1h-9ZM344 173h9v1h-9Z"/>
+  <path fill="#22223a" d="M0 194h51v17h32v-6h25v8h19v4h206v-10h32v-5h20v-9h38v-6h57v83H0Z"/>
+  <path fill="#121629" d="M0 205h35v5h46v10h21v5h30v5h203v-8h25v-5h34v-8h86v61H0Z"/>
+
+  <!-- 前景崖壁、晶簇和引路灯 -->
+  <g fill="#0b0f20">
+    <use href="#pine" transform="translate(10 91) scale(2 3)"/>
+    <use href="#pine" transform="translate(37 138) scale(1.5 1.9)"/>
+    <use href="#pine" transform="translate(460 105) scale(2.5 2.7)"/>
+    <use href="#pine" transform="translate(438 122) scale(1.5 2)"/>
+    <path d="M0 173h25v8h15v18h26v7h23v5h32v7h7v5h-10v12h-6v8h-5v13h13v14H0ZM480 162h-24v7h-16v8h-29v7h-18v6h-31v5h-15v5h11v9h10v6h6v15h10v12h-8v28h104Z"/>
+  </g>
+  <path fill="#1e2544" d="M0 176h22v6h10v2H16v-4H0ZM26 202h34v6h22v4h35v5h-11v7h-5v-6H73v-4H54v-5H26ZM356 196h28v-6h21v-5h12v4h-8v6h-25v5h-28ZM380 207h15v4h-11v8h-4ZM442 181h38v8h-20v-3h-18Z"/>
+  <path fill="#3d4a7a" d="M33 199h30v5H33ZM65 206h24v2H65ZM97 211h22v2H97ZM360 195h17v2h-17ZM390 190h18v2h-18ZM428 177h13v2h-13Z"/>
+  <g transform="translate(400 188)">
+    <path fill="#0b0f20" d="M-6 1v-4h3v-12h-1v-3h-2v-7h-2v-2h4v-3h2v-3h1v-6h2v6h1v3h2v3h4v2H6v7H4v3H3v12h3v4Z"/>
+    <path fill="#3d4a7a" d="M-4-26h8v1h-8ZM-3-14h1v10h-1Z"/>
+    <path fill="#f4a940" d="M-4-24h8v6h-8Z"/><path fill="#ffd9a0" d="M-2-24h3v6h-3Z"/>
+    <path fill="#ffd24a" d="M0-36h1v3H0ZM-4-16h8v1h-8ZM-14 1h9v1h-9Z"/>
+  </g>
+  <g>
+    <ellipse fill="url(#halo)" cx="41" cy="223" rx="58" ry="52"/>
+    <use href="#shard" transform="translate(32 238) scale(1.45 2.2)"/>
+    <use href="#shard" transform="translate(47 235) scale(1.1 1.42)"/>
+    <use href="#shard" x="22" y="239"/>
+    <use href="#shard" transform="translate(61 235) scale(.58 .7)"/>
+    <use href="#rock" x="49" y="236"/><use href="#rock" x="29" y="240"/>
+    <use href="#rock" x="71" y="236"/><use href="#rock" x="93" y="217"/>
+    <ellipse fill="url(#halo)" cx="450" cy="207" rx="50" ry="54"/>
+    <use href="#shard" transform="translate(448 217) scale(1.3 1.76)"/>
+    <use href="#shard" transform="translate(434 220) scale(.87 1)"/>
+    <use href="#shard" transform="translate(458 218) scale(.78 .71)"/>
+    <use href="#rock" x="426" y="221"/><use href="#rock" x="455" y="220"/>
+    <use href="#rock" x="377" y="195"/>
+  </g>
+  <path fill="#07080f" d="M0 228h11v6h14v5h22v-2h12v-3h23v5h12v4h21v-4h18v4h12v4h22v6h115v-3h26v-6h16v-6h19v4h11v6h25v-6h9v-12h19v-8h26v-4h30v-6h17v58H0Z"/>
+  <path fill="#1a9fd4" d="M40 237h8v1h-8ZM61 234h15v1H61ZM426 223h9v1h-9ZM458 218h6v1h-6ZM446 163h2v2h-2ZM22 211h1v1h-1Z"/>
+  <g fill="#ffd24a"><use href="#star" x="87" y="198"/><use href="#star" x="421" y="158"/>
+    <path d="M119 216h1v1h-1ZM78 227h2v2h-2ZM15 198h1v1h-1ZM391 212h2v2h-2ZM411 176h1v1h-1ZM356 187h2v2h-2Z"/>
+  </g>
+</svg>

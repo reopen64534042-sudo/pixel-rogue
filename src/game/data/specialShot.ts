@@ -8,7 +8,7 @@
  * - 获取顺序为「固定档位 + 档内加权随机」：第 1 抽只出基础形态（连发/强化普通弹/附带真实伤害），
  *   第 2 抽起解锁过载、两系生命伤害与裂变，第 8 抽（L11/L12）才解锁完全追踪与完全真实伤害；
  * - 升级形态是附加效果，不替换主弹道；
- * - 普通弹默认不继承升级，后续用「同化」升级单独开启。
+ * - 普通弹默认不继承升级，「强化普通弹」升级仅继承部分效果。
  */
 
 export type SpecialUpgradeId =
@@ -117,14 +117,14 @@ export const SPECIAL_UPGRADES: readonly SpecialUpgrade[] = [
   {
     id: "doubleShot",
     name: "连发两颗",
-    desc: "强化弹每次发射两颗，每颗造成 80% 伤害",
+    desc: "每道强化弹连发两颗，每颗伤害 ×0.8。配合齐射可打出 6 颗",
     weight: 3,
     minPick: 1,
   },
   {
     id: "enhancedNormal",
     name: "强化普通弹",
-    desc: "普通弹额外造成强化弹 5% 的伤害，并继承穿透 / 真伤 / 追踪；不计入强化弹经验",
+    desc: "普通弹额外造成强化弹基准伤害的 5%，并继承穿透、完全真实伤害和完全追踪。仍不给武器经验",
     weight: 3,
     minPick: 1,
   },
@@ -140,7 +140,7 @@ export const SPECIAL_UPGRADES: readonly SpecialUpgrade[] = [
   {
     id: "overload",
     name: "过载",
-    desc: "每第 4 发强化弹伤害 ×1.8",
+    desc: `获得后，每强化 ${OVERLOAD_EVERY} 次，当次射击伤害 ×${OVERLOAD_DAMAGE_MUL}。齐射和连发只计一次，逆矢不计`,
     weight: 2,
     minPick: 2,
   },
@@ -177,7 +177,7 @@ export const SPECIAL_UPGRADES: readonly SpecialUpgrade[] = [
   {
     id: "trueDamage",
     name: "完全真实伤害",
-    desc: "强化弹无视护甲、抗性和目标自身减伤，仍受难度韧性影响。直伤 ×0.8，分裂与穿透仍会衰减",
+    desc: "强化弹直击伤害 ×0.8，无视护甲、抗性和目标自身减伤。难度减伤、穿透衰减仍生效",
     weight: 1,
     minPick: 8,
   },

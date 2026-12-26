@@ -94,7 +94,7 @@ function enemyStatsHtml(entry: CodexEntry): string {
     rows.push([
       "精英强化",
       "生命 ×5 · 攻击 ×1.6 · 移速 ×0.8 · 半径 ×1.8",
-      `普通宝箱 ${Math.round(ELITE_BOX_DROP_RATE*100)}% 概率（品质祝福），血包与经验必掉；分裂词缀产生非精英基础物种且无掉落`,
+      `普通宝箱 ${Math.round(ELITE_BOX_DROP_RATE*100)}% 概率（宝箱祝福），血包与经验必掉；分裂词缀产生非精英基础物种且无掉落`,
     ]);
   return `<div class="cx-d-stats">
     <div class="cx-d-stats-title">怪物属性</div>
@@ -181,10 +181,19 @@ export class CodexUI {
     if (!(target instanceof Element)) return;
     const cell = target.closest<HTMLElement>("[data-id]");
     const id = cell?.dataset.id;
-    if (!id) return;
+    if (!id || !cell) return;
+    // 切换选择时保留网格节点和滚动位置，详情可能会压缩下方的可视区。
+    const previous = element("codex-grid").querySelector<HTMLElement>(".selected");
+    previous?.classList.remove("selected");
+    previous?.setAttribute("aria-pressed", "false");
+    previous?.removeAttribute("aria-describedby");
     this.selected = id;
-    this.render();
-    element("codex-grid").querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    cell.classList.add("selected");
+    cell.setAttribute("aria-pressed", "true");
+    cell.setAttribute("aria-describedby", "codex-detail");
+    this.renderDetail();
+    cell.focus({ preventScroll: true });
+    cell.scrollIntoView({ block: "nearest" });
   }
 
   private visibleEntries(filter: Filter = this.filter): readonly CodexEntry[] {
@@ -211,9 +220,12 @@ export class CodexUI {
       ["天赋", entry => entry.cat === "talent"],
       ["敌人", entry => entry.cat === "enemy"],
     ];
-    return `<section class="cx-section"><h3 class="cx-section-title">${title}<span>${this.countLabel(entries)}</span></h3>${categories.map(([label, matches]) => {
+    return `<section class="cx-section"><h3 class="cx-section-title"><span class="cx-section-label">${title}</span><span>${this.countLabel(entries)}</span></h3>${categories.map(([label, matches]) => {
       const items = entries.filter(matches);
-      return items.length ? `<h4 class="cx-section-kind">${label} · ${items.length}</h4><div class="cx-section-grid">${items.map(entry => this.cellHtml(entry)).join("")}</div>` : "";
+      if (!items.length) return "";
+      return `<div class="cx-group${items.length === 1 ? " single" : ""}">` +
+        `<h4 class="cx-section-kind">${label} · ${items.length}</h4>` +
+        `<div class="cx-section-grid">${items.map(entry => this.cellHtml(entry)).join("")}</div></div>`;
     }).join("")}</section>`;
   }
 
@@ -235,12 +247,10 @@ export class CodexUI {
 
   private cellHtml(entry: CodexEntry): string {
     const codex = this.core.codex;
-    const selected = entry.id === this.selected;
-    const selectedClass = selected ? " selected" : "";
     if (!codex.isUnlocked(entry.id)) {
       // 未解锁：灰度剪影 + ???，不暴露描述与数值
       const meta = entry.cat === "enemy" ? "未击杀" : tierName(entry);
-      return `<button class="cx-cell locked${selectedClass}" data-id="${entry.id}" aria-pressed="${selected}">
+      return `<button class="cx-cell locked" data-id="${esc(entry.id)}" aria-pressed="false">
         ${iconHtml(entry)}
         <span class="cx-name">???</span>
         <span class="cx-meta">${meta}</span>
@@ -250,9 +260,9 @@ export class CodexUI {
       entry.cat==='weapon' ? entry.slot ?? '武器资料' : entry.cat === "enemy"
         ? `击杀 ${codex.killCount(entry.id)}`
         : `${tierName(entry)} · Lv.${codex.maxLevel(entry.id)}`;
-    return `<button class="cx-cell${selectedClass}" data-id="${entry.id}" aria-pressed="${selected}" style="border-color:${accentColor(entry)}">
+    return `<button class="cx-cell" data-id="${esc(entry.id)}" aria-pressed="false" style="--entry-ink:${accentColor(entry)}">
       ${iconHtml(entry)}
-      <span class="cx-name" style="color:${accentColor(entry)}">${entry.name}</span>
+      <span class="cx-name">${esc(entry.name)}</span>
       <span class="cx-meta">${meta}</span>
     </button>`;
   }
@@ -260,13 +270,14 @@ export class CodexUI {
   private render(): void {
     const codex = this.core.codex;
     const progress = codex.progress();
-    element("codex-progress").textContent =
-      `天赋 ${progress.unlocked} / ${progress.total} ｜ 敌人 ${progress.enemies.unlocked} / ${progress.enemies.total} ｜ 武器资料 ${WEAPON_ENTRIES.length}（直接查看）`;
+    element("codex-progress").innerHTML =
+      `天赋 ${progress.unlocked}/${progress.total} · 敌人 ${progress.enemies.unlocked}/${progress.enemies.total} · 武器资料 ${WEAPON_ENTRIES.length}` +
+      '<span class="cx-progress-help">（直接查看）</span>';
 
     element("codex-tabs").innerHTML = FILTERS.map((group) => {
       const count = this.countLabel(this.visibleEntries(group));
       const active = group === this.filter ? " active" : "";
-      return `<button class="cx-tab${active}" data-group="${group}" aria-pressed="${group === this.filter}">${group}<span>${count}</span></button>`;
+      return `<button class="cx-tab${active}" data-group="${group}" aria-label="${group}，${count}" aria-pressed="${group === this.filter}">${group}<span>${count}</span></button>`;
     }).join("");
 
     element("codex-grid").innerHTML = this.groupedEntriesHtml();
@@ -286,6 +297,7 @@ export class CodexUI {
     const detail = element("codex-detail");
     const unlocked = codex.isUnlocked(entry.id);
     detail.classList.remove("hidden");
+    detail.scrollTop = 0;
 
     if (!unlocked) {
       const meta =

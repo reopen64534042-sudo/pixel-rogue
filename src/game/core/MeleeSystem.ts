@@ -1,6 +1,7 @@
 import type { GameCore } from "./GameCore";
 import { KNOCK_DAMP } from "../data/knockback";
 import { isFrostLocked } from "./ElementMath";
+import { moveOnGround } from "./EnemyMovement";
 import type { AttackProfile, Enemy } from "./types";
 import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
 
@@ -178,8 +179,7 @@ export function applyKnockback(e: Enemy, dt: number) {
   const kx = e.kx ?? 0,
     ky = e.ky ?? 0;
   if (!kx && !ky) return;
-  e.x += kx * dt;
-  e.y += ky * dt;
+  moveOnGround(e, kx * dt, ky * dt);
   const damp = Math.max(0, 1 - KNOCK_DAMP * dt);
   const nkx = kx * damp,
     nky = ky * damp;

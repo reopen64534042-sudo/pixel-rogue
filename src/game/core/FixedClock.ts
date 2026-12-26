@@ -1,6 +1,8 @@
+export const FIXED_STEP = 1 / 60;
+
 export class FixedClock {
   private accumulator = 0;
-  readonly step = 1 / 60;
+  readonly step = FIXED_STEP;
   reset() {
     this.accumulator = 0;
   }

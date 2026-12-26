@@ -104,19 +104,13 @@ export function drawDomainGround(c:GameCore,p:PixelPainter) {
   if (d.blackHole) hole(d.blackHole,false);
   if (d.vortex) {const v=d.vortex;ring(p,v.x,v.y,DOMAIN.dashRadius,t*4,'#8a5cff',.5*(1-v.age/v.life));}
 }
-export function drawDomainOverloadBody(c:GameCore,p:PixelPainter,e:Enemy,x:number,y:number,w:number,h:number) {
-  if ((e.domainStunUntil??0)<=c.time) return;
-  // Keep the sprite legible beneath the cuts; the static cyan silhouette denotes overload.
-  p.globalAlpha=.16;p.fillStyle='#9fe1ff';p.fillRect(x,y,w,h);
-  p.globalAlpha=.4;p.fillStyle='#57e6ff';
-  p.fillRect(x-1,y,1,h);p.fillRect(x+w,y,1,h);
-  p.fillStyle='#e8e8f0';p.globalAlpha=.55;
-  p.fillRect(x,y,Math.min(w,3),1);p.fillRect(x+w-Math.min(w,3),y,Math.min(w,3),1);
-  p.globalAlpha=1;
+function showsDomainMarks(e:Enemy) {
+  return !e.dead && e.burrowState!=='under';
 }
 export function drawDomainEffects(c:GameCore,p:PixelPainter) {
   if (!isDomain(c)) return;
   for (const e of c.domain.effects) {
+    if (e.target?.burrowState==='under') continue;
     const progress=e.age/e.life,fade=1-progress,x=e.target&&!e.target.dead?e.target.x:e.x,y=e.target&&!e.target.dead?e.target.y:e.y;
     if (e.kind==='birth'||e.kind==='terminal') texture(p,'domain-impact',x,y,e.radius*(.5+progress*.55),0,fade);
     else if (e.kind==='voidExpansion') {
@@ -140,14 +134,14 @@ export function drawDomainEffects(c:GameCore,p:PixelPainter) {
     } else ring(p,x,y,e.radius,e.age*4,e.kind==='siphon'?'#57e6ff':'#b05cff',fade);
   }
   if (c.domain.shield>0) ring(p,c.player.x,c.player.y-7,17,-c.time,'#b05cff',.65);
-  for (const e of c.enemies) if (!e.dead && e.domainDamageAt!==undefined) {
+  for (const e of c.enemies) if (showsDomainMarks(e) && e.domainDamageAt!==undefined) {
     const age=c.time-e.domainDamageAt;
     if (age>=0 && age<.16) {
       const strength=1-age/.16;
       ring(p,e.x,e.y,e.r+2+age*12,-c.time*2,'#b05cff',strength*.65);
     }
   }
-  for (const e of c.enemies) if (!e.dead && ((e.domainRootUntil??0)>c.time || (e.domainStunUntil??0)>c.time)) {
+  for (const e of c.enemies) if (showsDomainMarks(e) && ((e.domainRootUntil??0)>c.time || (e.domainStunUntil??0)>c.time)) {
     if ((e.domainStunUntil??0)<=c.time) ring(p,e.x,e.y,e.r+4,c.time*2,'#8a5cff',.65);
     if ((e.domainStunUntil??0)>c.time) {
       const top=Math.round(e.y-e.r)-6;
@@ -162,7 +156,7 @@ export function drawDomainEffects(c:GameCore,p:PixelPainter) {
       }
     }
   }
-  for (const e of c.enemies) if (!e.dead && !e.boss && (e.domainInfo??0)>0 && (e.domainStunUntil??0)<=c.time) {
+  for (const e of c.enemies) if (showsDomainMarks(e) && !e.boss && (e.domainInfo??0)>0 && (e.domainStunUntil??0)<=c.time) {
     const load=e.domainInfo??0;
     // Information converges on each mind, then snaps into a stationary lock on success.
     for (let i=0;i<5;i++) {

@@ -11,6 +11,8 @@ export const SHAKE_MAX = 4;
 export const RECENT_HIT_LIMIT = 5;
 /** 天赋候选耗尽时，每次选择机会折算为属性点。 */
 export const TALENT_FALLBACK_POINTS = 2;
+/** 人物升级给属性点，休整强化还需单独的选择额度。 */
+export const ATTRIBUTE_POINTS_PER_LEVEL = 2;
 /** 历史基线：满血血包转生命上限已移除；保留给旧测试编译，运行时不再消费。 */
 export const POTION_GROW_CAP = 10;
 /** 血瓶回复：1 级 10 点，每 4 波 +4，封顶 30。 */
@@ -26,6 +28,8 @@ export function potionHealAmount(wave: number): number {
 }
 /** 宝箱拾取回血：普通与精英宝箱相同（v79 用户裁定） */
 export const CHEST_HEAL = 10;
+/** 普通宝箱提供的属性卡升档次数，未用完可跨波保留。 */
+export const CHEST_BLESSING_CAP = 2;
 /** 成长徽记或宝箱奖励已满时，补发这份经验和一个血包。 */
 export const OVERFLOW_REWARD_XP = 8;
 /** 每波普通怪成长徽记掉落上限；精英普通宝箱不占此名额 */
@@ -49,7 +53,7 @@ export const ELITE_BOX_GAIN = 1;
 export const ELITE_BOX_POINT_CAP = 2;
 /** 精英经验 = 25 + (波次-1) × 该系数，随难度同步成长 */
 export const ELITE_XP_STEP = 4;
-/** 射手职业被动：强化弹的基础触发间隔（开火次数）；核心链 L1/L2 各 −1 */
+/** 强化弹定期触发间隔，按自动射击次数计。快速装填和超载装填只改变穿透。 */
 export const SPECIAL_SHOT_EVERY = 4;
 /**
  * 确定性伪随机（0~1）。

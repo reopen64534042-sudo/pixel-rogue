@@ -31,7 +31,7 @@ import {
   ENEMY_ATTACK_PROFILES,
   HOSTILE_ATTACK_PROFILES,
 } from "../game/data/attackProfiles";
-import { RECENT_HIT_LIMIT } from "../game/data/constants";
+import { CHEST_BLESSING_CAP, RECENT_HIT_LIMIT } from "../game/data/constants";
 import { DAMAGE_TYPES } from "../game/data/damageTypes";
 import { ETYPES } from "../game/data/enemies";
 import {
@@ -764,7 +764,7 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   if (!isIntInRange(rest.pendingLevels, 0)) return false;
   if (!isIntInRange(rest.attributePoints, 0)) return false;
   if (!isIntInRange(rest.attrPicks, 0)) return false;
-  if (!isIntInRange(rest.attrQualityBoosts, 0, 2)) return false;
+  if (!isIntInRange(rest.attrQualityBoosts, 0, CHEST_BLESSING_CAP)) return false;
   if (!isIntInRange(rest.boxPicks, 0)) return false;
   if (!Array.isArray(rest.attrChoices) || !rest.attrChoices.every(isValidSavedAttrChoice)) {
     return false;

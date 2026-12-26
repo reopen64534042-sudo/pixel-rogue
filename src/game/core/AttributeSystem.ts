@@ -226,6 +226,11 @@ export function expectedRarity(lvl: number): number {
  */
 export const ATTR_WAVE_GRANT_CAP = 3;
 
+/** 仅限制本波基础额度和徽记新增量，已持有的额度、精英和首领奖励另计。 */
+export function remainingAttrGrants(core: GameCore): number {
+  return Math.max(0, ATTR_WAVE_GRANT_CAP - core.attrGrantedThisWave);
+}
+
 export function attrPicksPerWave(wave: number): number {
   // 原实现 `1 + floor((wave-1)/10)` 会在 21 波后给到 3，把额度占满、徽记补不进来。
   // 现在基础只给 1（前期）/ 2（11 波起），留出 1~2 的余量给成长徽记。
@@ -349,7 +354,7 @@ export function toAttributePoint(choice: AttrChoice): AttributePoint {
   };
 }
 
-/** 普通宝箱的「品质祝福」：把候选品质提升一档（最高传奇）。 */
+/** 宝箱祝福把候选品质提升一档（最高传奇）。 */
 export function boostAttrChoice(choice: AttrChoice): AttrChoice {
   if (choice.rarity >= 3) return choice;
   const rarity = choice.rarity + 1;
@@ -406,8 +411,7 @@ export function groupLabel(group: AttrGroup): string {
  */
 export function grantAttrPicks(this: GameCore, n: number): number {
   if (!Number.isFinite(n) || n <= 0) return 0;
-  const room = Math.max(0, ATTR_WAVE_GRANT_CAP - this.attrGrantedThisWave);
-  const granted = Math.min(n, room);
+  const granted = Math.min(n, remainingAttrGrants(this));
   if (granted <= 0) return 0;
   this.attrPicks += granted;
   this.attrGrantedThisWave += granted;

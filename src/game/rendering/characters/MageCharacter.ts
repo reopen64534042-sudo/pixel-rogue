@@ -3,6 +3,7 @@ import type { GameCore } from "../../core/GameCore";
 import { mageWindup } from "../../core/MageSystem";
 import { MAGE_BALANCE as MB } from "../../data/mageBalance";
 import type { PixelPainter } from "../PixelPainter";
+import { ARCANE_LIGHT, drawCasterBody } from "./CasterLighting";
 
 export const MAGE_CHARACTER = {
   texture: "character-mage-witch", image: "assets/characters/mage-witch-64x64.png",
@@ -20,12 +21,12 @@ export function registerMageCharacter(textures: Phaser.Textures.TextureManager, 
 
 function stamp(painter: PixelPainter, frame: number, x: number, y: number): boolean {
   if (!painter.hasTexture(MAGE_CHARACTER.texture)) return false;
-  painter.spriteFrame(MAGE_CHARACTER.texture, String(frame), {
+  drawCasterBody(painter, MAGE_CHARACTER.texture, String(frame), {
     x: Math.round(x), y: Math.round(y) + MAGE_CHARACTER.footY,
     originX: MAGE_CHARACTER.anchorX / MAGE_CHARACTER.size,
     originY: MAGE_CHARACTER.anchorY / MAGE_CHARACTER.size,
     angle: 0, scaleX: 1, scaleY: 1,
-  });
+  }, ARCANE_LIGHT);
   return true;
 }
 
