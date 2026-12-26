@@ -1,17 +1,17 @@
 # 迁移记录与验收基线
 
-## v253 · 太刀阶段 3B（待验收）
+## v253 · 太刀阶段 3B（用户验收通过，PR #298 待合并）
 
-- 开发分支 `feat/katana-growth-3b`，基线 `7a49f76`（v252 合并后的 main）。本批未提交、未推送。
+- 开发分支 `feat/katana-growth-3b`，基线 `7a49f76`（v252 合并后的 main）。功能实现提交 `c219e4e` 已推送，[PR #298](https://github.com/reopen64534042-sudo/pixel-rogue/pull/298) 开放，等待审批与合并授权；未合并、未部署。
 - Lv.4 疾刃：`finishIai` 在首段 `record.hits` 有实际 `hpLost` 时启动既有 `warriorIaiHasteT`，整套追击/折返结束后只启动一次；Lv.4 门槛由 `WB.iai.hasteLevel` 控制，空刀不启动。`warriorSwingRate` 仍读取同一窗口 ×1.5，收刀时 `warriorIaiLanded` 阻止当帧扣时。
 - Lv.6 流·续：`warriorSwingRate` 对太刀 Lv.6+ 添加 `1 + 当前势层 × WB.flow.atkSpeedPerStack`，首版每层 2.5%（8 层 +20%，12 层 +30%），与疾刃等攻速窗口按乘区叠合。势层沿用 `warriorIaiStacks`，没有新增资源或存档字段。
 - Lv.5 引风斩：`katanaGaleCount` 独立于乱刃的 `warriorSwingCount`，连续普攻每 4 刀追加一次；无目标、休整与 DEV 降级会清零。首版 `WB.gale`：110 px、160° 前方扇形、70% 攻击力、每个目标一次，向玩家身前 28 px 收拢，单次最多 112 px；先牵引，再让同刀普攻结算。目标筛选沿用 `canAimIaiAt`；实际位移 >0.5 px 才计数，Boss、不可击退、霜牢、钻地或贴墙未移动均不计。命中走 `DamageMath.warriorGaleDamage` → `PA.warriorGale`（physical/melee/warrior:gale）→ `hurtEnemy` 的普通近战管线；不额外积势、不消耗势，可走暴击/吸血/击杀经验与原有效果链，伤害 source 仍为 `melee`，没有新增 `DamageSource` 或存档键。
 - 引风护体：`GameCore.katanaWindShield/T` 为值盾，量 = `maxhp × min(9%, 1.5% × min(6, 实际牵引不同敌人数))`，持续 2 秒；再次有实际牵引时以新值覆盖并刷新计时，不累加；零牵引不刷新；到时、破盾、重开、清天赋与 DEV 降级清零。`CombatSystem.damagePlayer` 在层数盾之后、法师值盾之前按值吸收，剩余伤害继续正常防御与扣血。
 - 表现/展示：新增 `rendering/vfx/katanaGale.ts`（扇形收拢风弧、实际牵引尾迹、聚拢点回卷）；`draw.ts` 读取 `katanaGales` 固定步衰减并绘制 `katanaWindShield` 风环（外弧标时间、内弧标护盾余量）。属性页列出现有势/居合、疾刃、引风斩、引风护体、流·续与当前攻速；武器图鉴与升级提示同步。`grantKatanaXp` 增列 Lv.4–6 解锁项，选卡次数仍只在原 `KATANA_PICK_LEVELS`。
-- 首版未定数值：引风斩触发频率、倍率、范围、牵引距离与流·续每层攻速没有先前确认值；本次沿用旧 flow 配置 2.5% 并选用试调值，尚待用户试玩。改变前需同步设计记录。
+- 验收确认的首版试调值：引风斩每连续 4 刀、70% 攻击力、110px、160°、收拢至身前 28px；流·续每层势 +2.5% 常规挥砍攻速。后续如需调整仍先同步设计记录。
 - 验证：Node 22.22.2，`tsc --noEmit`、独立 Vite 构建 `output/verified-stage3b-v253-20261226`（仅主包 >500kB 提示）、`audit-combat-contracts.mjs --write` 后复查（76 攻击声明 / 44 受击调用 / 2 HP 扣减点 / 0 错误）、`git diff --check` 通过。受控 e2e 5197（已关闭）：53 项断言全过，覆盖 Lv.4 空刀/命中/未解锁、Lv.5 扇选/实际牵引/6 名封顶/刷新不叠加/值盾吸收、Lv.6 0/8/12 层与疾刃乘算、自动第 4/8 刀触发与升级提示；真实更新循环触发引风斩并看到护体值（15/1000）。属性页确认新行无报错。截图与受控脚本在 `output/katana-stage3b-*`。未运行 Vitest / Playwright 测试套件，未做自然整局或长期手感验收。
 - 用户试玩前调整首版试调：引风斩范围由 140px 改为 110px，收拢目标由身前 18px 改为 28px；每 4 刀、70% 攻击力、160°、单次最多 112px 与引风护体全部规则不变。用户要求将新风收拢风弧、牵引尾迹与护体双环记为以后美术优化，已创建 [Issue #297](https://github.com/reopen64534042-sudo/pixel-rogue/issues/297)，不影响本批验收。
-- 双份更新日志已升 v253；旧太刀选卡与对照基线未改。任务停在待验收，未提交、未推送、未建 PR。
+- 双份更新日志已升 v253；旧太刀选卡与对照基线未改。用户验收通过，PR #298 开放，等待审批与合并授权；未合并、未部署。
 
 ## v252 · 太刀阶段 3A（待验收）
 
