@@ -1,4 +1,4 @@
-import type { MageWeapon, Profession } from "../core/types";
+import type { MageWeapon, Profession, WarriorStyle } from "../core/types";
 
 /**
  * v149：等级自动成长。
@@ -29,7 +29,14 @@ export const LEVEL_GROWTH: Record<LevelGrowthProfession, LevelGrowth> = {
 /** Domain character growth is separate from both weapon levels and elemental mage growth. */
 export const DOMAIN_LEVEL_GROWTH: LevelGrowth = { maxHp: 0.5, attack: 0.4, fireRate: 0.002, domainValue: 0.5 };
 
-export function levelGrowthFor(prof: Profession, mageWeapon: MageWeapon = 'arcane'): LevelGrowth | undefined {
+export const KATANA_LEVEL_GROWTH: LevelGrowth = { ...LEVEL_GROWTH.warrior, attack: 0.4 };
+
+export function levelGrowthFor(
+  prof: Profession,
+  mageWeapon: MageWeapon = 'arcane',
+  warriorStyle?: WarriorStyle,
+): LevelGrowth | undefined {
+  if (prof === 'warrior' && warriorStyle === 'katana') return KATANA_LEVEL_GROWTH;
   if (prof === 'mage' && mageWeapon === 'domain') return DOMAIN_LEVEL_GROWTH;
   return prof === "common" ? undefined : LEVEL_GROWTH[prof];
 }
@@ -40,8 +47,13 @@ export function levelGrowthSteps(lvl: number): number {
 }
 
 /** 供 C 面板查看的每 steps 级成长摘要。 */
-export function levelGrowthSummary(prof: Profession, steps: number, mageWeapon: MageWeapon = 'arcane'): string {
-  const growth = levelGrowthFor(prof, mageWeapon);
+export function levelGrowthSummary(
+  prof: Profession,
+  steps: number,
+  mageWeapon: MageWeapon = 'arcane',
+  warriorStyle?: WarriorStyle,
+): string {
+  const growth = levelGrowthFor(prof, mageWeapon, warriorStyle);
   if (!growth) return "—";
   const amount = (value: number) => {
     const rounded = Math.round(value * 100) / 100;

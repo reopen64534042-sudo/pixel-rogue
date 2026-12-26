@@ -74,7 +74,7 @@ export function talentId(name: string): string {
  * 天赋改名登记表：旧名 → 现名。
  * 只在天赋改名时追加一行，平时保持为空；旧存档读到旧名会被 `resolveEntryId` 映射到现条目。
  */
-export const TALENT_RENAMES: Readonly<Record<string, string>> = {};
+export const TALENT_RENAMES: Readonly<Record<string, string>> = { "居合·穿透": "居合·残刃" };
 
 function aliasesOf(name: string): string[] | undefined {
   const renamed = Object.keys(TALENT_RENAMES).filter(

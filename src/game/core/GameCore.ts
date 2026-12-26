@@ -1,3 +1,4 @@
+import { isKatanaRun, KATANA_ENTRY_PAUSED } from "../data/katanaRework";
 import { clearBossTransient } from "./BossSystem";
 import { createLaserState, type LaserUpgradeId } from "../data/laser";
 import { createMissileState } from "../data/missile";
@@ -17,6 +18,7 @@ import {
   cloneMageDamage,
   deserializeAttrChoices,
   deserializeTalentSlots,
+  isRetiredKatanaTalent,
   serializeAttrChoices,
   serializeSlots,
   type ActiveRunSnapshot,
@@ -37,6 +39,8 @@ import { TechStore, type TechCommand, type TechProfile } from "../meta/TechStore
 import { ArenaObjectSystem } from "./ArenaObjectSystem";
 import { SHARD_MILESTONES, copyRunTech, createRunTech, shardTotal } from "../meta/techTree";
 import { CONDITIONAL_DAMAGE } from "../data/combatBalance";
+import { katanaLevel } from "../data/katanaGrowth";
+import { WARRIOR_BALANCE } from "../data/warriorBalance";
 import { WORLD } from "../data/constants";
 import {
   normalizeDifficultyTier,
@@ -86,8 +90,8 @@ import { meleeSwing } from "./MeleeSystem";
 import { grantOverflowReward, grantPlayerXp } from "./ProgressionSystem";
 import { devSetSpecialLevel, gainSpecialXp } from "./SpecialSystem";
 import {
-  warriorDashDamage,
   warriorIaiCap,
+  warriorIaiRelease,
   warriorLeap,
   warriorLianShanDash,
 } from "./WarriorSystem";
@@ -136,6 +140,7 @@ import type {
   GameState,
   GameView,
   Gem,
+  IaiEventRecord,
   MageCastPhase,
   MageDecoy,
   Meteor,
@@ -152,6 +157,9 @@ import type {
   Slot,
   WavePhase,
   WarriorStyle,
+  WarriorIaiRushState,
+  IaiAfterblade,
+  IaiStar,
   ShooterWeapon,
   MageWeapon,
 } from "./types";
@@ -262,8 +270,7 @@ export class GameCore {
   /**
    * S2：本波是否已经发过节点天赋。
    *
-   * 天赋改由「每 4 波 + 终局」的**节点精英**发放，一局 8 次。用每波一个开关
-   * 保证同一波只发一次（该波有多只精英时，只有第一只算节点）。
+   * 非太刀武器每 4 波在休整时发放天赋，同波只发一次。太刀按经验跨级入队。
    */
   waveTalentGiven = false;
   /** Issue #71：剩余宝箱点数转为经验 + 血包（无强化项时的兜底） */
@@ -292,6 +299,10 @@ export class GameCore {
   spawnCd = 1.2;
   shake = 0;
   hurtFlash = 0;
+  /** 太刀累计击杀经验。等级由门槛表推导，待选次数独立持久化。 */
+  katanaXp = 0;
+  /** 仅供 HUD 读取，重开和读档不重播升级。 */
+  katanaLevelUpAt = -Infinity;
   pendingLevels = 0;
   /**
    * #136：开局天赋尚未选定。为 true 期间 `step()` 冻结整个模拟
@@ -368,30 +379,94 @@ export class GameCore {
   laserLevel = 1;
   laserXp = 0;
   laserUpgrades: LaserUpgradeId[] = [];
-  /** 流层数与计时（战士核心链；放 GameCore，避免 recompute 抹掉）。 */
+  /** 旧断点兼容字段，不参与战斗。 */
   warriorFlowStacks = 0;
-  warriorFlowT = 0;
-  /** 每 3 次挥砍中的第 3 次为重斩。 */
+  katanaThrusts: { x: number; y: number; dx: number; dy: number; damage: number; delay: number }[] = [];
+  /** 引风斩连续普攻计数；与乱刃的 warriorSwingCount 独立。 */
+  katanaGaleCount = 0;
+  /** 引风护体：按值吸收的限时护盾，与层数护盾 p.shield 独立。 */
+  katanaWindShield = 0;
+  katanaWindShieldT = 0;
+  /** 回旋斩自动冷却（秒）；只在太刀 Lv.8+ 使用，不存档。 */
+  katanaSpinCd = 0;
+  /** 引风斩纯表现队列；只读模拟时间与真实牵引位移，不参与结算。 */
+  katanaGales: {
+    x: number;
+    y: number;
+    angle: number;
+    radius: number;
+    age: number;
+    life: number;
+    trails: { x1: number; y1: number; x2: number; y2: number }[];
+  }[] = [];
+  /** 大剑重斩或已解锁乱刃的连续普攻计数。 */
   warriorSwingCount = 0;
   /** 大剑起手 / 坠落中的落点与攻击快照；空值表示可以自由行动。 */
   warriorLeapState: WarriorLeapState | null = null;
   /**
-   * 连斩链计数（#179）。用户裁决「最多连 3 次」：达到上限后必须走完一次
+   * 连斩链计数。旧卡上限 3，新太刀 Lv.7 上限 2；达到各自上限后必须走完一次
    * 正常攻击间隔才能重新掷概率。放 GameCore 而非 Player——recompute 会重建
-   * Player 字段，运行时状态放那儿会被抹掉。
+   * Player 字段，运行时状态放那儿会被抹掉；旧档仍按原上限 3 校验。
    */
   warriorChainCount = 0;
   /**
-   * 「居合」的势层数 / 距离余量 / L2 攻速窗口（太刀专属链）。
+   * 「居合」的势层数 / 距离余量 / 收刀攻速窗口（太刀专属链）。
    *
-   * 势只增不减：走路积攒，**满层才触发居合斩**并清零。这样零碎积累不会被
+   * 移动和挥砍命中共同积势，满层后按居合键或冲刺键释放并清零。零碎积累不会被
    * 单次挥砍浪费（实测两次挥砍之间只移动 27px，若挥砍就倾泻则永远停在 0–1 层）。
    * 与 warriorFlowStacks 一样放 GameCore——recompute 会重建 Player 字段。
    */
   warriorIaiStacks = 0;
   warriorIaiDist = 0;
   warriorIaiHasteT = 0;
-  /** 剑气 / 斩浪表现层（直线，寿命很短）。 */
+  /** 纯表现：最近一次跨入超额积势的战斗时间；不写入存档。 */
+  katanaIaiOverchargeAt = -Infinity;
+  /**
+   * M1 居合真实冲刺运行态（太刀专属）：独立于 p.dashT 的位移状态机，
+   * 位移期间独占玩家位置；落点结算一次过渡斩击（M2 改全路径）。
+   * 放 GameCore 而非 Player：不进 parity 实体对照，也不被 recompute 抹掉。
+   */
+  warriorIaiRush: WarriorIaiRushState | null = null;
+  iaiStar: IaiStar | null = null;
+  readonly iaiAfterblades: IaiAfterblade[] = [];
+  // 突进在玩家移动阶段结算，仍需保护同一固定步内稍后的敌方判定。
+  warriorIaiLanded = false;
+  warriorIaiContactUntil = -1;
+  get inIaiStep(): boolean {
+    return this.warriorIaiRush !== null || this.warriorIaiLanded;
+  }
+  get dashProtected(): boolean {
+    return this.player.dashT > 0 || this.inIaiStep;
+  }
+  // 触屏按住冲刺已释放居合时，松手前不能再追加普通冲刺。
+  warriorIaiDashConsumed = false;
+  /** M1：太刀冲刺输入（被居合替换后）的上一帧按住态，用于触屏上升沿判定。 */
+  warriorIaiDashHeld = false;
+  /**
+   * M3 居合表现辅助状态（表现层只读，不参与伤害/判定）：
+   * 冲刺收尾时固化最后一段真实路径，供路径月弧消散段绘制；随 resetGame 清零。
+   */
+  warriorIaiTrailRelease: {
+    flash: boolean;
+    followUps: number;
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+    angle: number;
+    endT: number;
+  } | null = null;
+  /** M3 居合命中爆点（每目标一次，扫掠去重保证）；表现队列，0.18 秒后过期。 */
+  warriorIaiHitFx: { x: number; y: number; born: number }[] = [];
+  /**
+   * 主动居合事件记录（v229 第一批）：每次按键释放追加一条；
+   * 五大流派后续读取同一条记录追加派生，见 types.IaiEventRecord。
+   * 放 GameCore 而非 Player：不进 parity 实体对照，也不被 recompute 抹掉。
+   */
+  warriorIaiEvents: IaiEventRecord[] = [];
+  /** 居合事件本局递增序号。 */
+  warriorIaiEventSeq = 0;
+  /** 剑气表现层（直线，寿命很短）。 */
   warriorQi: {
     x1: number;
     y1: number;
@@ -400,8 +475,8 @@ export class GameCore {
     t: number;
     max: number;
     c: string;
-    /** qi=剑气直线；dash=斩浪路径；slam=跃击落地冲击波环。 */
-    kind: "dash" | "qi" | "slam";
+    /** qi=剑气直线；slam=跃击落地冲击波环。 */
+    kind: "qi" | "slam";
   }[] = [];
   /** 剑气/裂地：重斩后脱离角色向前或四斜向移动的波面。 */
   warriorWaves: {
@@ -424,7 +499,7 @@ export class GameCore {
     /** 每个波面（裂地四道共享）已命中的敌人。 */
     hit: Enemy[];
   }[] = [];
-  /** 斩浪的起跳点（冲刺结束时结算路径伤害）。 */
+  /** 连闪和三段斩记录的冲刺起点。 */
   warriorDashFromX: number | null = null;
   warriorDashFromY: number | null = null;
   /** 残心：冲刺后的下一刀残影追击窗口。 */
@@ -868,7 +943,7 @@ export class GameCore {
   applyBurnGroundDot = applyBurnGroundDot.bind(this);
   meleeSwing = meleeSwing.bind(this);
   warriorLeap = warriorLeap.bind(this);
-  warriorDashDamage = warriorDashDamage.bind(this);
+  releaseIai = warriorIaiRelease.bind(this);
   warriorLianShanDash = warriorLianShanDash.bind(this);
   // S3 法师池：施法状态机、元素状态、以及「脱离」槽的两个触发器。
   // 后两者由 CombatSystem.damagePlayer 调用——CombatSystem 不 import
@@ -1026,6 +1101,8 @@ export class GameCore {
     this.spawnCd = 1.2;
     this.shake = 0;
     this.hurtFlash = 0;
+    this.katanaXp = 0;
+    this.katanaLevelUpAt = -Infinity;
     this.pendingLevels = 0;
     this.startTalentPending = false;
     // S3 法师池运行态归零
@@ -1065,13 +1142,30 @@ export class GameCore {
     this.mageElementPickPending = prof === "mage" && this.mageWeapon === "arcane" ? "first" : null;
     this.mageElementPickQueue = [];
     this.warriorFlowStacks = 0;
-    this.warriorFlowT = 0;
+    this.katanaThrusts.length = 0;
+    this.katanaGaleCount = 0;
+    this.katanaWindShield = 0;
+    this.katanaWindShieldT = 0;
+    this.katanaSpinCd = 0;
+    this.katanaGales.length = 0;
     this.warriorSwingCount = 0;
     this.warriorLeapState = null;
     this.warriorChainCount = 0;
     this.warriorIaiStacks = 0;
     this.warriorIaiDist = 0;
     this.warriorIaiHasteT = 0;
+    this.katanaIaiOverchargeAt = -Infinity;
+    this.warriorIaiEvents = [];
+    this.warriorIaiEventSeq = 0;
+    this.iaiStar = null;
+    this.iaiAfterblades.length = 0;
+    this.warriorIaiRush = null;
+    this.warriorIaiDashHeld = false;
+    this.warriorIaiLanded = false;
+    this.warriorIaiContactUntil = -1;
+    this.warriorIaiDashConsumed = false;
+    this.warriorIaiTrailRelease = null;
+    this.warriorIaiHitFx = [];
     this.warriorQi = [];
     this.warriorWaves = [];
     this.warriorDashFromX = null;
@@ -1188,6 +1282,8 @@ export class GameCore {
     difficultyTier: DifficultyTier = this.difficultyTier,
     fateTax: boolean = this.fateTax,
   ) {
+    // 新局、重试及教程转正式局都必须在替换旧断点前拦截。
+    if (KATANA_ENTRY_PAUSED && prof === "warrior" && warriorStyle !== "greatsword") return;
     // 选职业、武器或自动教程期间可能已经换档。清档前核对，避免先重建新局再发现冲突。
     if (this.state === "over" && !this.canRetry) return;
     // 选人或自动引导期间存储可能恢复，替换断点前再尝试一次未到账的残片。
@@ -1221,7 +1317,7 @@ export class GameCore {
     //（已验证踩坑：测试全绿但功能未生效，靠截图才发现）。
     // 也不在这里直接调 openLevelPanel：那会走 rollPicks 消耗 Math.random，
     // 把基于种子的确定性测试与 parity 全部打乱。
-    // 其余 7 次在 3/7/11/15/19/23/27 波末发放（见 WaveSystem.enterRest）。
+    // 太刀按武器等级发放，其他武器其余 7 次在 3/7/11/15/19/23/27 波末发放（见 WaveSystem.enterRest）。
     this.pendingLevels = 1;
     this.startTalentPending = true; // #136：选完天赋才开跑（step 冻结）
     this.view.started();
@@ -1301,6 +1397,25 @@ export class GameCore {
     )
       this.update(dt);
   }
+  get katanaOpening(): boolean {
+    return isKatanaRun(this) && this.startTalentPending && this.bpMode === "level";
+  }
+
+  get blankKatanaChoice(): boolean {
+    return isKatanaRun(this) && this.bpMode === "level" && this.pendingLevels > 0 &&
+      !this.mageElementPickPending && this.slots.length === 0;
+  }
+
+  skipBlankKatanaChoice(): void {
+    if (this.state !== "play" || !this.blankKatanaChoice) return;
+    this.pendingLevels--;
+    this.startTalentPending = false;
+    this.bpMode = null;
+    if (this.wavePhase === "rest") this.advanceRestChoices();
+    else if (this.pendingLevels > 0) this.openLevelPanel();
+    else this.view.level();
+  }
+
   skipBoxChoices() {
     if (this.state !== "play" || this.bpMode !== "box") return;
     this.drainBoxPicks();
@@ -1337,6 +1452,15 @@ export class GameCore {
     clearMissileTransient(this, true);
     this.laser = createLaserState();
     this.warriorLeapState = null;
+    this.iaiStar = null;
+    this.iaiAfterblades.length = 0;
+    this.warriorIaiRush = null;
+    this.warriorIaiDashHeld = false;
+    this.warriorIaiLanded = false;
+    this.warriorIaiContactUntil = -1;
+    this.warriorIaiDashConsumed = false;
+    this.warriorIaiTrailRelease = null;
+    this.warriorIaiHitFx = [];
     const wave = Math.max(1, this.waveN);
     clearBossTransient(this);
     this.enemyVisualEvents = [];
@@ -1362,6 +1486,8 @@ export class GameCore {
     this.castT = 0;
     this.castCd = 0;
     this.magePhaseT = 0;
+    // DEV 重开本波需短暂清空队列才能通过 startNextWave，保留已跨过的武器门槛。
+    const queued = isKatanaRun(this) ? this.pendingLevels : 0;
     this.pendingLevels = 0;
     this.startTalentPending = false;
     this.warriorTriDashActive = false;
@@ -1370,6 +1496,11 @@ export class GameCore {
     this.warriorLeapInvulnT = 0;
     this.warriorBloodDebtStacks = 0;
     this.warriorBloodDebtT = 0;
+    this.katanaGaleCount = 0;
+    this.katanaWindShield = 0;
+    this.katanaWindShieldT = 0;
+    this.katanaSpinCd = 0;
+    this.katanaGales.length = 0;
     this.warriorWaves = [];
     this.bpMode = null;
     this.state = "play";
@@ -1380,6 +1511,7 @@ export class GameCore {
     this.addText(this.player.x, this.player.y - 26, "复活", "#57e86b", true);
     this.audio.beep(660, 0.18, "sine", 0.06, 300);
     this.startNextWave();
+    this.pendingLevels = queued;
   }
 
   /**
@@ -1420,12 +1552,29 @@ export class GameCore {
     this.magePrismBeams = [];
     this.mageShadows = [];
     this.warriorFlowStacks = 0;
-    this.warriorFlowT = 0;
+    this.katanaThrusts.length = 0;
+    this.katanaGaleCount = 0;
+    this.katanaWindShield = 0;
+    this.katanaWindShieldT = 0;
+    this.katanaSpinCd = 0;
+    this.katanaGales.length = 0;
     this.warriorSwingCount = 0;
     this.warriorChainCount = 0;
     this.warriorIaiStacks = 0;
     this.warriorIaiDist = 0;
     this.warriorIaiHasteT = 0;
+    this.katanaIaiOverchargeAt = -Infinity;
+    this.warriorIaiEvents = [];
+    this.warriorIaiEventSeq = 0;
+    this.iaiStar = null;
+    this.iaiAfterblades.length = 0;
+    this.warriorIaiRush = null;
+    this.warriorIaiDashHeld = false;
+    this.warriorIaiLanded = false;
+    this.warriorIaiContactUntil = -1;
+    this.warriorIaiDashConsumed = false;
+    this.warriorIaiTrailRelease = null;
+    this.warriorIaiHitFx = [];
     this.warriorQi = [];
     this.warriorWaves = [];
     this.warriorDashFromX = null;
@@ -1634,6 +1783,8 @@ export class GameCore {
     this.warriorLeapState = null;
     this.victory = true;
     this.wavePhase = "rest";
+    this.iaiStar = null;
+    this.iaiAfterblades.length = 0;
     this.state = "over";
     this.bpMode = null;
     this.enemyVisualEvents = [];
@@ -1759,7 +1910,8 @@ export class GameCore {
         },
         ...(this.prof === "warrior" && {
           warrior: {
-            swingCount: this.warriorSwingCount,
+            ...(isKatanaRun(this) && { katanaXp: this.katanaXp }),
+            swingCount: isKatanaRun(this) ? 0 : this.warriorSwingCount,
             chainCount: this.warriorChainCount,
             iaiStacks: this.warriorIaiStacks,
             iaiDist: this.warriorIaiDist,
@@ -1837,6 +1989,8 @@ export class GameCore {
       this.lastRunSaveError = this.runSave.lastError;
       return false;
     }
+    const katana = isKatanaRun(snap);
+    if (katana && KATANA_ENTRY_PAUSED) return false;
     const runId = checkpointRunId(snap);
     if (this.storage.isSettled(runId)) {
       this.runSave.markSettled();
@@ -1852,8 +2006,9 @@ export class GameCore {
         ? deserializeAttrChoices(snap.rest.attrChoices)
         : [];
       restoredTalentSlots =
-        !isElementSlotState && snap.rest.slots.length
-          ? deserializeTalentSlots(snap.rest.slots)
+        // 开发服旧太刀保留已学 picks/upCounts，待选只恢复次数，空卡由 UI 绘制。
+        !katana && !isElementSlotState && snap.rest.slots.length
+          ? deserializeTalentSlots(snap.rest.slots.filter(slot => !isRetiredKatanaTalent(slot.name)))
           : [];
     } catch (error) {
       this.lastRunSaveError = error instanceof Error ? error.message : String(error);
@@ -1969,10 +2124,14 @@ export class GameCore {
     const warrior = snap.weapons.warrior;
     if (this.prof === "warrior" && warrior) {
       if (this.warriorStyle === "katana") {
+        this.katanaXp = warrior.katanaXp ?? 0;
         const cap = warriorIaiCap(this);
         this.warriorIaiStacks = Math.min(cap, warrior.iaiStacks);
+        this.katanaIaiOverchargeAt = -Infinity;
         if (this.warriorIaiStacks < cap) this.warriorIaiDist = warrior.iaiDist;
-        if (this.player.upCounts["连斩"]) this.warriorChainCount = warrior.chainCount;
+        if ((this.player.upCounts["连斩"] || 0) > 0 ||
+            katanaLevel(this.katanaXp) >= WARRIOR_BALANCE.katanaChain.level)
+          this.warriorChainCount = warrior.chainCount;
       } else {
         this.warriorSwingCount = warrior.swingCount;
         if (this.player.upCounts["三段斩"]) this.warriorTriDashStage = warrior.triDashStage;
@@ -1983,6 +2142,12 @@ export class GameCore {
       }
     }
 
+    // 逐槽补换退役候选，保留刷新状态。排除原有候选和之前补入的卡。
+    for (const [index, slot] of snap.rest.slots.entries()) {
+      if (katana || !isRetiredKatanaTalent(slot.name)) continue;
+      const replacement = this.rollOne(restoredTalentSlots.map(s => s.u.n));
+      if (replacement) restoredTalentSlots.splice(index, 0, { u: replacement, used: slot.used });
+    }
     // 恢复休整期队列与刷新状态
     this.pendingLevels = snap.rest.pendingLevels;
     this.attributePoints = snap.rest.attributePoints;
@@ -2081,6 +2246,8 @@ export class GameCore {
   }
 
   gameOver() {
+    this.iaiStar = null;
+    this.iaiAfterblades.length = 0;
     this.arena.clearOnRest(this);
     clearDomainTransient(this);
     this.clearBossEncounter();

@@ -1,3 +1,5 @@
+import { katanaLevel } from "../game/data/katanaGrowth";
+import { isKatanaRun, KATANA_OPENING_PLACEHOLDERS } from "../game/data/katanaRework";
 import { ENEMY_ENTRIES, ENEMY_ID_PREFIX } from "../game/codex/codexData";
 import { attributeStatSources } from "../game/core/AttributeSources";
 import {
@@ -43,6 +45,7 @@ import {
 import { keyLabel } from "../game/data/keybindings";
 import { SPECIAL_LIFESTEAL_MUL } from "../game/data/specialShot";
 import { statBase } from "../game/data/stats";
+import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
 import {
   CAT_COLOR,
   CAT_ICO,
@@ -479,6 +482,18 @@ function choiceCount(count: number): string {
   return `<span class="choice-count">${renderIcon("check", 16)} 可选 <b>${count}</b> 次</span>`;
 }
 
+/** 开发中的流派与波末空位仅展示，不能进入实际候选、键盘焦点或换卡流程。 */
+function katanaPlaceholder(school?: string, name?: string): HTMLButtonElement {
+  const card = document.createElement("button");
+  card.type = "button";
+  card.disabled = true;
+  card.className = "card px-card katana-blank";
+  card.innerHTML = choiceFrame(0) + (school && name
+    ? `<small>${esc(school)}</small><strong>${esc(name)}</strong><small>${renderIcon("lock", 16)} 开发中</small>`
+    : `${renderIcon("diamondHollow", 24)}<span>空白天赋</span>`);
+  return card;
+}
+
 function renderChainBar(u: Talent, meta: ReturnType<typeof talentChain>, requirement: string): string {
   const req = requirement ? `<span class="chain-req">${esc(requirement)}</span>` : "";
   if (meta) {
@@ -594,6 +609,7 @@ export class RestAndLevelUI {
     element("attr-refresh").onclick = () => {
       this.core.refreshAttr();
     };
+    element("bp-katana-skip").onclick = () => this.core.skipBlankKatanaChoice();
     element("bp-boxskip").onclick = () => this.core.skipBoxChoices();
     element("bp-next").onclick = () => {
       this.nextWave();
@@ -664,6 +680,12 @@ export class RestAndLevelUI {
     const box = element("bp-cards");
     box.scrollTop = 0;
     box.innerHTML = "";
+    const opening = this.core.katanaOpening;
+    box.classList.toggle("katana-opening", opening);
+    if (this.core.blankKatanaChoice) {
+      for (let i = 0; i < 3; i++) box.appendChild(katanaPlaceholder());
+      return;
+    }
     const firstPick = this.core.player.picks.length === 0;
     const isElementPick = this.core.mageElementPickPending !== null;
     this.core.slots.forEach((s, i) => {
@@ -680,6 +702,7 @@ export class RestAndLevelUI {
       const requirement = isElementPick ? "" : talentRequirement(u);
       const next = chain?.steps[chain.current]?.map((card) => card.n).join(" 或 ");
       const isNew = lv === 0 && (u.mech || firstPick) && !isElementPick;
+      const categoryName = opening ? "极速流" : u.cat;
       const catColor = CAT_COLOR[u.cat] ?? "#eef1fb";
       const el = document.createElement("div");
       el.className =
@@ -696,9 +719,9 @@ export class RestAndLevelUI {
       pick.className = "talent-pick";
       pick.setAttribute(
         "aria-label",
-        [`第 ${i + 1} 项：${u.n}`, u.cat, TIERS[displayTier], chain && `第 ${chain.current} 层，共 ${chain.max} 层`, requirement, next && `后续可选 ${next}`, desc].filter(Boolean).join("，"),
+        [`第 ${i + 1} 项：${u.n}`, categoryName, TIERS[displayTier], chain && `第 ${chain.current} 层，共 ${chain.max} 层`, requirement, next && `后续可选 ${next}`, desc].filter(Boolean).join("，"),
       );
-      const category = `<span class="talent-category" style="--category:${esc(catColor)}">${renderTalentIcon(CAT_ICO[u.cat] ?? "", 16)} ${esc(u.cat)}</span>`;
+      const category = `<span class="talent-category" style="--category:${esc(catColor)}">${renderTalentIcon(CAT_ICO[u.cat] ?? "", 16)} ${esc(categoryName)}</span>`;
       const newBadge = isNew && !firstPick ? `<span class="new-badge">${renderIcon("star", 16)} 新</span>` : "";
       const chainHtml = isElementPick ? "" : renderChainBar(u, chain, requirement);
       face.innerHTML = choiceFrame(displayTier) +
@@ -738,6 +761,11 @@ export class RestAndLevelUI {
       }
       box.appendChild(el);
     });
+    if (opening) {
+      for (const [school, name] of KATANA_OPENING_PLACEHOLDERS) {
+        box.appendChild(katanaPlaceholder(school, name));
+      }
+    }
   }
 
   openLevelPanel(): void {
@@ -747,12 +775,16 @@ export class RestAndLevelUI {
       return;
     }
     this.ensureStructure();
+    const blank = this.core.blankKatanaChoice;
+    element("bp-katana-skip").classList.toggle("hidden", !blank);
     element("bp-boxskip").classList.toggle("hidden", mode !== "box");
     const box = mode === "box";
     const pending = this.core.mageElementPickPending;
     const title = document.querySelector<HTMLElement>("#bp-level .bp-title");
     if (title) {
-      title.innerHTML = box
+      title.innerHTML = this.core.katanaOpening ? `${renderIcon("dagger", "1.1em")} <span>太刀 · 选择流派核心</span>`
+        : blank ? `${renderIcon("dagger", "1.1em")} <span>太刀 Lv.${katanaLevel(this.core.katanaXp)} · 天赋选择</span>`
+        : box
         ? `${renderIcon("gift", "1.1em")} <span>开启宝箱</span>`
         : pending === "grandmaster"
           ? `${renderIcon("crown", "1.1em")} <span>元素大法师觉醒</span>`
@@ -762,7 +794,9 @@ export class RestAndLevelUI {
     }
     const pills = document.getElementById("level-pills");
     if (pills) {
-      if (box) {
+      if (blank) {
+        pills.innerHTML = `<span class="choice-resource is-special">待跳过 <b>${this.core.pendingLevels}</b> 次</span>`;
+      } else if (box) {
         pills.innerHTML = choiceCount(this.core.boxPicks);
       } else if (pending) {
         const prompt = pending === "grandmaster" ? "选择主元素"
@@ -779,7 +813,14 @@ export class RestAndLevelUI {
       "#bp-level .level-subhint",
     );
     if (hint) {
-      if (pending === "grandmaster") {
+      if (this.core.katanaOpening) {
+        const { iai, dash } = this.core.keybinds;
+        hint.textContent = `移动或挥砍命中积势，达 ${WARRIOR_BALANCE.iai.cap} 层按 ${keyLabel(iai)} 或 ${keyLabel(dash)} 释放居合`;
+        hint.classList.remove("hidden");
+      } else if (blank) {
+        hint.textContent = "太刀天赋改造中，跳过本次不获得天赋或属性点";
+        hint.classList.remove("hidden");
+      } else if (pending === "grandmaster") {
         hint.textContent = "每 4 拍：副1 → 副2 → 主基础 → 主强";
         hint.classList.remove("hidden");
       } else if (pending) {
@@ -1196,7 +1237,7 @@ export class RestAndLevelUI {
     if (nextWave === 5) {
       chips.push('<span class="intel-chip">普通怪开始成对出现</span>');
     }
-    if (isTalentWave(nextWave)) {
+    if (isTalentWave(nextWave) && !isKatanaRun(this.core)) {
       chips.push(`<span class="intel-chip is-gold">清场选天赋 · 无候选补 ${TALENT_FALLBACK_POINTS} 属性点</span>`);
     }
 
@@ -1251,6 +1292,8 @@ export class RestAndLevelUI {
       "level-footer",
       "bp-footer",
     );
+    const blankSkip = element("bp-katana-skip");
+    if (blankSkip.parentElement !== levelFooter) levelFooter.appendChild(blankSkip);
     const boxSkip = element("bp-boxskip");
     boxSkip.classList.add("bp-sub-btn", "choice-action");
     if (boxSkip.parentElement !== levelFooter) {

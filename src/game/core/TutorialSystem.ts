@@ -1,3 +1,4 @@
+import { KATANA_ENTRY_PAUSED, isKatanaRun } from "../data/katanaRework";
 import type { MageWeapon, Profession, ShooterWeapon, WarriorStyle } from "./types";
 import type { GameCore } from "./GameCore";
 import { WORLD, clamp } from "../data/constants";
@@ -40,6 +41,7 @@ export function startTutorial(
   shooterWeapon: ShooterWeapon = "charged",
   mageWeapon: MageWeapon = "arcane",
 ) {
+  if (KATANA_ENTRY_PAUSED && isKatanaRun({ prof, warriorStyle })) return;
   this.resetGame(
     prof,
     warriorStyle,
@@ -81,13 +83,10 @@ export function startTutorial(
   this.gems = [];
   this.boxes = [];
   this.potions = [];
-  // 太刀演示先走位积势，再叠流强化居合。大剑自带重斩。正式开局重置。
-  if (prof === "warrior") {
-    const lessons = warriorStyle === "katana" ? ["居合", "流·初"] : ["破甲"];
-    for (const name of lessons) {
-      this.player.upCounts[name] = 1;
-      this.player.picks.push(name);
-    }
+  // 太刀教学直接使用固有的势，不发旧卡。
+  if (prof === "warrior" && warriorStyle === "greatsword") {
+    this.player.upCounts["破甲"] = 1;
+    this.player.picks.push("破甲");
   }
   // 法师教程临时给火元素：正式开局会重置并要求选择第一元素。
   // 否则练习场没有可施放元素，命中/法阵教学步骤永远无法完成。
@@ -245,10 +244,10 @@ export function updateTutorial(this: GameCore, dt: number) {
       done = this.tutorialProfDone;
     }
   } else if (prof === "warrior" && step === 4) {
-    // 核心演示：太刀叠满 L1 的 5 层；大剑打出一次重斩。
+    // 核心演示：太刀积到 8 层势；大剑打出一次重斩。
     done =
       this.warriorStyle === "katana"
-        ? this.warriorFlowStacks >= WARRIOR_BALANCE.flow.cap1
+        ? this.warriorIaiStacks >= WARRIOR_BALANCE.iai.cap || this.warriorIaiEventSeq > 0
         : this.tutorialHeavyDone;
   } else if (step === gemStep) {
     if (!this.tutorialGemSpawned) {
@@ -286,7 +285,12 @@ export function advanceTutorial(this: GameCore) {
     this.warriorLeapState = null;
     this.tutorialHeavyDone = false;
     this.warriorFlowStacks = 0;
-    this.warriorFlowT = 0;
+    this.katanaThrusts.length = 0;
+    this.katanaGaleCount = 0;
+    this.katanaWindShield = 0;
+    this.katanaWindShieldT = 0;
+    this.katanaSpinCd = 0;
+    this.katanaGales.length = 0;
     this.warriorSwingCount = 0;
   }
   if (isDomain(this)) prepareDomainLesson(this);

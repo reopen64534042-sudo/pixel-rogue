@@ -27,6 +27,7 @@ import {
   markTutorialSeen,
   tutorialSeen,
 } from "../game/data/tutorialState";
+import { isKatanaRun, KATANA_ENTRY_PAUSED, KATANA_PAUSE_LABEL } from "../game/data/katanaRework";
 import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
 import {
   formatRunBuildLabel,
@@ -168,8 +169,16 @@ export class StartMenuUI {
     this.renderDifficultyPicker();
     this.renderProfessionStats();
     this.preloadPreviewSprites();
-    element("btn-warrior-katana").onclick = () =>
-      this.chooseWarriorStyle("katana");
+    const katana = element("btn-warrior-katana");
+    const role = elementWithin(katana, ".prof-card-role");
+    if (KATANA_ENTRY_PAUSED) {
+      katana.setAttribute("disabled", "");
+      katana.setAttribute("aria-label", "太刀流 · " + KATANA_PAUSE_LABEL);
+      role.textContent = KATANA_PAUSE_LABEL;
+    } else {
+      role.textContent = "开发测试 · 极速流雷光一闪";
+      katana.onclick = () => this.chooseWarriorStyle("katana");
+    }
     element("btn-warrior-greatsword").onclick = () =>
       this.chooseWarriorStyle("greatsword");
     element("btn-warrior-style-back").onclick = () =>
@@ -316,6 +325,7 @@ export class StartMenuUI {
       metaEl.innerHTML = "";
       return;
     }
+    const paused = KATANA_ENTRY_PAUSED && isKatanaRun(summary);
     const buildLabel = formatRunBuildLabel(summary);
     const tierCfg = difficultyTierConfig(summary.difficultyTier);
     const location = `W${summary.waveN} ${summary.victory && !summary.endlessMode ? "通关结算" : "休整"}`;
@@ -333,13 +343,15 @@ export class StartMenuUI {
     }
     const tech = techLoadoutLabel(summary.tech);
     chips.push(`<span class="continue-chip is-tech">${esc(tech)}</span>`);
+    if (paused) chips.unshift(`<span class="continue-chip">太刀${KATANA_PAUSE_LABEL} · 断点已保留</span>`);
     metaEl.innerHTML = chips.join("");
     contBtn.setAttribute(
       "aria-label",
       `继续冒险 · ${location} · ${buildLabel} · Lv.${summary.lvl} · ${tierCfg.shortLabel}` +
         `${summary.endlessMode ? " · 无尽" : ""}${summary.fateTax ? " · 命运税" : ""} · ${tech}`,
     );
-    contBtn.disabled = false;
+    contBtn.disabled = paused;
+    if (paused) contBtn.setAttribute("aria-label", `太刀${KATANA_PAUSE_LABEL}，暂停继续，已保留 ${location} 断点`);
     contBtn.classList.remove("hidden");
   }
 
@@ -407,7 +419,7 @@ export class StartMenuUI {
     show(id);
     const panel = elementWithin(element(id), ".pick-panel");
     panel.scrollTop = 0;
-    elementWithin(panel, ".prof-card").focus({ preventScroll: true });
+    elementWithin(panel, ".prof-card:not(:disabled)").focus({ preventScroll: true });
     this.syncPreviewLoop();
   }
 
@@ -1059,7 +1071,7 @@ export class StartMenuUI {
     }
     if (prof === "warrior" && step === 4) {
       return g.warriorStyle === "katana"
-        ? `流 ${g.warriorFlowStacks}/${WARRIOR_BALANCE.flow.cap1} · 势 ${g.warriorIaiStacks}/${WARRIOR_BALANCE.iai.cap}`
+        ? `势 ${g.warriorIaiStacks}/${WARRIOR_BALANCE.iai.cap}`
         : `${g.warriorSwingCount} / ${WARRIOR_BALANCE.heavyEvery} 刀`;
     }
     return "";
@@ -1157,8 +1169,8 @@ export class StartMenuUI {
     if (prof === "warrior" && step === 4) {
       return this.core.warriorStyle === "katana"
         ? {
-            title: "居合与流",
-            body: "贴近木桩连续命中，叠满 5 层流即可过关。还可以试试移动积势，势满后下一刀自动施展居合，流会强化这一刀。",
+            title: "势与居合",
+            body: "移动或挥砍命中木桩，积满 8 层势即可过关。实战中按冲刺键或居合键主动出刀。",
           }
         : {
             title: "重斩",

@@ -1,0 +1,56 @@
+import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
+import { KATANA_MAX_XP, KATANA_PICK_LEVELS, KATANA_THRESHOLDS, katanaLevel } from "../data/katanaGrowth";
+import { isKatanaRun } from "../data/katanaRework";
+import type { GameCore } from "./GameCore";
+import { showReward } from "./ProgressNotices";
+
+/** killEnemy 去重后调用。只登记新跨过的门槛，休整沿用 advanceRestChoices。 */
+export function grantKatanaXp(core: GameCore, amount: number) {
+  if (!isKatanaRun(core) || core.tutorialMode || core.katanaXp >= KATANA_MAX_XP) return;
+  const before = katanaLevel(core.katanaXp);
+  core.katanaXp = Math.min(KATANA_MAX_XP, core.katanaXp + amount);
+  const level = katanaLevel(core.katanaXp);
+  if (level === before) return;
+  core.katanaLevelUpAt = core.time;
+  const picks = KATANA_PICK_LEVELS.filter(lv => before < lv && lv <= level).length;
+  core.pendingLevels += picks;
+  const suffix = picks ? ` · 波末选卡 +${picks}` : "";
+  const unlocked = [
+    before < WB.flurry.level && level >= WB.flurry.level ? "乱刃" : "",
+    before < WB.iai.overflowLevel && level >= WB.iai.overflowLevel ? "流·初" : "",
+    before < WB.iai.hasteLevel && level >= WB.iai.hasteLevel ? "疾刃" : "",
+    before < WB.gale.level && level >= WB.gale.level ? "引风斩、引风护体" : "",
+    before < WB.flow.level && level >= WB.flow.level ? "流·续" : "",
+    before < WB.katanaChain.level && level >= WB.katanaChain.level ? "连斩" : "",
+    before < WB.spin.level && level >= WB.spin.level ? "回旋斩" : "",
+    before < WB.bladeEdge.level && level >= WB.bladeEdge.level ? "刃锋" : "",
+  ].filter(Boolean).join("、");
+  showReward(core, `太刀 Lv.${level}${unlocked ? " · " + unlocked : ""}${suffix}`, "#ffd24a");
+}
+
+/** DEV 调级只定位经验，不补发或清空波末选择。同级可重播刀身特效。 */
+export function devSetKatanaLevel(core: GameCore, level: number) {
+  if (!import.meta.env.DEV || !isKatanaRun(core) || core.tutorialMode ||
+      !Number.isInteger(level) || level < 1 || level > KATANA_THRESHOLDS.length) return;
+  const previous = katanaLevel(core.katanaXp);
+  if (previous !== level) core.katanaXp = KATANA_THRESHOLDS[level - 1];
+  if (level < WB.flurry.level) {
+    core.warriorSwingCount = 0;
+    core.katanaThrusts.length = 0;
+  }
+  if (level < WB.gale.level) {
+    core.katanaGaleCount = 0;
+    core.katanaWindShield = 0;
+    core.katanaWindShieldT = 0;
+    core.katanaGales.length = 0;
+  }
+  if (level < WB.iai.hasteLevel) core.warriorIaiHasteT = 0;
+  if (level < WB.katanaChain.level) core.warriorChainCount = 0;
+  if (level < WB.spin.level) core.katanaSpinCd = 0;
+  if (level < WB.iai.overflowLevel && core.warriorIaiStacks >= WB.iai.cap) {
+    core.warriorIaiStacks = WB.iai.cap;
+    core.warriorIaiDist = 0;
+    core.katanaIaiOverchargeAt = -Infinity;
+  }
+  core.katanaLevelUpAt = level >= previous ? core.time : -Infinity;
+}

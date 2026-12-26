@@ -1,3 +1,5 @@
+import { isKatanaRun } from "../data/katanaRework";
+import { KATANA_KILL_XP } from "../data/katanaGrowth";
 import { BOSS, isBossWave } from "../data/boss";
 import { clearBossTransient, spawnBoss } from "./BossSystem";
 import { clearMissileTransient } from "./MissileSystem";
@@ -13,8 +15,12 @@ import {
 import { attrPicksPerWave } from "./AttributeSystem";
 import { showReward } from "./ProgressNotices";
 import type { GameCore } from "./GameCore";
+function standardQuota(wave: number) {
+  return Math.min(150, 20 + (wave - 1) * 10);
+}
+
 export function waveQuota(this: GameCore, n: number) {
-  return isBossWave(n) ? 1 : Math.min(150, 20 + (n - 1) * 10);
+  return isBossWave(n) ? 1 : standardQuota(n);
 }
 
 /** 每波精英数量：4/8/12… 至少 1；12 波起 2、20 波起 3。 */
@@ -75,7 +81,7 @@ export function startNextWave(this: GameCore) {
   this.wavePhase = "fight";
   this.state = "play";
   if (isBossWave(this.waveN)) {
-    spawnBoss(this);
+    spawnQuotaBoss(this);
     this.spawnedThisWave = 1;
   }
   this.player.tempShield = this.player.barrierLv; // 壁垒: 每波临时护盾
@@ -133,10 +139,18 @@ export function enterRest(this: GameCore) {
   }
   // W30 由 triggerVictory 同步。普通波在发卡前同步，失败则保留待记击杀。
   this.syncRunCodex();
+  this.iaiStar = null;
+  this.iaiAfterblades.length = 0;
   this.wavePhase = "rest";
+  if (isKatanaRun(this)) {
+    this.warriorSwingCount = 0;
+    this.katanaGaleCount = 0;
+    this.katanaThrusts.length = 0;
+    this.katanaGales.length = 0;
+  }
   this.bpMode = "rest";
-  // 标准局开局一次，加上 W3/7/11/15/19/23/27 共八次，无尽从 W31 起继续。
-  if (isTalentWave(this.waveN) && !this.waveTalentGiven) {
+  // 太刀的待选已在击杀时登记。其他武器标准局开局一次，加上 W3/7/11/15/19/23/27 共八次，无尽从 W31 起继续。
+  if (!isKatanaRun(this) && isTalentWave(this.waveN) && !this.waveTalentGiven) {
     this.waveTalentGiven = true;
     this.pendingLevels++;
     showReward(this, "天赋选择 +1");
@@ -166,6 +180,19 @@ export function enterRest(this: GameCore) {
   this.advanceRestChoices();
 }
 
+function spawnQuotaEnemy(core: GameCore, type?: string, elite = false) {
+  const enemy = core.spawnEnemy(type, elite);
+  if (isKatanaRun(core)) {
+    enemy.katanaReward = enemy.elite ? KATANA_KILL_XP.elite : KATANA_KILL_XP.normal;
+  }
+  core.spawnedThisWave++;
+}
+
+function spawnQuotaBoss(core: GameCore) {
+  spawnBoss(core);
+  if (isKatanaRun(core) && core.bossState) core.bossState.enemy.katanaReward = standardQuota(core.waveN);
+}
+
 export function updateWave(this: GameCore, dt: number) {
   // v83：教程练习场冻结波次，不刷怪、不结算、不进入休整。
   if (this.tutorialMode) return;
@@ -173,7 +200,7 @@ export function updateWave(this: GameCore, dt: number) {
   if (this.wavePhase === "fight") {
     if (isBossWave(this.waveN) && this.spawnedThisWave < this.quota) {
       this.quota = 1;
-      spawnBoss(this);
+      spawnQuotaBoss(this);
       this.spawnedThisWave = 1;
     } else if (this.spawnedThisWave < this.quota) {
       this.spawnCd -= dt;
@@ -183,16 +210,14 @@ export function updateWave(this: GameCore, dt: number) {
         const eliteQuota = eliteQuotaForWave(this.waveN);
         const isElite = this.spawnedThisWave < eliteQuota;
         if (isElite) {
-          this.spawnEnemy(eliteSpeciesForSlot(this.spawnedThisWave), true);
-          this.spawnedThisWave++;
+          spawnQuotaEnemy(this, eliteSpeciesForSlot(this.spawnedThisWave), true);
         } else {
           const batch = this.waveN >= 5 ? 2 : 1;
           for (let i = 0; i < batch && this.spawnedThisWave < this.quota; i++) {
             // 每个有主题保底的波次，首个普通槽位固定，其余才按权重抽取。
             const forced = this.themeGuarantee;
-            this.spawnEnemy(forced ?? undefined);
+            spawnQuotaEnemy(this, forced ?? undefined);
             this.themeGuarantee = null;
-            this.spawnedThisWave++;
           }
         }
       }
@@ -213,7 +238,7 @@ export function updateWave(this: GameCore, dt: number) {
   } else if (this.wavePhase === "collect") {
     // 已经锁定的最后一次施法仍会获得法杖经验，可能排入一次元素选择。
     // 等冲刺或跃击结尾结算完毕，再一起保存武器进度与待选面板。
-    if (this.gems.length || this.boxes.length || this.player.dashT > 0 || this.warriorLeapState) return;
+    if (this.gems.length || this.boxes.length || this.dashProtected || this.warriorLeapState) return;
     if (this.prof === "mage" && this.mageWeapon === "arcane" && this.castPhase !== "idle") return;
     this.completeShardMilestone();
     this.enterRest();

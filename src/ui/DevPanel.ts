@@ -1,3 +1,6 @@
+import { devSetKatanaLevel } from "../game/core/KatanaProgression";
+import { KATANA_THRESHOLDS, katanaLevel } from "../game/data/katanaGrowth";
+import { isKatanaRun } from "../game/data/katanaRework";
 import { createLaserState } from "../game/data/laser";
 import { isDomain } from '../game/core/DomainSystem';
 import { DOMAIN_UNLOCK_LEVELS } from '../game/data/domain';
@@ -252,22 +255,25 @@ export class DevPanel {
     root.appendChild(waveBtns);
 
     // 武器 / 法杖阶段：按当前职业与武器显示对应控制。
-    if (this.core.prof === "shooter" || isDomain(this.core)) {
+    const katana = isKatanaRun(this.core) && !this.core.tutorialMode;
+    if (katana || this.core.prof === "shooter" || isDomain(this.core)) {
       const specialRow = el(
         "div",
         "display:flex;gap:4px;margin-bottom:6px;align-items:center",
       ) as HTMLDivElement;
-      specialRow.appendChild(el("span", "color:#7d8ec4", isDomain(this.core)?'坍缩领域':this.core.shooterWeapon === "laser" ? "激光" : this.core.shooterWeapon === "missile" ? "导弹" : "强化箭"));
+      specialRow.appendChild(el("span", "color:#7d8ec4", katana ? "太刀等级" : isDomain(this.core)?'坍缩领域':this.core.shooterWeapon === "laser" ? "激光" : this.core.shooterWeapon === "missile" ? "导弹" : "强化箭"));
       const specialSel = document.createElement("select");
       specialSel.style.cssText =
         "flex:1;background:#0e1430;color:#cfe0ff;border:1px solid #3a4a7a;border-radius:3px;padding:2px 4px;font:11px ui-monospace,Consolas,monospace";
-      for (let i = 1; i <= 12; i++) {
+      const maxLevel = katana ? KATANA_THRESHOLDS.length : 12;
+      if (katana) specialSel.setAttribute("aria-label", "太刀等级");
+      for (let i = 1; i <= maxLevel; i++) {
         const option = document.createElement("option");
         option.value = String(i);
         option.textContent = `Lv.${i}`;
         specialSel.appendChild(option);
       }
-      specialSel.value = String(isDomain(this.core)?this.core.domain.level:this.core.shooterWeapon === "laser" ? this.core.laserLevel : this.core.shooterWeapon === "missile" ? this.core.missile.level : this.core.specialLevel);
+      specialSel.value = String(katana ? katanaLevel(this.core.katanaXp) : isDomain(this.core)?this.core.domain.level:this.core.shooterWeapon === "laser" ? this.core.laserLevel : this.core.shooterWeapon === "missile" ? this.core.missile.level : this.core.specialLevel);
       specialSel.addEventListener("keydown", stopNonMovement);
       specialSel.addEventListener("keyup", stopNonMovement);
       specialSel.addEventListener("change", () => specialSel.blur());
@@ -277,15 +283,25 @@ export class DevPanel {
         "background:#1d2440;color:#cfe0ff;border:1px solid #3a4a7a;border-radius:3px;padding:2px 6px;cursor:pointer",
         "应用",
       );
-      specialGo.title = isDomain(this.core)?`Lv.${DOMAIN_UNLOCK_LEVELS.slash}固定斩击、Lv.${DOMAIN_UNLOCK_LEVELS.void}固定无量，其余等级获得基础升级；经验由黑洞落地命中获得`:'按阶段重建升级（L4 起每级 1 条）';
+      specialGo.title = katana ? '调级不发选卡，同级重播升级效果' : isDomain(this.core)?`Lv.${DOMAIN_UNLOCK_LEVELS.slash}固定斩击、Lv.${DOMAIN_UNLOCK_LEVELS.void}固定无量，其余等级获得基础升级；经验由黑洞落地命中获得`:'按阶段重建升级（L4 起每级 1 条）';
       specialGo.addEventListener("click", () => {
-        if (isDomain(this.core)) this.core.devSetDomainLevel(Number(specialSel.value));
+        if (katana) devSetKatanaLevel(this.core, Number(specialSel.value));
+        else if (isDomain(this.core)) this.core.devSetDomainLevel(Number(specialSel.value));
         else if (this.core.shooterWeapon === "laser") this.core.devSetLaserLevel(Number(specialSel.value));
         else if (this.core.shooterWeapon === "missile") this.core.devSetMissileLevel(Number(specialSel.value));
         else this.core.devSetSpecialLevel(Number(specialSel.value));
         this.render();
       });
       specialRow.appendChild(specialGo);
+      if (katana) {
+        const max = el("button", specialGo.style.cssText, "满级");
+        max.title = "直达满级，再点可重播扫光";
+        max.addEventListener("click", () => {
+          specialSel.value = String(maxLevel);
+          specialGo.click();
+        });
+        specialRow.appendChild(max);
+      }
       root.appendChild(specialRow);
       if (isDomain(this.core)) {
         const valueRow=el('div','display:flex;gap:4px;margin-bottom:6px;align-items:center',`领域值 ${this.core.player.domainValue??100} / 200`);
@@ -653,6 +669,7 @@ export class DevPanel {
    * 职业/流派也必须匹配：法师局不再能点射手卡；大剑局不能点太刀卡（v128 用户要求）。
    */
   private prereq(u: Talent): { ok: boolean; hint: string } {
+    if (isKatanaRun(this.core)) return { ok: false, hint: "太刀改造中" };
     if (u.prof && u.prof !== "common" && u.prof !== this.core.prof)
       return { ok: false, hint: "职业不符" };
     if (

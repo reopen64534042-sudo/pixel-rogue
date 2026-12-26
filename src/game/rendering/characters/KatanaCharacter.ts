@@ -1,6 +1,7 @@
 import type Phaser from "phaser";
 import type { GameCore } from "../../core/GameCore";
 import type { PixelPainter } from "../PixelPainter";
+import { WARRIOR_BALANCE as WB } from "../../data/warriorBalance";
 
 export const KATANA_CHARACTER = {
   texture: "character-katana-ronin",
@@ -13,10 +14,20 @@ export const KATANA_CHARACTER = {
   footOffsetY: 5,
 } as const;
 
-type Action = "idle" | "run" | "attack" | "dash";
-const ACTION_ROW: Readonly<Record<Action, number>> = { idle: 0, run: 1, attack: 2, dash: 3 };
+type Action = "idle" | "run" | "attack" | "dash" | "iaidash";
+const ACTION_ROW: Readonly<Record<Exclude<Action, "iaidash">, number>> = { idle: 0, run: 1, attack: 2, dash: 3 };
 // Hits already settle when a Slash is emitted: start on the cut, never add a windup.
 const ATTACK_FRAMES = [2, 2, 3, 0] as const;
+/**
+ * M3 居合专属四帧序列：只复用现有表的出刀/冲刺帧重编排（不重画像素），
+ * 帧序为 拔刀亮出(attack2) → 突进(dash1) → 最前(dash2) → 收刀(attack3)。
+ * 与普通冲刺（dash 行四帧低伏循环）和跑动（run 行摆臂）有可辨认的剪影差异；
+ * 左右向各一套（右侧表内帧 0-15，左侧 +16）。
+ */
+const IAI_DASH_FRAMES_RIGHT = [10, 13, 14, 11] as const;
+const IAI_DASH_FRAMES_LEFT = [26, 29, 30, 27] as const;
+/** 居合三段占 0.16s 冲刺的前/中/后；收刀在其后 0.12 秒内完成，不延长无敌。 */
+const IAI_SHEATH_SECONDS = 0.12;
 
 export function registerKatanaCharacter(textures: Phaser.Textures.TextureManager, image: HTMLImageElement): void {
   const { texture, frameSize, columns, rows } = KATANA_CHARACTER;
@@ -37,6 +48,8 @@ export class KatanaCharacter {
   private action: Action = "idle";
   private elapsed = 0;
   private frame: number | null = null;
+  /** 最近一次看到居合冲刺的模拟时间；-1 = 当前不在/未进入居合动作。 */
+  private iaiLastSeenT = -1;
 
   reset(): void {
     this.player = null;
@@ -44,6 +57,7 @@ export class KatanaCharacter {
     this.elapsed = 0;
     this.action = "idle";
     this.direction = "right";
+    this.iaiLastSeenT = -1;
   }
 
   capture(core: GameCore): void {
@@ -73,6 +87,28 @@ export class KatanaCharacter {
         slash = candidate;
         break;
       }
+    }
+    // M3 居合专属动作：rush 进行中按 t 选拔刀→突进→最前三段；结束后 0.12s 内
+    // 播收刀帧（纯表现，不延长无敌、不追加伤害）。方向取本次锁定的冲刺方向。
+    const rush = core.warriorIaiRush;
+    const sheathing =
+      !rush && this.action === "iaidash" &&
+      this.iaiLastSeenT >= 0 && core.time - this.iaiLastSeenT < IAI_SHEATH_SECONDS;
+    if (rush || sheathing) {
+      this.iaiLastSeenT = rush ? core.time : this.iaiLastSeenT;
+      if (rush) this.direction = rush.dx < 0 ? "left" : "right";
+      const frames = this.direction === "left" ? IAI_DASH_FRAMES_LEFT : IAI_DASH_FRAMES_RIGHT;
+      const stage = rush
+        ? rush.flash ? 2 : rush.t < WB.iai.rushDuration / 3 ? 0
+          : rush.t < (WB.iai.rushDuration * 2) / 3 ? 1
+            : 2
+        : 3;
+      this.action = "iaidash";
+      this.frame = frames[stage];
+      this.time = core.time;
+      this.x = p.x;
+      this.y = p.y;
+      return;
     }
     let action: Action, frame: number;
     if (p.dashT > 0) {

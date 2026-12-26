@@ -96,15 +96,28 @@ export const warriorLeapDamage = (attack: number, tri: boolean) =>
 export const warriorTriDamage = (attack: number, stage: number, spin: boolean) =>
   attack * (stage === 0 ? WARRIOR_BALANCE.triDash.dmgMul1
     : spin ? WARRIOR_BALANCE.triDash.dmgMul3 : WARRIOR_BALANCE.triDash.dmgMul2);
-export const warriorDashDamage = (attack: number) => attack * WARRIOR_BALANCE.dashDamageMul;
+/** 一闪继承本次居合的攻击快照，不复制目标防御、暴击或已结算伤害。 */
+export const warriorAfterbladeDamage = (segmentRaw: number) =>
+  segmentRaw * WARRIOR_BALANCE.iai.afterblade.damageRatio;
+export const warriorFlashDamage = (iaiRaw: number, lightningChain = false) =>
+  iaiRaw * (lightningChain ? WARRIOR_BALANCE.iai.chain.damageRatio : WARRIOR_BALANCE.iai.flash.damageRatio);
+export const warriorStarDamage = (iaiRaw: number) => iaiRaw * WARRIOR_BALANCE.iai.foldback.ratio;
 export const warriorEchoDamage = (damage: number) => damage * WARRIOR_BALANCE.resolveEchoMul;
-export const warriorFlowDamageMultiplier = (stacks: number, owned: boolean) =>
-  owned ? 1 + WARRIOR_BALANCE.flow.dmgPerStack * stacks : 1;
-export function warriorResolvedDamage(base: number, heavy: boolean, breakout: boolean,
-  iaiCap: number | null, flow: number, consume: boolean): number {
-  return base * (heavy ? WARRIOR_BALANCE.heavyDamageMul : 1) * (breakout ? WARRIOR_BALANCE.breakoutDamageMul : 1)
-    * (iaiCap === null ? 1 : 1 + WARRIOR_BALANCE.iai.perStack * iaiCap) * flow
-    * (consume ? 1 + WARRIOR_BALANCE.flow.iaiConsumeBonus : 1);
+export const warriorFlurryDamage = (base: number) => base * WARRIOR_BALANCE.flurry.ratio;
+export const warriorGaleDamage = (base: number) => base * WARRIOR_BALANCE.gale.ratio;
+export const warriorSpinDamage = (base: number) => base * WARRIOR_BALANCE.spin.ratio;
+/** 刃锋：外圈命中按倍率放大该次原始伤害，是否外圈由攻击半径与敌人中心距离判定。 */
+export const warriorBladeEdgeDamage = (base: number, outer: boolean) =>
+  outer ? base * WARRIOR_BALANCE.bladeEdge.outerMul : base;
+export const isWarriorBladeEdgeOuter = (distance: number, radius: number) =>
+  radius > 0 && distance >= radius * WARRIOR_BALANCE.bladeEdge.innerRatio;
+export function iaiDamageRatio(stacks: number) {
+  const { cap, overflowCap, baseRatio, fullRatio } = WARRIOR_BALANCE.iai;
+  const extra = Math.max(0, Math.min(stacks, overflowCap) - cap);
+  return baseRatio + (fullRatio - baseRatio) * extra / (overflowCap - cap);
+}
+export function warriorResolvedDamage(base: number, heavy: boolean, breakout: boolean) {
+  return base * (heavy ? WARRIOR_BALANCE.heavyDamageMul : 1) * (breakout ? WARRIOR_BALANCE.breakoutDamageMul : 1);
 }
 
 export function bloodDebtDamage(damage: number, stacks: number): number {

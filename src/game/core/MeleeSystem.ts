@@ -45,10 +45,12 @@ export interface MeleeSwingOptions {
   iaiHit?: boolean;
   /** 大剑三段斩：伤害数字用暗金大字样式（见 FloatingText.triDmg） */
   triHit?: boolean;
-  /** 居合·极 360° 旋斩：刀光改用全向回旋斩素材。 */
+  /** 360° 旋斩：刀光改用全向回旋斩素材。 */
   spin?: boolean;
   /** 三段斩的冲刺斩：刀光追加后退残影，与普通平 A 区分。 */
   dashSlash?: boolean;
+  /** 按敌人中心到玩家的距离计算本次命中伤害；不传时所有目标使用 dmg。 */
+  damageAtDistance?: (base: number, distance: number) => number;
 }
 
 function angleDiff(target: number, center: number) {
@@ -101,11 +103,12 @@ export function meleeSwing(this: GameCore, opts: MeleeSwingOptions): Enemy[] {
     const dx = e.x - p.x,
       dy = e.y - p.y;
     const d = Math.hypot(dx, dy);
+    const hitDmg = opts.damageAtDistance?.(opts.dmg, d) ?? opts.dmg;
     if (opts.knock && !e.boss && !e.noKnock) {
       e.kx = (d > 0.01 ? dx / d : Math.cos(angle)) * opts.knock;
       e.ky = (d > 0.01 ? dy / d : Math.sin(angle)) * opts.knock;
     }
-    this.hurtEnemy(e, opts.dmg, 0, 0, {
+    this.hurtEnemy(e, hitDmg, 0, 0, {
       src: opts.iaiHit ? "iai" : opts.triHit ? "tri" : "melee",
       ...(opts.attackProfile ?? (opts.iaiHit ? PA.warriorIai : opts.triHit ? PA.warriorTri
         : this.warriorStyle === "katana" ? PA.katanaSwing : PA.greatswordSwing)),

@@ -1,3 +1,4 @@
+import { KATANA_KILL_XP, KATANA_PICK_LEVELS, KATANA_THRESHOLDS } from "../data/katanaGrowth";
 import type { CodexEntry } from "./codexData";
 import { SPECIAL_LEVELS, SPECIAL_UPGRADES } from "../data/specialShot";
 import { LASER, LASER_UPGRADES, LASER_XP } from "../data/laser";
@@ -63,9 +64,9 @@ export const OTHER_WEAPON_ENTRIES: readonly CodexEntry[] = [
   ...MAGE_STAFF_UPGRADES.map(u => reference("arcane", `upgrade-${u.id}`, u.name, u.desc, "upgrade", "Lv.2–12 等级成长", u.ico)),
 
   reference("katana", "", "太刀",
-    `战士快速近战流派，基础攻击${WB.styles.katana.damage}、攻速${WB.styles.katana.fireRate}/秒、范围${WB.styles.katana.range}px。通过居合、斩浪与连闪天赋发展蓄势爆发和冲刺攻击；武器没有独立经验等级，能力来自天赋。`, "overview", "近战流派"),
+    `战士快速近战流派，基础攻击${WB.styles.katana.damage}、攻速${WB.styles.katana.fireRate}/秒、范围${WB.styles.katana.range}px。自带势和居合。击杀获得独立太刀经验，武器最高 ${KATANA_THRESHOLDS.length} 级。`, "overview", "近战流派"),
   reference("katana", "style", "太刀 · 成长方式",
-    "学习居合后通过移动和冲刺积势，释放旋斩；流链强化居合，斩浪提供冲刺路径伤害，连闪强化连续机动。未学习的天赋不会自动获得；具体效果与前置见职业分类中的专属天赋。"),
+    `角色每升一级增加 0.4 点攻击。太刀单独成长，普通怪 ${KATANA_KILL_XP.normal} 点、精英 ${KATANA_KILL_XP.elite} 点，首领按该波普通怪配额结算，召唤物和分裂子体不计。开局选一次，太刀达到 ${KATANA_PICK_LEVELS.join("、")} 级时各获得一次选择，波末处理。移动、冲刺与挥砍命中积势，${WB.iai.cap} 层按冲刺键或居合键出刀。Lv.2 乱刃每 ${WB.flurry.every} 刀追加 ${WB.flurry.count} 刺，每刺 ${WB.flurry.ratio * 100}%。Lv.3 流·初可蓄至 ${WB.iai.overflowCap} 层，居合伤害从 ${WB.iai.baseRatio * 100}% 逐层升至 ${WB.iai.fullRatio * 100}%。Lv.4 疾刃在居合首段实际造成伤害后，整套收刀起攻速 +${WB.iai.hasteMul * 100}% 持续 ${WB.iai.hasteWindow} 秒，每套只触发一次。Lv.5 引风斩每连续 ${WB.gale.every} 刀追加一次前方 ${Math.round((WB.gale.spread * 180) / Math.PI)}°、${WB.gale.radius}px 的物理近战风斩，伤害为 ${Math.round(WB.gale.ratio * 100)}%，并将实际可牵引的敌人向身前收拢；引风护体按实际牵引的不同敌人数，每名获得 ${(WB.gale.shieldPerTarget * 100).toFixed(1)}% 最大生命护盾，最多计 ${WB.gale.shieldMaxTargets} 名（${Math.round(WB.gale.shieldMaxRatio * 100)}%），持续 ${WB.gale.shieldDuration} 秒，重复触发刷新但不叠加。Lv.6 流·续按当前势层提高常规挥砍攻速，每层 +${(WB.flow.atkSpeedPerStack * 100).toFixed(1)}%。Lv.7 连斩：普通挥砍命中时 ${Math.round(WB.katanaChain.chance * 100)}% 概率立即重置攻击间隔，最多连续触发 ${WB.katanaChain.maxChain} 次，不回血。Lv.8 回旋斩：身边有 ${WB.spin.surroundCount} 名敌人时自动 ${Math.round((WB.styles.katana.range * WB.spin.radiusMul))}px 范围的 360° 环斩，造成 ${Math.round(WB.spin.ratio * 100)}% 攻击力物理近战伤害，冷却 ${WB.spin.cooldown} 秒。Lv.9 刃锋：普通挥砍与回旋斩命中攻击半径最外侧 ${Math.round((1 - WB.bladeEdge.innerRatio) * 100)}% 的敌人时，该次伤害提高 ${Math.round((WB.bladeEdge.outerMul - 1) * 100)}%。雷光一闪可自动追斩并最多再闪两次。改造期间未开放的选择保留空位。`),
   reference("greatsword", "", "大剑",
     `战士重型近战流派，基础攻击${WB.styles.greatsword.damage}、攻速${WB.styles.greatsword.fireRate}/秒、范围${WB.styles.greatsword.range}px。自带重斩，破甲、剑气、裂地及三段斩等能力通过天赋获得；没有独立武器经验等级。`, "overview", "近战流派"),
   reference("greatsword", "heavy", "重斩",
