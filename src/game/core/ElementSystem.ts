@@ -366,7 +366,7 @@ function clearFrost(e: Enemy, keepStacks = false): void {
   if (!keepStacks && e.elemFrost) delete e.elemFrost;
 }
 
-/** 退出霜牢并清空凝冰（融化/自然结束）；霜牢碎裂专精在此传播凝冰。 */
+/** 解除霜牢。自然结束保留凝冰，融化由调用方先清层；碎裂专精在此传播凝冰。 */
 function clearFrostLock(core: GameCore, e: Enemy, shatter = true): void {
   if (e.elemFrostLockT !== undefined) delete e.elemFrostLockT;
   if (e.elemFrostLockTotal !== undefined) delete e.elemFrostLockTotal;
@@ -875,6 +875,19 @@ export function applyDotDamage(
   });
 }
 
+// 60 Hz 累减后，整秒边界可能留有极小正数。
+const TIMER_EPSILON = 1e-8;
+
+/** 写回各层的剩余时间，原地移除到期层。 */
+function advanceLayers(layers: number[], dt: number): void {
+  let kept = 0;
+  for (const duration of layers) {
+    const remaining = duration - dt;
+    if (remaining > TIMER_EPSILON) layers[kept++] = remaining;
+  }
+  layers.length = kept;
+}
+
 /** 推进元素状态（每帧）。 */
 export function updateMageElements(this: GameCore, dt: number): void {
   if (this.prof === "mage" && this.mageWeapon === "domain") return;
@@ -882,49 +895,47 @@ export function updateMageElements(this: GameCore, dt: number): void {
   for (const e of this.enemies) {
     if (e.dead) continue;
 
-    // 灼烧：每层独立倒计时；每 0.5 秒按当前层数结算一次。
+    // 共用跳伤节拍。恰好在跳点到期的层参与最后一跳，提前到期的层不参与。
     if (e.elemFire?.length) {
-      e.elemFire = e.elemFire.filter((t) => t - dt > 0);
+      const interval = ELEMENTAL_MAGE.burn.tick;
+      let tickAt = e.elemFireTickT ?? interval;
+      while (tickAt <= dt + TIMER_EPSILON) {
+        let layers = 0;
+        for (const duration of e.elemFire) {
+          if (duration + TIMER_EPSILON >= tickAt) layers++;
+        }
+        if (!layers) break;
+        applyDotDamage(this, e, mageBurnDamage(burnBase, layers), "fire");
+        if (e.hp <= 0) {
+          this.killEnemy(e);
+          break;
+        }
+        tickAt += interval;
+      }
+      if (e.dead) continue;
+      advanceLayers(e.elemFire, dt);
       if (e.elemFire.length === 0) {
         delete e.elemFire;
-        if (e.elemFireTickT !== undefined) delete e.elemFireTickT;
+        delete e.elemFireTickT;
       } else {
-        if (e.elemFireTickT === undefined)
-          e.elemFireTickT = ELEMENTAL_MAGE.burn.tick;
-        e.elemFireTickT -= dt;
-        if (e.elemFireTickT <= 0) {
-          e.elemFireTickT += ELEMENTAL_MAGE.burn.tick;
-          const layers = e.elemFire.length;
-          applyDotDamage(
-            this,
-            e,
-            mageBurnDamage(burnBase, layers),
-            "fire",
-          );
-          if (e.hp <= 0) {
-            this.killEnemy(e);
-            continue;
-          }
-        }
+        e.elemFireTickT = tickAt - dt;
       }
     }
 
-    // 冻结/霜牢期间保留凝冰层数，不推进凝冰计时。
+    // 先扣除本步仍被控制的时间，解除控制的最后一帧也不偷扣凝冰。
+    if (e.elemFrost?.length) {
+      const activeTime = dt - Math.max(e.elemFrozenT ?? 0, e.elemFrostLockT ?? 0);
+      if (activeTime > TIMER_EPSILON) advanceLayers(e.elemFrost, activeTime);
+      if (!e.elemFrost.length) delete e.elemFrost;
+    }
     if (e.elemFrozenT !== undefined) {
-      e.elemFrozenT = Math.max(0, e.elemFrozenT - dt);
-      if (e.elemFrozenT === 0) delete e.elemFrozenT;
+      e.elemFrozenT -= dt;
+      if (e.elemFrozenT <= TIMER_EPSILON) delete e.elemFrozenT;
     }
     if (e.elemFrostLockT !== undefined) {
-      e.elemFrostLockT = Math.max(0, e.elemFrostLockT - dt);
-      if (e.elemFrostLockT === 0) {
-        clearFrostLock(this, e, true);
-      }
+      e.elemFrostLockT -= dt;
+      if (e.elemFrostLockT <= TIMER_EPSILON) clearFrostLock(this, e, true);
     }
-    if (e.elemFrost?.length && !isFrozen(e) && !isFrostLocked(e)) {
-      e.elemFrost = e.elemFrost.filter((t) => t - dt > 0);
-      if (e.elemFrost.length === 0) delete e.elemFrost;
-    }
-    // v176：冻结自然结束同样只解除控制，凝冰附着保留，供下一元素阶段反应。
 
     if (e.elemParaT !== undefined) {
       e.elemParaT = Math.max(0, e.elemParaT - dt);

@@ -58,7 +58,7 @@ export const MAGE_ELEMENTS: Record<MageElement, MageElementDef> = {
     color: "#ff6a2b",
     damageMul: 0.6,
     statusName: "灼烧",
-    desc: "火系直伤倍率 60%。命中叠加灼烧，最多 3 层。每 0.5 秒每层造成元素基准 20% 的伤害，急淬或超载会消耗灼烧。",
+    desc: "火系直伤倍率 60%。灼烧最多 3 层，每层独立持续 3 秒。每 0.5 秒每层造成元素基准 20% 的伤害。急淬或超载会消耗灼烧。",
   },
   frost: {
     id: "frost",
@@ -67,7 +67,7 @@ export const MAGE_ELEMENTS: Record<MageElement, MageElementDef> = {
     color: "#9fe1ff",
     damageMul: 1,
     statusName: "凝冰",
-    desc: "冰系直伤倍率 100%。每层凝冰减速 5%，叠到 3 层冻结 1.5 秒。首领只受减速，融化或超导会消耗凝冰。",
+    desc: "冰系直伤倍率 100%。每层凝冰减速 5%，持续 3 秒。叠到 2 层时两层刷新到 6 秒，3 层冻结 1.5 秒。冻结或霜牢期间暂停计时。首领只减速。融化或超导会消耗凝冰。",
   },
   lightning: {
     id: "lightning",
