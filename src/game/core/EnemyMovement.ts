@@ -12,6 +12,13 @@ function outside(x: number, y: number): boolean {
   return x < ENEMY_MARGIN || x > RIGHT || y < ENEMY_MARGIN || y > BOTTOM;
 }
 
+/** 沿锁定的单位方向到第一面墙的距离。忽略正交方向的三角函数舍入误差，贴墙平行走不算撞墙。 */
+export function distanceToWall(origin: Point, dx: number, dy: number, margin: number = ENEMY_MARGIN): number {
+  const x = Math.abs(dx) < 1e-8 ? Infinity : ((dx > 0 ? WORLD.w - margin : margin) - origin.x) / dx;
+  const y = Math.abs(dy) < 1e-8 ? Infinity : ((dy > 0 ? WORLD.h - margin : margin) - origin.y) / dy;
+  return Math.max(0, Math.min(x, y));
+}
+
 /** 普通怪的活动边界。击退和分离也要当步生效，不能等下次 AI 行动再修正。 */
 export function moveOnGround(e: Enemy, dx: number, dy: number): void {
   e.x = clamp(e.x + dx, ENEMY_MARGIN, RIGHT);

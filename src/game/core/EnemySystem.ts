@@ -13,7 +13,7 @@ import {
   ELITE_DRUMMER_AURA,
 } from "../data/enemies";
 import { interruptEnemyAction, updateEnemyBehavior } from "./EnemyBehaviors";
-import { chase, keepDistance, moveOnGround, separateEnemies } from "./EnemyMovement";
+import { chase, distanceToWall, keepDistance, moveOnGround, separateEnemies } from "./EnemyMovement";
 import { emitEnemyVisual } from "./EnemyVisualEvents";
 import { ELEMENTAL_MAGE } from "../data/elementalMage";
 import { resolveDifficulty } from "../data/difficulty";
@@ -245,7 +245,7 @@ export function updateEnemies(this: GameCore, dt: number) {
     }
     const moveX0 = e.x;
     const moveY0 = e.y;
-    const committedCharge=e.chargeState==='dash';
+    const committedCharge = e.chargeState === "dash";
     // 表现层：精英滴熔岩、火囊虫奔袭掉火星。
     // 刻意用确定性相位而非 Math.random —— 后者会错开随机序列，破坏 parity 对照。
     if (e.elite && Math.sin(this.time * 7 + e.seed * 13) > 0.97) {
@@ -618,19 +618,17 @@ export function updateEnemies(this: GameCore, dt: number) {
       } else if (e.chargeState === "dash") {
         const dx = e.chargeDx ?? 0;
         const dy = e.chargeDy ?? 0;
-        const step = CHARGER_CHARGE.speed * dt * domainMove;
-        const nx = e.x + dx * step;
-        const ny = e.y + dy * step;
-        e.chargeT = (e.chargeT ?? 0) - dt;
-        const hitWall =
-          nx < 20 || nx > WORLD.w - 20 || ny < 20 || ny > WORLD.h - 20;
-        e.x = clamp(nx, 20, WORLD.w - 20);
-        e.y = clamp(ny, 20, WORLD.h - 20);
+        const remaining = Math.max(0, e.chargeT ?? 0);
+        const wall = distanceToWall(e, dx, dy);
+        const step = Math.min(wall, CHARGER_CHARGE.speed * Math.min(dt, remaining) * domainMove);
+        e.chargeT = remaining - dt;
+        const hitWall = domainMove > 0 && wall <= step + 1e-8;
+        moveOnGround(e, dx * step, dy * step);
         if (this.arena.acceptsHits) {
           this.arena.sweep(this, { source: "enemy", once: e, profile: HA.chargeContact },
             moveX0, moveY0, e, e.r);
         }
-        if (hitWall || e.chargeT <= 0) {
+        if (hitWall || e.chargeT <= 1e-8) {
           e.chargeState = "stun";
           emitEnemyVisual(this, e, "charge", e, 24, Math.atan2(e.chargeDy ?? 0, e.chargeDx ?? 1));
           e.chargeT = CHARGER_CHARGE.stun;
@@ -725,9 +723,10 @@ export function updateEnemies(this: GameCore, dt: number) {
         this.addText(p.x, p.y - 12, "逆矢", "#ffd24a");
       }
       // S3 法师「镜像」虚影期间无视碰撞：不结算接触伤害。
-      // 角兽撞墙硬直时不结算接触伤害，给玩家一个安全的惩罚窗口。
-      const chargerStunned =
-        e.type === "charger" && e.chargeState === "stun";
+      // 最后一步真实突进仍可命中，随后硬直期间不再结算接触。
+      const charging = e.type === "charger" &&
+        (e.chargeState === "dash" || (committedCharge && (e.x !== moveX0 || e.y !== moveY0)));
+      const chargerStunned = e.type === "charger" && e.chargeState === "stun" && !charging;
       const burrowerHidden =
         e.type === "burrower" && e.burrowState !== undefined;
       if (
@@ -740,12 +739,12 @@ export function updateEnemies(this: GameCore, dt: number) {
         this.warriorLeapState?.triStage3 !== true &&
         this.magePhaseT <= 0
       ) {
-        const contactDmg = enemyContactDamage(e.dmg, e.type === "charger" && e.chargeState === "dash", aura.dmg);
+        const contactDmg = enemyContactDamage(e.dmg, charging, aura.dmg);
         const hit = this.damagePlayer(contactDmg, {
           melee: true,
           src: e,
           cause: "contact",
-          ...(e.type === "charger" && e.chargeState === "dash" ? HA.chargeContact : HA.contact),
+          ...(charging ? HA.chargeContact : HA.contact),
         });
         if (hit.killed) return true;
       }

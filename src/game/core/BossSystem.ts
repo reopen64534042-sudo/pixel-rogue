@@ -3,6 +3,7 @@ import { WORLD, clamp } from "../data/constants";
 import { BOSS_ATTACK_PROFILES } from "../data/attackProfiles";
 import { bossAttackDamage, bossGroundTickDamage, bossRewardXp } from "./DamageMath";
 import { frostSlowFactor } from "./ElementMath";
+import { distanceToWall } from "./EnemyMovement";
 import { addHostileHazard } from "./HostileHazards";
 import type { GameCore } from "./GameCore";
 import type { BossAttackId, BossPhase, BossState, Enemy, Point } from "./types";
@@ -158,6 +159,17 @@ function queueMarks(core: GameCore, s: BossState): void {
     core.bossStrikes.push({ ...target, attack: "marks", windup: BOSS_ATTACKS.marks.windup, innerR: 0,
       r: BOSS.marks.radius, t: BOSS_ATTACKS.marks.windup, dmg: bossAttackDamage(s.enemy.dmg, "marks"), type: BOSS_ATTACK_PROFILES.marks.type });
   }
+}
+
+/** 预警取完整行程，命中取本步行程。头尾各保留一个本体半径，侧向计入玩家半径。 */
+export function bossChargeLane(s: BossState, playerRadius: number, seconds: number = BOSS.charge.duration) {
+  const e = s.enemy, dx = Math.cos(s.angle), dy = Math.sin(s.angle);
+  const wall = distanceToWall(e, dx, dy, BOSS.margin);
+  const travel = Math.min(BOSS.charge.speed * seconds, wall);
+  return {
+    x: e.x - dx * e.r, y: e.y - dy * e.r, length: travel + 2 * e.r, width: 2 * (e.r + playerRadius),
+    dx, dy, travel, hitWall: wall <= travel + 1e-8,
+  };
 }
 
 export function bossLineContains(origin: Point, angle: number, point: Point, length: number, width: number): boolean {
@@ -364,21 +376,20 @@ export function updateBosses(core: GameCore, dt: number): boolean {
     if (s.action === "cast" && s.actionT <= 0) recover(s);
   } else if (s.action === "dash") {
     const x0 = e.x, y0 = e.y;
-    const step = BOSS.charge.speed * Math.min(dt, Math.max(0, s.actionT + dt));
-    e.x = clamp(x0 + Math.cos(s.angle) * step, BOSS.margin, WORLD.w - BOSS.margin);
-    e.y = clamp(y0 + Math.sin(s.angle) * step, BOSS.margin, WORLD.h - BOSS.margin);
+    const lane = bossChargeLane(s, core.player.r, Math.min(dt, Math.max(0, s.actionT + dt)));
+    e.x = clamp(x0 + lane.dx * lane.travel, BOSS.margin, WORLD.w - BOSS.margin);
+    e.y = clamp(y0 + lane.dy * lane.travel, BOSS.margin, WORLD.h - BOSS.margin);
     if (core.arena.acceptsHits) {
       core.arena.sweep(core, { source: "enemy", once: e, profile: BOSS_ATTACK_PROFILES.charge },
         x0, y0, e, e.r);
     }
-    if (!s.dashHit && bossLineContains({ x: x0 - Math.cos(s.angle) * e.r, y: y0 - Math.sin(s.angle) * e.r },
-      s.angle, core.player, step + e.r * 2, (e.r + core.player.r) * 2)) {
+    if (!s.dashHit && bossLineContains(lane, s.angle, core.player, lane.length, lane.width)) {
       s.dashHit = true;
       hitPlayer(core, s, bossAttackDamage(e.dmg, "charge"), "charge");
     }
     if (core.bossState !== s || core.state !== "play") return true;
     if (s.action !== "dash") return false;
-    if (s.actionT <= 1e-8 || e.x <= BOSS.margin || e.x >= WORLD.w - BOSS.margin || e.y <= BOSS.margin || e.y >= WORLD.h - BOSS.margin) {
+    if (s.actionT <= 1e-8 || lane.hitWall) {
       s.action = "stagger";
       s.actionT = BOSS.charge.stagger;
       impact(core, s, "charge", e, 55);

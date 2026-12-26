@@ -2,7 +2,7 @@ import { BOSS, BOSS_ATTACKS, BOSS_PHASES, BOSS_STOMP_RADIUS } from "../data/boss
 import { PALETTE_HEX as P } from "../data/palette";
 import { BOSS_DAMAGE } from "../data/combatBalance";
 import { ETYPES } from "../data/enemies";
-import { bossChainRelay, bossSummonPoint, pendingBossSummon } from "../core/BossSystem";
+import { bossChainRelay, bossChargeLane, bossSummonPoint, pendingBossSummon } from "../core/BossSystem";
 import type { GameCore } from "../core/GameCore";
 import type { BossImpact, BossState, Point } from "../core/types";
 import type { PixelPainter } from "./PixelPainter";
@@ -234,10 +234,10 @@ export function drawBossWorld(core: BossView, ctx: PixelPainter): void {
     if (s.attack === "stomp") {
       ring(ctx, e.x, e.y, BOSS_STOMP_RADIUS, P.danger, alpha);
       ring(ctx, e.x, e.y, BOSS_STOMP_RADIUS * progress, P.sand, alpha * 0.45);
-    } else if (s.attack === "charge") lane(ctx,
-      { x: e.x - Math.cos(s.angle) * e.r, y: e.y - Math.sin(s.angle) * e.r }, s.angle,
-      BOSS.charge.speed * BOSS.charge.duration + e.r * 2, (e.r + core.player.r) * 2, alpha, "charge");
-    else if (s.attack === "breath") cone(ctx, e, s.angle, alpha);
+    } else if (s.attack === "charge") {
+      const path = bossChargeLane(s, core.player.r);
+      lane(ctx, path, s.angle, path.length, path.width, alpha, "charge");
+    } else if (s.attack === "breath") cone(ctx, e, s.angle, alpha);
     else if (s.attack === "nova") {
       ring(ctx, e.x, e.y, BOSS.nova.innerRadius, P.iceDeep, alpha);
       ring(ctx, e.x, e.y, BOSS.nova.radius, P.iceCyan, alpha);

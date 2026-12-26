@@ -1,5 +1,5 @@
 import { bossNotice, breathPulsesPending, drawAnimatedBoss, forEachSummonWarning } from "./BossVfx";
-import { bossChainRelay } from "../core/BossSystem";
+import { bossChainRelay, bossChargeLane } from "../core/BossSystem";
 import { drawEnemySkills } from "./EnemySkillRenderer";
 import { drawMonsterProjectile } from "./MonsterVfx";
 import { bossSpriteKey, drawBossGround, drawBossHead, drawBossHud, drawFrostRingGuide } from "./BossRenderer";
@@ -2079,15 +2079,8 @@ function drawHighContrastTelegraphs(core: GameCore, ctx: PixelPainter): void {
     if (s.attack === "stomp") {
       drawContrastRing(ctx, e.x, e.y, BOSS_STOMP_RADIUS, "#ff4d6d", true);
     } else if (s.attack === "charge") {
-      drawContrastLane(
-        ctx,
-        e.x - Math.cos(s.angle) * e.r,
-        e.y - Math.sin(s.angle) * e.r,
-        s.angle,
-        BOSS.charge.speed * BOSS.charge.duration + e.r * 2,
-        (e.r + core.player.r) * 2,
-        "#ff4d6d",
-      );
+      const path = bossChargeLane(s, core.player.r);
+      drawContrastLane(ctx, path.x, path.y, s.angle, path.length, path.width, "#ff4d6d");
     } else if (s.attack === "breath") {
       const a0 = s.angle - BOSS.breath.arc / 2;
       const a1 = s.angle + BOSS.breath.arc / 2;

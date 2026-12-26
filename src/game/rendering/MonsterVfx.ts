@@ -2,6 +2,8 @@ import { WORLD, VIEW, clamp } from "../data/constants";
 import { BURROWER, CHARGER_CHARGE, DRUMMER_AURA, ELITE_DRUMMER_AURA, ELITE_NOVA, MONSTER_SKILLS as S, WEB_ZONE } from "../data/enemies";
 import { PALETTE_HEX as C } from "../data/palette";
 import { isFrozen, isFrostLocked } from "../core/ElementMath";
+import { distanceToWall } from "../core/EnemyMovement";
+import { FIXED_STEP } from "../core/FixedClock";
 import type { GameCore } from "../core/GameCore";
 import type { Enemy, EnemyBullet, EnemyVisualKind } from "../core/types";
 import type { PixelPainter } from "./PixelPainter";
@@ -22,14 +24,17 @@ function visible(core: GameCore, x: number, y: number, radius: number): boolean 
 /** 角兽起手显示最远行程，冲出后按当前减速、定身剩余时间和墙距更新。 */
 function drawChargeLane(core: GameCore, ctx: PixelPainter, e: Enemy, highContrast: boolean): void {
   const dx = e.chargeDx ?? 1, dy = e.chargeDy ?? 0;
-  const toWall = (pos: number, dir: number, size: number) => dir === 0 ? Infinity :
-    ((dir < 0 ? 20 : size - 20) - pos) / dir;
   const windup = e.chargeState === "windup";
   const remaining = e.chargeT ?? 0;
-  const rooted = Math.max(0, (e.domainRootUntil ?? 0) - core.time);
+  // AI 在每个固定步先推进时钟再检查定身，恰好到期的那一步可以移动。只预测当前已知的定身。
+  let mobile = remaining;
+  const until = e.domainRootUntil ?? 0;
+  if (!windup && until > core.time) {
+    for (let t = core.time + FIXED_STEP; t < until && mobile > 0; t += FIXED_STEP) mobile -= FIXED_STEP;
+  }
   const travel = windup ? CHARGER_CHARGE.distance :
-    Math.max(0, remaining - rooted) * CHARGER_CHARGE.speed * (1 - (e.domainSlowF ?? 0));
-  const length = Math.max(0, Math.min(travel, toWall(e.x, dx, WORLD.w), toWall(e.y, dy, WORLD.h)));
+    Math.max(0, mobile) * CHARGER_CHARGE.speed * (1 - (e.domainSlowF ?? 0));
+  const length = Math.min(travel, distanceToWall(e, dx, dy));
   const radius = e.r + core.player.r;
   const progress = windup ? 1 - remaining / CHARGER_CHARGE.windup : 1;
   // 位移被完全封住时仍保留接触范围。
@@ -87,7 +92,9 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter, highContrast 
       const thrust = a.kind === "thrust";
       const pending = windup || (thrust && !a.hit) || (a.kind === "tether" && a.ticks < S.tether.ticks);
       if (pending) {
-        const length = a.kind === "thrust" ? S.thrust.distance * (windup ? 1 : 1 - k) : S[a.kind].length;
+        const length = a.kind === "thrust"
+          ? Math.min(S.thrust.distance * (windup ? 1 : 1 - k), distanceToWall(e, Math.cos(a.angle), Math.sin(a.angle)))
+          : S[a.kind].length;
         const origin = thrust ? e : a;
         const radius = S[a.kind].width / 2 + core.player.r;
         monsterWarningLane(ctx, { x: origin.x, y: origin.y, angle: a.angle, length,

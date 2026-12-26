@@ -7,7 +7,7 @@ import type { Enemy, EnemyAction, EnemyActionKind, Point } from "./types";
 import type { GameCore } from "./GameCore";
 import { enemySkillDamage } from "./DamageMath";
 import { isParalyzed } from "./ElementMath";
-import { chase, keepDistance } from "./EnemyMovement";
+import { chase, distanceToWall, keepDistance, moveOnGround } from "./EnemyMovement";
 import { addHostileHazard } from "./HostileHazards";
 import { emitEnemyVisual } from "./EnemyVisualEvents";
 import { applyPlayerKnock } from "./PlayerSystem";
@@ -105,10 +105,10 @@ function advance(core: GameCore, e: Enemy, a: EnemyAction, dt: number, aura: num
     }
   } else if (a.kind === "thrust") {
     const remaining = Math.max(0, a.t + dt);
-    const moved = S.thrust.distance * Math.min(dt, remaining) / S.thrust.duration;
+    const dx = Math.cos(a.angle), dy = Math.sin(a.angle);
+    const moved = Math.min(distanceToWall(e, dx, dy), S.thrust.distance * Math.min(dt, remaining) / S.thrust.duration);
     const old = { ...a, x: e.x, y: e.y };
-    e.x = clamp(e.x + Math.cos(a.angle) * moved, 20, WORLD.w - 20);
-    e.y = clamp(e.y + Math.sin(a.angle) * moved, 20, WORLD.h - 20);
+    moveOnGround(e, dx * moved, dy * moved);
     if (!a.hit && enemyLineContains(core.player, old, moved, S.thrust.width, core.player.r)) {
       a.hit = true;
       hit(core, e, "thrust", aura);
