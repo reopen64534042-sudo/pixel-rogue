@@ -710,6 +710,7 @@
   color: var(--px-text-primary);
   font-size: clamp(12px, 2.1cqw, 16px);
   line-height: 1.45;
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 .tutorial-hud-actions {

@@ -1036,7 +1036,7 @@ export class StartMenuUI {
     const total = tutorialTotalSteps(prof, this.core.mageWeapon);
     const kb = this.core.keybinds;
     const progress = this.core.tutorialStepReady ? "" : this.lessonHint(prof, step);
-    const sig = `${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady ? 1 : 0}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.pause}:${kb.stats}`;
+    const sig = `${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady}:${this.manualPractice}:${this.touchPractice}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.pause}:${kb.stats}`;
     // 进度变化只更新标题，保持教程按钮与键盘焦点稳定。
     if (sig === this.tutorialSig && progress === this.lessonProgress) return;
     this.lessonProgress = progress;
@@ -1056,7 +1056,7 @@ export class StartMenuUI {
       ? ` <span class="px-keycap">${key.toUpperCase()}</span>` : "";
     const next = keycap(TUTORIAL_NEXT_KEY);
     element("tutorial-body").textContent = this.manualPractice && step >= total
-      ? "练习完成。返回主菜单后，已有冒险进度会保留。"
+      ? "返回主菜单后，已有的冒险进度会保留。"
       : content.body;
     element("btn-tutorial-skip").innerHTML =
       (this.manualPractice ? "结束练习" : "跳过教程") + keycap(TUTORIAL_SKIP_KEY);
@@ -1081,13 +1081,17 @@ export class StartMenuUI {
     const g = this.core;
     if (prof === "shooter" && (step === 2 || step === 3)) {
       const { current, goal, atRange, tooFar } = shooterLessonProgress(g);
-      if (tooFar) return "超出射程，靠近木桩";
-      if (step === 2) return "";
-      const distance = atRange ? "保持距离" : "后退到六成射程";
+      if (step === 2) return tooFar ? "靠近史莱姆" : "";
+      const distance = tooFar ? "靠近史莱姆" : atRange ? "保持距离" : "后退一点";
       const count = g.shooterWeapon === "laser"
         ? `${(Math.floor(current * 10) / 10).toFixed(1)} / ${goal} 秒`
         : `${current} / ${goal} ${g.shooterWeapon === "missile" ? "轮" : "次"}`;
-      return `${count} · ${distance}`;
+      return `${distance} · ${count}`;
+    }
+    if (isDomain(g)) {
+      // 和 updateTutorial 的达成条件一致。同一刻命中多个目标只计一次。
+      if (step === DS.field) return `持续伤害 ${g.tutorialDomain.fieldTicks} / 3 次`;
+      if (step === DS.slash) return `命中 ${g.tutorialDomain.slashTicks} / 5 轮`;
     }
     if (prof === "warrior" && step === 4) {
       return g.warriorStyle === "katana"
@@ -1109,50 +1113,50 @@ export class StartMenuUI {
       return {
         title: "移动",
         body: this.touchPractice
-          ? "在左下方按住并拖动摇杆，松手停下。试着画个圈。"
+          ? "拖动左下角的摇杆移动，松手停下。"
           : `用 ${keyLabel(kb.up)} / ${keyLabel(kb.left)} / ${keyLabel(kb.down)} / ${keyLabel(kb.right)} 或方向键移动。松开就会停下。`,
       };
     if (step === 1)
       return {
         title: "冲刺",
         body: this.touchPractice
-          ? "点右侧「冲刺」沿最近方向冲出。也可拖住摇杆选方向，短暂无敌。"
+          ? "用摇杆选方向，点右侧「冲刺」。冲刺时短暂无敌。"
           : `按 ${keyLabel(kb.dash)} 沿最近的移动方向冲刺。也可先按住方向选路，冲刺时短暂无敌。`,
       };
     if (isDomain(this.core)) {
       if (step === DS.field)
         return {
-          title: "自动布场 · 持续伤害",
-          body: "靠近木桩，观察紫条闪动 3 次。领域自动在最近的目标脚下展开，把圈内的敌人拉向中心，沿途持续造成伤害。",
+          title: "自动布场",
+          body: "留在绿色史莱姆附近。领域会把圈内的敌人拉向中心，持续造成伤害。",
         };
       if (step === DS.collapse)
         return {
-          title: "三个领域合成黑洞",
-          body: "留在木桩附近，等三个领域收拢。正式对局中，黑洞形成时伤到敌人才得 1 点武器经验。打中多个也只得 1 点，之后的持续伤害不计。",
+          title: "三个领域合成黑洞 · 命中史莱姆",
+          body: "实战中，只有黑洞形成时伤敌才给武器经验。每个黑洞最多 1 点。",
         };
       if (step === DS.slash)
         return {
-          title: `斩击领域 · 练习武器 Lv.${DOMAIN_UNLOCK_LEVELS.slash}`,
-          body: `观察刀光命中 5 轮。武器 Lv.${DOMAIN_UNLOCK_LEVELS.slash} 起，领域和黑洞会连续斩击圈内敌人。一轮击中多个木桩，练习进度也只加一次。`,
+          title: `斩击领域 · 武器 Lv.${DOMAIN_UNLOCK_LEVELS.slash}`,
+          body: "观察圈内的刀光。领域和黑洞都能连斩，同时打中多只也只算一轮。",
         };
       if (step === DS.void)
         return {
-          title: `无量空处 · 练习武器 Lv.${DOMAIN_UNLOCK_LEVELS.void}`,
-          body: "观察木桩上的青白标记。敌人在圈内停留一会儿就会过载，暂时停止行动，也不再被牵引。精英停滞较短，首领免疫停滞。",
+          title: `无量空处 · 武器 Lv.${DOMAIN_UNLOCK_LEVELS.void} · 圈内过载`,
+          body: "青白标记表示停滞，不能行动也不受牵引。精英停滞较短，首领免疫停滞。",
         };
       if (step === DS.growth)
         return {
           title: "查看属性 · 领域值",
-          body: `${this.touchPractice ? "" : `按 ${keyLabel(kb.stats)} 或`}点「查看属性」，找到「领域值」，关闭后继续。领域值从 ${DOMAIN.valueBase} 起，最高 ${DOMAIN.valueCap}，增强伤害、牵引和控制。它与武器经验分开计算。`,
+          body: `${this.touchPractice ? "" : `按 ${keyLabel(kb.stats)} 或`}点「查看属性」，找到「领域值」后关闭面板。领域值从 ${DOMAIN.valueBase} 起，最高 ${DOMAIN.valueCap}，提高伤害、牵引和控制效果。`,
         };
       if (step === DS.gems)
         return {
-          title: "人物经验 · 拾取经验球",
-          body: "走近经验球。正式对局中，捡球提升人物等级，获得属性点和领域值。武器经验靠黑洞形成时伤敌获得，捡球不会增加。",
+          title: "靠近蓝色经验球 · 人物经验",
+          body: "实战中人物升级得属性点和领域值。捡球不会增加武器经验。",
         };
       return {
         title: "领域师教程完成",
-        body: "正式战斗从武器 Lv.1 开始，练习时的升级不会带入。尽量让敌人留在圈内，等三个领域收拢，黑洞形成时就能打中更多敌人。",
+        body: "正式战斗从武器 Lv.1 开始。让敌人留在圈内，等三个领域收拢。",
       };
     }
     const greatsword = prof === "warrior" && this.core.warriorStyle === "greatsword";
@@ -1161,44 +1165,49 @@ export class StartMenuUI {
         title: "自动挥砍",
         body: "靠近绿色史莱姆，大剑会自动朝最近的目标挥砍。练习用的史莱姆不会反击。",
       };
+    if (step === 2 && prof === "shooter")
+      return {
+        title: "自动射击",
+        body: "你会自动攻击射程内的绿色史莱姆。下一步与它相隔至少六成射程。",
+      };
     if (step === 2)
       return {
         title: "自动攻击",
-        body: "靠近敌人就会自动出手，不需要按键。",
+        body: "靠近绿色史莱姆就会自动攻击。练习场的史莱姆不会反击。",
       };
     if (step === 3) {
       if (prof === "mage")
         return {
-          title: "元素法阵",
-          body: "练习用火，正式开局再选元素。边走边施法，用同一个法阵命中至少 2 个木桩。正式对局每完成一次施法，法杖经验 +1。",
+          title: "火焰法阵 · 一次打中至少 2 只史莱姆",
+          body: "练习用火，正式开局再选元素。实战每完成一次施法，法杖经验 +1。",
         };
       if (prof === "warrior")
         return {
           title: "贴身挥砍",
           body: greatsword
             ? "靠近中间的史莱姆，一刀打中至少 2 只。一次打中多只也只算挥了 1 刀。"
-            : "贴近敌人自动挥砍，扇形内所有敌人一起受伤；离得越近越容易打满。试着一次命中至少 2 个木桩。",
+            : "靠近中间的史莱姆，让扇形挥砍一次打中至少 2 只。",
         };
       if (this.core.shooterWeapon === "missile")
         return {
-          title: "重型制导导弹",
-          body: "站在射程内，离木桩至少六成射程。让主弹炸伤木桩 3 轮。正式对局中，主弹让敌人损失生命才得武器经验。一次炸中多个敌人，每轮也只得 1 点。",
+          title: "主弹爆炸",
+          body: "实战中主弹炸伤敌人才得武器经验，一轮打中多只也只得 1 点。",
         };
       if (this.core.shooterWeapon === "laser")
         return {
-          title: "激光 · 照射与回充",
-          body: `站在射程内，离木桩至少六成射程，累计照射 2 秒。每照射 ${LASER.duration} 秒，回充 ${LASER.recharge} 秒。正式对局中，主光束照到敌人每秒得 ${LASER.xpPerSecond} 点武器经验，每轮最多 ${LASER.xpPerCycle} 点。`,
+          title: "激光照射",
+          body: `每照射 ${LASER.duration} 秒回充 ${LASER.recharge} 秒。实战主光束命中每秒得 ${LASER.xpPerSecond} 点武器经验，每轮上限 ${LASER.xpPerCycle} 点。`,
         };
       return {
-        title: "强化弹",
-        body: `站在射程内，离木桩至少六成射程。每射击 ${SPECIAL_SHOT_EVERY} 次强化一次，试着用强化弹直击木桩 3 次。正式对局中，每直击一个敌人得 1 点武器经验，穿透后还能再得。`,
+        title: "强化弹直击",
+        body: `每 ${SPECIAL_SHOT_EVERY} 枪强化一次。实战每直击一只，武器经验 +1，穿透后再命中也算。`,
       };
     }
     if (prof === "warrior" && step === 4) {
       return this.core.warriorStyle === "katana"
         ? {
             title: "势与居合",
-            body: "移动或挥砍命中木桩，积满 8 层势即可过关。实战中按冲刺键或居合键主动出刀。",
+            body: `移动或挥砍命中史莱姆，积满 ${WARRIOR_BALANCE.iai.cap} 层势即可过关。实战中按冲刺键或居合键主动出刀。`,
           }
         : {
             title: "保持近身",
@@ -1212,12 +1221,12 @@ export class StartMenuUI {
       };
     if (step === tutorialGemStep(prof, this.core.mageWeapon))
       return {
-        title: "经验球",
-        body: "地上有一颗经验球，走过去即可拾取。正式战斗中清完怪也会掉落，升级和波末会给你属性 / 天赋选择。",
+        title: "靠近蓝色经验球 · 人物经验",
+        body: "实战升级得属性点。休整强化一次，消耗 1 属性点和 1 次选择额度。",
       };
     return {
       title: "教程完成",
-      body: "练习完成。选择「开始正式战斗」即可开局，练习数据不会带入。",
+      body: "选择「开始正式战斗」进入新局，练习进度不会带入。",
     };
   }
 }
