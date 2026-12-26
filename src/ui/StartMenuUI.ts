@@ -8,10 +8,13 @@ import type {
 } from "../game/core/types";
 import { CHANGELOG, CURRENT_VERSION } from "../game/data/changelog";
 import {
+  ABYSS_FULL_WAVE,
+  ABYSS_START_WAVE,
   DIFFICULTY_TIERS,
   FATE_TAX_REWARD_BONUS,
   difficultyPercent,
   difficultyTierConfig,
+  resolveDifficulty,
   type DifficultyTier,
 } from "../game/data/difficulty";
 import { DOMAIN, DOMAIN_UNLOCK_LEVELS } from "../game/data/domain";
@@ -452,6 +455,10 @@ export class StartMenuUI {
     const fateTax = this.core.fateTax;
     const cfg = difficultyTierConfig(tier);
     if (host) {
+      // 开局尚无选卡品质。命运税随本局实际选择变化，不能算进固定预告。
+      const full = resolveDifficulty(ABYSS_FULL_WAVE, 0, { tier });
+      const abyss = `W${ABYSS_START_WAVE} 起深渊狂潮，W${ABYSS_FULL_WAVE} 敌人减伤升至 ${difficultyPercent(full.totalDr)}` +
+        `${fateTax ? "（命运税另计）" : ""}，你的治疗和吸血降低 ${difficultyPercent(full.healingDecay)}`;
       host.innerHTML =
         `<div class="diff-top-row">` +
         `<span class="diff-label">${renderIcon("shield", "1.05em")} 难度阶层</span>` +
@@ -467,7 +474,7 @@ export class StartMenuUI {
         `</label>` +
         `</div>` +
         `<div class="diff-rules-row">` +
-        cfg.rules
+        [...cfg.rules, abyss]
           .map((rule) => `<span class="diff-rule-item">· ${esc(rule)}</span>`)
           .join("") +
         (fateTax

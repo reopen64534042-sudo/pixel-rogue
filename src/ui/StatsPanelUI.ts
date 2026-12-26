@@ -93,7 +93,7 @@ import {
   replaceEmojisWithIcons,
   type IconId,
 } from "./icons";
-import { growthRows, hide, renderTalentBadge, show, talentDescription, waveInfo } from "./uiShared";
+import { growthRows, hide, lifestealRule, renderTalentBadge, show, talentDescription, waveInfo } from "./uiShared";
 
 const compactSep = (value: string | number): string =>
   String(value)
@@ -830,8 +830,9 @@ export class StatsPanelUI {
     const endlessPill = this.core.endlessMode
       ? `<span class="hero-pill is-endless">${renderIcon("crown", "1em")} 无尽</span>`
       : "";
-    const abyssPill = diff.inAbyss
-      ? `<span class="hero-pill is-abyss">${renderIcon("tornado", "1em")} ${wave.preview ? "下波" : "深渊"} 韧${esc(difficultyPercent(diff.totalDr))} · 腐${esc(difficultyPercent(diff.healingDecay))}</span>`
+    const effectPill = wave.effects.length
+      ? `<span class="hero-pill is-abyss">${renderIcon("tornado", "1em")} ${wave.preview ? "下波" : diff.inAbyss ? "深渊" : "本波"} ` +
+        `<span class="hero-effects">${wave.effects.map(effect => `<span>${esc(effect)}</span>`).join(" ")}</span></span>`
       : "";
 
     banner.innerHTML = `
@@ -847,7 +848,7 @@ export class StatsPanelUI {
           </div>
           <div class="stats-hero-chips">
             <span class="hero-pill${isBoss ? " is-boss" : " is-wave"}">${isBoss ? renderIcon("warning", "1em") + " " : ""}${esc(waveLabel)}</span>
-            ${tierPill}${taxPill}${endlessPill}${abyssPill}
+            ${tierPill}${taxPill}${endlessPill}${effectPill}
           </div>
         </div>
       </div>
@@ -1376,7 +1377,7 @@ export class StatsPanelUI {
       [lbl("sparkle", "生命回复"), p.regen ? (p.regen * healing).toFixed(2) + "/秒" : "—"],
     ];
     if (healing < 1 || wave.preview) {
-      sustainRows.push([lbl("tornado", "当前治疗效率"), difficultyPercent(healing)]);
+      sustainRows.push([lbl("tornado", "本波治疗和吸血效率"), difficultyPercent(healing)]);
     }
 
     const utilityRows: [string, string | number][] = [
@@ -1594,7 +1595,7 @@ export class StatsPanelUI {
             ["成长", "主束最多 1 经验/秒，每轮最多 1；多束共享，附属束不计"],
             [
               "吸血",
-              `主束按吸血属性的 ${pct(LASER_DAMAGE.lifesteal)} 效率和实际生命损失计算，每秒最多回复 ${pct(LASER.lifeStealHpPerSecond)} 最大生命，受腐化影响`,
+              lifestealRule("主束", LASER_DAMAGE.lifesteal, LASER.lifeStealHpPerSecond, healing, "每秒"),
             ],
             ["暴击与命中", "每个目标每 0.4 秒最多一次判定，多束共享时间窗"],
           ]);
@@ -1719,7 +1720,7 @@ export class StatsPanelUI {
             ],
             [
               "吸血",
-              `主爆炸按吸血属性的 ${pct(MISSILE_DAMAGE.lifesteal)} 效率和实际生命损失计算，每秒最多回复 ${pct(MISSILE.healHpPerSecond)} 最大生命，受腐化影响`,
+              lifestealRule("主爆炸", MISSILE_DAMAGE.lifesteal, MISSILE.healHpPerSecond, healing, "每秒"),
             ],
             [
               "成长与派生",

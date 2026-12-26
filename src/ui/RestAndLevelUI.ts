@@ -31,6 +31,7 @@ import { TALENT_FALLBACK_POINTS, fmtTime } from "../game/data/constants";
 import {
   ABYSS_START_WAVE,
   STANDARD_VICTORY_WAVE,
+  difficultyEffects,
   difficultyPercent,
   resolveDifficulty,
   resolveHealingEfficiency,
@@ -1203,15 +1204,8 @@ export class RestAndLevelUI {
     if (isAbyssStart) {
       chips.push('<span class="intel-chip is-abyss">深渊狂潮开启</span>');
     }
-    if (nextDiff.totalDr > 0) {
-      chips.push(
-        `<span class="intel-chip is-abyss">敌人减伤 ${esc(difficultyPercent(nextDiff.totalDr))}</span>`,
-      );
-    }
-    if (nextDiff.inAbyss) {
-      chips.push(
-        `<span class="intel-chip is-abyss">治疗和吸血 −${esc(difficultyPercent(nextDiff.healingDecay))}</span>`,
-      );
+    for (const effect of difficultyEffects(nextDiff)) {
+      chips.push(`<span class="intel-chip is-abyss">${esc(effect)}</span>`);
     }
     if (boss) {
       if (isFinalBoss) {

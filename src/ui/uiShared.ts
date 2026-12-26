@@ -3,7 +3,7 @@ import type { GameCore } from "../game/core/GameCore";
 import type { ObeliskReward, Talent } from "../game/core/types";
 import { eliteQuotaForWave } from "../game/core/WaveSystem";
 import { BOSS, isBossWave, THREE_HEADED_BEAST } from "../game/data/boss";
-import { ABYSS_START_WAVE, difficultyPercent, resolveDifficulty } from "../game/data/difficulty";
+import { ABYSS_START_WAVE, difficultyEffects, difficultyPercent, resolveDifficulty } from "../game/data/difficulty";
 import { ATTRIBUTE_POINTS_PER_LEVEL, CHEST_BLESSING_CAP, OVERFLOW_REWARD_XP } from "../game/data/constants";
 import { waveTheme } from "../game/data/enemies";
 import { UPGRADES, chainDisplayLayer, displayTalentTier } from "../game/data/talents";
@@ -93,7 +93,7 @@ export function waveInfo(core: GameCore) {
   const wave = core.waveN + (preview ? 1 : 0);
   const boss = !core.tutorialMode && isBossWave(wave);
   const diff = resolveDifficulty(wave, core.qualityScore, { tier: core.difficultyTier, fateTax: core.fateTax });
-  const name = boss ? `首领 ${BOSS.name}` : waveTheme(wave).name;
+  const name = boss ? BOSS.name : waveTheme(wave).name;
   const title = core.tutorialMode ? "练习场" : `W${wave} · ${name}`;
   const quota = preview ? core.waveQuota(wave) : core.quota;
   const objective = core.tutorialMode ? "不推进波次" : boss ? "清除首领与随从" : `配额 ${quota}`;
@@ -104,25 +104,40 @@ export function waveInfo(core: GameCore) {
     const hp = resolveEnemySpawnStats(THREE_HEADED_BEAST, {
       wave, boss: true, elite: false, speedJitter: 1, hpMul: diff.hpMul,
     }).maxHp;
-    rules.push(`本体生命 ${Math.ceil(hp)} · 基础移速 ${THREE_HEADED_BEAST.speed}`);
+    rules.push(`本体生命 ${Math.ceil(hp)}`, `基础移速 ${THREE_HEADED_BEAST.speed}`);
   }
-  const mul = (n: number) => `×${Number(n.toFixed(4))}`;
-  if (diff.hpMul !== 1 || diff.speedMul !== 1) {
-    rules.push(`${boss ? "随从" : "敌方"}生命${mul(diff.hpMul)} · 移速${mul(diff.speedMul)}`);
-  }
-  if (eliteQuotaForWave(wave) && diff.eliteHpMul > 1) rules.push(`精英生命额外${mul(diff.eliteHpMul)}`);
-  if (diff.attackMul !== 1 || diff.armorAdd !== 0) {
-    rules.push(`敌方攻击${mul(diff.attackMul)} · 护甲+${Number(diff.armorAdd.toFixed(1))}`);
-  }
-  if (diff.totalDr > 0) rules.push(`总韧性 ${difficultyPercent(diff.totalDr)}`);
-  rules.push(diff.inAbyss ? `深渊治疗效率 ${difficultyPercent(diff.healingEfficiency)}` :
-    `治疗 100% · W${ABYSS_START_WAVE} 进入深渊`);
+  const bonus = (label: string, multiplier: number) => {
+    if (multiplier === 1) return;
+    const pct = difficultyPercent(multiplier - 1);
+    const sign = multiplier < 1 ? " " : pct.startsWith("<") ? "增幅 " : " +";
+    rules.push(`${label}${sign}${pct}`);
+  };
+  const group = boss ? "随从" : "敌人";
+  bonus(`${group}生命`, diff.hpMul);
+  bonus(`${group}移速`, diff.speedMul);
+  if (eliteQuotaForWave(wave)) bonus("精英生命额外", diff.eliteHpMul);
+  bonus("敌人攻击", diff.attackMul);
+  if (diff.armorAdd) rules.push(`敌人护甲 +${Number(diff.armorAdd.toFixed(1))}`);
+  const effects = core.tutorialMode ? [] : difficultyEffects(diff);
+  rules.push(...effects);
+  if (!diff.inAbyss) rules.push(`W${ABYSS_START_WAVE} 起进入深渊狂潮`);
   return {
-    preview, boss, diff, tier,
+    preview, boss, diff, tier, effects,
     label: preview ? `下波 ${title}` : title,
     waveText: `${title} · ${objective}`,
-    rules: core.tutorialMode ? "练习不计入冒险战绩" : rules.join(" · "),
+    // 数字跟着对应的规则换行，避免窄栏把降幅单独挤到下一行。
+    rules: core.tutorialMode ? "练习不计入冒险战绩" : rules.map(rule => rule.replaceAll(" ", "\u00a0")).join("\u00a0· "),
   };
+}
+
+/** 吸血比例和回复上限都按本波折算，休整时也不预扣下一波的降幅。 */
+export function lifestealRule(
+  source: string, base: number, cap: number, healing: number, period: "每秒" | "每次",
+): string {
+  const rate = healing < 1
+    ? `本波吸血属性按 ${difficultyPercent(base * healing)} 生效（基础 ${difficultyPercent(base)}）`
+    : `吸血属性按 ${difficultyPercent(base)} 生效`;
+  return `仅${source}按目标实际损失的生命吸血。${rate}，${period}上限为最大生命的 ${difficultyPercent(cap * healing)}。`;
 }
 
 /** 卡面和已学详情共用当前构筑。共享卡「连闪」还要区分战士流派。 */

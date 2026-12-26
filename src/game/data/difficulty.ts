@@ -78,7 +78,7 @@ export interface DifficultyTierConfig {
   readonly xpBonus: number;
   /** 面向玩家的清晰摘要文本。 */
   readonly summary: string;
-  /** 规则条目列表（用于选择界面与 C 面板透明展示）。 */
+  /** 选人页的阶层规则。各阶层的深渊预告统一按实际难度解析。 */
   readonly rules: readonly string[];
 }
 
@@ -96,10 +96,9 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierConfig[] = [
     abyssHealingDecayBonus: 0,
     eliteAffixFrom: 8,
     xpBonus: 0,
-    summary: "标准规则；W21 起开启深渊狂潮",
+    summary: "标准规则，W21 起进入深渊狂潮",
     rules: [
       "W1–20 标准强度",
-      "W21 起深渊狂潮，至 W30 敌人减伤 15%，你的治疗和吸血降低 30%",
       "W8 起精英获得额外能力（词缀）",
     ],
   },
@@ -116,11 +115,10 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierConfig[] = [
     abyssHealingDecayBonus: 0.04,
     eliteAffixFrom: 8,
     xpBonus: 0.05,
-    summary: "敌人小幅强化，深渊腐化加深 4%",
+    summary: "敌人小幅强化，W30 治疗和吸血降低 34%",
     rules: [
       "敌人生命 +12% · 攻击 +8% · 护甲 +4 · 移速 +3%",
       "精英生命额外 +5%",
-      "W30 深渊治疗效率降至 66%",
     ],
   },
   {
@@ -136,11 +134,10 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierConfig[] = [
     abyssHealingDecayBonus: 0.08,
     eliteAffixFrom: 4,
     xpBonus: 0.1,
-    summary: "精英词缀提前至 W4，敌潮全面增强",
+    summary: "精英从 W4 起获得额外能力，敌潮全面增强",
     rules: [
       "敌人生命 +25% · 攻击 +16% · 护甲 +8 · 移速 +6%",
       "W4 起精英获得额外能力，精英生命额外 +10%",
-      "W30 深渊治疗效率降至 62%",
     ],
   },
   {
@@ -156,11 +153,10 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierConfig[] = [
     abyssHealingDecayBonus: 0.12,
     eliteAffixFrom: 4,
     xpBonus: 0.15,
-    summary: "敌人获得 4% 韧性，高压走位试炼",
+    summary: "敌人基础减伤 4%，精英从 W4 起获得额外能力",
     rules: [
       "敌人生命 +40% · 攻击 +25% · 护甲 +12 · 移速 +9%",
       "敌人基础减伤 4%，精英生命额外 +15%，W4 起精英获得额外能力",
-      "W30 深渊治疗效率降至 58%",
     ],
   },
   {
@@ -176,11 +172,10 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierConfig[] = [
     abyssHealingDecayBonus: 0.16,
     eliteAffixFrom: 4,
     xpBonus: 0.2,
-    summary: "全面高压，深渊治疗效率降至 54%",
+    summary: "敌人基础减伤 8%，W30 治疗和吸血降低 46%",
     rules: [
       "敌人生命 +55% · 攻击 +35% · 护甲 +16 · 移速 +12%",
       "敌人基础减伤 8%，精英生命额外 +20%，W4 起精英获得额外能力",
-      "W30 深渊治疗效率降至 54%",
     ],
   },
   {
@@ -196,11 +191,10 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierConfig[] = [
     abyssHealingDecayBonus: 0.2,
     eliteAffixFrom: 4,
     xpBonus: 0.25,
-    summary: "极限试炼，深渊治疗效率降至 50%",
+    summary: "敌人基础减伤 12%，W30 治疗和吸血降低 50%",
     rules: [
       "敌人生命 +75% · 攻击 +48% · 护甲 +22 · 移速 +16%",
       "敌人基础减伤 12%，精英生命额外 +30%，W4 起精英获得额外能力",
-      "W30 深渊治疗效率降至 50%",
     ],
   },
 ];
@@ -260,6 +254,14 @@ export interface DifficultyState {
 export function difficultyPercent(value: number): string {
   const percent = Number((value * 100).toFixed(2));
   return value > 0 && percent === 0 ? "<0.01%" : `${percent}%`;
+}
+
+/** 休整、开波和属性面板共用。只列生效项，减伤取阶层、深渊与命运税合成后的值。 */
+export function difficultyEffects(diff: DifficultyState): string[] {
+  const effects: string[] = [];
+  if (diff.totalDr > 0) effects.push(`敌人减伤 ${difficultyPercent(diff.totalDr)}`);
+  if (diff.healingDecay > 0) effects.push(`治疗和吸血 -${difficultyPercent(diff.healingDecay)}`);
+  return effects;
 }
 
 function ramp(value: number, from: number, full: number): number {

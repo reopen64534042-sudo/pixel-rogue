@@ -34,7 +34,7 @@ import {
   type IconId,
 } from "./icons";
 
-import { growthRows, renderTalentBadge, waveInfo } from "./uiShared";
+import { growthRows, lifestealRule, renderTalentBadge, waveInfo } from "./uiShared";
 
 type Row = readonly [string, string | number, IconId?];
 
@@ -60,9 +60,9 @@ const icons: Readonly<Record<string, IconId>> = {
   引力护盾: "shield",
   护盾剩余: "hourglass",
   生命回复: "heart",
-  当前治疗效率: "heart",
+  本波治疗和吸血效率: "heart",
   吸血属性: "fang",
-  爆发吸血效率: "blood",
+  爆发吸血基础效率: "blood",
   单次吸血上限: "blood",
   单次总回复上限: "heart",
   质量虹吸: "gem",
@@ -240,9 +240,9 @@ export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
 
   put("stat-sustain", [
     ["生命回复", `${(p.regen * healing).toFixed(2)}/s`],
-    ["当前治疗效率", difficultyPercent(healing)],
+    ["本波治疗和吸血效率", difficultyPercent(healing)],
     ["吸血属性", pct(p.lifesteal)],
-    ["爆发吸血效率", pct(DOMAIN_DAMAGE.lifesteal)],
+    ["爆发吸血基础效率", pct(DOMAIN_DAMAGE.lifesteal)],
     ["单次吸血上限", `${f(p.maxhp * DOMAIN_DAMAGE.lifestealCap * healing)} HP`],
     ["单次总回复上限", `${f(p.maxhp * DOMAIN_DAMAGE.healingCap * healing)} HP`],
     ["质量虹吸", domainHas(next, "质量虹吸") ? "已学习" : "未学习"],
@@ -408,7 +408,8 @@ export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
     ],
     [
       "吸血与虹吸",
-      `只有形成主爆发按吸血属性的${pct(DOMAIN_DAMAGE.lifesteal)}效率回复，每次最多${pct(DOMAIN_DAMAGE.lifestealCap)}最大生命；与质量虹吸合计最多${pct(DOMAIN_DAMAGE.healingCap)}最大生命。回复量与这两项上限均受腐化影响。`,
+      lifestealRule("黑洞形成时的主爆发", DOMAIN_DAMAGE.lifesteal, DOMAIN_DAMAGE.lifestealCap, healing, "每次") +
+        `质量虹吸同受治疗效率影响，合计上限为最大生命的 ${difficultyPercent(DOMAIN_DAMAGE.healingCap * healing)}。`,
     ],
     [
       "武器经验",

@@ -1,4 +1,4 @@
-import { ABYSS_START_WAVE, STANDARD_VICTORY_WAVE, difficultyPercent, resolveDifficulty } from "../data/difficulty";
+import { ABYSS_START_WAVE, STANDARD_VICTORY_WAVE, difficultyEffects, resolveDifficulty } from "../data/difficulty";
 import type { GameCore } from "./GameCore";
 import type { FloatingText } from "./types";
 
@@ -26,9 +26,6 @@ export function showWaveStart(core: GameCore, theme: string) {
   if (diff.tier > 0 || diff.fateTax) title.push(`T${diff.tier} ${diff.tierName}`);
   if (diff.fateTax) title.push("命运税");
 
-  const rules: string[] = [];
-  if (diff.totalDr > 0) rules.push(`敌人减伤 ${difficultyPercent(diff.totalDr)}`);
-  if (diff.inAbyss) rules.push(`治疗和吸血 -${difficultyPercent(diff.healingDecay)}`);
   const addLine = (parts: string[], color: string) => {
     if (!parts.length) return;
     const line = notice(core, undefined, parts.join(" · "), color);
@@ -36,7 +33,7 @@ export function showWaveStart(core: GameCore, theme: string) {
     line.life = Math.min(1.2, core.bossState?.actionT ?? core.spawnCd);
   };
   addLine(title, core.bossState || diff.inAbyss ? "#ffd24a" : "#57e6ff");
-  addLine(rules, "#e8e8f0");
+  addLine(difficultyEffects(diff), "#e8e8f0");
 }
 
 /** 连升只续期。等级徽章在 HUD 绘制，成长明细保留在属性页。 */
