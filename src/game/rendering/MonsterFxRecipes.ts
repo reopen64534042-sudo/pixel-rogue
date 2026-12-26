@@ -9,7 +9,8 @@ export interface MonsterFxPainter {
 }
 export type MonsterFxKind = "impact" | "muzzle" | "fire" | "frost" | "stone" | "lightning" | "web" | "slime" |
   "pulse" | "rift" | "dash" | "emerge" | "burrow" | "summon" | "guard" | "fire-ground" | "frost-ground" |
-  "breath" | "spikes" | "marks" | "beam" | "gaze" | "lob-flight" | "aura" | "crystal" | "projectile";
+  "breath" | "spikes" | "marks" | "beam" | "gaze" | "lob-flight" | "lob-impact" | "lava" |
+  "silk" | "web-anchor" | "aura" | "crystal" | "projectile";
 export interface MonsterFxGeometry {
   x: number; y: number; radius: number; angle?: number; length?: number; width?: number;
   innerRadius?: number; seed?: number; time?: number; arc?: number; endX?: number; endY?: number; tint?: string;
@@ -94,6 +95,123 @@ export function monsterWarningLane(c: MonsterFxPainter, g: MonsterFxGeometry, pr
   }
 }
 
+/** 沿同一条抛物线往回采样，左右投掷、过顶和下坠都让火星落在弹体后面。 */
+function drawLob(c: MonsterFxPainter, x: number, y: number, tx: number, ty: number, k: number, C: Colors): void {
+  const dx = tx - x, dy = ty - y;
+  const height = Math.min(45, Math.hypot(dx, dy) * 0.25);
+  const step = Math.min(0.035, 3 / Math.max(1, Math.hypot(dx, dy - Math.PI * height * Math.cos(k * Math.PI))));
+  for (let i = 6; i >= 0; i--) {
+    const t = k - i * step;
+    if (t < 0) continue;
+    const px = Math.round(x + dx * t), py = Math.round(y + dy * t - Math.sin(t * Math.PI) * height);
+    if (i) {
+      const size = Math.max(1, 6 - i), pad = Math.floor(size / 2);
+      fleck(c, px - pad, py - pad, i > 2 ? C.fireDeep : C.fireOrange, 1 - i * 0.12, size);
+      if (i % 2 === 0) fleck(c, px, py - 3, C.fireYellow, 0.7 - i * 0.08, 1);
+    } else {
+      // 与投手背囊共用阶梯形橙壳和亮黄内核。
+      c.fillStyle = C.ink2;
+      c.fillRect(px - 4, py - 2, 9, 5); c.fillRect(px - 2, py - 4, 5, 9);
+      fleck(c, px - 3, py - 3, C.fireDeep, 1, 7);
+      c.fillStyle = C.fireOrange;
+      c.fillRect(px - 3, py - 1, 7, 3); c.fillRect(px - 1, py - 3, 3, 7);
+      fleck(c, px - 2, py - 2, C.fireOrange, 1, 5);
+      fleck(c, px - 1, py - 2, C.fireYellow, 1, 3);
+      fleck(c, px - 1, py - 1, C.bone, 1, 1);
+    }
+  }
+  ring(c, tx, ty, 3 + k * 3, C.fireDeep, 0.25);
+}
+
+/** 炮击落地即结算。外缘只闪一次，碎渣抛起落下，不画向外推进的火墙。 */
+function lobImpact(c: MonsterFxPainter, x: number, y: number, r: number, k: number, seed: number, C: Colors): void {
+  const flash = sat(1 - k * 5);
+  if (flash > 0) {
+    ring(c, x, y, r, C.fireOrange, flash * 0.68, 36);
+    fleck(c, x - 5, y - 5, C.fireOrange, flash, 11);
+    fleck(c, x - 3, y - 3, C.fireYellow, flash, 7);
+    fleck(c, x - 2, y - 2, C.bone, flash, 4);
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = TAU * i / 12 + noise(seed + i) * 0.28;
+    const dx = Math.cos(a), dy = Math.sin(a);
+    if (flash > 0) {
+      const base = r * (0.18 + noise(seed + i * 2) * 0.35);
+      const length = r * (0.12 + noise(seed - i) * 0.27);
+      shard(c, x + dx * base, y + dy * base, length, i % 3 ? 2 : 3, a, C.fireOrange, C.fireYellow, flash);
+    }
+    const t = sat(k * (1 + noise(seed - i) * 0.8));
+    if (t >= 1) continue;
+    const d = r * (0.12 + 0.7 * t) * (0.65 + noise(i) * 0.35);
+    const px = x + dx * d, py = y + dy * d - 4 * t * (1 - t) * (6 + noise(i) * 11);
+    fleck(c, px - 1, py, C.fireDeep, 1 - t, 3);
+    fleck(c, px, py - 1, t < 0.35 ? C.fireYellow : C.fireOrange, sat(2 - 2 * t), t < 0.6 ? 2 : 1);
+  }
+}
+
+/** 余火的边缘跟随真实危险区，熔纹位置固定，火苗随模拟时间起伏。 */
+function moltenGround(c: MonsterFxPainter, x: number, y: number, r: number, time: number, seed: number, fade: number, C: Colors): void {
+  const glow = 0.35 + fade * 0.65;
+  for (let i = 0; i < 8; i++) {
+    const a = TAU * i / 8 + noise(seed + i) * 0.4;
+    const d = r * (0.4 + noise(i - seed) * 0.38);
+    const px = Math.round(x + Math.cos(a) * d), py = Math.round(y + Math.sin(a) * d);
+    const q = phase(time * 1.6 + noise(i + seed));
+    const h = Math.round(2 + (3 + noise(i) * 4) * Math.sin(q * Math.PI));
+    const mx = Math.round((x + px) / 2 + Math.sin(a) * 4), my = Math.round((y + py) / 2 - Math.cos(a) * 4);
+    c.beam(x, y, mx, my, 2, C.fireDeep, 0.55 * glow);
+    c.beam(mx, my, px, py, 1, C.fireOrange, 0.65 * glow);
+    const tip = Math.round(Math.sin(q * TAU) * 2), mid = Math.ceil(h * 0.55);
+    c.globalAlpha = glow;
+    c.fillStyle = C.fireDeep; c.fillRect(px - 3, py - mid + 1, 7, mid + 1);
+    c.fillRect(px - 2, py - h + 2, 5, h);
+    c.fillStyle = C.fireOrange; c.fillRect(px - 2, py - mid, 5, mid + 1);
+    c.fillRect(px + Math.sign(tip) - 1, py - h + 1, 3, h - 1);
+    c.fillRect(px + tip, py - h - 1, 1, 3);
+    c.fillStyle = C.fireYellow; c.fillRect(px - 1, py - mid + 2, 3, mid - 1);
+    c.fillRect(px, py - mid, 1, mid);
+    fleck(c, px + Math.sin(a) * 2, py - 4 - q * 7, C.gold, (1 - q) * glow, 1);
+  }
+  ring(c, x, y, r, C.fireOrange, 0.74, 36);
+}
+
+// 挂点和网心共用八条固定经线。每段纬线向内垂，避免随全局时间转动而脱节。
+const WEB_SPOKES = Array.from({ length: 8 }, (_, i) => {
+  const a = TAU * i / 8;
+  return { dx: Math.cos(a), dy: Math.sin(a), mx: Math.cos(a + TAU / 16), my: Math.sin(a + TAU / 16) };
+});
+function spiderWeb(c: MonsterFxPainter, x: number, y: number, r: number, k: number, armed: boolean, C: Colors): void {
+  const open = 1 - (1 - k) ** 3;
+  if (armed) {
+    ring(c, x, y, r, C.steelLight, 0.62);
+    for (const layer of [0.25, 0.54, 0.84]) {
+      const d = r * layer * (0.2 + 0.8 * open);
+      c.strokeStyle = C.steelLight; c.globalAlpha = 0.27 + (1 - k) * 0.36;
+      c.beginPath(); c.moveTo(x + Math.round(d), y);
+      for (let i = 0; i < WEB_SPOKES.length; i++) {
+        const { mx, my } = WEB_SPOKES[i], next = WEB_SPOKES[(i + 1) % 8];
+        c.lineTo(x + Math.round(mx * d * 0.78), y + Math.round(my * d * 0.78));
+        c.lineTo(x + Math.round(next.dx * d), y + Math.round(next.dy * d));
+      }
+      c.stroke(); c.globalAlpha = 1;
+    }
+  }
+  for (const { dx, dy } of WEB_SPOKES) {
+    const d = r - 4;
+    const px = x + dx * d, py = y + dy * d;
+    if (armed) {
+      c.beam(x, y, px, py, 1, C.steelLight, 0.34);
+      fleck(c, x + dx * r * open * 0.84, y + dy * r * open * 0.84, C.bone, 1 - k * 0.45, 1);
+    } else {
+      // 预警只出现短小的挂丝，保留收缩刻度与空心落点。
+      const tip = d - 3 - k * 4;
+      c.beam(px, py, x + dx * tip, y + dy * tip, 1, C.steelLight, 0.54);
+    }
+    fleck(c, px - 1, py - 1, C.psiViolet, 0.65, 2);
+    fleck(c, px, py, C.bone, armed ? 0.95 : 0.7, 1);
+  }
+}
+
 /** Art recipes use supplied collision geometry and never create their own damage zones. */
 export function drawMonsterEffect(c: MonsterFxPainter, kind: MonsterFxKind, progress: number, g: MonsterFxGeometry, C: Colors): void {
   const k = sat(progress), fade = sat((1 - k) * 2), angle = g.angle ?? 0, seed = g.seed ?? 1;
@@ -110,27 +228,26 @@ export function drawMonsterEffect(c: MonsterFxPainter, kind: MonsterFxKind, prog
       const a = angle + (i - 3) * 0.32, d = 2 + k * r;
       shard(c, x + Math.cos(a) * d, y + Math.sin(a) * d, (1 - k) * 5 + 1, 1, a, color, C.bone, fade);
     }
-  } else if (kind === "fire" || kind === "fire-ground" || kind === "breath" || kind === "lob-flight") {
-    if (kind === "lob-flight") {
-      const tx = g.endX ?? x, ty = g.endY ?? y;
-      const px = x + (tx - x) * k, py = y + (ty - y) * k - Math.sin(k * Math.PI) * Math.min(45, Math.hypot(tx - x, ty - y) * 0.25);
-      for (let i = 3; i >= 0; i--) fleck(c, px - i * 2, py - i, i ? C.fireDeep : C.fireYellow, 1 - i * 0.2, i ? 2 : 3);
-      ring(c, tx, ty, 3 + k * 3, C.fireDeep, 0.25);
-    } else {
-      const ground = kind === "fire-ground", breath = kind === "breath";
-      const count = breath ? 22 : ground ? 9 : 16;
-      for (let i = 0; i < count; i++) {
-        const p = ground || breath ? phase(time * 1.9 + noise(i + seed)) : k;
-        const a = breath ? angle + (noise(i + seed) - 0.5) * (g.arc ?? 1) * 0.92 : i / count * TAU + noise(i) * 0.2;
-        const d = ground ? Math.sqrt(noise(i + seed)) * r * 0.8 : breath ? 10 + p * (r - 15) : r * (0.1 + k * 0.83);
-        const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d;
-        const height = ground ? 3 + (1 - p) * 8 : breath ? 4 + p * 9 : 2 + (1 - k) * 12;
-        const opacity = ground || breath ? (1 - p) * 0.7 * fade : fade * 0.8;
-        c.polygon([px - 3, py + 2, px - 2, py - height / 2, px + 1, py - height, px + 4, py], C.fireDeep, opacity * 0.8);
-        shard(c, px, py, height, 2, -Math.PI / 2, C.fireOrange, C.fireYellow, opacity);
-      }
-      if (!breath) ring(c, x, y, ground ? r : r * (0.1 + k * 0.9), C.fireDeep, ground ? 0.45 : fade * 0.6);
+  } else if (kind === "lob-flight") {
+    drawLob(c, x, y, g.endX ?? x, g.endY ?? y, k, C);
+  } else if (kind === "lob-impact") {
+    lobImpact(c, x, y, r, k, seed, C);
+  } else if (kind === "lava") {
+    moltenGround(c, x, y, r, time, seed, fade, C);
+  } else if (kind === "fire" || kind === "fire-ground" || kind === "breath") {
+    const ground = kind === "fire-ground", breath = kind === "breath";
+    const count = breath ? 22 : ground ? 9 : 16;
+    for (let i = 0; i < count; i++) {
+      const p = ground || breath ? phase(time * 1.9 + noise(i + seed)) : k;
+      const a = breath ? angle + (noise(i + seed) - 0.5) * (g.arc ?? 1) * 0.92 : i / count * TAU + noise(i) * 0.2;
+      const d = ground ? Math.sqrt(noise(i + seed)) * r * 0.8 : breath ? 10 + p * (r - 15) : r * (0.1 + k * 0.83);
+      const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d;
+      const height = ground ? 3 + (1 - p) * 8 : breath ? 4 + p * 9 : 2 + (1 - k) * 12;
+      const opacity = ground || breath ? (1 - p) * 0.7 * fade : fade * 0.8;
+      c.polygon([px - 3, py + 2, px - 2, py - height / 2, px + 1, py - height, px + 4, py], C.fireDeep, opacity * 0.8);
+      shard(c, px, py, height, 2, -Math.PI / 2, C.fireOrange, C.fireYellow, opacity);
     }
+    if (!breath) ring(c, x, y, ground ? r : r * (0.1 + k * 0.9), C.fireDeep, ground ? 0.45 : fade * 0.6);
   } else if (kind === "frost" || kind === "frost-ground" || kind === "spikes") {
     const ground = kind === "frost-ground", spikes = kind === "spikes", inner = g.innerRadius ?? 0;
     const radius = ground ? r : inner + (r - inner) * Math.min(1, k * 2.8);
@@ -160,14 +277,16 @@ export function drawMonsterEffect(c: MonsterFxPainter, kind: MonsterFxKind, prog
       if (kind === "stone") c.beam(x + Math.cos(a) * 6, y + Math.sin(a) * 6, px, py + 2, 1, C.ink2, fade * 0.6);
       shard(c, px, py, underground ? 2 : 3 + noise(i) * 4, 2, a - Math.PI / 2, C.pBrown, C.sand, underground ? 0.6 : fade * 0.7);
     }
-  } else if (kind === "web") {
-    ring(c, x, y, r, C.steelLight, 0.55);
-    for (const scale of [0.36, 0.66, 0.9]) ring(c, x, y, r * scale, C.steelLight, 0.13, 8, time * 0.02);
-    for (let i = 0; i < 8; i++) {
-      const a = i / 8 * TAU;
-      c.beam(x + Math.cos(a) * r * 0.28, y + Math.sin(a) * r * 0.28, x + Math.cos(a) * r * 0.95, y + Math.sin(a) * r * 0.95, 1, C.steelLight, 0.16);
-      fleck(c, x + Math.cos(a) * r * 0.66, y + Math.sin(a) * r * 0.66, C.bone, 0.22, 1);
+  } else if (kind === "silk") {
+    const t = sat(k * 2);
+    for (let i = -1; i <= 1 && t < 1; i++) {
+      const a = angle + i * 0.24, dx = Math.cos(a), dy = Math.sin(a);
+      const d = r * (1.25 + 0.78 * t) - Math.abs(i) * 4;
+      c.beam(x + dx * d * t, y + dy * d * t, x + dx * d, y + dy * d, 1, C.steelLight, 0.9 * (1 - t));
+      fleck(c, x + dx * d, y + dy * d, C.bone, 1 - t, i ? 1 : 2);
     }
+  } else if (kind === "web" || kind === "web-anchor") {
+    spiderWeb(c, x, y, r, k, kind === "web", C);
   } else if (kind === "slime") {
     for (let i = 0; i < 10; i++) {
       const a = i / 10 * TAU, d = r * k * (0.5 + noise(i + seed) * 0.5);

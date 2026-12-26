@@ -8,8 +8,8 @@ import type { PixelPainter } from "./PixelPainter";
 import { drawMonsterEffect, monsterWarningCircle, monsterWarningLane, type MonsterFxKind } from "./MonsterFxRecipes";
 
 const RELEASE_FX: Readonly<Record<EnemyVisualKind, MonsterFxKind>> = {
-  contact: "impact", shot: "muzzle", explosion: "fire", split: "slime", web: "muzzle", emerge: "emerge",
-  charge: "stone", summon: "summon", nova: "frost", lob: "fire", thrust: "crystal", tether: "beam",
+  contact: "impact", shot: "muzzle", explosion: "fire", split: "slime", web: "silk", emerge: "emerge",
+  charge: "stone", summon: "summon", nova: "frost", lob: "lob-impact", thrust: "crystal", tether: "beam",
   stomp: "stone", gaze: "gaze", collapse: "rift", blink: "rift", sonic: "pulse",
 };
 function held(e: Enemy, time: number): boolean {
@@ -42,17 +42,16 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter, highContrast 
   for (const h of core.hazards) {
     // Boss has the same recipes through its own preview-compatible view adapter.
     if (h.source?.boss || !visible(core, h.x, h.y, h.r)) continue;
-    drawMonsterEffect(ctx, h.kind === "fire" ? "fire-ground" : h.kind === "frost" ? "frost-ground" : "lightning",
+    drawMonsterEffect(ctx, h.kind === "fire" ? "lava" : h.kind === "frost" ? "frost-ground" : "lightning",
       1 - Math.min(1, h.t / 0.5), { ...h, radius: h.r, time: core.time, seed: h.x + h.y }, C);
   }
   for (const z of core.webZones) {
     if (!visible(core, z.x, z.y, z.R)) continue;
-    if (z.arm > 0) monsterWarningCircle(ctx, z.x, z.y, z.R, 1 - z.arm / WEB_ZONE.arm, C);
-    else {
-      drawMonsterEffect(ctx, "web", 0, { ...z, radius: z.R, time: core.time }, C);
-      const since = WEB_ZONE.duration - z.t;
-      if (since < 0.2) drawMonsterEffect(ctx, "muzzle", since / 0.2, { ...z, radius: 10 }, C);
-    }
+    if (z.arm > 0) {
+      const progress = 1 - z.arm / WEB_ZONE.arm;
+      monsterWarningCircle(ctx, z.x, z.y, z.R, progress, C);
+      drawMonsterEffect(ctx, "web-anchor", progress, { ...z, radius: z.R }, C);
+    } else drawMonsterEffect(ctx, "web", (WEB_ZONE.duration - z.t) / 0.2, { ...z, radius: z.R }, C);
   }
   for (const e of core.enemies) {
     if (e.dead || e.boss || (!visible(core, e.x, e.y, 300) &&
