@@ -1,5 +1,5 @@
-import { SHADOW_CORE, SHADOW_ENABLED } from "../game/data/katanaRework";
-import { KATANA_MAX_XP, katanaIaiCap } from "../game/data/katanaGrowth";
+import { KATANA_TALENT_RENAMES, SHADOW_ADVANCED_NAMES, SHADOW_CORE, SHADOW_ENABLED } from "../game/data/katanaRework";
+import { isShadowAdvancePick, KATANA_MAX_XP, katanaIaiCap } from "../game/data/katanaGrowth";
 import type { AttributePoint } from "../game/core/AttributeSources";
 import {
   ATTR_DEFS,
@@ -16,6 +16,7 @@ import {
 import type {
   DamageCause,
   DamageSource,
+  OptionalDamageSource,
   DamageTakenEvent,
   DamageTotals,
   MageWeapon,
@@ -359,15 +360,20 @@ const DAMAGE_SOURCE_MAP: Record<DamageSource, true> = {
   iai: true,
   blades: true,
   shadow: true,
+  shadowCross: true,
+  shadowRush: true,
+  shadowSever: true,
+  shadowReturn: true,
   qi: true,
   fissure: true,
   tri: true,
   domain: true,
 };
 
-const REQUIRED_DAMAGE_SOURCES = (Object.keys(DAMAGE_SOURCE_MAP) as DamageSource[]).filter(
-  (key): key is Exclude<DamageSource, "domain" | "blades" | "shadow"> => key !== "domain" && key !== "blades" && key !== "shadow",
-);
+const DAMAGE_SOURCES = Object.keys(DAMAGE_SOURCE_MAP) as DamageSource[];
+const OPTIONAL_DAMAGE_SOURCES: ReadonlySet<DamageSource> = new Set<OptionalDamageSource>([
+  "domain", "blades", "shadow", "shadowCross", "shadowRush", "shadowReturn", "shadowSever",
+]);
 const DAMAGE_CAUSE_KEYS = Object.keys(VALID_DAMAGE_CAUSES) as DamageCause[];
 const INCOMING_SKILL_IDS = new Set<string>([
   ...Object.values(ENEMY_ATTACK_PROFILES),
@@ -464,12 +470,10 @@ function isUniqueStringArrayInSet(value: unknown, set: ReadonlySet<string>, maxL
 
 function isValidDamageTotals(value: unknown): value is DamageTotals {
   if (!isPlainObject(value)) return false;
-  for (const key of REQUIRED_DAMAGE_SOURCES) {
+  for (const key of DAMAGE_SOURCES) {
+    if (value[key] === undefined && OPTIONAL_DAMAGE_SOURCES.has(key)) continue;
     if (!isNonNegNumber(value[key])) return false;
   }
-  if (value.shadow !== undefined && !isNonNegNumber(value.shadow)) return false;
-  if (value.blades !== undefined && !isNonNegNumber(value.blades)) return false;
-  if (value.domain !== undefined && !isNonNegNumber(value.domain)) return false;
   return true;
 }
 
@@ -647,11 +651,12 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   } else if (!isValidUpCounts(player.upCounts)) return false;
   if (currentKatana && !katana) return false;
   if (!isPlainObject(player.upCounts)) return false;
-  for (const name of [SHADOW_CORE, "雷光一闪", "居合·折返", "居合·残刃", "神速", "千刃"]) {
+  for (const name of [SHADOW_CORE, ...SHADOW_ADVANCED_NAMES, "雷光一闪", "居合·折返", "居合·残刃", "神速", "千刃"]) {
     const count = player.picks.filter(pick => pick === name).length;
     if (count > 1 || count !== (player.upCounts[name] ?? 0) || (count && !katana)) return false;
   }
   const has = (name: string) => (player.picks as string[]).includes(name);
+  if (SHADOW_ADVANCED_NAMES.some(has) && !has(SHADOW_CORE)) return false;
   if (has(SHADOW_CORE) && (!SHADOW_ENABLED || !currentKatana || has("雷光一闪"))) return false;
   if (!currentKatana && !legacyKatana && (has("居合·折返") || has("居合·残刃"))) return false;
   const arts = Number(has("神速")) + Number(has("千刃"));
@@ -731,6 +736,7 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
     return false;
   }
 
+  let savedKatanaXp = 0;
   if (weapons.warrior !== undefined) {
     const w = weapons.warrior;
     if (!isPlainObject(w) || value.prof !== "warrior") return false;
@@ -745,6 +751,7 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
     if (w.katanaXp !== undefined &&
         (value.warriorStyle !== "katana" || !isIntInRange(w.katanaXp, 0, KATANA_MAX_XP))) return false;
     if (!isIntInRange(w.swingCount, 0, WARRIOR_BALANCE.heavyEvery - 1)) return false;
+    savedKatanaXp = w.katanaXp ?? 0;
     if (!isIntInRange(w.chainCount, 0, legacyKatana ? 3 : WARRIOR_BALANCE.katanaChain.maxChain)) return false;
     const iai = WARRIOR_BALANCE.iai;
     // 旧版迅允许积到 12 层。新存档一律遵守现行上限。
@@ -782,9 +789,16 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
     return false;
   }
 
-  // 开局不写断点。残影的待选只可能是空轮，不能混入极速或开局卡。
-  if (rest.slots.some(slot => isPlainObject(slot) && slot.name === SHADOW_CORE) ||
-      (has(SHADOW_CORE) && rest.slots.length > 0)) return false;
+  // v288 的空轮没有槽位。新版若有槽位，必须是本轮所有尚未学习的残影进阶。
+  if (rest.slots.some(slot => isPlainObject(slot) && slot.name === SHADOW_CORE)) return false;
+  if (has(SHADOW_CORE) && rest.slots.length) {
+    if (rest.bpMode !== "level" || !rest.pendingLevels || !isShadowAdvancePick(savedKatanaXp, rest.pendingLevels)) return false;
+    const missing = SHADOW_ADVANCED_NAMES.filter(name => !has(name));
+    if (rest.slots.length !== missing.length || rest.slots.some((slot, i) =>
+      !isPlainObject(slot) || slot.name !== missing[i] || slot.used)) return false;
+  } else if (rest.slots.some(slot => isPlainObject(slot) && SHADOW_ADVANCED_NAMES.some(name => name === slot.name))) {
+    return false;
+  }
 
   if (!isPlainObject(value.stats)) return false;
   const stats = value.stats;
@@ -945,20 +959,21 @@ export class RunSaveService {
     }
     // 仅在解析副本上归并旧别名，再统一校验和补选。
     if (isPlainObject(parsed) && parsed.prof === "warrior" && parsed.warriorStyle === "katana") {
-      const old = "居合·穿透", next = "居合·残刃";
       const { player, rest } = parsed;
-      if (isPlainObject(player) && Array.isArray(player.picks) && isPlainObject(player.upCounts)) {
-        const counts = player.upCounts;
-        if (old in counts || player.picks.includes(old)) {
-          if (next in counts || player.picks.includes(next) || counts[old] !== player.picks.filter(n => n === old).length)
-            throw new Error("太刀断点的穿透与残刃记录冲突，保留原数据");
-          player.picks = player.picks.map(n => n === old ? next : n);
-          counts[next] = counts[old];
-          delete counts[old];
+      for (const [old, next] of Object.entries(KATANA_TALENT_RENAMES)) {
+        if (isPlainObject(player) && Array.isArray(player.picks) && isPlainObject(player.upCounts)) {
+          const counts = player.upCounts;
+          if (old in counts || player.picks.includes(old)) {
+            if (next in counts || player.picks.includes(next) || counts[old] !== player.picks.filter(n => n === old).length)
+              throw new Error(`太刀断点的「${old}」与「${next}」记录冲突，保留原数据`);
+            player.picks = player.picks.map(n => n === old ? next : n);
+            counts[next] = counts[old];
+            delete counts[old];
+          }
         }
-      }
-      if (isPlainObject(rest) && rest.bpMode === "level" && Array.isArray(rest.slots)) {
-        for (const slot of rest.slots) if (isPlainObject(slot) && slot.name === old) slot.name = next;
+        if (isPlainObject(rest) && rest.bpMode === "level" && Array.isArray(rest.slots)) {
+          for (const slot of rest.slots) if (isPlainObject(slot) && slot.name === old) slot.name = next;
+        }
       }
     }
     if (!isActiveRunSnapshot(parsed, true)) {

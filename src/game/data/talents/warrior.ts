@@ -1,7 +1,7 @@
 import type { Player, Talent } from "../../core/types";
-import { SHADOW_CORE, SHADOW_ENABLED } from "../katanaRework";
+import { SHADOW_CORE, SHADOW_SEVER, SHADOW_ENABLED, SHADOW_RETURN } from "../katanaRework";
 import { FIXED_STEP } from "../../core/FixedClock";
-import { CONDITIONAL_DAMAGE, SHADOW_CUT_RATIO } from "../combatBalance";
+import { CONDITIONAL_DAMAGE, SHADOW_DAMAGE_RATIO } from "../combatBalance";
 import { WARRIOR_BALANCE as WB, dashRechargeSeconds, warriorTriDashCd } from "../warriorBalance";
 
 const tri = WB.triDash;
@@ -61,17 +61,38 @@ export const LIGHTNING_FLASH: Talent = {
   f: () => {},
 };
 
+const { shadow } = WB;
+const { sever, rewind } = shadow;
+const shadowPercent = Math.round(SHADOW_DAMAGE_RATIO * 100);
+const shadowRule = `每次居合对同一敌人最多造成一次影伤，等于首段原始伤害的 ${shadowPercent}%。`;
+
 export const SHADOW_OPENING: Talent = {
   n: SHADOW_CORE, ico: "🌙✦", t: 1, cat: "核心", prof: "warrior", warriorStyle: "katana",
   max: 1, mech: 1,
-  d: `居合起点留影。横移可转向，${WB.shadow.lockStep * FIXED_STEP} 秒后锁定你所在的方向，` +
-    `${WB.shadow.cutStep * FIXED_STEP} 秒时斩出，造成居合首段 ${SHADOW_CUT_RATIO * 100}% 的伤害。暂仅开放核心。`,
-  pv: () => "残影流 · 牵锋",
-  cur: () => "残影流 · 走位引导影斩",
+  d: `居合时，分身沿出刀方向突进至 ${shadow.reach} px，途中拔刀斩向后排。${shadowRule}`,
+  pv: () => "残影流 · 分身突进",
+  cur: () => "沿居合方向突进，独立斩向后排",
   f: () => {},
 };
 
 export const KATANA_CORES = SHADOW_ENABLED ? [LIGHTNING_FLASH, SHADOW_OPENING] : [LIGHTNING_FLASH];
+
+function shadowCard(n: string, ico: string, d: string, summary: string): Talent {
+  return {
+    n, ico, d, t: 2, cat: "进阶", prof: "warrior", warriorStyle: "katana",
+    max: 1, mech: 1, requires: SHADOW_CORE,
+    pv: () => summary, cur: () => summary, f: () => {},
+  };
+}
+
+export const SHADOW_ADVANCED = SHADOW_ENABLED ? [
+  shadowCard(SHADOW_RETURN, "🌙返",
+    `居合锁定 ${rewind.historySteps * FIXED_STEP} 秒前的旧影。回斩从你当前的位置直切旧影，在落点 ${rewind.radius} px 内收刀。共用影伤，真身不回位。`,
+    "从当前位置直切旧影，截住追兵"),
+  shadowCard(SHADOW_SEVER, "🌙斩",
+    `分身从刀路两侧 ${sever.range} px 内最多钩回 ${sever.maxTargets} 个敌人的影子。斩影伤敌，不拉动本体。与分身共用影伤。`,
+    `最多钩回 ${sever.maxTargets} 道地影，同侧也能钩满`),
+] : [];
 
 function speedCard(n: string, ico: string, d: string, summary: string, ultimate = false): Talent {
   return {
@@ -92,7 +113,7 @@ export const SPEED_ULTIMATES = [
 ];
 
 export const WARRIOR_TALENTS: Talent[] = [
-  ...KATANA_CORES, ...SPEED_ADVANCED, ...SPEED_ULTIMATES,
+  ...KATANA_CORES, ...SPEED_ADVANCED, ...SPEED_ULTIMATES, ...SHADOW_ADVANCED,
   // ================= 大剑：重斩链 =================
   // 重斩是大剑基础机制（每第 3 下自动触发），不再占卡位；
   // 破甲/剑气/裂地依次强化它。

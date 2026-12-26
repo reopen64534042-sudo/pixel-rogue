@@ -5,9 +5,22 @@ export function isKatanaRun(run: { prof: Profession; warriorStyle: WarriorStyle 
   return run.prof === "warrior" && run.warriorStyle === "katana";
 }
 
-// R0–R1 仅供开发试玩，老断点的核心补选仍走原极速路线。
+// 残影目前仅供开发试玩，老断点的核心补选仍走原极速路线。
 export const SHADOW_ENABLED = import.meta.env.DEV;
-export const SHADOW_CORE = "残影起笔";
+export const SHADOW_CORE = "分身突斩";
+export const SHADOW_RETURN = "原路回斩";
+export const SHADOW_SEVER = "斩影";
+export const SHADOW_ADVANCED_NAMES = [SHADOW_RETURN, SHADOW_SEVER] as const;
+
+// 断点、待选和图鉴使用同一份改名表。旧冲刺「残心」仍走退役卡补选。
+export const KATANA_TALENT_RENAMES = {
+  "居合·穿透": "居合·残刃",
+  "残影起笔": SHADOW_CORE,
+  "留影斩": SHADOW_CORE,
+  "重墨": SHADOW_RETURN,
+  "残心·合斩": SHADOW_SEVER,
+  "普攻追斩": SHADOW_SEVER,
+} as const;
 
 export function hasKatanaShadow(run: { prof: Profession; warriorStyle: WarriorStyle; player: Player }): boolean {
   return SHADOW_ENABLED && isKatanaRun(run) && run.player.upCounts[SHADOW_CORE] === 1;

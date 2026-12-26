@@ -1,4 +1,4 @@
-import { KATANA_ENTRY_PAUSED, SHADOW_CORE, SHADOW_ENABLED, hasKatanaShadow, isKatanaRun } from "../data/katanaRework";
+import { KATANA_ENTRY_PAUSED, SHADOW_CORE, SHADOW_SEVER, SHADOW_RETURN, SHADOW_ENABLED, hasKatanaShadow, isKatanaRun } from "../data/katanaRework";
 import type { MageWeapon, Profession, ShooterWeapon, WarriorStyle } from "./types";
 import type { GameCore } from "./GameCore";
 import { WORLD, clamp } from "../data/constants";
@@ -155,20 +155,42 @@ function spawnDummy(this: GameCore, x: number, y: number) {
   e.resistances = {};
 }
 
+export const SHADOW_LESSONS = {
+  core: SHADOW_CORE,
+  return: SHADOW_RETURN,
+  sever: SHADOW_SEVER,
+  both: "两项齐备",
+} as const;
+export type ShadowLesson = keyof typeof SHADOW_LESSONS;
+
 /** 独立练习，不改变新手教程的课程、通关条件或已读标记。 */
-export function startShadowPractice(core: GameCore) {
+export function startShadowPractice(core: GameCore, lesson: ShadowLesson = "core") {
   if (!SHADOW_ENABLED) return;
   core.startTutorial("warrior", "katana");
   const p = core.player;
   p.picks.push(SHADOW_CORE);
-  p.upCounts[SHADOW_CORE] = 1;
+  if (lesson === "return" || lesson === "both") p.picks.push(SHADOW_RETURN);
+  if (lesson === "sever" || lesson === "both") p.picks.push(SHADOW_SEVER);
+  for (const name of p.picks) p.upCounts[name] = 1;
+  // 练习从固定面板出发，保证同一组木桩的飘字能直接比较。
+  p.crit = 0;
   p.dx = 1;
   p.dy = 0;
   core.warriorIaiStacks = WARRIOR_BALANCE.iai.cap;
-  // 松开方向时优先瞄准正桩。侧桩刚好在直线判定外，横走约 10px 后才会被扫到。
-  spawnDummy.call(core, p.x + 72, p.y);
-  spawnDummy.call(core, p.x + 128, p.y - 30);
-  spawnDummy.call(core, p.x + 128, p.y + 30);
+  const back = !!p.upCounts[SHADOW_RETURN];
+  if (back) {
+    // 起点侧桩只在钟面落点内。居合后横走可改变回斩起点，之前绕过的侧桩不应被曲线扫中。
+    spawnDummy.call(core, p.x, p.y + 27);
+    for (const x of [22, 58]) spawnDummy.call(core, p.x + x, p.y);
+    for (const y of [-35, 35]) spawnDummy.call(core, p.x + 40, p.y + y);
+  }
+  // 初始视野宽 480 px。回斩课留出约 86 px 助跑区，最远的侧桩也要完整入镜。
+  // 前方近桩可分别受到真身和直线回斩。第三只侧桩放在扩大的索敌区内。
+  spawnDummy.call(core, p.x + (back ? 111 : 25), p.y);
+  spawnDummy.call(core, p.x + (back ? 222 : 157), p.y);
+  spawnDummy.call(core, p.x + (back ? 214 : 141), p.y - 43);
+  spawnDummy.call(core, p.x + (back ? 229 : 170), p.y + 41);
+  spawnDummy.call(core, p.x + (back ? 213 : 114), p.y + WARRIOR_BALANCE.shadow.sever.range - 4);
 }
 
 /** Each domain lesson starts with fresh targets and snapshots at the player's position. */

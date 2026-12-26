@@ -1,4 +1,5 @@
 import type { KatanaShadow } from "./KatanaShadow";
+import { KatanaFootprints } from "./KatanaReturn";
 import { KatanaUltimate } from "./KatanaUltimate";
 import { isKatanaRun, KATANA_ENTRY_PAUSED } from "../data/katanaRework";
 import { clearBossTransient } from "./BossSystem";
@@ -451,6 +452,11 @@ export class GameCore {
   warriorIaiRush: WarriorIaiRushState | null = null;
   iaiStar: IaiStar | null = null;
   readonly katanaShadows: KatanaShadow[] = [];
+  readonly katanaFootprints = new KatanaFootprints();
+  clearKatanaShadows() {
+    this.katanaShadows.length = 0;
+    this.katanaFootprints.clear();
+  }
   readonly iaiAfterblades: IaiAfterblade[] = [];
   // 突进在玩家移动阶段结算，仍需保护同一固定步内稍后的敌方判定。
   warriorIaiLanded = false;
@@ -1187,7 +1193,7 @@ export class GameCore {
     this.warriorIaiEventSeq = 0;
     this.iaiStar = null;
     this.iaiAfterblades.length = 0;
-    this.katanaShadows.length = 0;
+    this.clearKatanaShadows();
     this.warriorIaiRush = null;
     this.warriorIaiDashHeld = false;
     this.warriorIaiLanded = false;
@@ -1484,7 +1490,7 @@ export class GameCore {
     this.warriorLeapState = null;
     this.iaiStar = null;
     this.iaiAfterblades.length = 0;
-    this.katanaShadows.length = 0;
+    this.clearKatanaShadows();
     this.warriorIaiRush = null;
     this.warriorIaiDashHeld = false;
     this.warriorIaiLanded = false;
@@ -1600,7 +1606,7 @@ export class GameCore {
     this.warriorIaiEventSeq = 0;
     this.iaiStar = null;
     this.iaiAfterblades.length = 0;
-    this.katanaShadows.length = 0;
+    this.clearKatanaShadows();
     this.warriorIaiRush = null;
     this.warriorIaiDashHeld = false;
     this.warriorIaiLanded = false;
@@ -1818,7 +1824,7 @@ export class GameCore {
     this.wavePhase = "rest";
     this.iaiStar = null;
     this.iaiAfterblades.length = 0;
-    this.katanaShadows.length = 0;
+    this.clearKatanaShadows();
     this.state = "over";
     this.bpMode = null;
     this.enemyVisualEvents = [];
@@ -2290,7 +2296,7 @@ export class GameCore {
     this.katanaThrusts.length = 0;
     this.iaiStar = null;
     this.iaiAfterblades.length = 0;
-    this.katanaShadows.length = 0;
+    this.clearKatanaShadows();
     this.arena.clearOnRest(this);
     clearDomainTransient(this);
     this.clearBossEncounter();

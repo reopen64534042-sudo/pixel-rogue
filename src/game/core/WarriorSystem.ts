@@ -1275,7 +1275,9 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
   }
 
   // 路径斩击已结算，落地这一步也不补普通挥砍。
-  if (this.inIaiStep || (this.tutorialMode && hasKatanaShadow(this))) return;
+  if (this.inIaiStep) return;
+  // 残影练习只演示一次主动居合及其三条影路，避免普攻抢先击杀或遮住飘字。
+  if (this.tutorialMode && hasKatanaShadow(this)) return;
   const leap = this.warriorLeapState;
   if (leap) {
     if (leap.elapsed >= WB.leapWindup + WB.leapFall)
