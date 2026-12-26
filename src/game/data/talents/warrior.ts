@@ -1,5 +1,7 @@
 import type { Player, Talent } from "../../core/types";
-import { CONDITIONAL_DAMAGE } from "../combatBalance";
+import { SHADOW_CORE, SHADOW_ENABLED } from "../katanaRework";
+import { FIXED_STEP } from "../../core/FixedClock";
+import { CONDITIONAL_DAMAGE, SHADOW_CUT_RATIO } from "../combatBalance";
 import { WARRIOR_BALANCE as WB, dashRechargeSeconds, warriorTriDashCd } from "../warriorBalance";
 
 const tri = WB.triDash;
@@ -59,6 +61,18 @@ export const LIGHTNING_FLASH: Talent = {
   f: () => {},
 };
 
+export const SHADOW_OPENING: Talent = {
+  n: SHADOW_CORE, ico: "🌙✦", t: 1, cat: "核心", prof: "warrior", warriorStyle: "katana",
+  max: 1, mech: 1,
+  d: `居合起点留影。横移可转向，${WB.shadow.lockStep * FIXED_STEP} 秒后锁定你所在的方向，` +
+    `${WB.shadow.cutStep * FIXED_STEP} 秒时斩出，造成居合首段 ${SHADOW_CUT_RATIO * 100}% 的伤害。暂仅开放核心。`,
+  pv: () => "残影流 · 牵锋",
+  cur: () => "残影流 · 走位引导影斩",
+  f: () => {},
+};
+
+export const KATANA_CORES = SHADOW_ENABLED ? [LIGHTNING_FLASH, SHADOW_OPENING] : [LIGHTNING_FLASH];
+
 function speedCard(n: string, ico: string, d: string, summary: string, ultimate = false): Talent {
   return {
     n, ico, d, t: ultimate ? 3 : 2, cat: ultimate ? "终极" : "进阶",
@@ -78,7 +92,7 @@ export const SPEED_ULTIMATES = [
 ];
 
 export const WARRIOR_TALENTS: Talent[] = [
-  LIGHTNING_FLASH, ...SPEED_ADVANCED, ...SPEED_ULTIMATES,
+  ...KATANA_CORES, ...SPEED_ADVANCED, ...SPEED_ULTIMATES,
   // ================= 大剑：重斩链 =================
   // 重斩是大剑基础机制（每第 3 下自动触发），不再占卡位；
   // 破甲/剑气/裂地依次强化它。

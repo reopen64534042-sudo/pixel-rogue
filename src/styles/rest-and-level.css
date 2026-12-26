@@ -1440,7 +1440,7 @@
   }
 }
 
-/* 太刀改造期：左边是唯一可选的核心，右边四个占位共享两列，不挤窄正文。 */
+/* 正式版一个核心、四个占位。开发版两个核心，另三派竖排。 */
 #bp-cards.katana-opening {
   grid-auto-flow: row;
   grid-template-columns: minmax(0, var(--talent-width)) repeat(2, minmax(0, 1fr));
@@ -1483,4 +1483,28 @@
     grid-template-rows: auto;
   }
   .katana-opening .talent-card { grid-area: 1 / 1 / 2 / -1; }
+}
+#bp-cards.katana-two-cores {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, .77fr);
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+}
+.katana-two-cores .talent-card { grid-area: 1 / auto / -1; }
+#bp-cards.katana-two-cores .katana-blank:disabled {
+  min-height: 0;
+  padding: 3px;
+  gap: 2px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  column-gap: 8px;
+}
+@container stage (max-width: 620px) {
+  #bp-cards.katana-two-cores .katana-blank strong { display: none; }
+}
+@container stage (max-width: 450px) {
+  #bp-cards.katana-two-cores {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-rows: auto auto;
+  }
+  .katana-two-cores .talent-card { grid-area: 1 / auto / 2 / span 3; }
+  #bp-cards.katana-two-cores .katana-blank:disabled { grid-column: span 2; min-height: 48px; }
 }

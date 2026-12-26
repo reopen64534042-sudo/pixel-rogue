@@ -21,6 +21,7 @@ import { mageCircleRadius, mageWindup } from "../core/MageSystem";
 import { mageCurrentElement, mageElementForBeat, mageBeatKind, mageIsGrandmaster } from "../core/MageProgressionSystem";
 import { ELEMENTAL_MAGE, MAGE_CASTS_PER_ELEMENT, MAGE_ELEMENTS, STAFF_LEVELS } from "../data/elementalMage";
 import type { MageReactionId } from "../data/elementalMage";
+import { drawKatanaShadows } from "./vfx/katanaShadow";
 import { drawKatanaLevelHud } from "./katanaLevelHud";
 import { drawDashPips } from "./dashPips";
 import { iaiOwned, warriorIaiStep } from "../core/WarriorSystem";
@@ -891,6 +892,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   // 太刀居合（M3）：真实残影 + 冰蓝直线刀锋，置于玩家下层。
   // 只读 warriorIaiRush 运行态与 settle 固化的消散路径；普通冲刺不进这套表现。
   if (this.prof === "warrior" && this.warriorStyle === "katana") {
+    if (this.katanaShadows.length) drawKatanaShadows(ctx, this.katanaShadows);
     drawKatanaUltimate(this, ctx, character);
     drawIaiAfterblades(ctx, this.iaiAfterblades, this.iaiStar);
     if (this.iaiStar) drawIaiStar(ctx, this.iaiStar);

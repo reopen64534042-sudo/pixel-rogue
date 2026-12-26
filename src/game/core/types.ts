@@ -27,10 +27,10 @@ export type DamageSource =
   | "laser"
   | "missileMain" | "missileSwarm" | "missileArc" | "missileBurn"
   // 战士技能拆分：让死亡总结能区分平A、居合、剑气、裂地、三段斩。
-  | "iai" | "blades" | "qi" | "fissure" | "tri"
+  | "iai" | "blades" | "shadow" | "qi" | "fissure" | "tri"
   | "domain";
 /** Older v1 records/fixtures have no domain key; new runs initialize it to zero. */
-export type DamageTotals = Record<Exclude<DamageSource, "domain" | "blades">, number> & { domain?: number; blades?: number };
+export type DamageTotals = Record<Exclude<DamageSource, "domain" | "blades" | "shadow">, number> & { domain?: number; blades?: number; shadow?: number };
 export type DamageCause =
   | "contact"
   | "projectile"

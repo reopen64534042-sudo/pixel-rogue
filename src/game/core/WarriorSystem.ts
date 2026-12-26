@@ -6,7 +6,8 @@ import {
   dashRechargeSeconds,
   warriorTriDashCd,
 } from "../data/warriorBalance";
-import { isKatanaRun } from "../data/katanaRework";
+import { leaveKatanaShadow } from "./KatanaShadow";
+import { isKatanaRun, hasKatanaShadow } from "../data/katanaRework";
 import { WORLD, clamp } from "../data/constants";
 import { KNOCK, KNOCK_DAMP } from "../data/knockback";
 import { bossInvulnerable } from "./BossSystem";
@@ -272,6 +273,7 @@ export function warriorIaiRelease(this: GameCore): boolean {
     refund: 0,
     followUps: 0,
   };
+  if (hasKatanaShadow(this)) leaveKatanaShadow(this, record, dmg);
   // 生效后独占位移，清除先前受击留下的推力，避免与锁定路径叠加。
   this.playerKnockT = this.playerKnockVx = this.playerKnockVy = 0;
   this.warriorIaiRush = {
@@ -1273,7 +1275,7 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
   }
 
   // 路径斩击已结算，落地这一步也不补普通挥砍。
-  if (this.inIaiStep) return;
+  if (this.inIaiStep || (this.tutorialMode && hasKatanaShadow(this))) return;
   const leap = this.warriorLeapState;
   if (leap) {
     if (leap.elapsed >= WB.leapWindup + WB.leapFall)

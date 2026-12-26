@@ -10,6 +10,8 @@
  *
  * 每个系数标注来源，未经平衡批准不得修改。
  */
+export const SHADOW_CUT_RATIO = 0.85;
+
 export const BLADE_DAMAGE = {
   place: 0.15, early: 0.2, late: 0.1, burst: 1, splash: 0.5,
   fullHits: 5, burstEvery: 5, splashLimit: 2,
