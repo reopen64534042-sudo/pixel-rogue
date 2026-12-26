@@ -40,7 +40,7 @@ function consumePotion(core: GameCore) {
   p.hp = Math.min(p.maxhp, p.hp + potionHealAmount(core.waveN) * healEff);
   const healed = Math.round(p.hp - before);
   if (healed > 0) {
-    core.addText(p.x, p.y - 10, "+" + healed, "#4dff88");
+    core.addText(p.x, p.y - 10, "+" + healed, "#4dff88").playerHealth = true;
     core.audio.beep(700, 0.12, "triangle", 0.06, 200);
   }
 }

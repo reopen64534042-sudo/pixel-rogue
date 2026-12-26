@@ -1026,7 +1026,7 @@ export function damagePlayer(
   if (p.rageLv) p.rageT = 3; // 战意沸腾
   this.hurtFlash = 0.35;
   this.shake = Math.min(this.shake + 3, 6);
-  this.addText(p.x, p.y - 10, "-" + Math.round(dmg), "#ff5b5b");
+  this.addText(p.x, p.y - 10, "-" + Math.round(dmg), "#ff5b5b").playerHealth = true;
   this.audio.beep(110, 0.15, "sawtooth", 0.08, -40);
   if (p.hp <= 0) {
     // 不屈战魂：每波一次，免除致命伤害并回到 20% 最大生命。

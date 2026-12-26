@@ -72,7 +72,7 @@ const MAGE_BAR_W =
   (MAGE_CASTS_PER_ELEMENT - 1) * MAGE_BAR_GAP_W;
 
 interface FloatingTextSlotState {
-  /** 每条飘字绑定的固定 label 槽位组；普通 2 层、真实 1 层、真实暴击 3 层 */
+  /** 每条伤害飘字绑定固定的 2–4 层文字槽。 */
   slots: Map<FloatingText, number[]>;
   free: number[];
   next: number;
@@ -1515,13 +1515,8 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
 
   drawFrostRingGuide(this, ctx, highContrast);
 
-  // Enemy projectile core and directional tail share the new monster materials.
-  for (const b of this.ebullets) {
-    if (highContrast && !b.reflected) {
-      drawHighContrastProjectileRim(ctx, b.x, b.y, b.r);
-    }
-    drawMonsterProjectile(ctx, b, this.time);
-  }
+  // 已反射的弹丸属于友方，保留在粒子和武器下层。
+  for (const b of this.ebullets) if (b.reflected) drawMonsterProjectile(ctx, b, this.time);
 
   // 粒子
   ctx.alphaScale = allyFxAlpha;
@@ -1540,6 +1535,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   const slotState = floatingTextSlots(this);
   const progress: NoticeLabel[] = [];
   const arena: FloatingText[] = [];
+  const health: HealthLabel[] = [];
   let levelNotice: string | undefined;
   const activeTexts = new Set(this.texts);
   for (const [text, slots] of slotState.slots) {
@@ -1563,7 +1559,15 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       arena.push(t);
       continue;
     }
-    if (!shouldDrawFloatingText(t, damageMode)) continue;
+    if (t.playerHealth) health.push({ text: t, width: measureHudText(t.s, HUD_FONT_SIZE), x: 0, y: 0 });
+  }
+  if (progress.length) layoutProgressNotices(this, progress, viewY);
+  if (health.length) layoutHealthChanges(this, health, progress, viewY);
+  for (const t of this.texts) {
+    if (t.progressNotice || t.arenaNotice || t.playerHealth) continue;
+    const numeric = DAMAGE_NUMBER.test(t.s);
+    if (!shouldDrawFloatingText(t, damageMode, numeric)) continue;
+    ctx.alphaScale = numeric ? nearbyNumberAlpha(t, this.player, health, cx, cy) : 1;
     if (t.domainDmg && domainNumber?.(t)) continue;
     const layers = t.reactionName
       ? 3
@@ -1711,30 +1715,38 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
         ctx.fillTextSlot(slots[2], t.s, x, y);
       }
     } else if (t.critDmg) {
-      // 普通暴击：8px 金色主体 + 9px 橙红外圈。
-      ctx.font = '9px "Press Start 2P", monospace';
+      // 普通暴击的金色主体与白字等大，保留橙红外圈。
+      ctx.font = '10px "Fusion Pixel 12px", monospace';
       ctx.fillStyle = "#ff8a3d";
       ctx.fillTextSlot(slots[0], t.s, x, y);
-      ctx.font = '8px "Press Start 2P", monospace';
+      ctx.font = '9px "Fusion Pixel 12px", monospace';
       ctx.fillStyle = "#10131f";
       ctx.fillTextSlot(slots[1], t.s, x + 1, y + 1);
       ctx.fillStyle = t.c;
       ctx.fillTextSlot(slots[2], t.s, x, y);
     } else {
-      ctx.font = '8px "Press Start 2P", monospace';
+      ctx.font = numeric ? '9px "Fusion Pixel 12px", monospace' : '8px "Fusion Pixel 12px", monospace';
       ctx.fillStyle = "#10131f";
       ctx.fillTextSlot(slots[0], t.s, x + 1, y + 1);
       ctx.fillStyle = t.c;
       ctx.fillTextSlot(slots[1], t.s, x, y);
     }
   }
-  if (progress.length) layoutProgressNotices(this, progress, viewY);
-  const boss = drawBossNotice(this, ctx, progress, viewY, damageMode);
+  ctx.globalAlpha = ctx.alphaScale = 1;
+  for (const label of health) drawNotice(ctx, label.text, Math.round(label.x + cx), Math.round(label.y + cy), true);
+  const labels = health.length ? [...progress, ...health] : progress;
+  const boss = drawBossNotice(this, ctx, labels, viewY, damageMode);
   if (arena.length) {
-    const occupied = boss ? [...progress, boss] : progress;
+    const occupied = boss ? [...labels, boss] : labels;
     for (const text of arena) drawArenaNotice(this, ctx, text, occupied, viewY);
   }
   ctx.globalAlpha = 1;
+  // 保证敌弹弹芯与高对比边缘不会被数字、枪管或粒子抹掉。只绘制一次。
+  for (const b of this.ebullets) {
+    if (b.reflected) continue;
+    drawProjectileRim(ctx, b.x, b.y, b.r, highContrast);
+    drawMonsterProjectile(ctx, b, this.time);
+  }
 
   ctx.screen(); // 结束镜头缩放，以下 HUD 用全分辨率绘制
 
@@ -1814,7 +1826,7 @@ function drawBossNotice(
   if (nearSummon) return;
   // 为可见飘字预留完整上浮行程，避免两次激光数字交接时只露出一帧招式。
   for (const t of core.texts) {
-    if (t.progressNotice || t.arenaNotice || Math.abs(t.y - text.y) >= 2 * HUD_FONT_SIZE) continue;
+    if (t.progressNotice || t.arenaNotice || t.playerHealth || Math.abs(t.y - text.y) >= 2 * HUD_FONT_SIZE) continue;
     if (Math.abs(t.x - text.x) < half + estimateHudTextWidth(t.s, 16) / 2 && shouldDrawFloatingText(t, damageMode)) return;
   }
   drawNotice(ctx, text, text.x, text.y, true);
@@ -1930,13 +1942,63 @@ function layoutProgressNotices(core: GameCore, labels: NoticeLabel[], viewY: num
   }
 }
 
+const DAMAGE_NUMBER = /^\+?\d+(?:\.\d+)?$/;
+
+/** 角色、脚下资源条与生命变化优先。只和少量生命提示比较，不做伤害数字两两碰撞。 */
+function nearbyNumberAlpha(t: FloatingText, player: Point, health: readonly NoticeLabel[], cx: number, cy: number): number {
+  const half = t.domainDmg ? 14 + t.s.length * 5 : t.s.length * 3;
+  const dx = Math.abs(t.x - player.x) - half - 9;
+  const dy = Math.abs(t.y - player.y - 6) - 18;
+  const large = t.domainDmg === "collapse" || t.domainDmg === "terminal";
+  const emphasis = t.critDmg || t.trueDmg || t.iaiDmg || t.triDmg || t.reactionId;
+  const floor = large ? 0.2 : emphasis ? 0.48 : 0.32;
+  let alpha = floor + (1 - floor) * clamp(Math.max(dx, dy) / 24, 0, 1);
+  for (const label of health) {
+    const gapX = Math.abs(t.x - cx - label.x) - half - label.width / 2 - 2;
+    const gapY = Math.abs(t.y - cy - label.y) - (large ? 17 : 9);
+    const fade = clamp(1 - Math.max(gapX, gapY) / 9, 0, 1) * Math.min(1, label.text.life * 3);
+    alpha = Math.min(alpha, 1 - 0.86 * fade);
+  }
+  return alpha;
+}
+
+type HealthLabel = NoticeLabel & { text: FloatingText };
+
+// 生命提示随角色移动，以原速上浮。保留已选位置，只有贴边或新出现的奖励行才能挤动它。
+const HEALTH_OFFSET = new WeakMap<FloatingText, number>();
+function layoutHealthChanges(core: GameCore, health: HealthLabel[], progress: readonly NoticeLabel[], viewY: number) {
+  const top = isBossWave(core.waveN) ? 76 : 38;
+  const playerY = Math.round(core.player.y - viewY);
+  let above = playerY - 22, below = playerY + 46;
+  for (const label of health) {
+    const { text, width } = label;
+    const half = Math.ceil(width / 2) + 3;
+    label.x = clamp(Math.round(core.player.x - core.cam.x), half, W - half);
+    const rise = Math.ceil(-text.vy * text.life);
+    const offset = HEALTH_OFFSET.get(text);
+    const previous = offset === undefined ? 0 : text.y + offset;
+    let high = Math.min(above, playerY + previous);
+    let low = Math.max(below, playerY + 46 + rise, playerY + previous);
+    // 奖励可能与受击同时到来，也可能晚一帧。给同列文字留出上浮的空间。
+    for (const r of progress) {
+      if (Math.abs(r.x - label.x) >= r.width / 2 + half) continue;
+      if (r.y > high - rise - NOTICE_PITCH && r.y < high + NOTICE_PITCH) high = r.y - NOTICE_PITCH;
+      if (r.y > low - rise - NOTICE_PITCH && r.y < low + NOTICE_PITCH) low = r.y + NOTICE_PITCH + rise;
+    }
+    const useLow = (previous > 0 || high - rise < top) && low <= H - 6;
+    const target = clamp(useLow ? low : high, top, H - 6);
+    if (target !== playerY + previous) HEALTH_OFFSET.set(text, target - playerY - text.y);
+    label.y = Math.round(target);
+    if (useLow) below = target + NOTICE_PITCH;
+    else above = target - NOTICE_PITCH;
+  }
+}
+
 /** 根据 DisplayPreferences.damageNumbers 过滤飘字；系统/波次/升级/状态提示始终保留。 */
-function shouldDrawFloatingText(t: FloatingText, mode: DamageNumberMode): boolean {
+function shouldDrawFloatingText(t: FloatingText, mode: DamageNumberMode, isNumeric = DAMAGE_NUMBER.test(t.s)): boolean {
   if (mode === "all") return true;
-  const isNumeric = /^\+?\d+(?:\.\d+)?$/.test(t.s);
-  const isHealing = t.s.startsWith("+") && t.c === "#4dff88" && !t.trueDmg;
   const isDamageLike =
-    (isNumeric && !isHealing) ||
+    isNumeric ||
     Boolean(
       t.domainDmg ||
         t.iaiDmg ||
@@ -1953,20 +2015,22 @@ function shouldDrawFloatingText(t: FloatingText, mode: DamageNumberMode): boolea
   return false;
 }
 
-/** 高对比敌方弹幕外圈轮廓：暗底外框 + 亮红预警描边，不改动判定半径。 */
-function drawHighContrastProjectileRim(ctx: PixelPainter, x: number, y: number, r: number): void {
+/** 暗底分开弹芯和亮色文字。高对比额外保留白色描边，判定半径不变。 */
+function drawProjectileRim(ctx: PixelPainter, x: number, y: number, r: number, highContrast: boolean): void {
   const rx = Math.round(x);
   const ry = Math.round(y);
-  const outer = Math.max(3, Math.round(r) + 2);
-  ctx.globalAlpha = 0.9;
+  const outer = Math.max(3, Math.round(r) + (highContrast ? 2 : 1));
+  ctx.globalAlpha = highContrast ? 0.9 : 0.76;
   ctx.fillStyle = "#07080f";
   ctx.fillRect(rx - outer, ry - outer + 1, outer * 2, outer * 2 - 2);
   ctx.fillRect(rx - outer + 1, ry - outer, outer * 2 - 2, outer * 2);
-  ctx.globalAlpha = 0.95;
-  ctx.strokeStyle = "#ffffff";
-  ctx.beginPath();
-  ctx.arc(rx, ry, Math.max(2, Math.round(r) + 1), 0, Math.PI * 2);
-  ctx.stroke();
+  if (highContrast) {
+    ctx.globalAlpha = 0.95;
+    ctx.strokeStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(rx, ry, Math.max(2, Math.round(r) + 1), 0, Math.PI * 2);
+    ctx.stroke();
+  }
   ctx.globalAlpha = 1;
 }
 

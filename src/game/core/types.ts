@@ -784,6 +784,8 @@ export interface Particle extends Point {
   c: string;
 }
 export interface FloatingText extends Point {
+  /** 玩家受伤或药水恢复，独立于输出数字的显示档位与颜色。 */
+  playerHealth?: boolean;
   /** 机关说明使用原生像素字号，不套用伤害数字样式。 */
   arenaNotice?: boolean;
   /** 只合并尚未消失的同波提示，不参与升级、奖励或断点结算。 */
