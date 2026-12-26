@@ -1,3 +1,5 @@
+import { WARRIOR_BALANCE as WB } from "./warriorBalance";
+
 /** 下标 0 为开局 Lv.1。累计经验是唯一的等级来源，波次仅决定首领奖励。 */
 export const KATANA_THRESHOLDS = [
   0, 20, 50, 90, 180, 320, 500, 720, 1000, 1500, 1900, 2100, 2400, 2900, 3400,
@@ -19,4 +21,9 @@ export function katanaProgress(total: number) {
   const xp = total - start;
   const need = next === undefined ? 0 : next - start;
   return { level, xp, need, ratio: need ? xp / need : 1 };
+}
+
+/** 存档校验、恢复和战斗共用同一上限，出刀门槛始终为 8。 */
+export function katanaIaiCap(xp: number) {
+  return katanaLevel(xp) >= WB.iai.overflowLevel ? WB.iai.overflowCap : WB.iai.cap;
 }

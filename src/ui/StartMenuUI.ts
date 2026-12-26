@@ -1071,7 +1071,7 @@ export class StartMenuUI {
     }
     if (prof === "warrior" && step === 4) {
       return g.warriorStyle === "katana"
-        ? `流 ${g.warriorFlowStacks}/${WARRIOR_BALANCE.flow.cap1} · 势 ${g.warriorIaiStacks}/${WARRIOR_BALANCE.iai.cap}`
+        ? `势 ${g.warriorIaiStacks}/${WARRIOR_BALANCE.iai.cap}`
         : `${g.warriorSwingCount} / ${WARRIOR_BALANCE.heavyEvery} 刀`;
     }
     return "";
@@ -1169,8 +1169,8 @@ export class StartMenuUI {
     if (prof === "warrior" && step === 4) {
       return this.core.warriorStyle === "katana"
         ? {
-            title: "居合与流",
-            body: "贴近木桩连续命中，叠满 5 层流即可过关。还可以试试移动积势，势满后下一刀自动施展居合，流会强化这一刀。",
+            title: "势与居合",
+            body: "移动或挥砍命中木桩，积满 8 层势即可过关。实战中按冲刺键或居合键主动出刀。",
           }
         : {
             title: "重斩",

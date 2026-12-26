@@ -1,3 +1,4 @@
+import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { KATANA_MAX_XP, KATANA_PICK_LEVELS, KATANA_THRESHOLDS, katanaLevel } from "../data/katanaGrowth";
 import { isKatanaRun } from "../data/katanaRework";
 import type { GameCore } from "./GameCore";
@@ -14,7 +15,11 @@ export function grantKatanaXp(core: GameCore, amount: number) {
   const picks = KATANA_PICK_LEVELS.filter(lv => before < lv && lv <= level).length;
   core.pendingLevels += picks;
   const suffix = picks ? ` · 波末选卡 +${picks}` : "";
-  showReward(core, `太刀 Lv.${level}${suffix}`, "#ffd24a");
+  const unlocked = [
+    before < WB.flurry.level && level >= WB.flurry.level ? "乱刃" : "",
+    before < WB.iai.overflowLevel && level >= WB.iai.overflowLevel ? "流·初" : "",
+  ].filter(Boolean).join("、");
+  showReward(core, `太刀 Lv.${level}${unlocked ? " · " + unlocked : ""}${suffix}`, "#ffd24a");
 }
 
 /** DEV 调级只定位经验，不补发或清空波末选择。同级可重播刀身特效。 */
@@ -23,5 +28,14 @@ export function devSetKatanaLevel(core: GameCore, level: number) {
       !Number.isInteger(level) || level < 1 || level > KATANA_THRESHOLDS.length) return;
   const previous = katanaLevel(core.katanaXp);
   if (previous !== level) core.katanaXp = KATANA_THRESHOLDS[level - 1];
+  if (level < WB.flurry.level) {
+    core.warriorSwingCount = 0;
+    core.katanaThrusts.length = 0;
+  }
+  if (level < WB.iai.overflowLevel && core.warriorIaiStacks >= WB.iai.cap) {
+    core.warriorIaiStacks = WB.iai.cap;
+    core.warriorIaiDist = 0;
+    core.katanaIaiOverchargeAt = -Infinity;
+  }
   core.katanaLevelUpAt = level >= previous ? core.time : -Infinity;
 }

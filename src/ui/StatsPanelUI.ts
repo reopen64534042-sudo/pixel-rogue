@@ -1,3 +1,4 @@
+import { iaiDamageRatio } from "../game/core/DamageMath";
 import { chargedFireRate } from "../game/core/AttackSystem";
 import { professionPierce } from "../game/core/AttributeSources";
 import {
@@ -38,7 +39,7 @@ import {
   missileReload,
 } from "../game/core/MissileSystem";
 import { playerMoveSpeed } from "../game/core/PlayerSystem";
-import { KATANA_THRESHOLDS, katanaProgress } from "../game/data/katanaGrowth";
+import { KATANA_THRESHOLDS, katanaLevel, katanaProgress } from "../game/data/katanaGrowth";
 import { warriorIaiCap, warriorIaiStep, warriorSwingDamage, warriorSwingRate } from "../game/core/WarriorSystem";
 import { currentHealingEfficiency } from "../game/core/CombatSystem";
 import { COMBAT_BALANCE, LASER_DAMAGE, MISSILE_DAMAGE } from "../game/data/combatBalance";
@@ -976,15 +977,8 @@ export class StatsPanelUI {
     const isMissile =
       this.core.prof === "shooter" && this.core.shooterWeapon === "missile";
     const isWarrior = this.core.prof === "warrior";
-    const flowCap = isWarrior
-      ? (p.upCounts["流·极"] || 0) > 0
-        ? WARRIOR_BALANCE.flow.cap3
-        : (p.upCounts["流·续"] || 0) > 0
-          ? WARRIOR_BALANCE.flow.cap2
-          : (p.upCounts["流·初"] || 0) > 0
-            ? WARRIOR_BALANCE.flow.cap1
-            : 0
-      : 0;
+    const bladeLevel = katanaLevel(this.core.katanaXp);
+    const { flurry, iai } = WARRIOR_BALANCE;
     const currentElement = isMage ? mageCurrentElement(this.core) : null;
     const bodyDamage = currentElement
       ? mageDirectHitDamage(
@@ -1099,9 +1093,7 @@ export class StatsPanelUI {
                   ],
                   [
                     lbl("sword", "居合 · 主动"),
-                    iaiStacks >= iaiCap
-                      ? `${iaiStacks}/${iaiCap} · 按 ${keyLabel(this.core.keybinds.iai)} 释放`
-                      : `满势按 ${keyLabel(this.core.keybinds.iai)} 释放`,
+                    `${+(iaiDamageRatio(iaiStacks) * 100).toFixed(1)}% · ${iaiStacks >= iai.cap ? "可释放" : iai.cap + " 层可用"} [${keyLabel(this.core.keybinds.iai)}]`,
                   ],
                 ] as [string, string | number][])
               : []
@@ -1190,25 +1182,12 @@ export class StatsPanelUI {
       ...(isMage
         ? []
         : isWarrior
-          ? flowCap > 0
+          ? iaiCap > 0 && bladeLevel >= flurry.level
             ? ([
-                [
-                  lbl("wave", "流层数"),
-                  `${this.core.warriorFlowStacks}/${flowCap}${
-                    this.core.warriorFlowStacks > 0
-                      ? ` · 居合+${Math.round(
-                          WARRIOR_BALANCE.flow.dmgPerStack *
-                            this.core.warriorFlowStacks *
-                            100,
-                        )}%`
-                      : ""
-                  }${
-                    (p.upCounts["流·极"] || 0) > 0 &&
-                    this.core.warriorFlowStacks >= flowCap
-                      ? " · 下一刀居合强化"
-                      : ""
-                  }`,
-                ],
+                [lbl("sword", "乱刃"), `每 ${flurry.every} 刀追加 ${flurry.count} 刺 · 每刺 ${flurry.ratio * 100}%`],
+                ...(bladeLevel >= iai.overflowLevel
+                  ? [[lbl("wave", "流·初"), `${iai.cap} 层后增伤 · ${iaiCap} 层 ${iai.fullRatio * 100}%`]]
+                  : []),
               ] as [string, string | number][])
             : []
           : isLaser

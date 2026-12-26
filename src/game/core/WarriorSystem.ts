@@ -1,3 +1,4 @@
+import { katanaIaiCap, katanaLevel, KATANA_THRESHOLDS } from "../data/katanaGrowth";
 import {
   WARRIOR_BALANCE as WB,
   dashRechargeSeconds,
@@ -12,7 +13,7 @@ import type { GameCore } from "./GameCore";
 import type { Enemy, IaiEventRecord, IaiFlashResult, Point, WarriorIaiRushState } from "./types";
 import type { MeleeSwingOptions } from "./MeleeSystem";
 import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
-import { warriorFlowDamageMultiplier, warriorWaveDamage, warriorWaveHitDamage, warriorLeapDamage,
+import { iaiDamageRatio, warriorFlurryDamage, warriorWaveDamage, warriorWaveHitDamage, warriorLeapDamage,
   warriorTriDamage, warriorAfterbladeDamage, warriorFlashDamage, warriorStarDamage, warriorResolvedDamage, warriorEchoDamage } from "./DamageMath";
 
 interface WarriorSwingSnapshot {
@@ -101,25 +102,6 @@ function landWarriorLeap(core: GameCore, leap: WarriorLeapState) {
   core.audio.beep(220, 0.12, "square", 0.05, -120);
 }
 
-function flowOwned(core: GameCore): boolean {
-  return (core.player.upCounts["流·初"] || 0) > 0;
-}
-
-/** 当前流派可见的流上限：L3 > L2 > L1 > 无。 */
-export function warriorFlowCap(core: GameCore): number {
-  const p = core.player;
-  if (!flowOwned(core)) return 0;
-  if ((p.upCounts["流·极"] || 0) > 0) return WB.flow.cap3;
-  if ((p.upCounts["流·续"] || 0) > 0) return WB.flow.cap2;
-  return WB.flow.cap1;
-}
-
-function flowDuration(core: GameCore): number {
-  return (core.player.upCounts["流·续"] || 0) > 0
-    ? WB.flow.duration2
-    : WB.flow.duration1;
-}
-
 /**
  * 「居合」链（太刀专属）：势能槽由行势（移动/冲刺距离）与斩势
  * （普通挥砍命中）共同填充，满层后按「居合」键主动释放。
@@ -133,15 +115,18 @@ export function iaiOwned(core: GameCore): boolean {
 }
 
 /** 势与居合随太刀生效，不占选卡次数。 */
-export function warriorIaiCap(core: GameCore): number {
+export function warriorIaiThreshold(core: GameCore): number {
   return iaiOwned(core) ? WB.iai.cap : 0;
 }
 
-/** 每层势距离：1 级 90px → 20 级 50px 线性。 */
+export function warriorIaiCap(core: GameCore): number {
+  if (!iaiOwned(core)) return 0;
+  return katanaIaiCap(core.katanaXp);
+}
+
 export function warriorIaiStep(core: GameCore): number {
-  const lvl = Math.max(1, Math.min(20, core.player.lvl));
-  const t = (lvl - 1) / 19;
-  return WB.iai.stepLv1 + (WB.iai.stepLv20 - WB.iai.stepLv1) * t;
+  const t = (katanaLevel(core.katanaXp) - 1) / (KATANA_THRESHOLDS.length - 1);
+  return WB.iai.stepLv1 + (WB.iai.stepMaxLevel - WB.iai.stepLv1) * t;
 }
 
 /**
@@ -151,24 +136,23 @@ export function warriorIaiStep(core: GameCore): number {
 export function warriorIaiGainDistance(core: GameCore, px: number): void {
   const cap = warriorIaiCap(core);
   if (cap <= 0 || core.warriorIaiStacks >= cap) return;
+  const before = core.warriorIaiStacks;
   const step = warriorIaiStep(core);
   core.warriorIaiDist += px;
   while (core.warriorIaiDist >= step && core.warriorIaiStacks < cap) {
     core.warriorIaiDist -= step;
     core.warriorIaiStacks++;
   }
+  if (core.warriorIaiStacks > WB.iai.cap && core.warriorIaiStacks > before) {
+    core.katanaIaiOverchargeAt = core.time;
+  }
   if (core.warriorIaiStacks >= cap) core.warriorIaiDist = 0;
 }
 
 /** 斩势：太刀普通挥砍命中（至少 1 敌）积势；换算成 step px 走统一累积。 */
 export function warriorIaiGainHit(core: GameCore): void {
-  if (warriorIaiCap(core) <= 0) return;
+  if (!iaiOwned(core)) return;
   warriorIaiGainDistance(core, warriorIaiStep(core) * WB.iai.hitGain);
-}
-
-/** 「流」只增幅居合斩伤害（不再给普通挥砍/冲刺路径通用增伤）。 */
-function flowIaiMul(core: GameCore): number {
-  return warriorFlowDamageMultiplier(core.warriorFlowStacks, flowOwned(core));
 }
 
 /** 破围：以玩家为圆心、攻击距离+e.r 内同时有 ≥3 敌（不看朝向，不是身体接触）。 */
@@ -221,7 +205,7 @@ function iaiReleaseDirection(core: GameCore, autoAim = true): { dx: number; dy: 
  *   由 PlayerSystem 的分流处理，不走本命令）；
  * - 释放成功立即消耗全部势能，方向在此时锁定（移动输入优先的八向，
  *   无输入瞄准最近可命中敌人，无目标沿用朝向，向量归一化），中途不转向；
- * - 攻击快照在释放时固化（伤害/击退/流消耗/流层/流上限），
+ * - 攻击快照在释放时固化（伤害/击退/实际势层数），
  *   全路径扫掠在 updateWarriorIaiRush 逐固定步结算，仍走
  *   PA.warriorIai → hurtEnemy 管线，每目标每次居合只结算一次；
  * - 每次释放建立唯一事件记录（起点/方向/层数），冲刺中逐段填命中、
@@ -237,8 +221,8 @@ export function warriorIaiRelease(this: GameCore): boolean {
     return false;
   if (this.warriorLeapState || this.inIaiStep) return false;
   if (this.player.dashT > 0) return false;
-  const cap = warriorIaiCap(this);
-  if (cap <= 0 || this.warriorIaiStacks < cap) return false;
+  const threshold = warriorIaiThreshold(this);
+  if (threshold <= 0 || this.warriorIaiStacks < threshold) return false;
   const p = this.player;
   const raw = iaiReleaseDirection(this);
   const len = Math.hypot(raw.dx, raw.dy) || 1;
@@ -250,25 +234,16 @@ export function warriorIaiRelease(this: GameCore): boolean {
   const stacks = this.warriorIaiStacks;
   this.warriorIaiStacks = 0;
   this.warriorIaiDist = 0;
+  this.katanaIaiOverchargeAt = -Infinity;
   // 释放后锁定方向：角色朝向同步为本次冲刺方向，冲刺中不再被移动输入改写。
   p.dx = dx;
   p.dy = dy;
 
   // 攻击快照：伤害/击退/流派状态在释放时固化，冲刺过程中不再读取变动状态。
   const style = WB.styles.katana;
-  const flowConsume =
-    (p.upCounts["流·极"] || 0) > 0 &&
-    this.warriorFlowStacks >= WB.flow.cap3;
   const breakout = warriorBreakoutActive(this);
-  const flowIai = flowIaiMul(this);
-  const dmg = warriorResolvedDamage(
-    warriorSwingDamage(this),
-    false,
-    breakout,
-    cap,
-    flowIai,
-    flowConsume,
-  );
+  const dmg = warriorResolvedDamage(warriorSwingDamage(this), false, breakout)
+    * iaiDamageRatio(stacks);
   const knock =
     style.knock *
     (breakout ? WB.breakoutKnockMul : 1) *
@@ -304,9 +279,6 @@ export function warriorIaiRelease(this: GameCore): boolean {
     t: 0,
     dmg,
     knock: knock * KNOCK_DAMP,
-    flowConsume,
-    flowOwned: flowOwned(this),
-    flowCap: flowOwned(this) ? warriorFlowCap(this) : 0,
     record,
   };
   return true;
@@ -316,7 +288,7 @@ export function warriorIaiRelease(this: GameCore): boolean {
  * M1/M2 居合真实冲刺推进：由 updatePlayer 在跃击推进之后调用。
  * 位移归本状态独占；每步做世界边界 clamp（贴墙即停，不越界、不虚增距离）；
  * 每个固定步对「上一位置 → 新位置」的真实线段做连续扫掠命中（每目标一次），
- * 到达终点/时长结束 → 收尾（回填终点、每事件一次流结算、事件入列）。
+ * 到达终点/时长结束 → 收尾（回填终点、事件入列）。
  */
 export function updateWarriorIaiRush(this: GameCore, dt: number) {
   if (this.iaiAfterblades.length) updateAfterblades(this, dt);
@@ -668,7 +640,7 @@ function shouldFlash(core: GameCore, rush: WarriorIaiRushState): boolean {
   return last.hits.some(h => h.killed) || Math.random() < cfg.chance;
 }
 
-/** 首段结算流，最后一段收刀时启动攻速窗口并发布事件。 */
+/** 首段与追击共享释放快照，整套结束只发布一次事件。 */
 function settleWarriorIaiRush(core: GameCore, rush: WarriorIaiRushState) {
   const p = core.player;
   const record = rush.record;
@@ -697,26 +669,6 @@ function settleWarriorIaiRush(core: GameCore, rush: WarriorIaiRushState) {
     endT: core.time,
   };
   const landedHit = record.hits.some(h => h.hpLost > 0);
-  if (!rush.flash && landedHit) {
-    if (rush.flowConsume) {
-      core.warriorFlowStacks = Math.max(
-        0,
-        core.warriorFlowStacks - WB.flow.iaiConsumeStacks,
-      );
-      p.hp = Math.min(
-        p.maxhp,
-        p.hp + p.maxhp * WB.flow.iaiConsumeHeal * currentHealingEfficiency(core),
-      );
-      core.warriorFlowT = flowDuration(core);
-    }
-    if (rush.flowOwned) {
-      core.warriorFlowStacks = Math.min(
-        rush.flowCap,
-        core.warriorFlowStacks + WB.iai.flowGain,
-      );
-      core.warriorFlowT = flowDuration(core);
-    }
-  }
   if (shouldFlash(core, rush) && beginFlash(core, rush)) return;
   // 首段清场时没有追击目标，仍在居合落点画星。追击存在时等整套结束。
   if (p.upCounts["居合·折返"] && landedHit) {
@@ -727,9 +679,6 @@ function settleWarriorIaiRush(core: GameCore, rush: WarriorIaiRushState) {
 }
 
 function finishIai(core: GameCore, record: IaiEventRecord) {
-  const landedHit = record.hits.some(h => h.hpLost > 0);
-  // 追击期间无法普攻，整套居合只在收刀时启动一次攻速窗口。
-  if (landedHit) core.warriorIaiHasteT = WB.iai.hasteWindow;
   core.warriorIaiLanded = true;
   core.warriorIaiContactUntil = core.time + WB.iai.contactGuardSeconds;
   core.warriorIaiRush = null;
@@ -1064,17 +1013,14 @@ export function warriorLianShanDash(
 /** 常规挥砍频率。重斩后摇、连斩重置在命中结算时单独处理。 */
 export function warriorSwingRate(core: GameCore): number {
   const p = core.player;
-  const flowSpeed = (p.upCounts["流·续"] || 0) > 0
-    ? 1 + WB.flow.atkSpeedPerStack * core.warriorFlowStacks
-    : 1;
   const haste =
     (core.warriorLeapHasteT > 0 ? 1 + WB.leapHasteMul : 1) *
     (core.warriorIaiHasteT > 0 ? 1 + WB.iai.hasteMul : 1);
-  return p.fireRate * flowSpeed * haste;
+  return p.fireRate * haste;
 }
 
 /**
- * 战士自动挥砍 + 流/重斩/共享卡核心链。
+ * 战士自动挥砍 + 乱刃/重斩/共享卡核心链。
  *
  * 由 AttackSystem 每帧调用（与射手共用 p.fireCd）。扇形命中走 `meleeSwing`，
  * 所有伤害都是 `form: "melee"`。
@@ -1107,11 +1053,7 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
     if (this.warriorBloodDebtT === 0) this.warriorBloodDebtStacks = 0;
   }
 
-  // 流计时：断档清空
-  if (this.warriorFlowT > 0) {
-    this.warriorFlowT = Math.max(0, this.warriorFlowT - dt);
-    if (this.warriorFlowT === 0) this.warriorFlowStacks = 0;
-  }
+  updateFlurry(this, dt);
 
   // 残心·残影追击：延迟 0.25s 的第二刀；不叠流、不触发重斩/连斩。
   for (let i = this.warriorEchoes.length - 1; i >= 0; i--) {
@@ -1154,11 +1096,12 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
       : 1);
   const target = this.nearestEnemy(p.x, p.y, targetRange);
   if (!target) {
+    if (isKatanaRun(this)) this.warriorSwingCount = 0;
     p.fireCd = 0.06;
     return;
   }
   const angle = Math.atan2(target.y - p.y, target.x - p.x);
-  // 重斩是大剑流派的核心机制；太刀只走流，不出重斩。
+  // 重斩是大剑流派的核心机制；太刀单独计数。
   // 大剑版连闪：冲刺后的下一刀也按重斩结算，但不推进自然重斩计数。
   const naturalHeavy =
     this.warriorStyle === "greatsword" &&
@@ -1166,7 +1109,7 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
   const dashHeavy =
     this.warriorStyle === "greatsword" && this.warriorHeavyReadyT > 0;
   const heavy = naturalHeavy || dashHeavy;
-  if (!dashHeavy)
+  if (!dashHeavy && this.warriorStyle === "greatsword")
     this.warriorSwingCount = (this.warriorSwingCount + 1) % WB.heavyEvery;
   if (dashHeavy) this.warriorHeavyReadyT = 0;
 
@@ -1177,7 +1120,7 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
   // 居合改为主动释放（v229）：普通挥砍不再触发居合，势满后按「居合」键走 warriorIaiRelease。
   // #178：基准伤害统一走 warriorSwingDamage（面板显示同一个函数），
   // 条件倍率在外层相乘，避免「面板值」与「实战值」两处公式各自漂移。
-  const dmg = warriorResolvedDamage(warriorSwingDamage(this), heavy, breakout, null, 1, false);
+  const dmg = warriorResolvedDamage(warriorSwingDamage(this), heavy, breakout);
   const radius =
     p.attackRange *
     (heavy ? WB.heavyRangeMul : 1);
@@ -1192,7 +1135,41 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
     angle, spread, radius, dmg, knock: knock * KNOCK_DAMP,
     heavy, resolveReady,
   };
+  // 在第三刀结算前判断等级，击杀升到 Lv.2 的那一刀不倒计。
+  if (isKatanaRun(this) && katanaLevel(this.katanaXp) >= WB.flurry.level &&
+      ++this.warriorSwingCount >= WB.flurry.every) {
+    this.warriorSwingCount = 0;
+    const reach = radius * WB.flurry.reach;
+    const damage = warriorFlurryDamage(warriorSwingDamage(this));
+    for (let i = 0; i < WB.flurry.count; i++) {
+      const offset = (i - (WB.flurry.count - 1) / 2) * 3;
+      this.katanaThrusts.push({
+        x: p.x - Math.sin(angle) * offset, y: p.y + Math.cos(angle) * offset,
+        dx: Math.cos(angle) * reach, dy: Math.sin(angle) * reach,
+        damage, delay: (i + 1) * WB.flurry.interval,
+      });
+    }
+  }
   resolveWarriorSwing.call(this, swing);
+}
+
+/** 锁定出刀位置与方向。延迟跨零时只扫一次，负值阶段只显示刺痕。 */
+function updateFlurry(core: GameCore, dt: number) {
+  const queue = core.katanaThrusts;
+  for (let i = queue.length - 1; i >= 0; i--) {
+    const thrust = queue[i];
+    const pending = thrust.delay > 0;
+    thrust.delay -= dt;
+    if (pending && thrust.delay <= 0) {
+      const { x, y, dx, dy, damage } = thrust;
+      for (const e of core.enemies) {
+        if (!canAimIaiAt(core, e)) continue;
+        if (pointSegmentDistance(e.x, e.y, x, y, x + dx, y + dy) > WB.flurry.halfWidth + e.r) continue;
+        core.hurtEnemy(e, damage, 0, 0, { src: "melee", ...PA.warriorFlurry });
+      }
+    }
+    if (thrust.delay <= -WB.flurry.trail) queue.splice(i, 1);
+  }
 }
 
 /** Shared actual-hit settlement, used immediately by normal swings and once at
@@ -1252,13 +1229,6 @@ function resolveWarriorSwing(
     }
     // 剑气/裂地不依赖挥砍命中：索敌翻倍后，第三段可以朝远敌空挥出波面。
     spawnWarriorHeavyWaves.call(this, angle);
-  }
-
-  // 流：命中叠层；只增幅居合，不再触发独立 3 秒爆发。
-  if (flowOwned(this) && hits.length) {
-    const cap = warriorFlowCap(this);
-    this.warriorFlowStacks = Math.min(cap, this.warriorFlowStacks + 1);
-    this.warriorFlowT = flowDuration(this);
   }
 
   // 连斩：每次挥砍只要至少命中 1 个敌人，30% 重置间隔并回 3% 生命。

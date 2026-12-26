@@ -15,7 +15,7 @@ import {
   iaiOwned,
   updateWarriorIaiRush,
   updateWarriorLeapMotion,
-  warriorIaiCap,
+  warriorIaiThreshold,
   warriorIaiGainDistance,
 } from "./WarriorSystem";
 import { currentHealingEfficiency } from "./CombatSystem";
@@ -164,7 +164,7 @@ export function updatePlayer(this: GameCore, dt: number) {
     if (!held) this.warriorIaiDashConsumed = false;
     if (held && this.inIaiStep) this.warriorIaiDashConsumed = true;
     if (held && !this.warriorIaiDashHeld && !this.inIaiStep) {
-      const cap = warriorIaiCap(this);
+      const cap = warriorIaiThreshold(this);
       if (cap > 0 && this.warriorIaiStacks >= cap) this.warriorIaiDashConsumed = this.releaseIai();
     }
     this.warriorIaiDashHeld = held;

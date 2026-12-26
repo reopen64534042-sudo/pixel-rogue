@@ -377,10 +377,10 @@ export class GameCore {
   laserLevel = 1;
   laserXp = 0;
   laserUpgrades: LaserUpgradeId[] = [];
-  /** 流层数与计时（战士核心链；放 GameCore，避免 recompute 抹掉）。 */
+  /** 旧断点兼容字段，不参与战斗。 */
   warriorFlowStacks = 0;
-  warriorFlowT = 0;
-  /** 每 3 次挥砍中的第 3 次为重斩。 */
+  katanaThrusts: { x: number; y: number; dx: number; dy: number; damage: number; delay: number }[] = [];
+  /** 大剑重斩或已解锁乱刃的连续普攻计数。 */
   warriorSwingCount = 0;
   /** 大剑起手 / 坠落中的落点与攻击快照；空值表示可以自由行动。 */
   warriorLeapState: WarriorLeapState | null = null;
@@ -400,6 +400,8 @@ export class GameCore {
   warriorIaiStacks = 0;
   warriorIaiDist = 0;
   warriorIaiHasteT = 0;
+  /** 纯表现：最近一次跨入超额积势的战斗时间；不写入存档。 */
+  katanaIaiOverchargeAt = -Infinity;
   /**
    * M1 居合真实冲刺运行态（太刀专属）：独立于 p.dashT 的位移状态机，
    * 位移期间独占玩家位置；落点结算一次过渡斩击（M2 改全路径）。
@@ -1121,13 +1123,14 @@ export class GameCore {
     this.mageElementPickPending = prof === "mage" && this.mageWeapon === "arcane" ? "first" : null;
     this.mageElementPickQueue = [];
     this.warriorFlowStacks = 0;
-    this.warriorFlowT = 0;
+    this.katanaThrusts.length = 0;
     this.warriorSwingCount = 0;
     this.warriorLeapState = null;
     this.warriorChainCount = 0;
     this.warriorIaiStacks = 0;
     this.warriorIaiDist = 0;
     this.warriorIaiHasteT = 0;
+    this.katanaIaiOverchargeAt = -Infinity;
     this.warriorIaiEvents = [];
     this.warriorIaiEventSeq = 0;
     this.iaiStar = null;
@@ -1520,12 +1523,13 @@ export class GameCore {
     this.magePrismBeams = [];
     this.mageShadows = [];
     this.warriorFlowStacks = 0;
-    this.warriorFlowT = 0;
+    this.katanaThrusts.length = 0;
     this.warriorSwingCount = 0;
     this.warriorChainCount = 0;
     this.warriorIaiStacks = 0;
     this.warriorIaiDist = 0;
     this.warriorIaiHasteT = 0;
+    this.katanaIaiOverchargeAt = -Infinity;
     this.warriorIaiEvents = [];
     this.warriorIaiEventSeq = 0;
     this.iaiStar = null;
@@ -1873,7 +1877,7 @@ export class GameCore {
         ...(this.prof === "warrior" && {
           warrior: {
             ...(isKatanaRun(this) && { katanaXp: this.katanaXp }),
-            swingCount: this.warriorSwingCount,
+            swingCount: isKatanaRun(this) ? 0 : this.warriorSwingCount,
             chainCount: this.warriorChainCount,
             iaiStacks: this.warriorIaiStacks,
             iaiDist: this.warriorIaiDist,
@@ -2089,6 +2093,7 @@ export class GameCore {
         this.katanaXp = warrior.katanaXp ?? 0;
         const cap = warriorIaiCap(this);
         this.warriorIaiStacks = Math.min(cap, warrior.iaiStacks);
+        this.katanaIaiOverchargeAt = -Infinity;
         if (this.warriorIaiStacks < cap) this.warriorIaiDist = warrior.iaiDist;
         if (this.player.upCounts["连斩"]) this.warriorChainCount = warrior.chainCount;
       } else {

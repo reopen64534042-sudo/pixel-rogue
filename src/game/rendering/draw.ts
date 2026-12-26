@@ -55,6 +55,7 @@ import {
   IAI_HIT_BURST_LIFE,
   IAI_TRAIL_RELEASE_LIFE,
 } from "./vfx/iaiRushTrail";
+import { drawKatanaThrust } from "./vfx/katanaFlurry";
 function hash(x: number, y: number) {
   let h = x * 374761393 + y * 668265263;
   h = (h ^ (h >> 13)) * 1274126177;
@@ -164,50 +165,70 @@ function drawFrozenOverlay(
   ctx.globalAlpha = 1;
 }
 /**
- * 战士「流 / 势」的分段充能条：固定 3 段，每段代表 5 层。
- *
- * 为什么固定 3 段而不是按当前上限画：只解锁 L1（上限 5 层）时也要保持 3 段，
- * 未解锁的段压暗——这样升级是「点亮下一段」，布局不跳动，
- * 玩家也一眼能看出还有几段没解锁。
- *
- * 段内按 5 层等分填充（每层 = 20% 段宽），所以流的每次命中、势的每段移动
- * 都表现为「条子在长」，而不是离散地跳一格。
+ * 太刀「势」：8 层共用一条连续主槽，按实际进度平滑填充，不再硬拆成三段。
+ * 8 层满后保留同一条槽，由超额蓄势在其上逐层覆亮；配色与亮度可独立调整。
  */
-const CHARGE_SEG_W = 10;
-const CHARGE_SEG_H = 3;
-const CHARGE_SEG_GAP = 2;
-const CHARGE_SEG_COUNT = 3;
-const CHARGE_PER_SEG = 5;
-const CHARGE_BAR_W =
-  CHARGE_SEG_COUNT * CHARGE_SEG_W + (CHARGE_SEG_COUNT - 1) * CHARGE_SEG_GAP;
+const IAI_BAR_W = 32;
+const IAI_BAR_H = 3;
 
-function drawChargeBar(
+function drawIaiBaseBar(ctx: PixelPainter, cx: number, y: number, cap: number, value: number) {
+  const left = Math.round(cx - IAI_BAR_W / 2);
+  ctx.fillStyle = "#2b3a66";
+  ctx.fillRect(left, y, IAI_BAR_W, IAI_BAR_H);
+  const ratio = clamp(value / cap, 0, 1);
+  const width = Math.round(IAI_BAR_W * ratio);
+  if (width <= 0) return;
+  const full = ratio >= 1 - 1e-9;
+  ctx.fillStyle = full ? "#e8ffff" : "#68bdd9";
+  ctx.fillRect(left, y, width, IAI_BAR_H);
+  ctx.fillStyle = full ? "#ffffff" : "#afeafa";
+  ctx.fillRect(left, y, width, 1);
+}
+
+/** 超额积势：同一条连续势槽由左向右覆亮，不另画独立图标。 */
+function drawIaiOvercharge(
   ctx: PixelPainter,
   cx: number,
   y: number,
-  cap: number,
-  value: number,
-  fill: string,
-  fillFull: string,
-  perSeg = CHARGE_PER_SEG,
-  dimLocked = true,
+  extra: number,
+  overflow: number,
+  age: number,
+  time: number,
 ) {
-  const left = Math.round(cx - CHARGE_BAR_W / 2);
-  for (let i = 0; i < CHARGE_SEG_COUNT; i++) {
-    const x = left + i * (CHARGE_SEG_W + CHARGE_SEG_GAP);
-    const segFloor = i * perSeg;
-    const unlocked = !dimLocked || cap > segFloor;
-    // 槽底：已解锁的段明显一档；未解锁的压暗但保留轮廓，
-    // 让玩家能看出「还有几段没解锁」（初版 #0e1220 几乎融进背景，看不出形状）
-    ctx.fillStyle = unlocked ? "#2b3a66" : "#171d30";
-    ctx.fillRect(x, y, CHARGE_SEG_W, CHARGE_SEG_H);
-    if (!unlocked) continue;
-    const filled = Math.max(0, Math.min(perSeg, value - segFloor));
-    if (filled <= 0) continue;
-    const w = Math.max(1, Math.round((CHARGE_SEG_W * filled) / perSeg));
-    ctx.fillStyle = filled >= perSeg - 1e-9 ? fillFull : fill;
-    ctx.fillRect(x, y, w, CHARGE_SEG_H);
+  if (extra <= 0 || overflow <= 0) return;
+  const ratio = clamp(extra / overflow, 0, 1);
+  const full = extra >= overflow;
+  const left = Math.round(cx - IAI_BAR_W / 2);
+  const previousAlpha = ctx.globalAlpha;
+  const fill = full ? "#ffe58a" : ratio >= 0.75 ? "#ffd66e" : ratio >= 0.5 ? "#ffc95c" : "#ffbe4d";
+  const shine = full ? "#fffbe0" : "#ffe6a3";
+  const warmed = Math.max(1, Math.round(IAI_BAR_W * ratio));
+  ctx.fillStyle = fill;
+  ctx.fillRect(left, y, warmed, IAI_BAR_H);
+  ctx.fillStyle = shine;
+  ctx.fillRect(left, y, warmed, 1);
+  if (full) {
+    ctx.globalAlpha = 0.34 + 0.16 * Math.abs(Math.sin(time * 4.2));
+    ctx.fillStyle = "#ffd06a";
+    ctx.fillRect(left - 1, y - 1, IAI_BAR_W + 2, 1);
+    ctx.fillRect(left - 1, y + IAI_BAR_H, IAI_BAR_W + 2, 1);
+    ctx.fillRect(left - 1, y, 1, IAI_BAR_H);
+    ctx.fillRect(left + IAI_BAR_W, y, 1, IAI_BAR_H);
   }
+  // 每跨入一层蓄势，只在已覆亮的势槽内扫过一道短亮痕；关闭、恢复和暂停状态不重播。
+  if (Number.isFinite(age) && age >= 0 && age < 0.16) {
+    const sweep = age / 0.16;
+    const width = 4;
+    const start = left + Math.round((warmed + width) * sweep) - width;
+    const x1 = Math.max(left, start);
+    const x2 = Math.min(left + warmed, start + width);
+    if (x2 > x1) {
+      ctx.globalAlpha = (1 - sweep) * (full ? 0.95 : 0.72);
+      ctx.fillStyle = "#fffbe8";
+      ctx.fillRect(x1, y - 1, x2 - x1, IAI_BAR_H + 2);
+    }
+  }
+  ctx.globalAlpha = previousAlpha;
 }
 
 export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => boolean, character?: CharacterDrawing,
@@ -1188,14 +1209,13 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     ctx.fillStyle = "#ffd24a";
     ctx.fillRect(sx, sy, Math.round(sw * ratio), 1);
   }
-  // 战士「流 / 势」两条分段充能条（角色脚下，紧贴排列）。
-  // 各 3 段、每段 5 层；未解锁的段压暗保留，升级后自然点亮。
+  // 太刀「势」：角色脚下一条连续主槽，8 层满后仍由同一槽面逐层覆上暖亮。
   if (this.prof === "warrior") {
     const cx = Math.round(this.player.x);
     const py = Math.round(this.player.y);
     // 上：势。value 带未满一层的移动余量，因此是**平滑**增长而非跳格；
     // 满层时整条亮白＝可以按「居合」键主动释放居合斩。
-    // 势上限 8 层，三条按 cap/3 均分，满层全亮。
+    // 未满一层时按实际进度连续填充；到 8 层整条亮白，可以主动释放居合。
     if (iaiOwned(this)) {
       const cap = WB.iai.cap;
       const step = warriorIaiStep(this);
@@ -1203,16 +1223,16 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
         cap,
         this.warriorIaiStacks + this.warriorIaiDist / step,
       );
-      drawChargeBar(
+      drawIaiBaseBar(ctx, cx, py + 16, cap, value);
+      const extra = this.warriorIaiStacks - cap;
+      drawIaiOvercharge(
         ctx,
         cx,
         py + 16,
-        cap,
-        value,
-        "#5ea8c8",
-        "#e8ffff",
-        cap / CHARGE_SEG_COUNT,
-        false,
+        extra,
+        WB.iai.overflowCap - WB.iai.cap,
+        this.time - this.katanaIaiOverchargeAt,
+        this.time,
       );
       // M1/M2：势满可释放提示——角色头顶脉冲显示冲刺键/居合键，满层才出现。
       if (
@@ -1227,27 +1247,11 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
             ? `[${iaiKey}] 居合`
             : `[${dashKey}/${iaiKey}] 居合`;
         ctx.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(this.time * 6));
-        ctx.fillStyle = "#e8ffff";
-        ctx.fillText(hint, cx, py - 18);
+        const overcharged = this.warriorIaiStacks === WB.iai.overflowCap;
+        ctx.fillStyle = overcharged ? "#ffd24a" : extra > 0 ? "#ffe2a1" : "#e8ffff";
+        ctx.fillText(overcharged ? hint + "·极" : extra > 0 ? hint + "·蓄势" : hint, cx, py - 18);
         ctx.globalAlpha = 1;
       }
-    }
-    // 下：流（只增幅居合，不再有爆发态）
-    if (this.player.upCounts["流·初"]) {
-      const cap = this.player.upCounts["流·极"]
-        ? WB.flow.cap3
-        : this.player.upCounts["流·续"]
-          ? WB.flow.cap2
-          : WB.flow.cap1;
-      drawChargeBar(
-        ctx,
-        cx,
-        py + 20,
-        cap,
-        this.warriorFlowStacks,
-        "#36e0c0",
-        "#7cf5dd",
-      );
     }
   }
 
@@ -1272,6 +1276,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
 
   // 近战刀光：太刀碧水扫击、大剑金白宽刃；未加载时大剑回退同心弧。
   ctx.alphaScale = allyFxAlpha;
+  for (const thrust of this.katanaThrusts) drawKatanaThrust(ctx, thrust, WB.flurry.trail);
   for (const s of this.slashes) {
     if (s.weapon === "greatsword" && s.impact) continue;
     const k = Math.max(0, s.life / s.max);

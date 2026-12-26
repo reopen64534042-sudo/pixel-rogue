@@ -228,14 +228,14 @@ export const WARRIOR_BALANCE = {
    * 因此行势**只增不减**；v229 起再叠一层斩势来源（命中即积），两种来源
    * 共用同一个槽、地位平等，满层等待主动释放，释放后整槽清零。
    *
-   * 与「流」的分工：流奖励「打」（命中叠层、断档清零），势奖励「走」和「打」。
-   * 贴脸连打时流与斩势都在涨；走位追怪时行势在涨、流会掉。两者不会互相抵消。
    */
+  flurry: { level: 2, every: 3, count: 3, ratio: 0.30, interval: 0.065, halfWidth: 6, reach: 1.35, trail: 0.11 },
   iai: {
-    /** 核心居合：势上限 8；每层距离 1 级 90px → 20 级 50px 线性。 */
+    /** 核心居合：8 层可释放，流·初后额外积势。 */
     cap: 8,
     stepLv1: 90,
-    stepLv20: 50,
+    stepMaxLevel: 50,
+    overflowLevel: 3, overflowCap: 12, baseRatio: 4.2, fullRatio: 6.3,
     /** 斩势：太刀普通挥砍命中（每次挥砍至少命中 1 敌）积的势，按「层」计。 */
     hitGain: 0.5,
     /** M2.1 普通冲刺行势效率：持「居合」太刀未满势普通冲刺按 clamp 后实际位移 × 该系数积累行势。初始测试值 1/3。 */
@@ -255,10 +255,6 @@ export const WARRIOR_BALANCE = {
     rushDuration: 0.16,
     /** M2 全路径斩击：扫掠半宽（px），命中判定为 半宽 + 敌人半径。 */
     pathHalfWidth: 12,
-    /** 每层增伤：满 8 层 = ×4.2。 */
-    perStack: 0.4,
-    /** 命中后补的「流」层数——「走位 → 居合 → 连打」循环。 */
-    flowGain: 2,
     /** 核心：首段造成伤害，收刀后 1.5 秒攻速 +50%。 */
     hasteMul: 0.5,
     hasteWindow: 1.5,
