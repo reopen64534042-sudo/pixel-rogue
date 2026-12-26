@@ -8,6 +8,14 @@ export interface ChangelogEntry {
 /** 更新日志（最新在前）。约定：功能 PR 合并时递增版本号，且每条按【加强】【削弱】【调整】【新增】【清理】【修复】【说明】分类开头。 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v276",
+    date: "2026-12-26",
+    title: "脱离天赋留给真正的接触",
+    items: [
+      "【修复】掘地虫从下潜到出土前不再触发「惊弓」和「逆矢」。角兽冲锋的最后一步仍能触发这两个天赋，之后的硬直期间不会触发。",
+    ],
+  },
+  {
     version: "v275",
     date: "2026-12-26",
     title: "冲锋沿预警方向停在墙边",

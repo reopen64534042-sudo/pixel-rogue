@@ -681,6 +681,12 @@ export function updateEnemies(this: GameCore, dt: number) {
       dy = p.y - e.y,
       rr = e.r + p.r;
     if (dx * dx + dy * dy < rr * rr) {
+      // 钻地各阶段与角兽硬直都没有接触，不能消耗射手的脱离天赋。
+      // 冲锋末步已切入硬直，但本步真实突进仍可命中。
+      const charging = e.type === "charger" &&
+        (e.chargeState === "dash" || (committedCharge && (e.x !== moveX0 || e.y !== moveY0)));
+      if ((e.type === "charger" && e.chargeState === "stun" && !charging) ||
+          (e.type === "burrower" && e.burrowState !== undefined)) continue;
       // S2 射手「脱离」槽：被贴身的自救手段。两者的共同前提是「接触」，
       // 但效果不同——惊弓把玩家推离（保距离），逆矢原地反击（换伤害）。
       // 都不消耗随机数，只写冷却，所以不改变 parity 的随机序列。
@@ -723,15 +729,7 @@ export function updateEnemies(this: GameCore, dt: number) {
         this.addText(p.x, p.y - 12, "逆矢", "#ffd24a");
       }
       // S3 法师「镜像」虚影期间无视碰撞：不结算接触伤害。
-      // 最后一步真实突进仍可命中，随后硬直期间不再结算接触。
-      const charging = e.type === "charger" &&
-        (e.chargeState === "dash" || (committedCharge && (e.x !== moveX0 || e.y !== moveY0)));
-      const chargerStunned = e.type === "charger" && e.chargeState === "stun" && !charging;
-      const burrowerHidden =
-        e.type === "burrower" && e.burrowState !== undefined;
       if (
-        !chargerStunned &&
-        !burrowerHidden &&
         this.time > this.warriorIaiContactUntil + 1e-8 &&
         p.hurtCd <= 0 &&
         !this.dashProtected &&
