@@ -126,6 +126,7 @@ export const WARRIOR_BALANCE = {
   // 原 1 秒 +25% → 2 秒 +40%；v138 按用户要求延长到 4 秒。
   leapHasteWindow: 4,
   leapHasteMul: 0.4,
+  /** 旧卡「连斩」留存参数：历史定义与旧存档计数校验使用，不再驱动新太刀。 */
   lianZhanChance: 0.3,
   lianZhanHeal: 0.03,
   /**
@@ -135,6 +136,12 @@ export const WARRIOR_BALANCE = {
    * 代价是削弱太刀清场，故与 #180（伤害 9→12、射程 34→42）同批配平。
    */
   lianZhanMaxChain: 3,
+  /** 新体系：太刀 Lv.7 起普通挥砍命中按概率重置攻击间隔，不回血。 */
+  katanaChain: {
+    level: 7,
+    chance: 0.2,
+    maxChain: 2,
+  },
   breakoutCount: 3,
   // 破围（共享·补救）：被围时的强化。原 +15% / 击退 ×2 太轻，
   // 「3 敌以上」本身就是危险处境，收益应更明显。改为 +35% / ×3。
@@ -250,6 +257,25 @@ export const WARRIOR_BALANCE = {
     shieldMaxTargets: 6,
     shieldMaxRatio: 0.09,
     shieldDuration: 2,
+  },
+  /**
+   * 回旋斩（太刀 Lv.8）。首版试调值，待自然玩法验收。
+   * 周围至少有 surroundCount 名敌人时自动发动一次 360° 环斩；每次独立冷却，
+   * 不占普通挥砍间隔、不额外积势，也不触发乱刃/引风斩的挥砍计数。
+   */
+  spin: {
+    level: 8,
+    surroundCount: 4,
+    radiusMul: 1,
+    ratio: 0.60,
+    cooldown: 5,
+    life: 0.18,
+  },
+  /** 刃锋（太刀 Lv.9）：普攻与回旋斩的外圈命中增伤；首版仅适用这两类刀术。 */
+  bladeEdge: {
+    level: 9,
+    innerRatio: 0.70,
+    outerMul: 1.5,
   },
   iai: {
     /** 核心居合：8 层可释放，流·初后额外积势。 */

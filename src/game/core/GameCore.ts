@@ -39,6 +39,8 @@ import { TechStore, type TechCommand, type TechProfile } from "../meta/TechStore
 import { ArenaObjectSystem } from "./ArenaObjectSystem";
 import { SHARD_MILESTONES, copyRunTech, createRunTech, shardTotal } from "../meta/techTree";
 import { CONDITIONAL_DAMAGE } from "../data/combatBalance";
+import { katanaLevel } from "../data/katanaGrowth";
+import { WARRIOR_BALANCE } from "../data/warriorBalance";
 import { WORLD } from "../data/constants";
 import {
   normalizeDifficultyTier,
@@ -385,6 +387,8 @@ export class GameCore {
   /** 引风护体：按值吸收的限时护盾，与层数护盾 p.shield 独立。 */
   katanaWindShield = 0;
   katanaWindShieldT = 0;
+  /** 回旋斩自动冷却（秒）；只在太刀 Lv.8+ 使用，不存档。 */
+  katanaSpinCd = 0;
   /** 引风斩纯表现队列；只读模拟时间与真实牵引位移，不参与结算。 */
   katanaGales: {
     x: number;
@@ -400,9 +404,9 @@ export class GameCore {
   /** 大剑起手 / 坠落中的落点与攻击快照；空值表示可以自由行动。 */
   warriorLeapState: WarriorLeapState | null = null;
   /**
-   * 连斩链计数（#179）。用户裁决「最多连 3 次」：达到上限后必须走完一次
+   * 连斩链计数。旧卡上限 3，新太刀 Lv.7 上限 2；达到各自上限后必须走完一次
    * 正常攻击间隔才能重新掷概率。放 GameCore 而非 Player——recompute 会重建
-   * Player 字段，运行时状态放那儿会被抹掉。
+   * Player 字段，运行时状态放那儿会被抹掉；旧档仍按原上限 3 校验。
    */
   warriorChainCount = 0;
   /**
@@ -1142,6 +1146,7 @@ export class GameCore {
     this.katanaGaleCount = 0;
     this.katanaWindShield = 0;
     this.katanaWindShieldT = 0;
+    this.katanaSpinCd = 0;
     this.katanaGales.length = 0;
     this.warriorSwingCount = 0;
     this.warriorLeapState = null;
@@ -1494,6 +1499,7 @@ export class GameCore {
     this.katanaGaleCount = 0;
     this.katanaWindShield = 0;
     this.katanaWindShieldT = 0;
+    this.katanaSpinCd = 0;
     this.katanaGales.length = 0;
     this.warriorWaves = [];
     this.bpMode = null;
@@ -1550,6 +1556,7 @@ export class GameCore {
     this.katanaGaleCount = 0;
     this.katanaWindShield = 0;
     this.katanaWindShieldT = 0;
+    this.katanaSpinCd = 0;
     this.katanaGales.length = 0;
     this.warriorSwingCount = 0;
     this.warriorChainCount = 0;
@@ -2122,7 +2129,9 @@ export class GameCore {
         this.warriorIaiStacks = Math.min(cap, warrior.iaiStacks);
         this.katanaIaiOverchargeAt = -Infinity;
         if (this.warriorIaiStacks < cap) this.warriorIaiDist = warrior.iaiDist;
-        if (this.player.upCounts["连斩"]) this.warriorChainCount = warrior.chainCount;
+        if ((this.player.upCounts["连斩"] || 0) > 0 ||
+            katanaLevel(this.katanaXp) >= WARRIOR_BALANCE.katanaChain.level)
+          this.warriorChainCount = warrior.chainCount;
       } else {
         this.warriorSwingCount = warrior.swingCount;
         if (this.player.upCounts["三段斩"]) this.warriorTriDashStage = warrior.triDashStage;

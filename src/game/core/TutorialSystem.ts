@@ -289,6 +289,7 @@ export function advanceTutorial(this: GameCore) {
     this.katanaGaleCount = 0;
     this.katanaWindShield = 0;
     this.katanaWindShieldT = 0;
+    this.katanaSpinCd = 0;
     this.katanaGales.length = 0;
     this.warriorSwingCount = 0;
   }

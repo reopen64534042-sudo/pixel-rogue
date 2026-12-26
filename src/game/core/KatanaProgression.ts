@@ -21,6 +21,9 @@ export function grantKatanaXp(core: GameCore, amount: number) {
     before < WB.iai.hasteLevel && level >= WB.iai.hasteLevel ? "疾刃" : "",
     before < WB.gale.level && level >= WB.gale.level ? "引风斩、引风护体" : "",
     before < WB.flow.level && level >= WB.flow.level ? "流·续" : "",
+    before < WB.katanaChain.level && level >= WB.katanaChain.level ? "连斩" : "",
+    before < WB.spin.level && level >= WB.spin.level ? "回旋斩" : "",
+    before < WB.bladeEdge.level && level >= WB.bladeEdge.level ? "刃锋" : "",
   ].filter(Boolean).join("、");
   showReward(core, `太刀 Lv.${level}${unlocked ? " · " + unlocked : ""}${suffix}`, "#ffd24a");
 }
@@ -42,6 +45,8 @@ export function devSetKatanaLevel(core: GameCore, level: number) {
     core.katanaGales.length = 0;
   }
   if (level < WB.iai.hasteLevel) core.warriorIaiHasteT = 0;
+  if (level < WB.katanaChain.level) core.warriorChainCount = 0;
+  if (level < WB.spin.level) core.katanaSpinCd = 0;
   if (level < WB.iai.overflowLevel && core.warriorIaiStacks >= WB.iai.cap) {
     core.warriorIaiStacks = WB.iai.cap;
     core.warriorIaiDist = 0;

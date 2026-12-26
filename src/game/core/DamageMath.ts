@@ -105,6 +105,12 @@ export const warriorStarDamage = (iaiRaw: number) => iaiRaw * WARRIOR_BALANCE.ia
 export const warriorEchoDamage = (damage: number) => damage * WARRIOR_BALANCE.resolveEchoMul;
 export const warriorFlurryDamage = (base: number) => base * WARRIOR_BALANCE.flurry.ratio;
 export const warriorGaleDamage = (base: number) => base * WARRIOR_BALANCE.gale.ratio;
+export const warriorSpinDamage = (base: number) => base * WARRIOR_BALANCE.spin.ratio;
+/** 刃锋：外圈命中按倍率放大该次原始伤害，是否外圈由攻击半径与敌人中心距离判定。 */
+export const warriorBladeEdgeDamage = (base: number, outer: boolean) =>
+  outer ? base * WARRIOR_BALANCE.bladeEdge.outerMul : base;
+export const isWarriorBladeEdgeOuter = (distance: number, radius: number) =>
+  radius > 0 && distance >= radius * WARRIOR_BALANCE.bladeEdge.innerRatio;
 export function iaiDamageRatio(stacks: number) {
   const { cap, overflowCap, baseRatio, fullRatio } = WARRIOR_BALANCE.iai;
   const extra = Math.max(0, Math.min(stacks, overflowCap) - cap);

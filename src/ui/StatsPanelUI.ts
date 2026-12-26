@@ -1134,6 +1134,32 @@ export class StatsPanelUI {
                         ],
                       ] as [string, string][])
                     : []),
+                  ...(katanaLv >= WARRIOR_BALANCE.katanaChain.level
+                    ? ([
+                        [
+                          lbl("repeat", "连斩"),
+                          `普攻命中 ${Math.round(WARRIOR_BALANCE.katanaChain.chance * 100)}% 重置间隔 · 最多连 ${WARRIOR_BALANCE.katanaChain.maxChain} 次 · 无回血`,
+                        ],
+                      ] as [string, string][])
+                    : []),
+                  ...(katanaLv >= WARRIOR_BALANCE.spin.level
+                    ? ([
+                        [
+                          lbl("swirl", "回旋斩"),
+                          this.core.katanaSpinCd > 0
+                            ? `冷却 ${this.core.katanaSpinCd.toFixed(1)}s · 被 ${WARRIOR_BALANCE.spin.surroundCount} 敌近身包围时自动`
+                            : `就绪 · 被 ${WARRIOR_BALANCE.spin.surroundCount} 敌近身包围时自动 · ${Math.round(WARRIOR_BALANCE.spin.ratio * 100)}% 伤害`,
+                        ],
+                      ] as [string, string][])
+                    : []),
+                  ...(katanaLv >= WARRIOR_BALANCE.bladeEdge.level
+                    ? ([
+                        [
+                          lbl("sword", "刃锋"),
+                          `普攻/回旋斩最外侧 ${Math.round((1 - WARRIOR_BALANCE.bladeEdge.innerRatio) * 100)}% 命中伤害 +${Math.round((WARRIOR_BALANCE.bladeEdge.outerMul - 1) * 100)}%`,
+                        ],
+                      ] as [string, string][])
+                    : []),
                 ] as [string, string | number][])
               : []
           : isLaser
