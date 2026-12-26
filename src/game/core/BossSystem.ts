@@ -316,12 +316,11 @@ function updateHazards(core: GameCore, s: BossState, dt: number): void {
 
 export function updateBosses(core: GameCore, dt: number): boolean {
   const s = core.bossState;
-  if (!s || s.enemy.dead) return false;
+  if (!s || s.enemy.dead || core.ultimate.frozen(s.enemy)) return false;
   for (const v of core.bossImpacts) v.t -= dt;
   core.bossImpacts = core.bossImpacts.filter((v) => v.t > 0);
   const e = s.enemy;
   syncBossPhase(core, e);
-  core.bossSlowT = Math.max(0, core.bossSlowT - dt);
   updateHazards(core, s, dt);
   if (core.bossState !== s || core.state !== "play") return true;
   e.flash = Math.max(0, e.flash - dt);

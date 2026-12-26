@@ -36,6 +36,11 @@ export interface WarriorStyleStats {
 }
 
 export const WARRIOR_BALANCE = {
+  ultimate: {
+    cost: 100, passive: 2, swing: 1, iai: 5,
+    speedDuration: 4, enemyRate: 0.1, speedMul: 1.5,
+    bladeDuration: 6, recallDuration: 0.36, bladeWidth: 5, burstRadius: 48,
+  },
   defense: 10,
   lifesteal: 0.01,
   /**

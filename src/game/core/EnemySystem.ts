@@ -1,3 +1,4 @@
+import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { WORLD, clamp, hash01 } from "../data/constants";
 import {
   BURROWER,
@@ -183,7 +184,7 @@ export function nearestEnemy(
   let best = null,
     bd = maxD * maxD;
   for (const e of this.enemies) {
-    if (e.dead || e === exclude || e.burrowState !== undefined) continue;
+    if (e.dead || this.ultimate.frozen(e) || e === exclude || e.burrowState !== undefined) continue;
     const dx = e.x - x,
       dy = e.y - y,
       d = dx * dx + dy * dy;
@@ -207,7 +208,7 @@ export function updateEnemies(this: GameCore, dt: number) {
   const drummers = this.enemies.filter(
     (d) =>
       (d.type === "drummer" || d.type === "drummer_elite") &&
-      !d.dead &&
+      !d.dead && !this.ultimate.frozen(d) &&
       !isFrozen(d) &&
       !isFrostLocked(d) && (d.type !== "drummer_elite" || ((d.stunT ?? 0) <= 0 && (d.domainStunUntil ?? 0) <= this.time)),
   );
@@ -220,7 +221,7 @@ export function updateEnemies(this: GameCore, dt: number) {
       continue;
     }
     // Boss 的移动、持续状态与攻击由独立固定步系统推进。
-    if (e.boss) continue;
+    if (e.boss || this.ultimate.frozen(e)) continue;
     e.flash -= dt;
     e.slowT -= dt;
     if (e.armorBreakT) e.armorBreakT = Math.max(0, e.armorBreakT - dt);
@@ -239,7 +240,7 @@ export function updateEnemies(this: GameCore, dt: number) {
     const committedCharge=e.chargeState==='dash';
     // 表现层：精英滴熔岩、火囊虫奔袭掉火星。
     // 刻意用确定性相位而非 Math.random —— 后者会错开随机序列，破坏 parity 对照。
-    if (e.elite && Math.sin(this.time * 7 + e.seed * 13) > 0.97) {
+    if (e.elite && Math.sin(this.enemyTime * 7 + e.seed * 13) > 0.97) {
       this.parts.push({
         x: e.x + Math.sin(e.seed * 31) * 5,
         y: e.y + 4,
@@ -252,7 +253,7 @@ export function updateEnemies(this: GameCore, dt: number) {
     if (
       e.type === "bomber" &&
       !e.fuse &&
-      Math.sin(this.time * 23 + e.seed * 11) > 0.93
+      Math.sin(this.enemyTime * 23 + e.seed * 11) > 0.93
     ) {
       this.parts.push({
         x: e.x,
@@ -300,9 +301,9 @@ export function updateEnemies(this: GameCore, dt: number) {
       }
     }
     let a = Math.atan2(targetY - e.y, targetX - e.x);
-    if (e.type === "bat") a += Math.sin(this.time * 6 + e.seed) * 0.5;
+    if (e.type === "bat") a += Math.sin(this.enemyTime * 6 + e.seed) * 0.5;
     const aura = drummerAura(e, drummers);
-    if ((e.rallyUntil ?? 0) > this.time) aura.speed = Math.max(aura.speed, ELITE_DRUMMER_AURA.speedMul);
+    if ((e.rallyUntil ?? 0) > this.enemyTime) aura.speed = Math.max(aura.speed, ELITE_DRUMMER_AURA.speedMul);
     // 精英词缀：召唤蝙蝠 / 冰霜新星；分裂在 killEnemy 结算。
     if (e.elite && e.affix) {
       if (e.affix === "summon") {
@@ -409,8 +410,8 @@ export function updateEnemies(this: GameCore, dt: number) {
         mvx = -Math.cos(a);
         mvy = -Math.sin(a);
       } else {
-        mvx = -Math.sin(a) * Math.sin(this.time * 1.5 + e.seed) * 0.7;
-        mvy = Math.cos(a) * Math.sin(this.time * 1.5 + e.seed) * 0.7;
+        mvx = -Math.sin(a) * Math.sin(this.enemyTime * 1.5 + e.seed) * 0.7;
+        mvy = Math.cos(a) * Math.sin(this.enemyTime * 1.5 + e.seed) * 0.7;
       }
       e.x += mvx * spd * dt;
       e.y += mvy * spd * dt;
@@ -494,13 +495,13 @@ export function updateEnemies(this: GameCore, dt: number) {
         mvx = -Math.cos(a);
         mvy = -Math.sin(a);
       } else {
-        mvx = -Math.sin(a) * Math.sin(this.time * 1.8 + e.seed) * 0.6;
-        mvy = Math.cos(a) * Math.sin(this.time * 1.8 + e.seed) * 0.6;
+        mvx = -Math.sin(a) * Math.sin(this.enemyTime * 1.8 + e.seed) * 0.6;
+        mvy = Math.cos(a) * Math.sin(this.enemyTime * 1.8 + e.seed) * 0.6;
       }
       e.x += mvx * spd * dt;
       e.y += mvy * spd * dt;
       // 鼓点火星：确定性相位，避免推进 parity 的随机序列。
-      if (Math.sin(this.time * 5 + e.seed * 17) > 0.93) {
+      if (Math.sin(this.enemyTime * 5 + e.seed * 17) > 0.93) {
         this.parts.push({
           x: e.x,
           y: e.y - 4,
@@ -598,8 +599,8 @@ export function updateEnemies(this: GameCore, dt: number) {
         mvx = -Math.cos(a);
         mvy = -Math.sin(a);
       } else {
-        mvx = -Math.sin(a) * Math.sin(this.time * 1.6 + e.seed) * 0.5;
-        mvy = Math.cos(a) * Math.sin(this.time * 1.6 + e.seed) * 0.5;
+        mvx = -Math.sin(a) * Math.sin(this.enemyTime * 1.6 + e.seed) * 0.5;
+        mvy = Math.cos(a) * Math.sin(this.enemyTime * 1.6 + e.seed) * 0.5;
       }
       e.x += mvx * spd * dt;
       e.y += mvy * spd * dt;
@@ -776,14 +777,14 @@ export function updateEnemies(this: GameCore, dt: number) {
     for (let j = i + 1; j < this.enemies.length; j++) {
       const a = this.enemies[i],
         b = this.enemies[j];
-      if (a.boss || b.boss) continue;
+      if (a.boss || b.boss || this.ultimate.frozen(a) || this.ultimate.frozen(b)) continue;
       const dx = b.x - a.x,
         dy = b.y - a.y;
       const rr = a.r + b.r,
         d2 = dx * dx + dy * dy;
       if (d2 > 0.01 && d2 < rr * rr) {
         const d = Math.sqrt(d2),
-          push = ((rr - d) / d) * 0.3;
+          push = ((rr - d) / d) * 0.3 * (this.ultimate.cut ? WB.ultimate.enemyRate : 1);
         if (!a.noKnock && !isFrostLocked(a)) {
           a.x -= dx * push;
           a.y -= dy * push;

@@ -101,6 +101,8 @@ export const CAT_COLOR: Record<string, string> = {
   // S2 射手六个槽位轴。写死映射是必要的：UI 直接读 CAT_COLOR[cat] /
   // CAT_ICO[cat]，缺键会让卡面显示 "undefined"（已踩过）。
   核心: "#ff6b9d",
+  进阶: "#c07bff",
+  终极: "#ffd24a",
   标记: "#c07bff",
   距离: "#57e6ff",
   生存: "#4dff88",
@@ -123,6 +125,8 @@ export const CAT_ICO: Record<string, string> = {
   技能: "✨",
   防御: "🛡",
   核心: "◎",
+  进阶: "◈",
+  终极: "✴",
   标记: "◈",
   距离: "⟷",
   生存: "◇",

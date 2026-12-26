@@ -60,6 +60,14 @@ export function startNextWave(this: GameCore) {
   this.enemyVisualEvents = [];
   this.texts = this.texts.filter(t => !t.progressNotice);
   this.arena.clearOnRest(this);
+  this.ultimate.cancel();
+  if (isKatanaRun(this)) {
+    this.warriorIaiRush = this.iaiStar = null;
+    this.iaiAfterblades.length = this.katanaThrusts.length = 0;
+    this.warriorIaiLanded = false;
+    this.warriorIaiContactUntil = -1;
+    this.warriorIaiTrailRelease = null;
+  }
   this.waveN++;
   this.katanaMirrorUsed = false;
   this.katanaMirror = null;
@@ -240,7 +248,7 @@ export function updateWave(this: GameCore, dt: number) {
   } else if (this.wavePhase === "collect") {
     // 已经锁定的最后一次施法仍会获得法杖经验，可能排入一次元素选择。
     // 等冲刺或跃击结尾结算完毕，再一起保存武器进度与待选面板。
-    if (this.gems.length || this.boxes.length || this.dashProtected || this.warriorLeapState) return;
+    if (this.ultimate.charge.active || this.gems.length || this.boxes.length || this.dashProtected || this.warriorLeapState) return;
     if (this.prof === "mage" && this.mageWeapon === "arcane" && this.castPhase !== "idle") return;
     this.completeShardMilestone();
     this.enterRest();

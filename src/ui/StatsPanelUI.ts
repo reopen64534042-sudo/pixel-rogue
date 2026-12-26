@@ -62,7 +62,7 @@ import {
   elementOrderLabel,
   mageUpgradeInfo,
 } from "../game/data/elementalMage";
-import { keyLabel } from "../game/data/keybindings";
+import { keyForEvent, keyLabel } from "../game/data/keybindings";
 import { KNOCK, knockLevel } from "../game/data/knockback";
 import { LASER, LASER_UPGRADES, LASER_XP } from "../game/data/laser";
 import { levelGrowthSteps, levelGrowthSummary } from "../game/data/levelGrowth";
@@ -186,7 +186,7 @@ export class StatsPanelUI {
   bind(): void {
     // 属性面板保留原生方向键滚动与 Space 展开，避免传给游戏后被取消。
     element("ov-stats").onkeydown = (event) => {
-      const key = event.key.toLowerCase();
+      const key = keyForEvent(event, this.core.keybinds);
       if (
         [" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key) &&
         key !== this.core.keybinds.stats &&
@@ -1010,6 +1010,13 @@ export class StatsPanelUI {
     const katanaLv =
       isWarrior && this.core.warriorStyle === "katana" ? bladeLevel : 0;
     const gale = WARRIOR_BALANCE.gale;
+    const { art, slot, charge, cut, blades } = this.core.ultimate;
+    const ultimateKey = keyLabel(slot === "primary" ? this.core.keybinds.ultimate : this.core.keybinds.secondaryUltimate);
+    const ultimateState = cut
+      ? `已标记 ${cut.marks.size} 个目标 · ${cut.remaining.toFixed(1)} 秒`
+      : blades
+        ? `碎刃 ${blades.pieces.length} 枚 · ${blades.recall ? "正在召回" : blades.requested ? "连招结束后召回" : `${blades.remaining.toFixed(1)} 秒 · 再按召回`}`
+        : charge.energy + 1e-8 >= WARRIOR_BALANCE.ultimate.cost ? "可释放" : "充能中";
     const flowSpeedBonus =
       katanaLv >= WARRIOR_BALANCE.flow.level
         ? WARRIOR_BALANCE.flow.atkSpeedPerStack * iaiStacks
@@ -1102,8 +1109,14 @@ export class StatsPanelUI {
                   ],
                   [
                     lbl("sword", "居合 · 主动"),
-                    `${+(iaiDamageRatio(iaiStacks, katanaLv >= extreme.level) * 100).toFixed(1)}% · ${iaiStacks >= iai.cap ? "可释放" : iai.cap + " 层可用"} [${keyLabel(this.core.keybinds.iai)}]`,
+                    `${+(iaiDamageRatio(iaiStacks, katanaLv >= extreme.level) * 100).toFixed(1)}% · ${iaiStacks >= iai.cap ? "可释放" : iai.cap + " 层可用"} [${keyLabel(this.core.keybinds.iai)} / ${keyLabel(this.core.keybinds.dash)}]`,
                   ],
+                  ...(art ? [
+                    [lbl(art === "神速" ? "timeCut" : "bladeField", `${art} [${ultimateKey}]`), ultimateState],
+                    [lbl("wave", "终极能量"), `${Math.floor(charge.energy + 1e-8)}/${charge.cap} · ${charge.active
+                      ? "暂停恢复"
+                      : `每秒 +${WARRIOR_BALANCE.ultimate.passive} · 普攻 +${WARRIOR_BALANCE.ultimate.swing} · 居合 +${WARRIOR_BALANCE.ultimate.iai}`}`],
+                  ] : []),
                   ...(katanaLv >= iai.hasteLevel
                     ? ([
                         [

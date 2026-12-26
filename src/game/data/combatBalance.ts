@@ -10,6 +10,11 @@
  *
  * 每个系数标注来源，未经平衡批准不得修改。
  */
+export const BLADE_DAMAGE = {
+  place: 0.15, early: 0.2, late: 0.1, burst: 1, splash: 0.5,
+  fullHits: 5, burstEvery: 5, splashLimit: 2,
+} as const;
+
 export interface CombatBalance {
   /** —— Combat Foundation S1（§3.2 减伤公式） —— */
   /** 物理护甲系数：减伤系数 = K / (K + max(0, DEF)) */

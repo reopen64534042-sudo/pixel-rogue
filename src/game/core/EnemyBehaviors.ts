@@ -125,7 +125,7 @@ function advance(core: GameCore, e: Enemy, a: EnemyAction, dt: number, aura: num
     for (const ally of core.enemies) {
       if (ally === e || ally.dead || ally.boss) continue;
       const dist = Math.hypot(ally.x - a.x, ally.y - a.y);
-      if (dist + ally.r >= r0 && dist - ally.r <= r1) ally.rallyUntil = core.time + S.sonic.rally;
+      if (dist + ally.r >= r0 && dist - ally.r <= r1) ally.rallyUntil = core.enemyTime + S.sonic.rally;
     }
   }
   if (a.t <= 1e-8) {

@@ -1,7 +1,7 @@
 import type { Talent } from "../../core/types";
 import { WARRIOR_BALANCE as WB, dashRechargeSeconds } from "../warriorBalance";
 
-/** 太刀仅注册开局卡，武器成长由 KatanaProgression 管理。 */
+/** 太刀只注册已实现的流派卡，武器成长由 KatanaProgression 管理。 */
 export const LIGHTNING_FLASH: Talent = {
   n: "雷光一闪", ico: "⚡", t: 1, cat: "核心", prof: "warrior", warriorStyle: "katana",
   max: 1, mech: 1,
@@ -13,8 +13,26 @@ export const LIGHTNING_FLASH: Talent = {
   f: () => {},
 };
 
+function speedCard(n: string, ico: string, d: string, summary: string, ultimate = false): Talent {
+  return {
+    n, ico, d, t: ultimate ? 3 : 2, cat: ultimate ? "终极" : "进阶",
+    prof: "warrior", warriorStyle: "katana", max: 1, mech: 1,
+    ...(ultimate ? { variant: "极速终极", reqHint: "需雷光一闪、残刃和折返" } : { requires: LIGHTNING_FLASH.n }),
+    pv: () => summary, cur: () => summary, f: () => {},
+  };
+}
+
+export const SPEED_ADVANCED = [
+  speedCard("居合·残刃", "✦", "居合与每段追击留下刀痕，0.35 秒后按该段 30% 伤害复斩。有折返时，归位后统一复斩。", "每段留痕 · 复斩 30%"),
+  speedCard("居合·折返", "✴", "首段命中后，追击结束时无敌画出五芒星。每笔造成首段 25% 伤害，每敌至多三笔。星斩命中返 1 层势。", "五笔星斩 · 命中返势"),
+];
+export const SPEED_ULTIMATES = [
+  speedCard("神速", "⚡⏱", "4 秒内敌方减速 90%，自身移速与攻速提高 50%。已有吸血与续闪即时生效，收刀时统一结算伤害。", "时缓穿行 · 收刀结算", true),
+  speedCard("千刃", "🗡✧", "6 秒内，攻击会留下碎刃。再次施放或时间结束时，召回所有碎刃。每有 5 枚穿过同一目标，触发一次爆刃。", "随斩留刃 · 召回贯敌", true),
+];
+
 export const WARRIOR_TALENTS: Talent[] = [
-  LIGHTNING_FLASH,
+  LIGHTNING_FLASH, ...SPEED_ADVANCED, ...SPEED_ULTIMATES,
   // ================= 大剑：重斩链 =================
   // 重斩是大剑基础机制（每第 3 下自动触发），不再占卡位；
   // 破甲/剑气/裂地依次强化它。

@@ -1,3 +1,4 @@
+import { KatanaUltimate } from "./KatanaUltimate";
 import { isKatanaRun, KATANA_ENTRY_PAUSED } from "../data/katanaRework";
 import { clearBossTransient } from "./BossSystem";
 import { createLaserState, type LaserUpgradeId } from "../data/laser";
@@ -299,6 +300,9 @@ export class GameCore {
   spawnCd = 1.2;
   shake = 0;
   hurtFlash = 0;
+  ultimate = new KatanaUltimate();
+  /** 敌人行动与表现共用的时钟，神速期间以敌方流速推进。 */
+  enemyTime = 0;
   /** 太刀累计击杀经验。等级由门槛表推导，待选次数独立持久化。 */
   katanaXp = 0;
   /** 仅供 HUD 读取，重开和读档不重播升级。 */
@@ -381,7 +385,7 @@ export class GameCore {
   laserUpgrades: LaserUpgradeId[] = [];
   /** 旧断点兼容字段，不参与战斗。 */
   warriorFlowStacks = 0;
-  katanaThrusts: { x: number; y: number; dx: number; dy: number; damage: number; delay: number }[] = [];
+  katanaThrusts: { x: number; y: number; dx: number; dy: number; damage: number; delay: number; blade: KatanaUltimate["blades"] }[] = [];
   /** 引风斩连续普攻计数；与乱刃的 warriorSwingCount 独立。 */
   katanaGaleCount = 0;
   /** 引风护体：按值吸收的限时护盾，与层数护盾 p.shield 独立。 */
@@ -804,6 +808,7 @@ export class GameCore {
     shock: 0,
     melee: 0,
     iai: 0,
+    blades: 0,
     qi: 0,
     fissure: 0,
     tri: 0,
@@ -825,6 +830,7 @@ export class GameCore {
     shock: 0,
     melee: 0,
     iai: 0,
+    blades: 0,
     qi: 0,
     fissure: 0,
     tri: 0,
@@ -1118,6 +1124,8 @@ export class GameCore {
     this.spawnCd = 1.2;
     this.shake = 0;
     this.hurtFlash = 0;
+    this.ultimate = new KatanaUltimate();
+    this.enemyTime = 0;
     this.katanaXp = 0;
     this.katanaLevelUpAt = -Infinity;
     this.pendingLevels = 0;
@@ -1242,6 +1250,7 @@ export class GameCore {
       burn: 0,
       melee: 0,
     iai: 0,
+    blades: 0,
     qi: 0,
     fissure: 0,
     tri: 0,
@@ -1539,6 +1548,7 @@ export class GameCore {
    * 清掉：picks/upCounts 与依赖天赋的运行态（护盾/充能/陨星/残域/法阵读条）。
    */
   devClearTalents() {
+    this.ultimate = new KatanaUltimate();
     clearDomainTransient(this);
     clearMissileTransient(this, true);
     this.laser = createLaserState();
@@ -1930,6 +1940,7 @@ export class GameCore {
           warrior: {
             ...(isKatanaRun(this) && {
               katanaXp: this.katanaXp,
+              ultimateEnergy: this.ultimate.charge.energy,
               clarityCount: this.katanaClarityCount,
               clarityT: this.katanaClarityT,
             }),
@@ -2055,7 +2066,7 @@ export class GameCore {
     this.runTech = snap.tech ? copyRunTech(snap.tech) : createRunTech();
     this.runRecordTimestamp = snap.runRecordTimestamp;
     this.waveN = snap.waveN;
-    this.time = snap.time;
+    this.time = this.enemyTime = snap.time;
     this.kills = snap.kills;
     this.killLog = cloneCleanRecord(snap.killLog);
     this.qualityScore = snap.qualityScore;
@@ -2147,6 +2158,11 @@ export class GameCore {
     if (this.prof === "warrior" && warrior) {
       if (this.warriorStyle === "katana") {
         this.katanaXp = warrior.katanaXp ?? 0;
+        const art = this.player.picks.find(name => name === "神速" || name === "千刃");
+        if (art === "神速" || art === "千刃") {
+          this.ultimate.equip(art);
+          this.ultimate.charge.energy = warrior.ultimateEnergy ?? 0;
+        }
         if (katanaLevel(this.katanaXp) >= WARRIOR_BALANCE.clarity.level) {
           this.katanaClarityT = warrior.clarityT ?? 0;
           this.katanaClarityCount = this.katanaClarityT > 0 ? 0 : warrior.clarityCount ?? 0;
@@ -2264,6 +2280,7 @@ export class GameCore {
   }
 
   gameOver() {
+    this.ultimate.cancel();
     this.iaiStar = null;
     this.iaiAfterblades.length = 0;
     this.arena.clearOnRest(this);

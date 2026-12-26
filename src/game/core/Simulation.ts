@@ -1,3 +1,4 @@
+import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { updateBosses } from "./BossSystem";
 import { updateHostileHazards } from "./HostileHazards";
 import { updateDomain } from './DomainSystem';
@@ -37,6 +38,8 @@ export function syncPlayerCamera(core: GameCore, dt = 0): void {
 /** Original update order is significant (projectiles → waves → AI → pickups). */
 export function update(this: GameCore, dt: number) {
   this.time += dt;
+  const enemyDt = this.ultimate.cut ? dt * WB.ultimate.enemyRate : dt;
+  this.enemyTime += enemyDt;
   updatePlayer.call(this, dt);
   // 以移动后的真实位置判定机关，传送等位移在相机、出手和敌人行动前完成。
   this.arena.update(this, dt);
@@ -50,12 +53,13 @@ export function update(this: GameCore, dt: number) {
   updateDomain.call(this, dt);
   updateMageElements.call(this, dt);
   updateMelee.call(this, dt);
-  if (updateProjectiles.call(this, dt)) return;
+  if (updateProjectiles.call(this, dt, enemyDt)) return;
   updateWave.call(this, dt);
   if (this.state !== "play") return; // 通关已完成结算，不在同帧继续更新拾取与状态。
-  if (updateHostileHazards(this, dt)) return;
-  if (updateBosses(this, dt)) return;
-  if (updateEnemies.call(this, dt)) return;
+  if (updateHostileHazards(this, enemyDt)) return;
+  if (updateBosses(this, enemyDt)) return;
+  if (updateEnemies.call(this, enemyDt)) return;
+  this.ultimate.update(this, dt);
   updateProgression.call(this, dt);
   updateEffects.call(this, dt);
   this.updateTutorial(dt);

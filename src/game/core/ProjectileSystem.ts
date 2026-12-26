@@ -16,7 +16,7 @@ function isTrueBullet(core: GameCore, b: Bullet): boolean {
   return (b.special === true && core.specialUpgrades.includes("trueDamage")) || b.inheritTrue === true;
 }
 
-export function updateProjectiles(this: GameCore, dt: number) {
+export function updateProjectiles(this: GameCore, dt: number, enemyDt = dt) {
   const p = this.player;
   // ---- 子弹 ----
   for (let i = this.bullets.length - 1; i >= 0; i--) {
@@ -174,9 +174,9 @@ export function updateProjectiles(this: GameCore, dt: number) {
   // ---- 敌方弹幕 ----
   for (let i = this.ebullets.length - 1; i >= 0; i--) {
     const b = this.ebullets[i];
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
-    b.life -= dt;
+    b.x += b.vx * enemyDt;
+    b.y += b.vy * enemyDt;
+    b.life -= enemyDt;
     if (b.life <= 0) {
       this.ebullets.splice(i, 1);
       continue;

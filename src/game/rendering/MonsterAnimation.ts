@@ -20,10 +20,10 @@ export class MonsterAnimation {
   private time = -1;
   reset(): void { this.motions.clear(); this.player = null; this.time = -1; }
   capture(core: GameCore): void {
-    if (this.player !== core.player || core.time < this.time || core.state === "start" || core.state === "over") this.reset();
+    if (this.player !== core.player || core.enemyTime < this.time || core.state === "start" || core.state === "over") this.reset();
     this.player = core.player;
-    const dt = this.time < 0 ? 0 : Math.max(0, core.time - this.time);
-    this.time = core.time;
+    const dt = this.time < 0 ? 0 : Math.max(0, core.enemyTime - this.time);
+    this.time = core.enemyTime;
     if (dt === 0 && this.motions.size > 0 && core.state === "play") return;
     const latest = new Map<Enemy, EnemyVisualEvent>();
     for (const v of core.enemyVisualEvents) latest.set(v.source, v);
@@ -35,7 +35,7 @@ export class MonsterAnimation {
       const dx = e.x - m.x, dy = e.y - m.y, moved = Math.hypot(dx, dy);
       const controlled = isFrozen(e) || isFrostLocked(e) || (e.stunT ?? 0) > 0 || (e.domainStunUntil ?? 0) > core.time;
       m.x = e.x; m.y = e.y;
-      if (controlled || core.state !== "play") continue;
+      if (core.ultimate.frozen(e) || controlled || core.state !== "play") continue;
       m.age += dt;
       if (moved > 0.01) { m.distance += Math.min(moved, 8); m.angle = Math.atan2(dy, dx); }
       const v = latest.get(e), released = v && core.time - v.at < 0.24;

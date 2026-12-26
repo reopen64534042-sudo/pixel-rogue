@@ -79,7 +79,7 @@ export function meleeSwing(this: GameCore, opts: MeleeSwingOptions): Enemy[] {
 
   const hits: Enemy[] = [];
   for (const e of this.enemies) {
-    if (e.dead) continue;
+    if (e.dead || this.ultimate.frozen(e) || (opts.weapon === "katana" && e.burrowState !== undefined)) continue;
     const dx = e.x - p.x,
       dy = e.y - p.y;
     const reach = opts.preciseSector ? opts.radius : opts.radius + e.r;
@@ -99,6 +99,7 @@ export function meleeSwing(this: GameCore, opts: MeleeSwingOptions): Enemy[] {
     hits.push(e);
   }
 
+  const landed: Enemy[] = [];
   for (const e of hits) {
     const dx = e.x - p.x,
       dy = e.y - p.y;
@@ -108,7 +109,7 @@ export function meleeSwing(this: GameCore, opts: MeleeSwingOptions): Enemy[] {
       e.kx = (d > 0.01 ? dx / d : Math.cos(angle)) * opts.knock;
       e.ky = (d > 0.01 ? dy / d : Math.sin(angle)) * opts.knock;
     }
-    this.hurtEnemy(e, hitDmg, 0, 0, {
+    const hit = this.hurtEnemy(e, hitDmg, 0, 0, {
       src: opts.iaiHit ? "iai" : opts.triHit ? "tri" : "melee",
       ...(opts.attackProfile ?? (opts.iaiHit ? PA.warriorIai : opts.triHit ? PA.warriorTri
         : this.warriorStyle === "katana" ? PA.katanaSwing : PA.greatswordSwing)),
@@ -118,6 +119,7 @@ export function meleeSwing(this: GameCore, opts: MeleeSwingOptions): Enemy[] {
       ...(opts.iaiHit ? { iaiHit: true } : {}),
       ...(opts.triHit ? { triHit: true } : {}),
     });
+    if (hit && hit.effectiveHpLoss > 0) landed.push(e);
   }
 
   this.slashes.push({
@@ -153,7 +155,7 @@ export function meleeSwing(this: GameCore, opts: MeleeSwingOptions): Enemy[] {
     this.shake = Math.min(this.shake + (opts.shake ?? 2), 8);
     this.audio.beep(300, 0.06, "square", 0.03, -120);
   }
-  return hits;
+  return opts.weapon === "katana" ? landed : hits;
 }
 
 /** 每帧推进：刀光衰减 + 敌人击退位移 */

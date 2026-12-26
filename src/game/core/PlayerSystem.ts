@@ -31,7 +31,7 @@ export function playerMoveSpeed(core: GameCore): number {
     core.warriorDashBoostT > 0
       ? 1 + WB.dashBoostMul * (core.warriorDashBoostT / WB.dashBoostWindow)
       : 1;
-  const boost = (core.dodgeBoostT > 0 ? 1.2 : 1) * dashBoost;
+  const boost = (core.dodgeBoostT > 0 ? 1.2 : 1) * dashBoost * (core.ultimate.cut ? WB.ultimate.speedMul : 1);
   if (core.mirrorActive) return p.speed * boost;
   const webSlow = core.webZones.some((z) => {
     if (z.arm > 0) return false;
@@ -66,6 +66,7 @@ export function updatePlayer(this: GameCore, dt: number) {
   if (this.wavePhase === "fight" && this.katanaClarityT > 0)
     this.katanaClarityT = this.katanaClarityT <= dt + 1e-9 ? 0 : this.katanaClarityT - dt;
   this.enemySlowT = Math.max(0, this.enemySlowT - dt);
+  this.bossSlowT = Math.max(0, this.bossSlowT - dt);
   const p = this.player;
   // v131：跃击起手/坠落由 WarriorSystem 统一推进；先于移动和相机。
   updateWarriorLeapMotion.call(this, dt);
@@ -159,7 +160,7 @@ export function updatePlayer(this: GameCore, dt: number) {
     triOwned && this.warriorTriSlotRe[this.warriorTriDashStage] <= 0;
   const hasCharge = triOwned ? triSlotReady : p.dashCharges > 0;
   // M2：持有「居合」的太刀，冲刺输入按势能分流——满势释放居合，未满势回退普通冲刺。
-  // 「居合」键（J）仍是满势专用输入（GameScene 即时转发同一命令，未满势无效）。
+  // 居合专键（默认左 Shift）仍是满势专用输入（GameScene 即时转发同一命令，未满势无效）。
   const iaiKatana =
     this.prof === "warrior" && this.warriorStyle === "katana" && iaiOwned(this);
   if (iaiKatana) {

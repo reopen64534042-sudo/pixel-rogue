@@ -98,7 +98,7 @@ export function applyArenaControl(
 ): void {
   const effect = ARENA_CONTROLS[profile.skillId];
   for (const e of core.enemies) {
-    if (e.dead || e.boss || e.tutorialDummy || e.burrowState === "under") continue;
+    if (e.dead || core.ultimate.frozen(e) || e.boss || e.tutorialDummy || e.burrowState === "under") continue;
     const dx = e.x - origin.x, dy = e.y - origin.y;
     const distance = Math.hypot(dx, dy);
     if (distance > effect.radius) continue;
@@ -126,7 +126,7 @@ export function hurtEnemy(
   ky = 0,
   opts: HitOptions = {},
 ): DamageResult | undefined {
-  if (e.dead || this.state !== "play" || bossInvulnerable(this, e)) return undefined;
+  if (e.dead || this.ultimate.frozen(e) || this.state !== "play" || bossInvulnerable(this, e)) return undefined;
   const p = this.player;
   if (this.tutorialMode) this.tutorialHit = true;
   // §3.4 步骤 3：暴击判定留在编排层，掷骰条件与次数与旧路径一致。
@@ -269,7 +269,9 @@ export function hurtEnemy(
     settled += trueCalc.settledDamage;
   }
   dmg = settled;
-  if (dmg > this.runHighestHit.amount)
+  const cut = this.ultimate.cut;
+  const rawHit = dmg;
+  if (!cut && dmg > this.runHighestHit.amount)
     this.runHighestHit = { amount: dmg, source: opts.src ?? "melee" };
   // 动态难度：最终伤害层，连 true / 百分比生命伤害一起压。
   // 放在所有伤害修正之后、lethalCap 之前；主伤害与 +真实伤害分别按同一乘区取整。
@@ -292,7 +294,7 @@ export function hurtEnemy(
   const mainDamageLabel = opts.src === "missileBurn" && mainDamage > 0
     ? Math.max(1, Math.round(mainDamage))
     : mainDamage;
-  if (!opts.silent) {
+  if (!cut && !opts.silent) {
     const mainText = this.addText(
       e.x,
       e.y - e.r - 2,
@@ -389,7 +391,7 @@ export function hurtEnemy(
     e.markStacks = Math.min(cap, e.markStacks + 1);
     e.markHits = 0;
   }
-  const hpBefore = applyEnemyHpDamage(e, dmg);
+  const hpBefore = cut ? cut.record(this, e, dmg, rawHit, opts.src) : applyEnemyHpDamage(e, dmg);
   // v148：吸血按目标实际损失的生命结算，溢出伤害不回血。
   const dealtHpLoss = Math.max(0, Math.min(hpBefore, dmg));
   if (dmg > 0 && opts.kind !== "dot" && e.action?.kind === "tether") interruptEnemyAction(e);
@@ -397,7 +399,7 @@ export function hurtEnemy(
   // DoT 不是直接伤害，不延长。
   if (e.hp > 0 && (opts.kind ?? "hit") !== "dot" && isFrostLocked(e))
     extendFrostLock(e, this.time);
-  syncBossPhase(this, e);
+  if (!cut) syncBossPhase(this, e);
   if (opts.kind !== 'dot' && !opts.noFlash) e.flash = 0.08;
   // 裂甲：非引爆命中叠层；第 3 层命中已在上方加伤，这里清空并破甲。
   if (lieJiaOwned) {
@@ -418,7 +420,7 @@ export function hurtEnemy(
       e.lieJiaStacks = lieJiaNext;
     }
   }
-  if (opts.src) this.dmgBy[opts.src] = (this.dmgBy[opts.src] || 0) + dmg;
+  if (!cut && opts.src) this.dmgBy[opts.src] = (this.dmgBy[opts.src] || 0) + dmg;
   if (this.player.lifesteal && !opts.noLifesteal)
     this.player.hp = Math.min(
       this.player.maxhp,
@@ -487,7 +489,7 @@ export function hurtEnemy(
     ...(opts.components ? {primaryHpLoss: settled > 0 ? dealtHpLoss * primarySettled / settled : 0} : {}),
     dodged: false,
     shieldUsed: "none",
-    lethal: e.hp <= 0,
+    lethal: e.hp <= 0 || this.ultimate.frozen(e),
     killed: e.hp <= 0,
     preventedDeath: false,
   };
