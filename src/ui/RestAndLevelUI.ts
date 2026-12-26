@@ -321,12 +321,12 @@ function weaponNote(core: GameCore, stat: StatId): string | undefined {
     if (core.prof === "shooter" && core.shooterWeapon === "missile")
       return `下波仅主爆炸 ${effective(MISSILE_DAMAGE.lifesteal)}，每秒至多 ${effective(MISSILE.healHpPerSecond)} 最大生命`;
     if (core.prof === "mage" && core.mageWeapon === "domain")
-      return `下波仅形成爆发 ${effective(DOMAIN_DAMAGE.lifesteal)}，每次至多 ${effective(DOMAIN_DAMAGE.lifestealCap)} 最大生命`;
+      return `下波仅黑洞主爆发 ${effective(DOMAIN_DAMAGE.lifesteal)}，每次至多 ${effective(DOMAIN_DAMAGE.lifestealCap)} 最大生命`;
     if (healing < 1) return `下波吸血效率 ${pct(healing)}`;
   }
   if (stat === "fireRate") {
     if (core.prof === "mage") return core.mageWeapon === "domain"
-      ? "缩短布场间隔，连斩频率与坍缩锁不变"
+      ? "加快布场，不缩短两次收拢的最短间隔"
       : "含施法准备和间隔";
     if (core.prof === "shooter" && core.shooterWeapon === "laser") return "单束每秒伤害，回充时间不变";
     if (core.prof === "shooter" && core.shooterWeapon === "missile") return "常规装填用时，不含临时加速";
@@ -338,9 +338,9 @@ function weaponNote(core: GameCore, stat: StatId): string | undefined {
   if (stat === "area" && core.prof === "mage")
     return core.mageWeapon === "domain" ? "扩大普通领域与黑洞半径" : "显示法阵半径，含咏唱调律";
   if (stat === "maxHp") return "保持当前生命比例";
-  if (stat === "domainValue") return "强化伤害、牵引与控制";
+  if (stat === "domainValue") return "增强伤害、牵引和控制，不扩大范围";
   if (stat === "attack" && core.prof === "mage" && core.mageWeapon === "domain")
-    return "同时提高生命压缩伤害上限";
+    return "黑洞按敌人生命造成的伤害上限也提高";
   return undefined;
 }
 
@@ -686,8 +686,8 @@ export class RestAndLevelUI {
     this.core.slots.forEach((s, i) => {
       const u = s.u;
       const lv = this.core.player.upCounts[u.n] || 0;
-      // 射手的一次性天赋用预览列出触发、收益和代价，完整细节保留在已学天赋与图鉴。
-      const desc = u.prof === "shooter" && u.max === 1 && !u.dyn
+      // 选卡先说明触发、收益和代价，完整细节保留在已学天赋与图鉴。
+      const desc = (u.prof === "shooter" || u.mageWeapon === "domain") && u.max === 1 && !u.dyn
         ? u.pv(this.core.player)
         : talentDescription(u, this.core);
       const displayTier = displayTalentTier(u, UPGRADES);

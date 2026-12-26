@@ -740,7 +740,7 @@ export class StartMenuUI {
   private renderProfessionStats(): void {
     const domainUnlocks = document.getElementById("domain-weapon-unlocks");
     if (domainUnlocks) {
-      domainUnlocks.textContent = `武器Lv.${DOMAIN_UNLOCK_LEVELS.slash}解锁空间斩，Lv.${DOMAIN_UNLOCK_LEVELS.void}解锁无量空处；领域值独立强化伤害、控制与辅助效果。`;
+      domainUnlocks.textContent = `领域武器 Lv.${DOMAIN_UNLOCK_LEVELS.slash} 解锁连斩，Lv.${DOMAIN_UNLOCK_LEVELS.void} 可让敌人停滞。领域值增强伤害、牵引和控制。`;
     }
 
     // 1. 一级职业选择页（射手 / 法师 / 战士）
@@ -817,7 +817,7 @@ export class StartMenuUI {
       "shooter-laser": `射程 ${shooterBase.attackRange} · 照射 ${LASER.duration} 秒 · 回充 ${LASER.recharge} 秒`,
       "shooter-missile": `装填 ${MISSILE.reload}s · 爆炸半径 ${MISSILE.mainRadius}`,
       "mage-arcane": `射程 ${MAGE_BALANCE.castRange} · 法阵半径 ${MAGE_BALANCE.circleRadius}`,
-      "mage-domain": `射程 ${MAGE_BALANCE.castRange} · 领域值 ${DOMAIN.valueBase}–${DOMAIN.valueCap}`,
+      "mage-domain": `射程 ${MAGE_BALANCE.castRange} · 每 ${DOMAIN.castInterval} 秒布场一次`,
       "warrior-katana": `射程 ${WARRIOR_BALANCE.styles.katana.range} · 攻速 ${WARRIOR_BALANCE.styles.katana.fireRate}/s`,
       "warrior-greatsword": `射程 ${WARRIOR_BALANCE.styles.greatsword.range} · 攻速 ${WARRIOR_BALANCE.styles.greatsword.fireRate}/s`,
     };
@@ -1122,37 +1122,37 @@ export class StartMenuUI {
     if (isDomain(this.core)) {
       if (step === DS.field)
         return {
-          title: "领域 · 持续吸入与伤害",
-          body: "领域在最近的木桩旁展开。看紫条闪动 3 次，吸入途中和中心都有伤害。",
+          title: "自动布场 · 持续伤害",
+          body: "靠近木桩，观察紫条闪动 3 次。领域自动在最近的目标脚下展开，把圈内的敌人拉向中心，沿途持续造成伤害。",
         };
       if (step === DS.collapse)
         return {
-          title: "三域收拢 · 黑洞命中",
-          body: "等三域收拢。正式局黑洞形成时命中才得 1 点武器经验，练习不计。",
+          title: "三个领域合成黑洞",
+          body: "留在木桩附近，等三个领域收拢。正式对局中，黑洞形成时伤到敌人才得 1 点武器经验。打中多个也只得 1 点，之后的持续伤害不计。",
         };
       if (step === DS.slash)
         return {
-          title: `空间斩 · 临时演示 Lv.${DOMAIN_UNLOCK_LEVELS.slash}`,
-          body: `观察刀光命中 5 轮，同轮多个目标只计一次。正式局武器 Lv.${DOMAIN_UNLOCK_LEVELS.slash} 解锁。`,
+          title: `斩击领域 · 练习武器 Lv.${DOMAIN_UNLOCK_LEVELS.slash}`,
+          body: `观察刀光命中 5 轮。武器 Lv.${DOMAIN_UNLOCK_LEVELS.slash} 起，领域和黑洞会连续斩击圈内敌人。一轮击中多个木桩，练习进度也只加一次。`,
         };
       if (step === DS.void)
         return {
-          title: `无量空处 · 临时演示 Lv.${DOMAIN_UNLOCK_LEVELS.void}`,
-          body: "青白标记亮起时，行动和牵引暂停。精英停滞较短，首领免疫停滞。",
+          title: `无量空处 · 练习武器 Lv.${DOMAIN_UNLOCK_LEVELS.void}`,
+          body: "观察木桩上的青白标记。敌人在圈内停留一会儿就会过载，暂时停止行动，也不再被牵引。精英停滞较短，首领免疫停滞。",
         };
       if (step === DS.growth)
         return {
-          title: "领域值与两种成长",
-          body: `${this.touchPractice ? "" : `按 ${keyLabel(kb.stats)} 或`}点「查看属性」，关闭后继续。领域值从 100 起，最高 200，增强伤害、牵引与控制。脚下依次为冲刺、领域数和武器经验。`,
+          title: "查看属性 · 领域值",
+          body: `${this.touchPractice ? "" : `按 ${keyLabel(kb.stats)} 或`}点「查看属性」，找到「领域值」，关闭后继续。领域值从 ${DOMAIN.valueBase} 起，最高 ${DOMAIN.valueCap}，增强伤害、牵引和控制。它与武器经验分开计算。`,
         };
       if (step === DS.gems)
         return {
           title: "人物经验 · 拾取经验球",
-          body: "走近地上的经验球。正式对局中它提升人物等级和属性点；黑洞命中积累的是另一条武器经验。领域师每升人物等级，基础伤害 +0.4、领域值 +0.5。",
+          body: "走近经验球。正式对局中，捡球提升人物等级，获得属性点和领域值。武器经验靠黑洞形成时伤敌获得，捡球不会增加。",
         };
       return {
         title: "领域师教程完成",
-        body: "三域收拢、黑洞命中、空间斩与无量已练习完毕。点击开始正式战斗，将以领域武器 Lv.1 开局；教程的临时升级和练习数据不会带入。",
+        body: "正式战斗从武器 Lv.1 开始，练习时的升级不会带入。尽量让敌人留在圈内，等三个领域收拢，黑洞形成时就能打中更多敌人。",
       };
     }
     if (step === 2)

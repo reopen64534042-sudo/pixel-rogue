@@ -1,11 +1,13 @@
 import { UPGRADES, displayTalentTier, talentChain, talentRequirement } from "../data/talents";
 import { ETYPES, MONSTER_SKILLS as MS, BULWARK_GUARD, CHARGER_CHARGE, DRUMMER_AURA, ELITE_DRUMMER_AURA, EYE_SLOW, WEB_ZONE } from "../data/enemies";
 import { BOSS } from "../data/boss";
-import { BOSS_DAMAGE } from "../data/combatBalance";
+import { BOSS_DAMAGE, DOMAIN_DAMAGE } from "../data/combatBalance";
+import { domainWeaponMultiplier } from "../core/DamageMath";
+import { DOMAIN_LEVEL_GROWTH } from "../data/levelGrowth";
 import { difficultyTierConfig } from "../data/difficulty";
 import type { Talent } from "../core/types";
 import { CODEX_WEAPONS, OTHER_WEAPON_ENTRIES, type CodexWeaponId, type WeaponReferenceKind } from "./weaponCodex";
-import { DOMAIN, DOMAIN_UPGRADES, DOMAIN_UNLOCK_LEVELS } from '../data/domain';
+import { DOMAIN, DOMAIN_UPGRADES, DOMAIN_UNLOCK_LEVELS, DOMAIN_XP } from '../data/domain';
 import { DOMAIN_VALUE_GAINS } from '../data/attributeBalance';
 
 /**
@@ -286,12 +288,15 @@ export const ENEMY_ENTRIES: readonly CodexEntry[] = [
 export const WEAPON_ENTRIES:readonly CodexEntry[]=[
   ...OTHER_WEAPON_ENTRIES,
   {id:'w:domain',cat:'weapon',weapon:'domain',referenceKind:'overview',prof:'mage',name:'坍缩领域',icon:'✦',group:'法师',slot:'领域武器',status:'live',
-    desc:`向最近敌人部署领域，落地首跳后每0.25秒持续伤害。三领域合成优先锁定范围内可攻击Boss，0.35秒收拢跟随目标。武器仅在黑洞形成落地的爆发实际命中至少一个目标后+1经验；同次多人仍只计1点，空落、普通领域、后续跳伤或斩击不给经验。Lv.1–4伤害倍率0.80/0.97/1.14/1.31，Lv.5起回原曲线，满级×2.32。Lv.${DOMAIN_UNLOCK_LEVELS.slash}固定连斩、Lv.${DOMAIN_UNLOCK_LEVELS.void}固定无量；Lv.2–3先取得基础升级，满级全拿。人物每级基础伤害+0.4/领域值+0.5，领域值强化+6/+9/+12/+18、上限200。`},
+    desc:`自动预判最近敌人的位置并布场。落地时造成伤害，随后每 ${DOMAIN.fieldTick} 秒伤害一次。三个领域收拢成黑洞，收拢开始时圈内敌人算作捕获。收拢持续 ${DOMAIN.collapse} 秒，优先跟随射程内可攻击的首领，其次是捕获的敌人。两次开始收拢至少间隔 ${DOMAIN.collapseLock} 秒，称为坍缩锁。收拢结束即可继续布场。黑洞形成时伤敌才加武器经验。`},
+  {id:'w:domain-growth',cat:'weapon',weapon:'domain',referenceKind:'mechanic',prof:'mage',name:'领域武器成长',icon:'✦',group:'法师',slot:'武器经验',status:'live',
+    desc:`黑洞形成时，爆发让敌人损失生命就得 1 点武器经验。击杀也算，打中多个只计一次。普通领域、后续持续伤害和斩击不计。升级从之后新建的领域和黑洞开始生效。武器 Lv.${DOMAIN_UNLOCK_LEVELS.slash} 解锁斩击领域，Lv.${DOMAIN_UNLOCK_LEVELS.void} 解锁无量空处，其他等级随机获得一项不重复的升级。满级伤害倍率 ×${domainWeaponMultiplier(DOMAIN.maxLevel).toFixed(2)}。每级所需经验为 ${DOMAIN_XP.join(" / ")}。`},
   {id:'w:domain-hole',cat:'weapon',weapon:'domain',referenceKind:'mechanic',prof:'mage',name:'黑洞',icon:'🌀',group:'法师',slot:'领域技能',status:'live',
-    desc:'形成时 2DW 引力主爆发（可暴击）+0.4DW 非暴击真伤+min(4%伤前生命,1DW) 非暴击引力生命压缩，再各乘一次领域倍率M；D为人物基础伤害，W为武器伤害倍率，M为领域值除以100。基础持续1秒，每0.2秒造成0.12DWM。黑洞以24px/s缓慢巡游，优先追向240px内较密集的敌群；引力增幅后30px/s。实际伤害/牵引/全域空间斩跟随当前位置，不重复形成爆发，不刷新寿命；无目标停留。4%是领域值100时的基准比例，攻击上限随W成长；生命压缩不受捕获质量、质量聚焦、暴击或全局增伤影响。'},
+    desc:`黑洞形成时同时打出主爆发、真伤和生命压缩，只有主爆发能暴击。用基础伤害乘武器伤害倍率作为基准，主爆发为基准的 ${DOMAIN_DAMAGE.birth} 倍，真伤为 ${DOMAIN_DAMAGE.true} 倍。生命压缩取敌人受击前生命的 ${DOMAIN_DAMAGE.currentHp * 100}%，上限为基准的 ${DOMAIN_DAMAGE.currentHpCap} 倍，仍受护甲影响。黑洞初始持续 ${DOMAIN.holeLife} 秒，每 ${DOMAIN.holeTick} 秒造成基准的 ${DOMAIN_DAMAGE.holeTick * 100}% 伤害。以上各项再乘领域效果倍率。黑洞会移向 ${DOMAIN.holeSeekRange} 像素内较密集的敌群，移动不重复触发爆发。`},
   {id:'w:domain-value',cat:'weapon',weapon:'domain',referenceKind:'mechanic',prof:'mage',name:'领域值',icon:'🔮',group:'法师',slot:'独立属性',status:'live',
-    desc:`基础${DOMAIN.valueBase}，上限${DOMAIN.valueCap}；倍率为领域值÷100，与攻击和全局增伤独立。增强已解锁的领域伤害、牵引、控制及辅助效果，各项只应用一次；不改变范围、施放间隔、持续时间、领域数量或坍缩锁。属性强化按品质增加${DOMAIN_VALUE_GAINS.join(' / ')}；减速、硬控、护盾与回复仍受各自最终上限约束。`},
-  ...DOMAIN_UPGRADES.map(u=>({id:`w:domain-${u.id}`,cat:'weapon' as const,weapon:'domain' as const,referenceKind:'upgrade' as const,prof:'mage',name:u.name,icon:'🔮',group:'法师',slot:`领域升级 · Lv.${u.minLevel} 起`,desc:u.desc,status:'live' as const})),
+    desc:`领域值从 ${DOMAIN.valueBase} 起，除以 ${DOMAIN.valueBase} 就是领域效果倍率。人物每升一级，基础伤害 +${DOMAIN_LEVEL_GROWTH.attack}，领域值 +${DOMAIN_LEVEL_GROWTH.domainValue}。白、绿、紫、金属性卡依次增加 ${DOMAIN_VALUE_GAINS.join("、")} 点，合计最高 ${DOMAIN.valueCap} 点。领域值增强伤害、牵引、控制和辅助效果，不增加武器经验，不改变范围、布场间隔、持续时间或收拢冷却。减速、停滞、护盾和回复仍有各自的上限。`},
+  ...DOMAIN_UPGRADES.map(u=>({id:`w:domain-${u.id}`,cat:'weapon' as const,weapon:'domain' as const,referenceKind:'upgrade' as const,prof:'mage',name:u.name,icon:'🔮',group:'法师',
+    slot:`武器 Lv.${u.minLevel} ${u.id==='slash'||u.id==='void' ? "解锁" : "起可能获得"}`,desc:u.desc,status:'live' as const})),
 ];
 export const CODEX_ENTRIES: readonly CodexEntry[] = [
   ...TALENT_ENTRIES,

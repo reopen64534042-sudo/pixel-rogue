@@ -835,7 +835,7 @@ export class StatsPanelUI {
       const maxLv = DOMAIN.maxLevel;
       const need = domainXpNext(lv);
       const pct = need ? Math.max(0, Math.min(100, (this.core.domain.xp / need) * 100)) : 100;
-      const txt = need ? `${this.core.domain.xp}/${need} 有效黑洞` : "已满级";
+      const txt = this.core.tutorialMode ? "练习不计" : need ? `${this.core.domain.xp}/${need} 点经验` : "已满级";
       progressHtml = this.heroProgressBar(`武器 Lv.${lv}/${maxLv}`, txt, pct, "domain");
     } else if (isMage) {
       const lv = this.core.mageStaffLevel;
