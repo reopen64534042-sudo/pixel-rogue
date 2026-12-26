@@ -7,6 +7,7 @@ import type {
   WarriorStyle,
 } from "../game/core/types";
 import { CHANGELOG, CURRENT_VERSION } from "../game/data/changelog";
+import { SPECIAL_SHOT_EVERY } from "../game/data/constants";
 import {
   ABYSS_FULL_WAVE,
   ABYSS_START_WAVE,
@@ -810,10 +811,11 @@ export class StartMenuUI {
       });
 
     const shooterBase = statBase("shooter");
+    element("charged-cycle").textContent = String(SPECIAL_SHOT_EVERY);
     const weaponMetaMap: Record<PreviewKey, string> = {
       "shooter-charged": `射程 ${shooterBase.attackRange} · 攻速 ${shooterBase.fireRate}/s`,
       "shooter-laser": `射程 ${shooterBase.attackRange} · 照射 ${LASER.duration}s / 回充 ${LASER.recharge}s`,
-      "shooter-missile": `装填 ${MISSILE.reload}s · 爆径 ${MISSILE.mainRadius}`,
+      "shooter-missile": `装填 ${MISSILE.reload}s · 爆炸半径 ${MISSILE.mainRadius}`,
       "mage-arcane": `射程 ${MAGE_BALANCE.castRange} · 法阵半径 ${MAGE_BALANCE.circleRadius}`,
       "mage-domain": `射程 ${MAGE_BALANCE.castRange} · 领域值 ${DOMAIN.valueBase}–${DOMAIN.valueCap}`,
       "warrior-katana": `射程 ${WARRIOR_BALANCE.styles.katana.range} · 攻速 ${WARRIOR_BALANCE.styles.katana.fireRate}/s`,
@@ -1172,7 +1174,7 @@ export class StartMenuUI {
       if (this.core.shooterWeapon === "missile")
         return {
           title: "重型制导导弹",
-          body: "保持在六成射程到射程上限之间，让主弹爆炸命中木桩 3 轮。正式对局中，主弹造成伤害每轮最多获得 1 点经验。学会蜂群或离子天赋后，每第 3 轮触发。",
+          body: "站在射程内，离木桩至少六成射程。让主弹炸伤木桩 3 轮。正式对局中，主弹让敌人损失生命才得武器经验。一次炸中多个敌人，每轮也只得 1 点。",
         };
       if (this.core.shooterWeapon === "laser")
         return {
@@ -1181,7 +1183,7 @@ export class StartMenuUI {
         };
       return {
         title: "强化弹",
-        body: "保持在六成射程到射程上限之间，让强化弹命中木桩 3 次。默认每 4 发有 1 发强化弹，每直击一个目标得 1 点武器经验。穿透可命中一排。",
+        body: `站在射程内，离木桩至少六成射程。每射击 ${SPECIAL_SHOT_EVERY} 次强化一次，试着用强化弹直击木桩 3 次。正式对局中，每直击一个敌人得 1 点武器经验，穿透后还能再得。`,
       };
     }
     if (prof === "warrior" && step === 4) {

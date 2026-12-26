@@ -551,6 +551,7 @@
   line-height: 1.45;
   text-wrap: pretty;
   text-align: left;
+  white-space: pre-line;
   overflow-wrap: anywhere;
   margin-block: 2px;
 }
@@ -841,6 +842,15 @@
   .bp-footer { gap: 8px; }
 }
 @container stage (max-height: 500px) {
+  /* 顶栏结束于画布第 22 行。警告上下各留 4px，底板下沿还需 6px。 */
+  #choice-save-warning {
+    top: calc(100% * 22 / 270 + 4px);
+    padding-block: 2px;
+    line-height: 16px;
+  }
+  .level-panel.safe-choice:has(~ #choice-save-warning:not(:empty)) {
+    --choice-clearance: calc(100% * 22 / 270 + 4px + 22px + 4px + 6px);
+  }
   #bp-attr.level-panel, #bp-level.level-panel {
     --choice-icon: 32px;
     --choice-lift: -1px;
@@ -859,7 +869,7 @@
   #bp-attr.safe-choice:has(#attr-tax:not(.hidden)) {
     --symbol-height: 32px;
     width: min(96%, 720px);
-    max-height: calc(100% - 56px);
+    max-height: calc(100% - var(--choice-clearance, 56px));
   }
   #bp-level.level-panel {
     --talent-width: 192px;
@@ -914,7 +924,7 @@
 }
 @container stage (max-width: 620px) {
   .safe-choice:is(#bp-attr, #bp-level).level-panel {
-    max-height: calc(100% - 56px);
+    max-height: calc(100% - var(--choice-clearance, 56px));
     gap: 5px;
   }
   #attr-cards, #bp-cards { margin-block: -3px; padding-block: 5px; }
@@ -956,10 +966,12 @@
   .talent-category .px-icon { display: none !important; }
   .talent-meta { margin-inline: 0; gap: 3px; }
   .talent-card .ds { line-height: 1.26; }
+  .chain-row { gap: 1px 4px; padding: 2px; }
+  .chain-dots { display: none; }
 }
 @container stage (max-width: 620px) and (max-height: 300px) {
-  /* 整块滚动才能读完单张卡的上限和命运税。保留暂停键，异常时另留存档警告。 */
-  #bp-attr.level-panel.safe-choice:has(~ #choice-save-warning:empty) { max-height: calc(100% - 32px); }
+  /* 选卡时保留顶栏暂停键，存档异常时另留警告区域。 */
+  :is(#bp-attr, #bp-level).level-panel.safe-choice:has(~ #choice-save-warning:empty) { max-height: calc(100% - 32px); }
   #bp-attr #attr-cards { flex: none; overflow: visible; }
 }
 @container stage (max-width: 450px) {

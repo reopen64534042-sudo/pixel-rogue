@@ -3,6 +3,9 @@ import { chargedFireRate } from "../game/core/AttackSystem";
 import { professionPierce } from "../game/core/AttributeSources";
 import {
   boltDamage,
+  chargedShotDamage,
+  shooterDistanceBonus,
+  shooterShotDamage,
   critMultiplier,
   laserDps,
   laserOutputRate,
@@ -43,7 +46,7 @@ import { KATANA_THRESHOLDS, katanaLevel, katanaProgress } from "../game/data/kat
 import { warriorIaiCap, warriorIaiStep, warriorSwingDamage, warriorSwingRate } from "../game/core/WarriorSystem";
 import { currentHealingEfficiency } from "../game/core/CombatSystem";
 import { COMBAT_BALANCE, LASER_DAMAGE, MISSILE_DAMAGE } from "../game/data/combatBalance";
-import { fmtHp } from "../game/data/constants";
+import { fmtHp, SPECIAL_SHOT_EVERY } from "../game/data/constants";
 import { DAMAGE_TYPES, RESISTANCE_TYPES } from "../game/data/damageTypes";
 import { difficultyPercent } from "../game/data/difficulty";
 import { DOMAIN, domainXpNext } from "../game/data/domain";
@@ -68,7 +71,10 @@ import { levelGrowthSteps, levelGrowthSummary } from "../game/data/levelGrowth";
 import { MAGE_BALANCE } from "../game/data/mageBalance";
 import { MISSILE, MISSILE_UPGRADES, MISSILE_XP } from "../game/data/missile";
 import {
+  OVERLOAD_DAMAGE_MUL,
+  OVERLOAD_EVERY,
   SPECIAL_LEVELS,
+  SPECIAL_LIFESTEAL_MUL,
   SPECIAL_UPGRADES,
   getSpecialLevelStats,
 } from "../game/data/specialShot";
@@ -103,6 +109,23 @@ const compactSep = (value: string | number): string =>
 
 const lbl = (icon: IconId, text: string) =>
   `<span class="stat-icon" aria-hidden="true">${renderIcon(icon, "1.05em")}</span><span class="stat-label-text">${esc(compactSep(text))}</span>`;
+
+/** 自动射击的常驻数值。发射目标、齐射与过载等条件不计入基准。 */
+function chargedStats(core: GameCore) {
+  const p = core.player;
+  const stats = getSpecialLevelStats(core.specialLevel);
+  const enhanced = core.specialUpgrades.includes("enhancedNormal");
+  const base = boltDamage(p);
+  const special = chargedShotDamage(base, stats.mul);
+  const pierce = p.pierce + professionPierce(core.prof);
+  return {
+    normal: shooterShotDamage(base, special, false, enhanced, false),
+    special,
+    normalPierce: pierce + (enhanced ? stats.pierceBonus : 0),
+    specialPierce: pierce + stats.pierceBonus,
+    enhanced,
+  };
+}
 
 const DIMMABLE_ZERO_LABELS = new Set([
   "护甲",
@@ -757,7 +780,7 @@ export class StatsPanelUI {
       const maxLv = MISSILE_XP.length;
       const need = MISSILE_XP[lv - 1];
       const pct = need == null ? 100 : Math.max(0, Math.min(100, (this.core.missile.xp / need) * 100));
-      const txt = need == null ? "已满级" : `${this.core.missile.xp}/${need} 有效齐射`;
+      const txt = need == null ? "已满级" : `主弹伤敌 ${this.core.missile.xp}/${need} 轮`;
       progressHtml = this.heroProgressBar(`武器 Lv.${lv}/${maxLv}`, txt, pct, "gold");
     } else if (isWarrior && this.core.warriorStyle === "katana") {
       const { level, xp, need, ratio } = katanaProgress(this.core.katanaXp);
@@ -777,7 +800,7 @@ export class StatsPanelUI {
       const st = getSpecialLevelStats(lv);
       const maxed = lv >= maxLv || st.xpToNext === null;
       const pct = maxed ? 100 : Math.max(0, Math.min(100, (this.core.specialXp / st.xpToNext!) * 100));
-      const txt = maxed ? "已满级" : `${this.core.specialXp.toFixed(1)}/${st.xpToNext} 经验`;
+      const txt = maxed ? "已满级" : `${this.core.specialXp}/${st.xpToNext} 次直击`;
       progressHtml = this.heroProgressBar(`武器 Lv.${lv}/${maxLv}`, txt, pct, "gold");
     }
 
@@ -801,8 +824,8 @@ export class StatsPanelUI {
           : isLaser
             ? `DPS ${laserDps(p, this.core.laserLevel).toFixed(1)}`
             : isMissile
-              ? `主弹 ${missileDamage(this.core).toFixed(1)}`
-              : `魔弹 ${boltDamage(p).toFixed(1)}`;
+              ? `主弹基准 ${missileDamage(this.core).toFixed(1)}`
+              : `强化基准 ${chargedStats(this.core).special.toFixed(1)}`;
 
     const hpRatio = p.maxhp > 0 ? Math.max(0, Math.min(100, (p.hp / p.maxhp) * 100)) : 0;
     const hpLow = hpRatio > 0 && hpRatio < 45;
@@ -986,6 +1009,8 @@ export class StatsPanelUI {
     const isMissile =
       this.core.prof === "shooter" && this.core.shooterWeapon === "missile";
     const isWarrior = this.core.prof === "warrior";
+    const charged = this.core.prof === "shooter" && this.core.shooterWeapon === "charged"
+      ? chargedStats(this.core) : null;
     const bladeLevel = katanaLevel(this.core.katanaXp);
     const { flurry, iai } = WARRIOR_BALANCE;
     const currentElement = isMage ? mageCurrentElement(this.core) : null;
@@ -1183,20 +1208,10 @@ export class StatsPanelUI {
                   [lbl("missile", "主弹基准伤害"), missileDamage(this.core).toFixed(1)],
                   [lbl("clock", "常规装填"), missileReload(this.core).toFixed(2) + "s"],
                 ] as [string, string | number][])
-              : ([
-                  [
-                    lbl("bow", "普通魔弹"),
-                    boltDamage(p).toFixed(1) +
-                      (p.boltDmgMul > 1 ? ` ×${p.boltDmgMul.toFixed(2)}` : ""),
-                  ],
-                  [
-                    lbl("sparkle", "强化弹伤害"),
-                    (
-                      boltDamage(p) *
-                      getSpecialLevelStats(this.core.specialLevel).mul
-                    ).toFixed(1),
-                  ],
-                ] as [string, string | number][])),
+              : charged ? ([
+                  [lbl("bow", "普通弹基准"), charged.normal.toFixed(1)],
+                  [lbl("sparkle", "强化弹基准"), charged.special.toFixed(1)],
+                ] as [string, string | number][]) : []),
       isMage
         ? [
             lbl("lightning", "施法速度"),
@@ -1269,11 +1284,12 @@ export class StatsPanelUI {
                 string,
                 string | number,
               ][])
-            : isMissile
-              ? []
-              : ([
-                  [lbl("trident", "穿透"), p.pierce + professionPierce(this.core.prof)],
-                ] as [string, string | number][])),
+            : charged
+              ? ([
+                  [lbl("trident", "普通弹穿透"), `${charged.normalPierce} 次`],
+                  [lbl("trident", "强化弹穿透"), `${charged.specialPierce} 次`],
+                ] as [string, string | number][])
+              : []),
       ...(isMage || p.globalDamageBonus
         ? ([
             [
@@ -1328,7 +1344,7 @@ export class StatsPanelUI {
       if (p.upCounts["近炸保险"])
         knockRows.push([lbl("laser", "近炸保险"), knockLevel(MISSILE.escapeKnock)]);
     } else {
-      knockRows.push([lbl("bow", "普通魔弹"), knockLevel(KNOCK.shooter.bolt)]);
+      knockRows.push([lbl("bow", "普通弹"), knockLevel(KNOCK.shooter.bolt)]);
       knockRows.push([lbl("sparkle", "强化弹"), knockLevel(KNOCK.shooter.charged)]);
       if (this.core.specialUpgrades.includes("missile"))
         knockRows.push([lbl("missile", "导弹"), knockLevel(KNOCK.shooter.missile)]);
@@ -1496,7 +1512,7 @@ export class StatsPanelUI {
     }
     if (statusTitle) statusTitle.textContent = "专属机制";
     if (weaponEl) weaponEl.hidden = !isShooter && !isMage;
-    if (rulesEl) rulesEl.hidden = !isLaser && !isMissile && !isMage;
+    if (rulesEl) rulesEl.hidden = !isShooter && !isMage;
     if (rulesList) rulesList.innerHTML = "";
 
     // Compact style summary card for Warrior so right-top matches Shooter/Mage structure.
@@ -1532,7 +1548,7 @@ export class StatsPanelUI {
         : isLaser
           ? "激光武器"
           : isMissile
-            ? "导弹武器"
+            ? "导弹"
             : "强化弹";
     }
     if (specialUpgradesEl)
@@ -1618,42 +1634,32 @@ export class StatsPanelUI {
       } else if (isShooter && isMissile) {
         const m = this.core.missile;
         const twin = m.upgrades.includes("twin");
-        const next = (m.rounds % MISSILE.cycle) + 1;
+        const untilBoost = MISSILE.cycle - (m.rounds % MISSILE.cycle);
         const thirdEffects = [
           ...(m.upgrades.includes("pressure") ? ["增压"] : []),
           ...(p.upCounts["蜂巢弹舱"] ? ["蜂群"] : []),
           ...(p.upCounts["离子战斗部"] ? ["离子"] : []),
         ];
-        specialEl.innerHTML = renderRows([
-          [lbl("target", "主弹基准伤害"), missileDamage(this.core).toFixed(1)],
-          [lbl("missile", "每轮主弹"), twin ? "2 枚" : "1 枚"],
-          [
-            lbl("sword", "常规单枚"),
-            (twin ? MISSILE_DAMAGE.twin * 100 : 100).toFixed(0) + "% 基准",
-          ],
-          [
-            lbl("repeat", "下一轮"),
-            `${next}/${MISSILE.cycle}${
-              next === MISSILE.cycle && thirdEffects.length ? " · 强化" : ""
-            }`,
-          ],
-          [lbl("clock", "常规装填"), missileReload(this.core).toFixed(2) + "s"],
-          [lbl("hourglass", "装填剩余"), m.reload.toFixed(2) + "s"],
-          [lbl("ruler", "索敌射程"), missileRange(this.core).toFixed(0) + " px"],
-          [lbl("explosion", "爆炸半径"), missileRadius(this.core).toFixed(1) + " px"],
-          [
-            lbl("battery", "最近一轮"),
-            m.lastVolley
-              ? m.lastVolley.xpGiven
-                ? "有效命中"
-                : "尚未命中"
-              : "尚未发射",
-          ],
-          [
-            lbl("settings", "当前状态"),
-            m.reload > 0 ? "装填中" : m.pending.length ? "发射中" : "待发",
-          ],
-        ]);
+        const rows: [string, string][] = [
+          [lbl("repeat", "已发射"), `${m.rounds} 轮`],
+          [lbl("clock", "装填"), m.reload > 0 ? `还需 ${m.reload.toFixed(2)} 秒` : "已就绪"],
+        ];
+        if (thirdEffects.length) {
+          const when = untilBoost === 1 ? "下一轮" : `再发射 ${untilBoost} 轮`;
+          rows.push([lbl("lightning", when), thirdEffects.join(" · ")]);
+        }
+        rows.push(
+          [lbl("missile", "每轮主弹"), twin ? `2 枚 × ${pct(MISSILE_DAMAGE.twin)}` : "1 枚"],
+          [lbl("sprout", "武器经验"), this.core.tutorialMode ? "练习不计" :
+            m.level >= MISSILE_XP.length ? "已满级" : "主弹伤敌每轮 +1"],
+        );
+        if (m.lastVolley) {
+          const active = m.flights.some(f => f.volley === m.lastVolley && f.source === "main") ||
+            m.pending.some(q => q.volley === m.lastVolley && q.source === "main");
+          rows.push([lbl("target", "最近一轮主弹"),
+            m.lastVolley.xpGiven ? "已造成伤害" : active ? "尚未命中" : "未造成伤害"]);
+        }
+        specialEl.innerHTML = renderRows(rows);
         const statusRows: [string, string | number][] = [];
         const beaconActive =
           !!m.beacon && !m.beacon.dead && m.beaconUntil > this.core.time;
@@ -1701,43 +1707,18 @@ export class StatsPanelUI {
         if (statusList) statusList.innerHTML = renderRows(statusRows);
         if (rulesList)
           rulesList.innerHTML = renderRows([
-            [
-              "伤害口径",
-              "基准伤害不含双联分摊、增压、暴击、信标、爆心距离与敌方防御，不代表每秒伤害",
-            ],
-            [
-              "装填",
-              "常规装填按当前属性计算；剩余装填显示本轮倒计时，惯性装填可在冲刺时缩短剩余时间",
-            ],
-            [
-              "强化轮效果",
-              thirdEffects.length
-                ? `${thirdEffects.join(" · ")}，每第 ${MISSILE.cycle} 轮共同触发`
-                : "尚未获得蜂群、离子或重型增压能力",
-            ],
-            [
-              "本轮装填",
-              `${(m.reload > 0 ? m.reloadTotal : missileReload(this.core)).toFixed(2)} 秒；按发射时的属性确定`,
-            ],
-            [
-              "吸血",
-              lifestealRule("主爆炸", MISSILE_DAMAGE.lifesteal, MISSILE.healHpPerSecond, healing, "每秒"),
-            ],
-            [
-              "成长与派生",
-              `${this.core.tutorialMode ? "教程命中不授经验；" : ""}主爆炸每轮最多 1 经验，小弹、电弧与余烬不计`,
-            ],
-            [
-              "暴击与触发",
-              "主弹每轮共用暴击；通用命中特效每轮首次直击一次",
-            ],
+            ["武器经验", "主弹爆炸让敌人损失生命，每轮最多 +1。双联打中多个目标也只算一轮。小弹、追击弹、电弧和余烬不计。"],
+            ["强化轮", thirdEffects.length
+              ? `每 ${MISSILE.cycle} 轮触发一次${thirdEffects.join("、")}。换波接着计数，未命中也算一轮。`
+              : `学会蜂巢弹舱、离子战斗部或重型增压弹后，每 ${MISSILE.cycle} 轮触发一次。换波接着计数。`],
+            ["主弹基准", "按单枚主弹直击计算，不含双联、增压、暴击、信标和敌方防御。爆炸波及的敌人离爆心越远，伤害越低。"],
+            ["装填", m.reload > 0
+              ? `本轮发射时需 ${m.reloadTotal.toFixed(2)} 秒。${p.upCounts["惯性装填"] ? m.dashUsed ? "本轮冲刺加速已用。" : "本轮可冲刺一次缩短剩余时间。" : ""}`
+              : "有目标才发射。常规装填按当前属性计算，每轮发射时确定。"],
+            ["暴击与命中", "同一轮的主弹一起暴击或都不暴击。通用命中特效只在首次直击时触发。"],
+            ["吸血", lifestealRule("主弹爆炸", MISSILE_DAMAGE.lifesteal, MISSILE.healHpPerSecond, healing, "每秒")],
             ...(p.upCounts["蜂群回收"]
-              ? ([
-                  [
-                    "回收库存",
-                    "库存包含已安排补射的弹药；出舱时才消耗，回收弹不再返还",
-                  ],
-                ] as [string, string][])
+              ? [["回收库存", "已安排补射的弹药仍在库存里。找到目标并发射时才扣除，回收弹击杀不返还。"]] as [string, string][]
               : []),
           ]);
         const upgrades = MISSILE_UPGRADES.filter((u) =>
@@ -1995,25 +1976,49 @@ export class StatsPanelUI {
           ];
           specialUpgradesList.innerHTML = sections.join("");
         }
-      } else if (isShooter) {
+      } else if (charged) {
         const level = this.core.specialLevel;
         const specialStats = getSpecialLevelStats(level);
         const upgrades = this.core.specialUpgrades.flatMap((id) => {
           const found = SPECIAL_UPGRADES.find((item) => item.id === id);
           return found ? [found] : [];
         });
+        const untilSpecial = Math.max(1, SPECIAL_SHOT_EVERY - this.core.shotCounter);
         const rows: [string, string][] = [
-          [lbl("sprout", "武器成长"), "强化弹每次直击 +1 经验"],
-          [lbl("trident", "强化穿透"), `+${specialStats.pierceBonus}`],
-          [lbl("bird", "飞行"), specialStats.infiniteFlight ? "无限" : "有限"],
+          [lbl("repeat", "定期强化"), untilSpecial === 1 ? "下次射击" : `再射 ${untilSpecial} 次`],
+          [lbl("sprout", "武器经验"), this.core.tutorialMode ? "练习不计" :
+            specialStats.xpToNext === null ? "已满级" : "强化弹直击 +1"],
+          [lbl("trident", "穿透后伤害"), `保留 ${pct(p.pierceFalloff)}`],
+          [lbl("bird", "强化弹飞行"), specialStats.infiniteFlight ? "可飞出射程" : "限射程内"],
         ];
-        if (this.core.specialLoaded) rows.push([lbl("arrowUp", "下一发"), "已装填强化弹"]);
+        if (this.core.specialLoaded) rows.push([lbl("arrowUp", "已装填"), "下次射击强化"]);
+        if (this.core.dodgeProcT > 0)
+          rows.push([lbl("lightning", "赌命"), `剩余 ${this.core.dodgeProcT.toFixed(1)} 秒 · 射击全强化，命中必暴，受伤 +25%`]);
+        if (this.core.specialUpgrades.includes("overload")) {
+          const left = OVERLOAD_EVERY - (this.core.specialShotCount % OVERLOAD_EVERY);
+          rows.push([lbl("starburst", `过载 ×${OVERLOAD_DAMAGE_MUL}`), left === 1 ? "下次强化" : `再强化 ${left} 次`]);
+        }
         const effects = [
           this.core.dodgeNextCrit ? "必暴" : "",
           this.core.dodgeNextDmg > 1 ? `伤害 +${pct(this.core.dodgeNextDmg - 1)}` : "",
         ].filter(Boolean);
         if (effects.length) rows.push([lbl("lightning", "下次强化弹直击"), effects.join(" · ")]);
         specialEl.innerHTML = renderRows(rows);
+        if (rulesList) {
+          const rules: [string, string][] = [
+            ["定期强化", `每射击 ${SPECIAL_SHOT_EVERY} 次，第 ${SPECIAL_SHOT_EVERY} 次发射强化弹。齐射和连发都只算一次。额外装填不重置计数，碰上定期强化也只触发一次。`],
+            ["武器经验", "每颗强化弹直击一个目标就得 1 点经验。穿透后击中下一个目标还能再得。普通弹、轨迹和碎片不计。"],
+            ["穿透与射程", "穿透 1 次，可以再打一个目标。Lv.3 起强化弹可飞出射程，索敌距离不变。穿透和弹射用完后命中，或飞出地图，弹丸消失。"],
+            ["伤害基准", "按单发计算，不含距离、齐射、连发、过载、命中特效和敌方防御。"],
+            ["吸血", `本波普通弹按吸血属性的 ${difficultyPercent(healing)} 生效，强化弹直击和轨迹按 ${difficultyPercent(SPECIAL_LIFESTEAL_MUL * healing)} 生效。`],
+          ];
+          if (p.distanceDmg > 0) {
+            const bullet = charged.enhanced ? "强化弹和普通弹" : "强化弹";
+            rules.push(["距离即收益", `开火时目标距离达到射程的 92%，${bullet}额外穿透 ${shooterDistanceBonus(1).pierce} 次。穿透次数栏不含这项加成。`]);
+          }
+          if (p.upCounts["逆矢"]) rules.push(["逆矢", "反击弹直击也给经验，不推进定期强化或过载。"]);
+          rulesList.innerHTML = renderRows(rules);
+        }
         if (specialUpgradesTitle)
           specialUpgradesTitle.textContent =
             `当前升级 (${upgrades.length}/${SPECIAL_UPGRADES.length})`;
@@ -2025,7 +2030,7 @@ export class StatsPanelUI {
                     `<div class="special-upgrade"><span class="su-name">${esc(upgrade.name)}</span><span class="su-desc">${esc(compactSep(upgrade.desc))}</span></div>`,
                 )
                 .join("")
-            : '<div class="special-upgrade-empty">尚未获得强化弹升级</div>';
+            : '<div class="special-upgrade-empty">Lv.4 起，每级随机获得一项不重复的升级</div>';
       }
     }
 

@@ -743,7 +743,7 @@ export class GameCore {
   /** 本「次选择」的刷新额度是否已用掉（每次选择各有一次，选完重置） */
   attrRefreshUsed = false;
   chainCd = 0;
-  /** 射手职业被动：普通射击计数，每第 3 次触发强化弹 */
+  /** 强化弹定期触发进度。自动射击与双段疾冲结束时推进，达到 SPECIAL_SHOT_EVERY 时随射击重置。 */
   shotCounter = 0;
   /** 「过载」：已触发的强化弹次数（只计强化弹触发，不计弹丸数）。 */
   specialShotCount = 0;

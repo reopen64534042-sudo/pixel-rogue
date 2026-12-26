@@ -1,6 +1,7 @@
 import { KATANA_KILL_XP, KATANA_PICK_LEVELS, KATANA_THRESHOLDS } from "../data/katanaGrowth";
 import type { CodexEntry } from "./codexData";
 import { SPECIAL_LEVELS, SPECIAL_UPGRADES } from "../data/specialShot";
+import { SPECIAL_SHOT_EVERY } from "../data/constants";
 import { LASER, LASER_UPGRADES, LASER_XP } from "../data/laser";
 import { MISSILE, MISSILE_UPGRADES, MISSILE_XP } from "../data/missile";
 import { MAGE_ELEMENTS, MAGE_REACTIONS, MAGE_STAFF_UPGRADES, STAFF_LEVELS, MAGE_CASTS_PER_ELEMENT,
@@ -35,9 +36,9 @@ const firstSpecialUpgradeLevel = SPECIAL_LEVELS.findIndex(level => level.grantsU
 /** Public reference data; these entries never become collectible talent save keys. */
 export const OTHER_WEAPON_ENTRIES: readonly CodexEntry[] = [
   reference("charged", "", "强化弹",
-    `射手开局可选主武器。普通自动攻击中每4发出现1发强化弹；强化弹每直击一个目标获得 1 点武器经验，穿透可连续获得经验。满级Lv.${SPECIAL_LEVELS.length}，Lv.${firstSpecialUpgradeLevel}起每级获得一项升级，穿透与伤害随等级提升。升级效果与强化弹专属天赋分别成长。`, "overview", "主武器"),
+    `每射击 ${SPECIAL_SHOT_EVERY} 次强化一次。齐射和连发都只算一次射击。每颗强化弹直击一个目标就得 1 点武器经验，穿透后还能再得。试着让敌人排成一线。天赋额外装填的强化弹不会重置射击计数。`, "overview", "主武器"),
   reference("charged", "growth", "强化弹成长",
-    `每级所需武器经验：${xpText(SPECIAL_LEVELS.map(l => l.xpToNext))}。Lv.3起无限飞行，穿透耗尽或越过世界边界消失；基础形态首抽开放，进阶效果第二抽开放，完全追踪与完全真实伤害第八抽起开放。`),
+    `Lv.3 起强化弹能飞出射程，索敌距离不变。Lv.${firstSpecialUpgradeLevel}–${SPECIAL_LEVELS.length} 每级随机获得一项不重复的升级。Lv.5 起可能获得过载等效果，Lv.11 起才可能获得完全追踪或完全真实伤害。每级所需直击次数为 ${xpText(SPECIAL_LEVELS.map(l => l.xpToNext))}。`),
   ...SPECIAL_UPGRADES.map(u => reference("charged", `upgrade-${u.id}`, u.name, u.desc,
     "upgrade", `Lv.${firstSpecialUpgradeLevel + u.minPick - 1} 起进入升级池`)),
 
@@ -48,9 +49,9 @@ export const OTHER_WEAPON_ENTRIES: readonly CodexEntry[] = [
   ...LASER_UPGRADES.map(u => reference("laser", `upgrade-${u.id}`, u.name, u.desc, "upgrade", `Lv.${u.minLevel} 起进入升级池`)),
 
   reference("missile", "", "导弹",
-    `独立装填、出舱、制导与爆破的主武器，可移动发射。基础装填${MISSILE.reload}秒，每第${MISSILE.cycle}轮按持有天赋加入蜂群或离子机制。主弹、蜂群、电弧和余烬分别结算伤害，双联主弹共享每轮经验与派生预算。`, "overview", "主武器"),
+    `边移动边发射，导弹自动追踪目标。主弹直击伤害最高，爆炸波及的敌人离爆心越远，伤害越低。基础装填 ${MISSILE.reload} 秒，射程内有目标才开火。每 ${MISSILE.cycle} 轮同时触发已获得的蜂巢弹舱、离子战斗部和重型增压弹。换波接着计数。`, "overview", "主武器"),
   reference("missile", "growth", "导弹成长",
-    `主弹爆炸造成生命损失时获得 1 点经验，每轮限一次；蜂群、电弧、余烬与其他派生伤害不计。每级所需：${xpText(MISSILE_XP)}。Lv.4起每级获得一项硬件升级，专属天赋发展信标、蜂群与离子打法。`),
+    `主弹爆炸让敌人损失生命，每轮得 1 点武器经验。双联主弹或一次炸中多个目标也只算一轮。小弹、追击弹、电弧和余烬不计。Lv.4 起每级随机获得一项不重复的升级。每级所需伤敌轮数为 ${xpText(MISSILE_XP)}。`),
   ...MISSILE_UPGRADES.map(u => reference("missile", `upgrade-${u.id}`, u.name, u.desc, "upgrade", `Lv.${u.minLevel} 起进入升级池`)),
 
   reference("arcane", "", "元素使",

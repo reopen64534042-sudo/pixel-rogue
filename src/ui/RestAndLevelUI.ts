@@ -685,7 +685,10 @@ export class RestAndLevelUI {
     this.core.slots.forEach((s, i) => {
       const u = s.u;
       const lv = this.core.player.upCounts[u.n] || 0;
-      const desc = talentDescription(u, this.core);
+      // 射手的一次性天赋用预览列出触发、收益和代价，完整细节保留在已学天赋与图鉴。
+      const desc = u.prof === "shooter" && u.max === 1 && !u.dyn
+        ? u.pv(this.core.player)
+        : talentDescription(u, this.core);
       const displayTier = displayTalentTier(u, UPGRADES);
       const chain = isElementPick ? null : talentChain(u, UPGRADES);
       const requirement = isElementPick ? "" : talentRequirement(u);

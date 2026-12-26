@@ -47,7 +47,7 @@ export function growthRows(core: GameCore): [string, string, IconId][] {
 }
 
 export const DMG_NAMES: Record<string, string> = {
-  bullet: "魔弹",
+  bullet: "普通弹与强化弹",
   laser: "激光",
   missileMain: "主导弹与追击",
   missileSwarm: "蜂群",
