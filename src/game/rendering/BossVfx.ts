@@ -10,7 +10,8 @@ import { BOSS_ATLAS, bossPose } from "./BossAnimation";
 import { generatedBossHeadPosition } from "./BossGeneratedAssets";
 import { drawGeneratedBreath, drawGeneratedImpact } from "./BossGeneratedVfx";
 
-export type BossView = Pick<GameCore, "bossState" | "bossHazards" | "bossStrikes" | "bossImpacts" | "time" | "state" | "player" | "enemies">;
+export type BossView = Pick<GameCore, "bossState" | "bossHazards" | "bossStrikes" | "bossImpacts" | "time" | "state" | "player" | "enemies">
+  & Partial<Pick<GameCore, "enemyTime" | "ultimate">>;
 export const BOSS_STAGGER_LABEL = `易伤 +${Math.round((BOSS_DAMAGE.vulnerability - 1) * 100)}%`;
 
 /** 头顶只留一行。切阶段立即撤销旧状态，不向伤害飘字队列写入独立计时的副本。 */
@@ -184,7 +185,7 @@ function impactGround(ctx: PixelPainter, v: BossImpact, time: number): void {
 export function drawBossWorld(core: BossView, ctx: PixelPainter): void {
   const s = core.bossState;
   if (!s || s.enemy.dead || core.state === "start" || core.state === "over") return;
-  const e = s.enemy, t = core.time;
+  const e = s.enemy, t = core.ultimate?.cut?.marks.get(e)?.frozenAt ?? core.enemyTime ?? core.time;
   for (const h of core.bossHazards) {
     if (h.source && !h.source.boss) continue;
     const fade = sat(h.t / 0.6), fire = h.kind === "fire";
@@ -265,9 +266,10 @@ const BOSS_HIT_LIGHT = Number.parseInt(P.bone.slice(1), 16);
 export function drawAnimatedBoss(core: BossView, ctx: PixelPainter): boolean {
   const s = core.bossState;
   if (!s || s.enemy.dead || !ctx.hasTexture(BOSS_ATLAS)) return false;
-  const e = s.enemy, pose = bossPose(s, core.time);
+  const t = core.ultimate?.cut?.marks.get(s.enemy)?.frozenAt ?? core.enemyTime ?? core.time;
+  const e = s.enemy, pose = bossPose(s, t);
   // Fixed anchor and integer placement; never resize each pose independently.
-  const y = Math.round(e.y + (s.action === "chase" ? Math.sin(core.time * 14) > 0 ? 1 : 0 : 0));
+  const y = Math.round(e.y + (s.action === "chase" ? Math.sin(t * 14) > 0 ? 1 : 0 : 0));
   ctx.polygon([e.x - 27, e.y + 19, e.x - 19, e.y + 15, e.x + 20, e.y + 15,
     e.x + 29, e.y + 21, e.x + 18, e.y + 25, e.x - 19, e.y + 25], P.ink0, 0.4);
   if (s.action === "dash") for (let i = 3; i >= 1; i--) {
@@ -287,8 +289,8 @@ export function drawAnimatedBoss(core: BossView, ctx: PixelPainter): boolean {
   const head = generatedBossHeadPosition(pose, s.phase - 1);
   const headX = e.x + head.x, headY = y + head.y;
   for (let i = 0; i < 5; i++) {
-    const k = (core.time * 1.8 + i / 5) % 1;
-    const a = i * 2.4 + core.time * 0.7;
+    const k = (t * 1.8 + i / 5) % 1;
+    const a = i * 2.4 + t * 0.7;
     const x = headX + Math.cos(a) * (3 + k * 7), py = headY - k * 10;
     if (s.phase === 1) ctx.beam(x, py, x + 1, py - 3, 1, P.fireOrange, (1 - k) * 0.7);
     else if (s.phase === 2) shard(ctx, x, py, 1, 3, a, (1 - k) * 0.6);

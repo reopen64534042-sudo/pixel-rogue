@@ -1,8 +1,18 @@
-# 居合回旋斩 VFX 素材
+# 太刀回旋斩刀光
+
+## v259 六帧图集
+
+双月牙旋入后短暂闭合，四枚斜芒切开亮环，再散成断弧。中心 26 像素半径留空，保留角色和势条。原有 0.18 秒寿命不变。
+
+素材位于 `public/assets/vfx/katana-spin-112x112-6f.png`，横排 6 帧，单帧 112×112，中心锚点 (56, 56)。运行 `node scripts/build-katana-slashes.mjs` 可重建两张图集并在 output 生成深底预览。源稿由脚本绘制，不依赖外部原图。
+
+GameScene 使用 `rendering/vfx/iaiSpinSlash.ts` 的 preloadKatanaSlashes 预载图集。drawKatanaSlash 按剩余寿命取帧，以出刀半径除以 52 缩放。未加载时使用程序化弧线。以下为旧版历史记录，不再用于当前运行时。
+
+## 旧版十帧资料
 
 冰蓝色 360° 居合回旋斩：三道不对称月牙围绕透明中心展开，经过成环、亮度峰值、分离与碎片消散，共 10 帧。已接入场景资源加载，并提供可直接调用的 `PixelPainter` 绘制接口和标准 Phaser 图集；技能触发与伤害判定由招式实现控制。
 
-## 文件与规格
+### 文件与规格
 
 | 文件 | 用途 |
 | --- | --- |
@@ -19,7 +29,7 @@
 
 PNG 的不透明像素严格限定为 `#1a5f9e`、`#57e6ff`、`#d8f7ff`、`#ffffff`，alpha 只有 0 和 255；没有半透明边缘、背景色、棋盘格、标号或网格线。透明区的 RGB 值不计入色板。
 
-## 来源与处理
+### 来源与处理
 
 风格参考为现有 `public/assets/vfx/taidao-slash-32x32-10f.png`，保留原素材。用户附带的伤害数字截图只作上下文，没有复制其中的 UI 或文字。
 
@@ -27,7 +37,7 @@ PNG 的不透明像素严格限定为 `#1a5f9e`、`#57e6ff`、`#d8f7ff`、`#ffff
 
 生成工具没有返回可记录的模型版本或 seed，元数据以 `null` 明示；完整提示词、原图及源文件和成品的 SHA-256 均已保留。元数据同时记录了风格参考图的 SHA-256。
 
-## 本项目直接接入
+### 本项目直接接入
 
 `GameScene.create()` 已调用 `loadIaiSpinSlash()`，沿用现有 `loadImageElement()` 解码方式，随后由 `registerIaiSpinSlash()` 按行切取 10 个帧纹理。纹理名为 `iai-spin-slash-0` 至 `iai-spin-slash-9`，重复注册会复用已存在的纹理。源图尺寸不符或 Canvas 创建失败会报错；场景捕获非关键素材加载异常并在 DEV 下告警，绘制接口在纹理未就绪时返回 `false`。异步解码完成时场景已停止则不注册。
 
@@ -55,7 +65,7 @@ const drawn = drawIaiSpinSlash(ctx, s.x, s.y, 1 - s.life / s.max);
 
 加载与绘制接口已就绪，现已接入「居合·极」L3 的 360° 旋斩：`WarriorSystem` 在 L3 旋斩时给刀光打 `spin` 标记，`draw.ts` 以玩家中心调用 `drawIaiSpinSlash(..., 2)`。普通太刀与居合 L1/L2 仍使用原来的顺/逆时针单向刀光；伤害、击退、命中范围、冷却与触发条件均未改变。
 
-## 标准 Phaser 图集接入
+### 标准 Phaser 图集接入
 
 在其他直接使用 Phaser Image/Sprite 的场景中，可在 `preload()` 调用：
 
@@ -69,7 +79,7 @@ this.load.atlas(
 
 加载后以 `this.add.image(x, y, "iai-spin-slash", "iai-spin-slash-0").setOrigin(0.5)` 创建一次，再按模拟进度用 `setFrame("iai-spin-slash-" + frame)` 切换 0–9 帧，过期后隐藏或销毁。现有 `64x64-10f.json` 是来源与接入元数据，**不是** `load.atlas` 的输入；标准图集使用带 `.atlas.json` 的文件。资源 URL 相对站点入口解析，部署时保留 `assets/vfx/` 路径，WebGL 渲染保持最近邻过滤。
 
-## 验证
+### 验证
 
 60 fps / 约 167 ms 是沿用现有太刀动画的接入建议，未强制任何招式寿命。GIF 每帧 60 ms，仅用于慢放检查。
 

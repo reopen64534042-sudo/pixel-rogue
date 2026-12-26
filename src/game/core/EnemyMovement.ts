@@ -1,5 +1,6 @@
 import { WORLD, clamp, hash01 } from "../data/constants";
 import { ENEMY_WALK } from "../data/enemies";
+import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { isFrozen, isFrostLocked } from "./ElementMath";
 import type { GameCore } from "./GameCore";
 import type { Enemy, Point } from "./types";
@@ -74,7 +75,7 @@ function holdsPosition(e: Enemy, time: number): boolean {
 function walkPastAllies(core: GameCore, e: Enemy, vx: number, vy: number): void {
   let nearest: Enemy | undefined, closest = Infinity;
   for (const other of core.enemies) {
-    if (other === e || other.dead || other.boss || other.burrowState !== undefined) continue;
+    if (other === e || other.dead || other.boss || other.burrowState !== undefined || core.ultimate.frozen(other)) continue;
     const ox = other.x - e.x, oy = other.y - e.y, r = e.r + other.r;
     const gap = (ox - vx) ** 2 + (oy - vy) ** 2;
     if (gap >= r * r) continue;
@@ -99,12 +100,16 @@ function walkPastAllies(core: GameCore, e: Enemy, vx: number, vy: number): void 
   const sideY = nearest.y + sign * vx / step * radius;
   const blocked = outside(e.x + tx, e.y + ty) || outside(sideX, sideY) ||
     core.enemies.some(o => o !== nearest && o !== e && !o.dead && !o.boss && o.burrowState === undefined &&
-      (sideX - o.x) ** 2 + (sideY - o.y) ** 2 < (e.r + o.r) ** 2 - 1e-8 && holdsPosition(o, core.time));
+      !core.ultimate.frozen(o) && (sideX - o.x) ** 2 + (sideY - o.y) ** 2 < (e.r + o.r) ** 2 - 1e-8 && holdsPosition(o, core.time));
   moveOnGround(e, blocked ? -tx : tx, blocked ? -ty : ty);
 }
 
 /** 延续原有 30% 软分离。重合时从两个种子选方向，潜地中的敌人不参与地面推挤。 */
-export function separateEnemies(enemies: readonly Enemy[], time: number, player: Point): void {
+export function separateEnemies(core: GameCore): void {
+  const { time, hostileTarget: target, ultimate } = core;
+  // 神速期间已致命的目标停在命中位置，不参与绕行和推挤。其余敌人按敌方时钟分离。
+  const enemies = ultimate.cut ? core.enemies.filter(e => !ultimate.frozen(e)) : core.enemies;
+  const separation = ENEMY_WALK.separation * (ultimate.cut ? WB.ultimate.enemyRate : 1);
   for (let i = 0; i < enemies.length; i++) {
     const a = enemies[i];
     if (a.dead || a.boss || a.burrowState !== undefined) continue;
@@ -122,7 +127,7 @@ export function separateEnemies(enemies: readonly Enemy[], time: number, player:
         dx /= distance;
         dy /= distance;
         // 完全共线的队列只沿原轴分离会把前排推过玩家。首次重合时给一点侧向分量。
-        if (!fixed && !fixedB && Math.abs((player.x - a.x) * dy - (player.y - a.y) * dx) < 1e-8) {
+        if (!fixed && !fixedB && Math.abs((target.x - a.x) * dy - (target.y - a.y) * dx) < 1e-8) {
           const side = a.seed < b.seed ? 1 : -1;
           [dx, dy] = [(dx - side * dy) * Math.SQRT1_2, (dy + side * dx) * Math.SQRT1_2];
         }
@@ -131,7 +136,7 @@ export function separateEnemies(enemies: readonly Enemy[], time: number, player:
         dx = Math.cos(angle);
         dy = Math.sin(angle);
       }
-      const push = (rr - distance) * ENEMY_WALK.separation;
+      const push = (rr - distance) * separation;
       if (!fixed) moveOnGround(a, -dx * push, -dy * push);
       if (!fixedB) moveOnGround(b, dx * push, dy * push);
     }

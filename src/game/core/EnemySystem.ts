@@ -191,7 +191,7 @@ export function nearestEnemy(
   let best = null,
     bd = maxD * maxD;
   for (const e of this.enemies) {
-    if (e.dead || e === exclude || e.burrowState !== undefined) continue;
+    if (e.dead || this.ultimate.frozen(e) || e === exclude || e.burrowState !== undefined) continue;
     const dx = e.x - x,
       dy = e.y - y,
       d = dx * dx + dy * dy;
@@ -215,22 +215,21 @@ export function updateEnemies(this: GameCore, dt: number) {
   const drummers = this.enemies.filter(
     (d) =>
       (d.type === "drummer" || d.type === "drummer_elite") &&
-      !d.dead &&
-      d.frozenT <= 0 &&
+      !d.dead && !this.ultimate.frozen(d) &&
       !isFrozen(d) &&
       !isFrostLocked(d) && (d.type !== "drummer_elite" || ((d.stunT ?? 0) <= 0 && (d.domainStunUntil ?? 0) <= this.time)),
   );
-  // ---- 敌人 AI ----
-  for (let i = this.enemies.length - 1; i >= 0; i--) {
-    const e = this.enemies[i];
+  // 自动复活会同步重开本波，state 仍是 play，但旧敌人列表已失效。
+  const waveEnemies = this.enemies;
+  for (let i = waveEnemies.length - 1; i >= 0; i--) {
+    const e = waveEnemies[i];
     if (e.dead) {
-      this.enemies.splice(i, 1);
+      waveEnemies.splice(i, 1);
       continue;
     }
     // Boss 的移动、持续状态与攻击由独立固定步系统推进。
-    if (e.boss) continue;
+    if (e.boss || this.ultimate.frozen(e)) continue;
     e.flash -= dt;
-    e.orbCd -= dt;
     e.slowT -= dt;
     if (e.armorBreakT) e.armorBreakT = Math.max(0, e.armorBreakT - dt);
     // 击退位移（近战模块写入，先于 AI 移动结算）
@@ -248,7 +247,7 @@ export function updateEnemies(this: GameCore, dt: number) {
     const committedCharge = e.chargeState === "dash";
     // 表现层：精英滴熔岩、火囊虫奔袭掉火星。
     // 刻意用确定性相位而非 Math.random —— 后者会错开随机序列，破坏 parity 对照。
-    if (e.elite && Math.sin(this.time * 7 + e.seed * 13) > 0.97) {
+    if (e.elite && Math.sin(this.enemyTime * 7 + e.seed * 13) > 0.97) {
       this.parts.push({
         x: e.x + Math.sin(e.seed * 31) * 5,
         y: e.y + 4,
@@ -261,7 +260,7 @@ export function updateEnemies(this: GameCore, dt: number) {
     if (
       e.type === "bomber" &&
       !e.fuse &&
-      Math.sin(this.time * 23 + e.seed * 11) > 0.93
+      Math.sin(this.enemyTime * 23 + e.seed * 11) > 0.93
     ) {
       this.parts.push({
         x: e.x,
@@ -273,33 +272,8 @@ export function updateEnemies(this: GameCore, dt: number) {
       });
     }
     // 「贯穿标记」为常驻标记；markT/markHits 仅保留给旧存档与实体形状。
-    if (e.burnT > 0) {
-      e.burnT -= dt;
-      this.applyBurnDot(e, dt);
-      if (Math.random() < dt * 8)
-        this.parts.push({
-          x: e.x,
-          y: e.y,
-          vx: (Math.random() - 0.5) * 20,
-          vy: -30,
-          life: 0.3,
-          c: "#ff9a3d",
-        });
-      if (e.hp <= 0) {
-        this.killEnemy(e);
-        continue;
-      }
-    } else if (e.burnStacks) {
-      e.burnStacks = 0;
-    }
-    // Issue #38：冰冻定身（仍可受伤害/灼烧）
-    e.frostImmuneT = Math.max(0, e.frostImmuneT - dt);
-    if (e.action && (e.frozenT > 0 || isFrozen(e) || isFrostLocked(e) ||
+    if (e.action && (isFrozen(e) || isFrostLocked(e) ||
       (e.stunT ?? 0) > 0 || (e.domainStunUntil ?? 0) > this.time)) interruptEnemyAction(e);
-    if (e.frozenT > 0) {
-      e.frozenT -= dt;
-      continue;
-    }
     // 元素法师：冻结（凝冰满层）与霜牢都定身。计时由
     // ElementSystem.updateMageElements 推进，这里只判定。
     if (isFrozen(e)) continue;
@@ -314,7 +288,8 @@ export function updateEnemies(this: GameCore, dt: number) {
     }
     // S3 法师「镜像」残影：存在残影时敌人改攻残影（吸引仇恨）。
     if ((e.domainStunUntil??0)>this.time) continue;
-    // 没有残影时，所有移动与瞄准仍以玩家为目标。
+    // 明镜锁定最后可见位置。法师残影仍只改变原本受嘲讽的攻击。
+    const visible = this.hostileTarget;
     let decoy: MageDecoy | null = null;
     if (this.mageDecoys.length) {
       let bestD = Infinity;
@@ -326,12 +301,12 @@ export function updateEnemies(this: GameCore, dt: number) {
         }
       }
     }
-    const target = decoy ?? p;
+    const target = decoy ?? visible;
     const { x: targetX, y: targetY } = target;
     let a = Math.atan2(targetY - e.y, targetX - e.x);
-    if (e.type === "bat") a += Math.sin(this.time * 6 + e.seed) * 0.5;
+    if (e.type === "bat") a += Math.sin(this.enemyTime * 6 + e.seed) * 0.5;
     const aura = drummerAura(e, drummers);
-    if ((e.rallyUntil ?? 0) > this.time) aura.speed = Math.max(aura.speed, ELITE_DRUMMER_AURA.speedMul);
+    if ((e.rallyUntil ?? 0) > this.enemyTime) aura.speed = Math.max(aura.speed, ELITE_DRUMMER_AURA.speedMul);
     // 精英词缀：召唤蝙蝠 / 冰霜新星；分裂在 killEnemy 结算。
     if (e.elite && e.affix) {
       if (e.affix === "summon") {
@@ -390,7 +365,7 @@ export function updateEnemies(this: GameCore, dt: number) {
           e.affixT = (e.affixT ?? 3.5) - dt;
           if (
             e.affixT <= 0 &&
-            Math.hypot(p.x - e.x, p.y - e.y) < ELITE_NOVA.triggerRange
+            Math.hypot(visible.x - e.x, visible.y - e.y) < ELITE_NOVA.triggerRange
           ) {
             e.novaT = ELITE_NOVA.windup;
             e.affixT = ELITE_NOVA.cooldown * paraActionMul(e);
@@ -409,11 +384,10 @@ export function updateEnemies(this: GameCore, dt: number) {
       (1 - frostSlowFactor(e)) *
       (isParalyzed(e) ? 1 - ELEMENTAL_MAGE.paralyze.moveSlow : 1) * domainMove;
     if (updateEnemyBehavior(this, e, target, spd, aura.dmg, dt)) {
-      if (this.state !== "play") return true;
+      if (this.state !== "play" || this.enemies !== waveEnemies) return true;
     } else if (e.type === "shooter") {
       // 远程: 远则靠近、近则后撤、中距离横向游走并射击
-      // S3：距离改用当前目标（默认玩家；存在镜像残影时是残影），
-      // 无残影时 target 就是玩家。
+      // 距离与射击方向共用当前可见目标。
       const d = Math.hypot(targetX - e.x, targetY - e.y);
       // #180 残局收拢：场上只剩少量敌人时，远程怪不再游走风筝，改为主动靠近。
       // 否则近战职业清到剩几只 shooter 会陷入「满地图追」的垃圾时间。
@@ -425,7 +399,7 @@ export function updateEnemies(this: GameCore, dt: number) {
       // 本来就是扇形内全命中、无目标上限，贴脸时 100° 已覆盖实际命中范围）。
       const fewLeft = this.enemies.filter((x) => !x.dead).length <= 12;
       if (fewLeft) keepDistance(e, a, d, spd * dt, 0, 60);
-      else keepDistance(e, a, d, spd * dt, 90, 150, Math.sin(this.time * 1.5 + e.seed) * 0.7);
+      else keepDistance(e, a, d, spd * dt, 90, 150, Math.sin(this.enemyTime * 1.5 + e.seed) * 0.7);
       e.shootCd -= dt;
       if (e.shootCd <= 0 && d < 210) {
         // 元素法师：麻痹使攻击间隔 +30%。
@@ -496,9 +470,9 @@ export function updateEnemies(this: GameCore, dt: number) {
     } else if (e.type === "drummer") {
       // 战鼓手：保持 90–150px 的中后距离，不贴脸；光环在 spd/伤害结算时读取。
       const d = Math.hypot(targetX - e.x, targetY - e.y);
-      keepDistance(e, a, d, spd * dt, 90, 150, Math.sin(this.time * 1.8 + e.seed) * 0.6);
+      keepDistance(e, a, d, spd * dt, 90, 150, Math.sin(this.enemyTime * 1.8 + e.seed) * 0.6);
       // 鼓点火星：确定性相位，避免推进 parity 的随机序列。
-      if (Math.sin(this.time * 5 + e.seed * 17) > 0.93) {
+      if (Math.sin(this.enemyTime * 5 + e.seed * 17) > 0.93) {
         this.parts.push({
           x: e.x,
           y: e.y - 4,
@@ -586,7 +560,7 @@ export function updateEnemies(this: GameCore, dt: number) {
       if (e.webCd === undefined) e.webCd = 1.4 + Math.random() * 1.2;
       e.webCd = Math.max(0, e.webCd - dt);
       const d = Math.hypot(targetX - e.x, targetY - e.y);
-      keepDistance(e, a, d, spd * dt, 100, 170, Math.sin(this.time * 1.6 + e.seed) * 0.5);
+      keepDistance(e, a, d, spd * dt, 100, 170, Math.sin(this.enemyTime * 1.6 + e.seed) * 0.5);
       if (
         e.webCd <= 0 &&
         d < WEB_ZONE.range &&
@@ -748,5 +722,5 @@ export function updateEnemies(this: GameCore, dt: number) {
       }
     }
   }
-  separateEnemies(this.enemies, this.time, p);
+  separateEnemies(this);
 }

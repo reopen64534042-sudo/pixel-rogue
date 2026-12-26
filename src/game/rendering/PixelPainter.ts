@@ -97,6 +97,8 @@ export class PixelPainter {
   globalAlpha = 1;
   /** 纯表现层全局透明度倍率（用于友方特效透明度设置，不影响 HUD/敌人）。 */
   alphaScale = 1;
+  /** 按绘制层启用。世界褪色不影响玩家、攻击提示与 HUD。 */
+  worldFade = 0;
   /** 临时纯色剪影覆盖色（如敌人受击白闪），由调用方成对设置/复位。 */
   silhouetteOverride: number | null = null;
   font = `8px ${PIXEL_FONT_FAMILY}`;
@@ -137,6 +139,7 @@ export class PixelPainter {
     this.active = null;
     this.globalAlpha = 1;
     this.alphaScale = 1;
+    this.worldFade = 0;
     this.silhouetteOverride = null;
   }
   private scaledAlpha(alpha: number): number {
@@ -158,7 +161,61 @@ export class PixelPainter {
     return this.active;
   }
   private color(s: string) {
-    return Number.parseInt(s.replace("#", ""), 16);
+    const rgb = Number.parseInt(s.replace("#", ""), 16);
+    const t = this.worldFade;
+    if (!t) return rgb;
+    const r = rgb >> 16, g = rgb >> 8 & 255, b = rgb & 255;
+    const gray = 0.213 * r + 0.715 * g + 0.072 * b;
+    return Math.round(r + (gray - r) * t) << 16 |
+      Math.round(g + (gray - g) * t) << 8 | Math.round(b + (gray - b) * t);
+  }
+  /** 每张敌人图集只生成一次等尺寸灰阶副本，保留原始帧名和透明像素。 */
+  private grayAtlas(key: string): string {
+    const textures = this.scene.textures;
+    const name = "gray:" + key;
+    if (textures.exists(name)) return name;
+    const atlas = textures.get(key), image = atlas.getSourceImage();
+    if (!(image instanceof HTMLImageElement || image instanceof HTMLCanvasElement)) return key;
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return key;
+    ctx.filter = "grayscale(100%)";
+    ctx.drawImage(image, 0, 0);
+    const copy = textures.addCanvas(name, canvas);
+    if (!copy) return key;
+    for (const id of atlas.getFrameNames()) {
+      const f = atlas.get(id);
+      copy.add(id, 0, f.cutX, f.cutY, f.cutWidth, f.cutHeight);
+    }
+    return name;
+  }
+  /** 一张共用的像素光晕。用原有图像池和透明叠绘，不改变后续对象的混合模式。 */
+  glow(x: number, y: number, rx: number, ry: number, color: number, alpha: number, angle = 0) {
+    if (alpha <= 0 || rx <= 0 || ry <= 0) return;
+    const key = "pixel-light-64";
+    if (!this.scene.textures.exists(key)) {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 64;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gradient.addColorStop(0, "rgba(255,255,255,1)");
+      gradient.addColorStop(0.3, "rgba(255,255,255,0.46)");
+      gradient.addColorStop(0.68, "rgba(255,255,255,0.12)");
+      gradient.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, 64, 64);
+      if (!this.scene.textures.addCanvas(key, canvas)) return;
+    }
+    const before = this.globalAlpha;
+    this.globalAlpha = alpha;
+    this.spriteFrame(key, "__BASE", {
+      x: Math.round(x), y: Math.round(y), angle, scaleX: rx / 32, scaleY: ry / 32,
+      originX: 0.5, originY: 0.5, silhouette: color,
+    });
+    this.globalAlpha = before;
   }
   fillRect(x: number, y: number, w: number, h: number) {
     this.batch()
@@ -290,6 +347,23 @@ export class PixelPainter {
   }
   /** Atlas frame drawing shares the world sprite pool and existing draw order. */
   spriteFrame(key: string, frame: string, pose: AtlasSpritePose) {
+    // 仅在褪色过渡的几帧叠画彩色与灰阶两层。其他时间复用单个精灵。
+    if (this.worldFade && this.silhouetteOverride === null && pose.silhouette === undefined) {
+      const gray = this.grayAtlas(key);
+      if (gray !== key) {
+        if (this.worldFade >= 1) key = gray;
+        else {
+          const t = this.worldFade, alpha = this.globalAlpha;
+          this.worldFade = 0;
+          this.spriteFrame(key, frame, pose);
+          this.globalAlpha = alpha * t;
+          this.spriteFrame(gray, frame, pose);
+          this.globalAlpha = alpha;
+          this.worldFade = t;
+          return;
+        }
+      }
+    }
     this.active = null;
     const img = this.images[this.ii] ?? this.scene.add.image(0, 0, key, frame);
     this.images[this.ii++] = img;

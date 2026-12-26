@@ -24,15 +24,14 @@ export const BOSS_ATTACK_PROFILES = {
 
 /** 所有现有玩家伤害路径；技能身份与统计 src、伤害属性分别声明。 */
 export const PLAYER_ATTACK_PROFILES = {
+  bladePlace: { type: "physical", form: "melee", skillId: "katana:blade-place" },
+  bladeRecall: { type: "physical", form: "melee", skillId: "katana:blade-recall" },
+  bladeBurst: { type: "physical", form: "melee", skillId: "katana:blade-burst" },
   bullet: { type: "physical", form: "ranged", skillId: "charged:bullet" },
   chargedBullet: { type: "physical", form: "ranged", skillId: "charged:special" },
   fission: { type: "physical", form: "ranged", skillId: "charged:fission" },
   counterShot: { type: "physical", form: "ranged", skillId: "charged:counter" },
   trail: { type: "physical", form: "ranged", skillId: "charged:trail" },
-  reflect: { type: "physical", form: "ranged", skillId: "common:reflect" },
-  orbit: { type: "physical", form: "other", skillId: "common:orbit" },
-  warriorOrbit: { type: "physical", form: "melee", skillId: "warrior:orbit" },
-  meteor: { type: "fire", form: "other", skillId: "common:meteor" },
   legacyLaser: { type: "physical", form: "other", skillId: "charged:legacyLaser" },
   legacyMissile: { type: "physical", form: "other", skillId: "charged:legacyMissile" },
   laserMain: { type: "physical", form: "ranged", skillId: "laser:main" },
@@ -72,10 +71,8 @@ export const PLAYER_ATTACK_PROFILES = {
   domainBirth: { type: "gravity", form: "other", skillId: "domain:birth" },
   domainTrue: { type: "true", form: "other", skillId: "domain:true" },
   domainCompression: { type: "gravity", form: "other", skillId: "domain:compression" },
-  chain: { type: "lightning", form: "other", skillId: "common:chain" },
   burn: { type: "fire", form: "other", skillId: "common:burn" },
   ground: { type: "fire", form: "other", skillId: "common:ground" },
-  explode: { type: "fire", form: "other", skillId: "common:explode" },
   shock: { type: "physical", form: "melee", skillId: "warrior:shieldShock" },
   thorns: { type: "physical", form: "other", skillId: "warrior:thorns" },
 } as const satisfies Record<string, AttackProfile>;

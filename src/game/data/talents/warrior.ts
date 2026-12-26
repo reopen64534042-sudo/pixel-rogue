@@ -47,17 +47,7 @@ function leapDescription(p: Player): string {
     `每格回充 ${leapRecharge(p.dashMax)} 秒，比冲刺多 ${WB.leapRechargeExtra} 秒。${bonus}`;
 }
 
-/**
- * 战士池（S3b，基础可玩批次）。
- *
- * 太刀核心：
- * - 居合：势/居合斩/主动突进/命中攻速合并为 1 张核心；
- * - 连闪：冲刺充能/冷却/破空/锐势。
- *
- * 太刀可选增幅：流·初/续/极（只增幅居合）、一闪及其深化、残心；
- * 大剑自带重斩基础机制；破甲 → 剑气 → 裂地依次强化，铁壁 → 碎盾反震 → 重壁护盾链，入场三段斩/跃击/强袭；
- * 共享点缀：裂甲/破围；连斩归太刀；太刀反远程链（护刃/刃返/刃轮）与大剑反击链（荆棘重铠/血偿/不屈战魂）已接入。
- */
+/** 太刀只注册已实现的流派卡，武器成长由 KatanaProgression 管理。 */
 export const LIGHTNING_FLASH: Talent = {
   n: "雷光一闪", ico: "⚡", t: 1, cat: "核心", prof: "warrior", warriorStyle: "katana",
   max: 1, mech: 1,
@@ -69,207 +59,26 @@ export const LIGHTNING_FLASH: Talent = {
   f: () => {},
 };
 
+function speedCard(n: string, ico: string, d: string, summary: string, ultimate = false): Talent {
+  return {
+    n, ico, d, t: ultimate ? 3 : 2, cat: ultimate ? "终极" : "进阶",
+    prof: "warrior", warriorStyle: "katana", max: 1, mech: 1,
+    ...(ultimate ? { variant: "极速终极", reqHint: "需雷光一闪、残刃和折返" } : { requires: LIGHTNING_FLASH.n }),
+    pv: () => summary, cur: () => summary, f: () => {},
+  };
+}
+
+export const SPEED_ADVANCED = [
+  speedCard("居合·残刃", "✦", "居合与每段追击留下刀痕，0.35 秒后按该段 30% 伤害复斩。有折返时，归位后统一复斩。", "每段留痕 · 复斩 30%"),
+  speedCard("居合·折返", "✴", `首段命中后，追击结束时无敌斩出五芒星。阵心优先锁定 ${WB.iai.flash.radius}px 内的首领，其次精英，否则以自身为中心。每笔造成首段 ${WB.iai.foldback.ratio * 100}% 伤害，每敌至多三笔。命中返 1 层势。`, "优先强敌 · 命中返势"),
+];
+export const SPEED_ULTIMATES = [
+  speedCard("神速", "⚡⏱", "4 秒内敌方减速 90%，自身移速与攻速提高 50%。已有吸血与续闪即时生效，收刀时统一结算伤害。", "时缓穿行 · 收刀结算", true),
+  speedCard("千刃", "🗡✧", "6 秒内攻击留刃。再按或到期时，等已起手的乱刃和居合连招结束再召回。每 5 枚贯穿同一目标，触发一次爆刃。", "随斩留刃 · 召回贯敌", true),
+];
+
 export const WARRIOR_TALENTS: Talent[] = [
-  LIGHTNING_FLASH,
-  // ================= 太刀：流 =================
-  {
-    n: "流·初",
-    ico: "🌊",
-    t: 0,
-    cat: "核心",
-    slot: "流",
-    layer: 1,
-    prof: "warrior",
-    warriorStyle: "katana",
-    mech: 1,
-    requires: "居合",
-    d: "每次挥砍命中叠 1 层「流」（上限 5），每层 +3% 居合伤害；4 秒未命中清空。",
-    max: 1,
-    pv: () => "流 5 层 · 每层 +3% 居合伤害",
-    f: () => {},
-    cur: () => "挥砍命中叠流（增幅居合）",
-  },
-  {
-    n: "流·续",
-    ico: "🌊",
-    t: 0,
-    cat: "核心",
-    slot: "流",
-    layer: 2,
-    prof: "warrior",
-    warriorStyle: "katana",
-    requires: "流·初",
-    mech: 1,
-    d: "流上限 10 层，每层额外 +2.5% 攻速；维持时间 6 秒。",
-    max: 1,
-    pv: () => "流 10 层 · 每层 +2.5% 攻速",
-    f: () => {},
-    cur: () => "流上限 10 · 维持 6 秒",
-  },
-  {
-    n: "流·极",
-    ico: "🌊",
-    t: 0,
-    cat: "核心",
-    slot: "流",
-    layer: 3,
-    prof: "warrior",
-    warriorStyle: "katana",
-    requires: "流·续",
-    mech: 1,
-    d: "流上限 15；满 15 层后下一次居合斩消耗 10 层，本次伤害 +80%，命中后回复 5% 最大生命（受治疗效率影响）。",
-    max: 1,
-    pv: () => "15 层 · 居合 +80% · 回 5% 生命",
-    f: () => {},
-    cur: () => "满 15 层强化下次主动居合",
-  },
-
-  // ================= 太刀：居合 =================
-  // 居合 L1–L3 合并为一张核心卡：一张卡就给出「移动或挥砍积势 → 主动居合」的完整爽感。
-  {
-    n: "居合",
-    ico: "⚔️",
-    t: 0,
-    cat: "核心",
-    slot: "居合",
-    layer: 1,
-    prof: "warrior",
-    warriorStyle: "katana",
-    mech: 1,
-    d: `移动与普通挥砍命中共同积势（上限 8），每层移动距离从 90px 降至 50px（20 级封顶）。满势按冲刺键或居合键（默认 J），按住方向手动瞄准，松开方向自动瞄准最近可命中的敌人。突进 ${WB.iai.rushDist}px，持续 ${WB.iai.rushDuration} 秒，全程免伤。收刀后 ${WB.iai.contactGuardSeconds} 秒免疫接触伤害。路径上每个敌人受到一次 420% 伤害。首段造成伤害后，整套收刀起 1.5 秒内攻速 +50%，已学「流·初」时补 2 层流。未满势时普通冲刺按实际位移的 1/3 积势。`,
-    max: 1,
-    pv: () => "势 8 层 · 每层 90→50px · 420% 伤害 · 全路径斩击",
-    f: () => {},
-    cur: () => "移动/挥砍积势，满势按冲刺键/居合键释放居合",
-  },
-  {
-    n: "一闪",
-    ico: "⚡",
-    t: 1,
-    cat: "核心",
-    slot: "居合",
-    layer: 2,
-    prof: "warrior",
-    warriorStyle: "katana",
-    requires: "居合",
-    max: 1,
-    mech: 1,
-    d: `居合造成伤害后，自动向落点 ${WB.iai.flash.radius}px 内的敌人追加一次瞬闪，优先追斩移动方向上的首领、精英，否则优先新目标。落点尽量避开敌人。瞬闪全程免伤，沿途每个敌人各斩一次，伤害为本次居合的 ${WB.iai.flash.damageRatio * 100}%，不额外耗势。`,
-    pv: () => "追斩 1 次 · 定向优先首领和精英",
-    cur: () => "移动方向引导追击 · 沿途群斩",
-    f: () => {},
-  },
-  {
-    n: "居合·连闪",
-    ico: "⚡",
-    t: 1,
-    cat: "核心",
-    slot: "居合",
-    layer: 3,
-    prof: "warrior",
-    warriorStyle: "katana",
-    requires: "一闪",
-    mech: 1,
-    max: 1,
-    d: `一闪和连闪均斩中沿途敌人。每段造成伤害后，有 ${WB.iai.chain.chance * 100}% 概率再闪一次，沿途击杀必续，每段只判一次。每次居合最多额外连闪 ${WB.iai.chain.maxExtra} 次，每段造成居合伤害的 ${WB.iai.flash.damageRatio * 100}%。每段可用方向引导，无目标时收刀。`,
-    pv: () => `击杀必续 · 最多额外 ${WB.iai.chain.maxExtra} 闪`,
-    cur: () => `命中续闪 ${WB.iai.chain.chance * 100}% · 击杀必续`,
-    f: () => {},
-  },
-  {
-    n: "居合·折返",
-    ico: "↩",
-    t: 1,
-    cat: "核心",
-    slot: "居合",
-    layer: 3,
-    prof: "warrior",
-    warriorStyle: "katana",
-    requires: "一闪",
-    mech: 1,
-    max: 1,
-    d: "居合首段造成伤害即触发五芒星斩，有追击时等追击结束再发动。残影在 0.40 秒内连斩五笔并回到原点，期间免伤。每笔造成居合首段 25% 的伤害，每敌最多 3 次。造成伤害返 1 层势。星斩不暴击、不吸血。",
-    pv: () => "五芒星斩 · 五笔闭合 · 命中返势",
-    cur: () => "五笔各 25% · 每敌最多三次 · 返 1 层势",
-    f: () => {},
-  },
-  {
-    n: "居合·残刃",
-    ico: "⚔️",
-    t: 1,
-    cat: "核心",
-    slot: "居合",
-    layer: 3,
-    prof: "warrior",
-    warriorStyle: "katana",
-    requires: "一闪",
-    mech: 1,
-    max: 1,
-    d: `居合首段和每次追击各留下一道刀痕。每段结束 ${WB.iai.afterblade.delay} 秒后，刀痕斩中此时仍在或刚进入路径的敌人，造成该段 ${WB.iai.afterblade.damageRatio * 100}% 的伤害。若触发折返，整套刀痕改为归位 0.09 秒后同时再斩，星形部分每敌最多三笔。不暴击、不吸血，不触发续闪或返势。`,
-    pv: () => `每段留痕 · ${WB.iai.afterblade.delay} 秒后再斩`,
-    cur: () => `残刃伤害为该段的 ${WB.iai.afterblade.damageRatio * 100}%`,
-    f: () => {},
-  },
-
-  // ================= 太刀：反远程链 =================
-  {
-    n: "护刃",
-    ico: "🔪",
-    t: 0,
-    cat: "防御",
-    slot: "反远程",
-    layer: 1,
-    prof: "warrior",
-    warriorStyle: "katana",
-    mech: 1,
-    d: "获得 1 把环绕飞刃，接触敌人造成 60% 近战伤害。",
-    max: 1,
-    pv: () => "环绕飞刃 1 把 · 60% 近战伤害",
-    f: (p) => {
-      p.orbit += 1;
-    },
-    cur: (p) => `飞刃 ${p.orbit} 把`,
-  },
-  {
-    n: "刃返",
-    ico: "↩️",
-    t: 1,
-    cat: "防御",
-    slot: "反远程",
-    layer: 2,
-    prof: "warrior",
-    warriorStyle: "katana",
-    requires: "护刃",
-    mech: 1,
-    d: "飞刃 +2 把（共 3 把）；飞刃可反弹敌方弹幕，反弹伤害 = 弹幕伤害 + 50% 近战伤害。",
-    max: 1,
-    pv: () => "飞刃 3 把 · 弹幕反弹 + 50% 近战",
-    f: (p) => {
-      p.orbit += 2;
-      p.bladeReflect = 1;
-    },
-    cur: (p) => `飞刃 ${p.orbit} 把 · 可反弹弹幕`,
-  },
-  {
-    n: "刃轮",
-    ico: "🌀",
-    t: 2,
-    cat: "防御",
-    slot: "反远程",
-    layer: 3,
-    prof: "warrior",
-    warriorStyle: "katana",
-    requires: "刃返",
-    mech: 1,
-    d: "飞刃 +2 把（共 5 把）；环绕更快、刀身更长（攻击与反弹范围 +4px）；每次飞刃命中回复 0.8% 最大生命。",
-    max: 1,
-    pv: () => "飞刃 5 把 · 加速加长 · 命中回 0.8% 生命",
-    f: (p) => {
-      p.orbit += 2;
-    },
-    cur: (p) => `飞刃 ${p.orbit} 把 · 刃轮加速回血`,
-  },
-
+  LIGHTNING_FLASH, ...SPEED_ADVANCED, ...SPEED_ULTIMATES,
   // ================= 大剑：重斩链 =================
   // 重斩是大剑基础机制（每第 3 下自动触发），不再占卡位；
   // 破甲/剑气/裂地依次强化它。
@@ -432,24 +241,6 @@ export const WARRIOR_TALENTS: Talent[] = [
     cur: (p) => `每波一次免死 · ${p.ndUsed ? "本波已触发" : "本波可用"}`,
   },
 
-  // ================= 太刀入场 =================
-  {
-    n: "残心",
-    ico: "🌬️",
-    t: 0,
-    cat: "机动",
-    slot: "入场",
-    layer: 1,
-    prof: "warrior",
-    warriorStyle: "katana",
-    mech: 1,
-    d: "普通冲刺结束后 2 秒内，下一次挥砍命中后 0.25 秒追加一次 50% 伤害的残影斩（独立命中，不叠流、不触发重斩/连斩）。",
-    max: 1,
-    pv: () => "冲刺后 2 秒 · 下一刀追加 50% 残影斩",
-    f: () => {},
-    cur: () => "冲刺后下一刀附带残影追击",
-  },
-
   // ================= 大剑入场 =================
   {
     n: "三段斩",
@@ -568,20 +359,5 @@ export const WARRIOR_TALENTS: Talent[] = [
     pv: () => `近战范围内至少有 ${WB.breakoutCount} 个敌人时，挥砍伤害 +${Math.round((WB.breakoutDamageMul - 1) * 100)}%，击退 ×${WB.breakoutKnockMul}。`,
     f: () => {},
     cur: () => "近战范围 ≥3 敌时挥砍强化",
-  },
-  {
-    n: "连斩",
-    ico: "🌀",
-    t: 0,
-    cat: "核心",
-    slot: "清场",
-    prof: "warrior",
-    warriorStyle: "katana",
-    mech: 1,
-    d: "每次挥砍命中时 30% 概率立即重置攻击间隔（最多连 3 次），并回复 3% 最大生命。",
-    max: 1,
-    pv: () => "30% 重置间隔（最多 3 连）· 回 3% 生命",
-    f: () => {},
-    cur: () => "挥砍有概率连斩",
   },
 ];

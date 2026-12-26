@@ -204,6 +204,9 @@ export interface ActiveRunSnapshot {
     /** 非限时的挥刀、积势、三段斩和护盾进度。早期 v1 断点没有此组。 */
     warrior?: {
       katanaXp?: number;
+      ultimateEnergy?: number;
+      clarityCount?: number;
+      clarityT?: number;
       swingCount: number;
       chainCount: number;
       iaiStacks: number;
@@ -353,6 +356,7 @@ const DAMAGE_SOURCE_MAP: Record<DamageSource, true> = {
   missileArc: true,
   missileBurn: true,
   iai: true,
+  blades: true,
   qi: true,
   fissure: true,
   tri: true,
@@ -360,7 +364,7 @@ const DAMAGE_SOURCE_MAP: Record<DamageSource, true> = {
 };
 
 const REQUIRED_DAMAGE_SOURCES = (Object.keys(DAMAGE_SOURCE_MAP) as DamageSource[]).filter(
-  (key): key is Exclude<DamageSource, "domain"> => key !== "domain",
+  (key): key is Exclude<DamageSource, "domain" | "blades"> => key !== "domain" && key !== "blades",
 );
 const DAMAGE_CAUSE_KEYS = Object.keys(VALID_DAMAGE_CAUSES) as DamageCause[];
 const INCOMING_SKILL_IDS = new Set<string>([
@@ -378,9 +382,13 @@ const MISSILE_UPGRADE_SET: ReadonlySet<string> = new Set(MISSILE_UPGRADES.map((u
 const DOMAIN_UPGRADE_SET: ReadonlySet<string> = new Set(DOMAIN_UPGRADES.map((u) => u.id));
 const STAT_ID_SET: ReadonlySet<string> = new Set([...STAT_IDS, ...KEYED_STAT_FAMILIES]);
 const KEYED_STAT_SET: ReadonlySet<string> = new Set(KEYED_STAT_FAMILIES);
-/** 仅为旧太刀断点保留。每张已学卡补选一次，候选栏只替换原槽。 */
-const RETIRED_KATANA_TALENTS = ["斩浪", "居合·迅", "居合·极"];
-export function isRetiredKatanaTalent(name: unknown): boolean {
+/** 仅在读取旧太刀断点时接受。每张已学卡补选一次，候选本身不补。 */
+const RETIRED_KATANA_TALENTS = [
+  "斩浪", "居合·迅", "居合·极",
+  "流·初", "流·续", "流·极", "居合", "一闪", "居合·连闪", "居合·折返",
+  "居合·残刃", "护刃", "刃返", "刃轮", "残心", "连斩",
+];
+function isRetiredKatanaTalent(name: unknown): boolean {
   return typeof name === "string" && RETIRED_KATANA_TALENTS.includes(name);
 }
 
@@ -457,6 +465,7 @@ function isValidDamageTotals(value: unknown): value is DamageTotals {
   for (const key of REQUIRED_DAMAGE_SOURCES) {
     if (!isNonNegNumber(value[key])) return false;
   }
+  if (value.blades !== undefined && !isNonNegNumber(value.blades)) return false;
   if (value.domain !== undefined && !isNonNegNumber(value.domain)) return false;
   return true;
 }
@@ -617,7 +626,11 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   if (!isPosNumber(player.hp)) return false;
   if (!isNonNegNumber(player.xp)) return false;
   if (!isPosNumber(player.xpNext)) return false;
-  const legacyKatana = readLegacy && value.prof === "warrior" && value.warriorStyle === "katana";
+  const katana = value.prof === "warrior" && value.warriorStyle === "katana";
+  // 同名旧卡仍按 v256 补选。新版即便尚未拿到终极，也明确保存 0 点。
+  const speedTree = isPlainObject(value.weapons) && isPlainObject(value.weapons.warrior)
+    && value.weapons.warrior.ultimateEnergy !== undefined;
+  const legacyKatana = readLegacy && katana && !speedTree;
   if (!Array.isArray(player.picks) || !player.picks.every((n) =>
     typeof n === "string" && (TALENT_BY_NAME.has(n) || (legacyKatana && isRetiredKatanaTalent(n))))) return false;
   if (legacyKatana && isPlainObject(player.upCounts)) {
@@ -629,6 +642,16 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
     }
     if (!isValidUpCounts(current)) return false;
   } else if (!isValidUpCounts(player.upCounts)) return false;
+  if (speedTree && !katana) return false;
+  if (!isPlainObject(player.upCounts)) return false;
+  for (const name of ["雷光一闪", "居合·折返", "居合·残刃", "神速", "千刃"]) {
+    const count = player.picks.filter(pick => pick === name).length;
+    if (count > 1 || count !== (player.upCounts[name] ?? 0) || (count && !katana)) return false;
+  }
+  const has = (name: string) => (player.picks as string[]).includes(name);
+  if (!speedTree && !legacyKatana && (has("居合·折返") || has("居合·残刃"))) return false;
+  const arts = Number(has("神速")) + Number(has("千刃"));
+  if (arts > 1 || (arts && !speedTree)) return false;
 
   if (!Array.isArray(value.attributePicks) || !value.attributePicks.every(isValidAttributePoint)) {
     return false;
@@ -707,10 +730,18 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   if (weapons.warrior !== undefined) {
     const w = weapons.warrior;
     if (!isPlainObject(w) || value.prof !== "warrior") return false;
+    const clarity = WARRIOR_BALANCE.clarity;
+    if (speedTree) {
+      const advanced = Number(has("居合·折返")) + Number(has("居合·残刃"));
+      if ((advanced && !has("雷光一闪")) || (arts && advanced !== 2)) return false;
+      if (!isNonNegNumber(w.ultimateEnergy) || w.ultimateEnergy > arts * WARRIOR_BALANCE.ultimate.cost) return false;
+    }
+    if (w.clarityCount !== undefined && !isIntInRange(w.clarityCount, 0, clarity.hits - 1)) return false;
+    if (w.clarityT !== undefined && (!isNonNegNumber(w.clarityT) || w.clarityT > clarity.duration)) return false;
     if (w.katanaXp !== undefined &&
         (value.warriorStyle !== "katana" || !isIntInRange(w.katanaXp, 0, KATANA_MAX_XP))) return false;
     if (!isIntInRange(w.swingCount, 0, WARRIOR_BALANCE.heavyEvery - 1)) return false;
-    if (!isIntInRange(w.chainCount, 0, WARRIOR_BALANCE.lianZhanMaxChain)) return false;
+    if (!isIntInRange(w.chainCount, 0, legacyKatana ? 3 : WARRIOR_BALANCE.katanaChain.maxChain)) return false;
     const iai = WARRIOR_BALANCE.iai;
     // 旧版迅允许积到 12 层。新存档一律遵守现行上限。
     const legacy = legacyKatana && player.picks.includes("居合·迅");
@@ -741,7 +772,7 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   if (typeof rest.attrRefreshUsed !== "boolean") return false;
   const allowElementSlot = rest.bpMode === "level" && mage.elementPickPending !== null;
   if (!Array.isArray(rest.slots) || !rest.slots.every((s) =>
-    isValidSavedSlot(s, allowElementSlot) ||
+    (isValidSavedSlot(s, allowElementSlot) && (katana || TALENT_BY_NAME.get(s.name)?.warriorStyle !== "katana")) ||
     (legacyKatana && rest.bpMode === "level" && !allowElementSlot &&
       isPlainObject(s) && isRetiredKatanaTalent(s.name) && typeof s.used === "boolean"))) {
     return false;
@@ -904,7 +935,7 @@ export class RunSaveService {
       }
       return { v: ACTIVE_RUN_VERSION, kind: "pending-defeat", record: parsed.record };
     }
-    // 仅在读入太刀断点的解析副本上改名，保留旧卡的位置、已用状态与选卡次数。
+    // 仅在解析副本上归并旧别名，再统一校验和补选。
     if (isPlainObject(parsed) && parsed.prof === "warrior" && parsed.warriorStyle === "katana") {
       const old = "居合·穿透", next = "居合·残刃";
       const { player, rest } = parsed;
@@ -926,13 +957,15 @@ export class RunSaveService {
       throw new Error("断点存档格式损坏或不兼容，保留原数据");
     }
     // 仅迁移解析后的副本。由正常断点保存流程写回，保留并发保护。
-    if (parsed.prof === "warrior" && parsed.warriorStyle === "katana") {
+    if (parsed.prof === "warrior" && parsed.warriorStyle === "katana" && parsed.weapons.warrior?.ultimateEnergy === undefined) {
       const { player, rest, weapons } = parsed;
       const kept = player.picks.filter(name => !isRetiredKatanaTalent(name));
       rest.pendingLevels += player.picks.length - kept.length;
       player.picks = kept;
       for (const name of RETIRED_KATANA_TALENTS) delete player.upCounts[name];
+      rest.slots = rest.slots.filter(slot => !isRetiredKatanaTalent(slot.name));
       const w = weapons.warrior;
+      if (w) w.chainCount = Math.min(w.chainCount, WARRIOR_BALANCE.katanaChain.maxChain);
       const cap = katanaIaiCap(w?.katanaXp ?? 0);
       if (w && w.iaiStacks >= cap) {
         w.iaiStacks = cap;

@@ -9,12 +9,7 @@ import type { MageWeapon, Profession, ShooterWeapon, Talent, WarriorStyle } from
  * 任何一张具体的卡都不应写在本文件里。
  */
 
-/** 击杀狂热叠层上限：随天赋等级提高（Lv1→4 层，Lv2→5 层，Lv3→6 层） */
-export function hasteCap(hasteLv: number) {
-  return 3 + hasteLv;
-}
-
-/** 磐石预览用：护甲对应的物理减伤百分比（K/(K+DEF) 公式与 DamageSystem 一致） */
+/** 护甲在属性面板对应的物理减伤百分比。 */
 export function physMitPct(def: number) {
   const k = COMBAT_BALANCE.armorK;
   return Math.round((1 - k / (k + Math.max(0, def))) * 100);
@@ -106,6 +101,8 @@ export const CAT_COLOR: Record<string, string> = {
   // S2 射手六个槽位轴。写死映射是必要的：UI 直接读 CAT_COLOR[cat] /
   // CAT_ICO[cat]，缺键会让卡面显示 "undefined"（已踩过）。
   核心: "#ff6b9d",
+  进阶: "#c07bff",
+  终极: "#ffd24a",
   标记: "#c07bff",
   距离: "#57e6ff",
   生存: "#4dff88",
@@ -128,6 +125,8 @@ export const CAT_ICO: Record<string, string> = {
   技能: "✨",
   防御: "🛡",
   核心: "◎",
+  进阶: "◈",
+  终极: "✴",
   标记: "◈",
   距离: "⟷",
   生存: "◇",

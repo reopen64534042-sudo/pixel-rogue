@@ -19,6 +19,7 @@ export type KeyAction =
   | "pause"
   | "stats"
   | "nextWave"
+  | "ultimate" | "secondaryUltimate"
   | "iai";
 
 export type KeyBindings = Record<KeyAction, string>;
@@ -30,6 +31,8 @@ export const KEY_ACTIONS: readonly { action: KeyAction; label: string }[] = [
   { action: "right", label: "向右" },
   { action: "dash", label: "冲刺" },
   { action: "iai", label: "居合" },
+  { action: "ultimate", label: "主终极" },
+  { action: "secondaryUltimate", label: "副终极" },
   { action: "pause", label: "暂停" },
   { action: "stats", label: "角色属性" },
   { action: "nextWave", label: "下一波" },
@@ -41,7 +44,9 @@ export const DEFAULT_KEYBINDS: KeyBindings = {
   left: "a",
   right: "d",
   dash: " ",
-  iai: "j",
+  iai: "shiftleft",
+  ultimate: "q",
+  secondaryUltimate: "e",
   pause: "p",
   stats: "c",
   nextWave: "f",
@@ -86,6 +91,17 @@ export function normalizeKey(key: string): string {
   return key.toLowerCase();
 }
 
+/** 改键时记录物理侧别。游戏中已有的通用 Shift 绑定仍接收左右两键。 */
+export function keyForEvent(
+  event: Pick<KeyboardEvent, "key" | "code" | "location">,
+  bindings?: KeyBindings,
+): string {
+  const key = normalizeKey(event.key);
+  if (key !== "shift" || (bindings && Object.values(bindings).includes("shift"))) return key;
+  if (event.code === "ShiftLeft" || event.code === "ShiftRight") return normalizeKey(event.code);
+  return event.location === 1 ? "shiftleft" : event.location === 2 ? "shiftright" : key;
+}
+
 export function isBindableKey(key: string): boolean {
   const k = normalizeKey(key);
   // 功能键（F1-F12）留给浏览器/DEV，不在游戏内改键。
@@ -95,6 +111,8 @@ export function isBindableKey(key: string): boolean {
 export function keyLabel(key: string): string {
   const k = normalizeKey(key);
   if (k === " ") return "空格";
+  if (k === "shiftleft") return "左 Shift";
+  if (k === "shiftright") return "右 Shift";
   if (k === "escape") return "Esc";
   if (k === "arrowup") return "↑";
   if (k === "arrowdown") return "↓";
@@ -111,7 +129,11 @@ export function findKeyConflict(
 ): KeyAction | null {
   const k = normalizeKey(key);
   for (const { action } of KEY_ACTIONS) {
-    if (action !== except && bindings[action] === k) return action;
+    if (action === except) continue;
+    const bound = bindings[action];
+    if (bound === k ||
+        (k === "shift" && (bound === "shiftleft" || bound === "shiftright")) ||
+        (bound === "shift" && (k === "shiftleft" || k === "shiftright"))) return action;
   }
   return null;
 }
@@ -130,6 +152,7 @@ export function loadKeyBindings(
     const data = value as {
       v?: unknown;
       bindings?: unknown;
+      iaiDefault?: unknown;
     };
     if (
       data.v !== 1 ||
@@ -165,25 +188,21 @@ export function loadKeyBindings(
         if (fallback) loaded.nextWave = fallback;
       }
     }
-    // v229 新增「居合」：旧存档没有该字段时默认 J；若 J 已被玩家绑给
-    // 其他动作，自动换一个空闲键，避免整组回退丢掉自定义键位。
-    const savedIai = saved.iai;
-    if (typeof savedIai !== "string" || !isBindableKey(normalizeKey(savedIai))) {
-      const used = new Set(
-        KEY_ACTIONS.filter(({ action }) => action !== "iai").map(
-          ({ action }) => loaded[action],
-        ),
-      );
-      if (used.has(loaded.iai)) {
-        const fallback = ["j", "k", "v", "b", "n", "g", "h"].find(
-          (k) => !used.has(k),
-        );
-        if (fallback) loaded.iai = fallback;
-      }
+    // 旧版全量保存的 J 没有手动改键标记。仅在新默认键空闲时迁移，不占用原有 Shift。
+    const oldDefault = data.iaiDefault === undefined && loaded.iai === "j";
+    if (oldDefault && !findKeyConflict(loaded, "j", "iai") &&
+        !findKeyConflict(loaded, defaults.iai, "iai")) loaded.iai = defaults.iai;
+    // 未保存过的新动作，默认键冲突时仅为该动作另选空键。
+    for (const action of ["iai", "ultimate", "secondaryUltimate"] as const) {
+      const binding = saved[action];
+      if (typeof binding === "string" && isBindableKey(binding)) continue;
+      if (!findKeyConflict(loaded, loaded[action], action)) continue;
+      const candidates = action === "iai" ? "jkvbnghyuioxz" : "klghyuiovbnxzqet";
+      const free = [...candidates].find(key => !findKeyConflict(loaded, key, action));
+      if (free) loaded[action] = free;
     }
-    const values = KEY_ACTIONS.map(({ action }) => loaded[action]);
-    // 旧数据/手改数据可能出现重复键：整组回退，避免两个动作抢一个键。
-    if (new Set(values).size !== values.length)
+    // 同时检查通用 Shift 与单侧 Shift 的重叠，避免同一物理按键触发两个动作。
+    if (KEY_ACTIONS.some(({ action }) => findKeyConflict(loaded, loaded[action], action)))
       throw new Error("键位设置存在冲突，保留原数据");
     return loaded;
   } catch (error) {
@@ -202,7 +221,8 @@ export function saveKeyBindings(
   try {
     store.setItem(
       KEY_STORE,
-      JSON.stringify({ v: 1, bindings: { ...bindings } }),
+      // 保留 v1 格式。标明保存时的默认键，确保玩家手动改回 J 之后不会再被迁移。
+      JSON.stringify({ v: 1, iaiDefault: DEFAULT_KEYBINDS.iai, bindings: { ...bindings } }),
     );
     return true;
   } catch (error) {

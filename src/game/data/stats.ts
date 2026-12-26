@@ -45,12 +45,6 @@ export function statBase(
         : 130,
     damage: warrior ? wstyle.damage : mage ? 11 : 13,
     boltDmgMul: 1,
-    frostLv: 0,
-    scorchVuln: 0,
-    burnSpread: 0,
-    meteorGuided: 0,
-    burnGround: 0,
-    bladeReflect: 0,
     // 法杖与领域独立归一化施法速度，避免一方调速影响另一方。
     fireRate: warrior
       ? wstyle.fireRate
@@ -70,18 +64,14 @@ export function statBase(
     area: 1,
     crit: 0.05,
     // #181：暴击基础倍率 2.0 → 1.5（暴伤 +50%）。
-    // 这是**基础值**：属性「暴击伤害」与「致命一击」满层觉醒都在其上叠加，
-    // 见 TalentStatSources（base.critMul）与 DamageMath.critMultiplier。
+    // 暴击伤害属性在基础倍率上叠加。
     critMul: 1.5,
-    ricochet: 0,
-    slow: 0,
-    burn: 0,
-    chain: 0,
+    // 历史检查仍按数值读取这四项。
     meteor: 0,
-    meteorT: 4,
-    thorns: 0,
+    hasteLv: 0,
+    haste: 0,
+    rageLv: 0,
     lifesteal: warrior ? WARRIOR_BALANCE.lifesteal : 0,
-    explode: 0,
     shieldMax: 0,
     shield: 0,
     shieldCd: 0,
@@ -101,26 +91,13 @@ export function statBase(
     dashChargeLv: 0,
     dx: 1,
     dy: 0,
-    hasteLv: 0,
-    haste: 0,
-    hasteT: 0,
-    luck: 0,
     magnet: 36,
     regen: 0,
-    orbit: 0,
-    orbitDmg: 7,
-    orbA: 0,
     hurtCd: 0,
     dodge: 0,
     tough: 0,
-    rageLv: 0,
-    rageT: 0,
-    barrierLv: 0,
-    tempShield: 0,
     nd: 0,
     ndUsed: false,
-    explodeDmg: 0,
-    chainDmg: 0,
     // 战士基础护甲（可选键：只在本职业出现，保持其它职业实体形状不变）
     ...(warrior ? { defense: WARRIOR_BALANCE.defense } : {}),
   };

@@ -1,3 +1,4 @@
+import { iaiFlashProgress, iaiRushProgress } from "../core/IaiMotion";
 import { bossNotice, breathPulsesPending, drawAnimatedBoss, forEachSummonWarning } from "./BossVfx";
 import { bossChainRelay, bossChargeLane } from "../core/BossSystem";
 import { drawEnemySkills } from "./EnemySkillRenderer";
@@ -7,7 +8,7 @@ import { drawLaser, drawLaserResources } from "./LaserRenderer";
 import { drawMissile, drawMissileGround, drawMissileResources } from "./MissileRenderer";
 import { drawDomainGround, drawDomainEffects, drawDomainResources } from './DomainRenderer';
 import type { GameCore } from "../core/GameCore";
-import { drawIaiSpinSlash } from "./vfx/iaiSpinSlash";
+import { drawKatanaSlash } from "./vfx/iaiSpinSlash";
 import type { Enemy, FloatingText, Point } from "../core/types";
 import type { PixelPainter } from "./PixelPainter";
 import type { ShooterEchoDrawing } from "./characters/ShooterCharacter";
@@ -20,7 +21,8 @@ import { mageCircleRadius, mageWindup } from "../core/MageSystem";
 import { mageCurrentElement, mageElementForBeat, mageBeatKind, mageIsGrandmaster } from "../core/MageProgressionSystem";
 import { ELEMENTAL_MAGE, MAGE_CASTS_PER_ELEMENT, MAGE_ELEMENTS, STAFF_LEVELS } from "../data/elementalMage";
 import type { MageReactionId } from "../data/elementalMage";
-import { katanaProgress } from "../data/katanaGrowth";
+import { drawKatanaLevelHud } from "./katanaLevelHud";
+import { drawDashPips } from "./dashPips";
 import { iaiOwned, warriorIaiStep } from "../core/WarriorSystem";
 import { MAGE_BALANCE as MB } from "../data/mageBalance";
 import {
@@ -50,14 +52,19 @@ import {
 } from "./vfx/greatswordLeapMotion";
 import {
   drawIaiStar,
-  drawIaiAfterblade,
+  drawIaiAfterblades,
   drawIaiRushTrail,
   drawIaiHitBurst,
   IAI_HIT_BURST_LIFE,
   IAI_TRAIL_RELEASE_LIFE,
 } from "./vfx/iaiRushTrail";
+import { drawHudBitmap } from "./hudBitmap";
 import { drawKatanaThrust } from "./vfx/katanaFlurry";
-import { drawKatanaGale } from "./vfx/katanaGale";
+import { drawKatanaUltimate, drawUltimateHud } from "./vfx/katanaUltimate";
+import { drawStoppedClock, timeCutFade } from "./vfx/timeCutArt";
+import { drawKatanaGale, drawKatanaWindShield } from "./vfx/katanaGale";
+import { drawKatanaFocus } from "./vfx/katanaFocusArt";
+import { drawExtremeCut, drawKatanaNotice } from "./vfx/katanaExtreme";
 function hash(x: number, y: number) {
   let h = x * 374761393 + y * 668265263;
   h = (h ^ (h >> 13)) * 1274126177;
@@ -186,72 +193,6 @@ function drawFrozenOverlay(
   }
   ctx.globalAlpha = 1;
 }
-/**
- * 太刀「势」：8 层共用一条连续主槽，按实际进度平滑填充，不再硬拆成三段。
- * 8 层满后保留同一条槽，由超额蓄势在其上逐层覆亮；配色与亮度可独立调整。
- */
-const IAI_BAR_W = 32;
-const IAI_BAR_H = 3;
-
-function drawIaiBaseBar(ctx: PixelPainter, cx: number, y: number, cap: number, value: number) {
-  const left = Math.round(cx - IAI_BAR_W / 2);
-  ctx.fillStyle = "#2b3a66";
-  ctx.fillRect(left, y, IAI_BAR_W, IAI_BAR_H);
-  const ratio = clamp(value / cap, 0, 1);
-  const width = Math.round(IAI_BAR_W * ratio);
-  if (width <= 0) return;
-  const full = ratio >= 1 - 1e-9;
-  ctx.fillStyle = full ? "#e8ffff" : "#68bdd9";
-  ctx.fillRect(left, y, width, IAI_BAR_H);
-  ctx.fillStyle = full ? "#ffffff" : "#afeafa";
-  ctx.fillRect(left, y, width, 1);
-}
-
-/** 超额积势：同一条连续势槽由左向右覆亮，不另画独立图标。 */
-function drawIaiOvercharge(
-  ctx: PixelPainter,
-  cx: number,
-  y: number,
-  extra: number,
-  overflow: number,
-  age: number,
-  time: number,
-) {
-  if (extra <= 0 || overflow <= 0) return;
-  const ratio = clamp(extra / overflow, 0, 1);
-  const full = extra >= overflow;
-  const left = Math.round(cx - IAI_BAR_W / 2);
-  const previousAlpha = ctx.globalAlpha;
-  const fill = full ? "#ffe58a" : ratio >= 0.75 ? "#ffd66e" : ratio >= 0.5 ? "#ffc95c" : "#ffbe4d";
-  const shine = full ? "#fffbe0" : "#ffe6a3";
-  const warmed = Math.max(1, Math.round(IAI_BAR_W * ratio));
-  ctx.fillStyle = fill;
-  ctx.fillRect(left, y, warmed, IAI_BAR_H);
-  ctx.fillStyle = shine;
-  ctx.fillRect(left, y, warmed, 1);
-  if (full) {
-    ctx.globalAlpha = 0.34 + 0.16 * Math.abs(Math.sin(time * 4.2));
-    ctx.fillStyle = "#ffd06a";
-    ctx.fillRect(left - 1, y - 1, IAI_BAR_W + 2, 1);
-    ctx.fillRect(left - 1, y + IAI_BAR_H, IAI_BAR_W + 2, 1);
-    ctx.fillRect(left - 1, y, 1, IAI_BAR_H);
-    ctx.fillRect(left + IAI_BAR_W, y, 1, IAI_BAR_H);
-  }
-  // 每跨入一层蓄势，只在已覆亮的势槽内扫过一道短亮痕；关闭、恢复和暂停状态不重播。
-  if (Number.isFinite(age) && age >= 0 && age < 0.16) {
-    const sweep = age / 0.16;
-    const width = 4;
-    const start = left + Math.round((warmed + width) * sweep) - width;
-    const x1 = Math.max(left, start);
-    const x2 = Math.min(left + warmed, start + width);
-    if (x2 > x1) {
-      ctx.globalAlpha = (1 - sweep) * (full ? 0.95 : 0.72);
-      ctx.fillStyle = "#fffbe8";
-      ctx.fillRect(x1, y - 1, x2 - x1, IAI_BAR_H + 2);
-    }
-  }
-  ctx.globalAlpha = previousAlpha;
-}
 
 export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => boolean, character?: CharacterDrawing,
   shooterWeapon?: () => void, shooterEcho?: ShooterEchoDrawing, mageVfx?: MageVfx, domainNumber?: (t: FloatingText) => boolean, monsterDrawing?: (e: Enemy) => boolean, viewY = this.cam.y) {
@@ -266,6 +207,8 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   const cx = this.cam.x,
     cy = viewY;
 
+  const fade = timeCutFade(this);
+  ctx.worldFade = fade;
   // 虚空背景 (边界外)
   ctx.fillStyle = "#07080f";
   ctx.fillRect(cx - 8, cy - 8, VIEW.w + 16, VIEW.h + 16);
@@ -315,6 +258,12 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   }
 
   // 机关在掉落、敌人和敌方预警下层，不覆盖真实攻击边界。
+  ctx.worldFade = 0;
+  if (this.ultimate.cut) {
+    ctx.alphaScale = allyFxAlpha;
+    drawStoppedClock(this, ctx);
+    ctx.alphaScale = 1;
+  }
   drawArenaObjects(this, ctx, allyFxAlpha, highContrast);
 
   // 宝石 & 药水
@@ -413,26 +362,6 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   drawBossGround(this, ctx);
   drawEnemySkills(this, ctx, highContrast);
   if (highContrast) drawHighContrastTelegraphs(this, ctx);
-  // 陨星预告（#112）：圆环与十字合并为一次 lineStyle + strokePath。
-  // 原先每个陨石要 2 次 beginPath + 2 次 strokePath，多个陨石时反复打断批次。
-  ctx.alphaScale = allyFxAlpha;
-  if (this.meteors.length) {
-    const rings: number[] = [];
-    for (const m of this.meteors)
-      rings.push(
-        Math.round(m.x),
-        Math.round(m.y),
-        Math.round((m.R * m.t) / 0.8 + 8),
-      );
-    ctx.meteorRing(rings, "#ff5b5b", 0.5 + Math.sin(this.time * 20) * 0.3);
-    // 坠落中的陨星小块
-    for (const m of this.meteors) {
-      if (m.t >= 0.3) continue;
-      ctx.fillStyle = "#ff9a3d";
-      ctx.fillRect(m.x + m.t * 120, m.y - m.t * 300 - 40, 3, 6);
-    }
-  }
-
   // ---- S3 法师：法阵（施法落点）----
   // 正常加载素材时由 MageVfx 中心图案表现；缺图才回退旧圆环/中心方块。
   if (
@@ -846,7 +775,8 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   }
   ctx.alphaScale = 1;
 
-  // 敌人
+  // 敌人。保留彩色危险区和高对比提示，人物与攻击特效位于褪色层上方。
+  ctx.worldFade = fade;
   for (const e of this.enemies) {
     // 地下土流和出土预警由 drawEnemySkills 绘制。潜地时连同附身状态、血条一并隐藏。
     if (e.type === "burrower" && e.burrowState === "under") continue;
@@ -864,7 +794,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     let opacity = 1;
     if (e.action?.kind === "blink" && e.action.phase === "windup") opacity = Math.max(0.15, e.action.t / e.action.max);
     if (e.type === "burrower" && e.burrowState === "dive") opacity = 0.55;
-    const hitFlash = e.flash > 0;
+    const hitFlash = e.flash > 0 && !this.ultimate.cut;
     // 重用同一动作帧和锚点做着色，静态回退也沿用贴图的透明边缘。
     const body = (color: number | null, alpha: number) => {
       ctx.globalAlpha = alpha * opacity;
@@ -942,6 +872,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
   }
 
+  ctx.worldFade = 0;
   // 剑气/裂地：脱离角色的移动波面（素材由 GameScene 预载）。
   ctx.alphaScale = allyFxAlpha;
   if (this.warriorWaves.length) {
@@ -957,29 +888,29 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
   }
 
-  // 太刀居合（M3）：真实残影 + 蓝白路径月弧，置于玩家下层。
+  // 太刀居合（M3）：真实残影 + 冰蓝直线刀锋，置于玩家下层。
   // 只读 warriorIaiRush 运行态与 settle 固化的消散路径；普通冲刺不进这套表现。
   if (this.prof === "warrior" && this.warriorStyle === "katana") {
-    for (const path of this.iaiAfterblades) {
-      for (const part of path.segments) drawIaiAfterblade(ctx, part, path.age);
-    }
+    drawKatanaUltimate(this, ctx, character);
+    drawIaiAfterblades(ctx, this.iaiAfterblades, this.iaiStar);
     if (this.iaiStar) drawIaiStar(ctx, this.iaiStar);
     const rush = this.warriorIaiRush;
     if (rush && (!this.iaiStar || this.iaiStar.age >= WB.iai.foldback.duration)) {
       const dx = this.player.x - rush.fromX;
       const dy = this.player.y - rush.fromY;
       const walked = Math.hypot(dx, dy);
-      // 残影沿真实已走段回退，绝不越过实际起点或出现在未走过的位置。
-      const ux = walked > 0.01 ? dx / walked : rush.dx;
-      const uy = walked > 0.01 ? dy / walked : rush.dy;
-      for (let i = 3; i >= 1; i--) {
-        const dist = Math.min(i * 11, walked - 1);
-        if (dist <= 2 || !character) continue;
+      // 取过去三个时刻的真实位置。爆发时影距拉开，减速时收拢，贴墙沿原方向限位。
+      for (let i = 3; character && walked > 2 && i >= 1; i--) {
+        const time = rush.t - i * 0.012;
+        if (time < 0) continue;
+        const weight = rush.flash ? iaiFlashProgress(time, rush.record.followUps) : iaiRushProgress(time);
+        const endX = rush.flash?.toX ?? rush.fromX + rush.dx * WB.iai.rushDist;
+        const endY = rush.flash?.toY ?? rush.fromY + rush.dy * WB.iai.rushDist;
+        const x = clamp(rush.fromX + (endX - rush.fromX) * weight, 24, WORLD.w - 24);
+        const y = clamp(rush.fromY + (endY - rush.fromY) * weight, 24, WORLD.h - 24);
+        if (Math.hypot(x - this.player.x, y - this.player.y) <= 2) continue;
         ctx.globalAlpha = (4 - i) * 0.08;
-        character(
-          this.player.x - ux * dist,
-          this.player.y - uy * dist,
-        );
+        character(x, y);
       }
       ctx.globalAlpha = 1;
       drawIaiRushTrail(ctx, {
@@ -1022,8 +953,9 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   let playerAlpha =
     this.magePhaseT > 0 ? 0.4 : this.player.dashT > 0 ? 0.6 : 1;
   // 居合冲刺本体同步半透明：与残影链一起构成高速突进感。
-  if (this.warriorIaiRush) playerAlpha = Math.min(playerAlpha, 0.6);
-  if (this.iaiStar && this.iaiStar.age < WB.iai.foldback.duration) playerAlpha = 0;
+  // 折返期间真身留在原位，刀影在锁定的阵心周围斩击。
+  const folding = this.iaiStar && this.iaiStar.age < WB.iai.foldback.duration;
+  if (this.warriorIaiRush && !folding) playerAlpha = Math.min(playerAlpha, 0.6);
   playerAlpha *= leapPose.alpha;
   // v128：三段斩第三段的无敌用半隐身表示，不再额外画光环。
   if (
@@ -1073,21 +1005,6 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
     ctx.globalAlpha = 1;
   }
-  // 壁垒临时护盾光环
-  if (this.player.tempShield > 0) {
-    ctx.globalAlpha = 0.4 + Math.sin(this.time * 8) * 0.2;
-    ctx.strokeStyle = "#ff9a3d";
-    ctx.beginPath();
-    ctx.arc(
-      Math.round(this.player.x),
-      Math.round(this.player.y),
-      11,
-      0,
-      Math.PI * 2,
-    );
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
   // S3 法师：值型限时护盾光环（与上面的层数制护盾是两种表现）
   // 呼吸底环只表示「护盾存在」；亮色弧从 12 点顺时针绘制，长度 = 剩余时间比例。
   // 用户要求「直接从护盾本身看还剩多久」，不新增下方状态条。
@@ -1113,44 +1030,16 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
     ctx.globalAlpha = 1;
   }
-  // 太刀引风护体：外层青绿风环表示护盾存在，亮弧长度标剩余时间，内弧长度标剩余护盾量。
+  // 引风护体的外环计时，内环分六瓣表示盾量。
   if (
     this.prof === "warrior" &&
     this.warriorStyle === "katana" &&
     this.katanaWindShield > 0
   ) {
-    const sx = Math.round(this.player.x);
-    const sy = Math.round(this.player.y);
-    const pulse = Math.sin(this.time * 8);
-    const timeLeft = Math.max(0, Math.min(1, this.katanaWindShieldT / WB.gale.shieldDuration));
-    const cap = Math.max(0.001, this.player.maxhp * WB.gale.shieldMaxRatio);
-    const amountLeft = Math.max(0, Math.min(1, this.katanaWindShield / cap));
-    ctx.globalAlpha = 0.2 + pulse * 0.05;
-    ctx.strokeStyle = "#4fc9c5";
-    ctx.beginPath();
-    ctx.arc(sx, sy, 15, 0, Math.PI * 2);
-    ctx.stroke();
-    if (timeLeft > 0) {
-      ctx.globalAlpha = 0.74 + pulse * 0.08;
-      ctx.strokeStyle = "#c8fff5";
-      ctx.beginPath();
-      ctx.arc(sx, sy, 15, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * timeLeft);
-      ctx.stroke();
-    }
-    if (amountLeft > 0) {
-      ctx.globalAlpha = 0.68;
-      ctx.strokeStyle = "#7bf0dd";
-      ctx.beginPath();
-      ctx.arc(sx, sy, 11, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * amountLeft);
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
+    drawKatanaWindShield(ctx, this.player.x, this.player.y, this.katanaWindShieldT,
+      this.katanaWindShield, this.player.maxhp);
   }
-  // 冲刺充能格（#51 重做）：小格条替代原来的菱形小点。
-  // 每格是**无边框的实心块**：亮青=可用，暗色=冷却中，下一格按充能进度从左填充。
-  // 不画上下边框与内凹线——用户明确要求去掉；格子之间靠 2px 间距分隔。
-  // v63 减薄到 2px 高；v64 宽度 5→4：格数为奇数时总宽为奇数，无法在整数像素上
-  // 沿角色中轴线轴对称，改成偶数宽后 1/2/3/4 格都能精确居中。
+  // 普通冲刺以短刃逐格回充。大剑三段斩各自冷却，保留独立的下一段指示。
   if (this.player.dashLv > 0) {
     const py = Math.round(this.player.y) + 12;
     if ((this.player.upCounts["三段斩"] || 0) > 0) {
@@ -1184,12 +1073,6 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       ctx.fillRect(tickX, py - 2, 2, 1);
     } else {
       const dchMax = 1 + this.player.dashChargeLv;
-      const cw = 4;
-      const chh = 2;
-      const gap = 2;
-      const pw = dchMax * cw + (dchMax - 1) * gap;
-      // 同读条：整数偏移居中，避免奇数宽度导致横移时左右抖动
-      const px = Math.round(this.player.x) - Math.floor(pw / 2);
       const recharge =
         this.player.dashCharges < dchMax && this.player.dashRe > 0
           ? Math.min(
@@ -1197,18 +1080,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
               Math.max(0, 1 - this.player.dashRe / dashRechargeSeconds(this.player)),
             )
           : 0;
-      for (let i = 0; i < dchMax; i++) {
-        const x = px + i * (cw + gap);
-        ctx.fillStyle = "#1d2440";
-        ctx.fillRect(x, py, cw, chh);
-        if (i < this.player.dashCharges) {
-          ctx.fillStyle = "#57e6ff";
-          ctx.fillRect(x, py, cw, chh);
-        } else if (i === this.player.dashCharges && recharge > 0) {
-          ctx.fillStyle = "#2f8fae";
-          ctx.fillRect(x, py, Math.max(1, Math.round(cw * recharge)), chh);
-        }
-      }
+      drawDashPips(ctx, this.player.x, py, dchMax, this.player.dashCharges, recharge);
     }
   }
   // 法师：法杖经验条（角色脚下 23×1，与 4 段施法条等长）。
@@ -1234,45 +1106,23 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   if (this.prof === "warrior") {
     const cx = Math.round(this.player.x);
     const py = Math.round(this.player.y);
-    // 上：势。value 带未满一层的移动余量，因此是**平滑**增长而非跳格；
-    // 满层时整条亮白＝可以按「居合」键主动释放居合斩。
-    // 未满一层时按实际进度连续填充；到 8 层整条亮白，可以主动释放居合。
     if (iaiOwned(this)) {
-      const cap = WB.iai.cap;
       const step = warriorIaiStep(this);
-      const value = Math.min(
-        cap,
-        this.warriorIaiStacks + this.warriorIaiDist / step,
-      );
-      drawIaiBaseBar(ctx, cx, py + 16, cap, value);
-      const extra = this.warriorIaiStacks - cap;
-      drawIaiOvercharge(
-        ctx,
-        cx,
-        py + 16,
-        extra,
-        WB.iai.overflowCap - WB.iai.cap,
-        this.time - this.katanaIaiOverchargeAt,
-        this.time,
-      );
-      // M1/M2：势满可释放提示——角色头顶脉冲显示冲刺键/居合键，满层才出现。
-      if (
-        this.state === "play" &&
-        this.wavePhase === "fight" &&
-        this.warriorIaiStacks >= cap
-      ) {
-        const dashKey = keyLabel(this.keybinds.dash);
-        const iaiKey = keyLabel(this.keybinds.iai);
-        const hint =
-          dashKey === iaiKey
-            ? `[${iaiKey}] 居合`
-            : `[${dashKey}/${iaiKey}] 居合`;
-        ctx.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(this.time * 6));
-        const overcharged = this.warriorIaiStacks === WB.iai.overflowCap;
-        ctx.fillStyle = overcharged ? "#ffd24a" : extra > 0 ? "#ffe2a1" : "#e8ffff";
-        ctx.fillText(overcharged ? hint + "·极" : extra > 0 ? hint + "·蓄势" : hint, cx, py - 18);
+      // 调级可能使每层步长缩短，移动余量不能提前点亮下一整层。
+      const value = this.warriorIaiStacks + Math.min(0.999, this.warriorIaiDist / step);
+      if (this.mirrorActive) {
+        ctx.strokeStyle = "#8cfaff";
+        ctx.globalAlpha = 0.65 + 0.25 * Math.sin(this.time * 14);
+        ctx.beginPath();
+        ctx.arc(cx, py - 2, 16, 0, Math.PI * 2);
+        ctx.stroke();
         ctx.globalAlpha = 1;
       }
+      // 就绪提示只占脚下原势槽。暂停时模拟时钟不推进，冲刺或连招中不提示再出刀。
+      const canSignal = this.wavePhase === "fight" && this.bpMode === null &&
+        !this.inIaiStep && !this.warriorLeapState && this.player.dashT <= 0;
+      drawKatanaFocus(ctx, cx, py + 16, value, this.time - this.katanaIaiOverchargeAt,
+        this.katanaClarityT, canSignal ? this.time : null);
     }
   }
 
@@ -1295,7 +1145,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     ctx.fillRect(sx, sy, Math.round(sw * ratio), 2);
   }
 
-  // 近战刀光：太刀碧水扫击、大剑金白宽刃；未加载时大剑回退同心弧。
+  // 近战刀光：太刀冰蓝月牙、大剑金白宽刃。素材不可用时回退同心弧。
   ctx.alphaScale = allyFxAlpha;
   for (const gale of this.katanaGales) drawKatanaGale(ctx, gale);
   for (const thrust of this.katanaThrusts) drawKatanaThrust(ctx, thrust, WB.flurry.trail);
@@ -1304,29 +1154,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     const k = Math.max(0, s.life / s.max);
     const sx = Math.round(s.x),
       sy = Math.round(s.y);
-    if (s.weapon === "katana") {
-      // 素材 PR #172：10 帧 32×32 刀光。右侧半圆用顺时针表，左侧用逆时针表；
-      // 中心固定在角色前方 26px（#180：太刀射程 34 → 42，中心同步 22 → 26，
-      // 让素材外缘跟得上判定半径），出现/消失与透明度已烘焙进帧。
-      const prog = 1 - Math.max(0, Math.min(1, s.life / s.max));
-      // 全向回旋斩素材以玩家为中心，不吃普通刀光的前方 26px 偏移。
-      // 2× 整数放大让环外缘对齐 52px 命中半径（素材原环半径约 29px）。
-      if (s.spin && drawIaiSpinSlash(ctx, s.x, s.y, prog, 2)) continue;
-      const frame = Math.min(9, Math.floor(prog * 10));
-      const angle = Math.atan2(Math.sin(s.a), Math.cos(s.a));
-      const rightHalf = angle >= -Math.PI / 2 && angle < Math.PI / 2;
-      const key = `taidao-slash-${rightHalf ? "" : "ccw-"}${frame}`;
-      if (ctx.hasTexture(key)) {
-        ctx.globalAlpha = 1;
-        ctx.spriteRot(
-          key,
-          Math.round(sx + Math.cos(angle) * 26),
-          Math.round(sy + Math.sin(angle) * 26),
-          rightHalf ? angle : angle - Math.PI,
-        );
-      }
-      continue;
-    }
+    if (s.weapon === "katana" && drawKatanaSlash(ctx, s)) continue;
     if (s.weapon === "greatsword") {
       if (s.spin) {
         // 大剑 360° 回旋斩：用三把 130° 金白刀光绕中心铺满一圈，
@@ -1371,22 +1199,9 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       drawIaiHitBurst(ctx, Math.round(fx.x), Math.round(fx.y), p);
     }
   }
-
-  // 环绕飞刃（Issue #3：刀形精灵，刃尖朝外）
-  if (this.player.orbit > 0) {
-    const warriorBlades =
-      this.prof === "warrior" &&
-      (this.player.upCounts["护刃"] || 0) > 0;
-    const orbitR = warriorBlades ? WB.antiRanged.orbitRadius : 26;
-    const bladeScale =
-      warriorBlades && (this.player.upCounts["刃轮"] || 0) > 0
-        ? 1.25
-        : 1;
-    for (let i = 0; i < this.player.orbit; i++) {
-      const a = this.player.orbA + (i * Math.PI * 2) / this.player.orbit;
-      const bx = this.player.x + Math.cos(a) * orbitR;
-      const by = this.player.y + Math.sin(a) * orbitR;
-      ctx.spriteRot("blade", bx, by, a + Math.PI / 2, bladeScale);
+  if (iaiOwned(this)) {
+    for (const t of this.texts) {
+      if (t.katanaNotice?.kind === "extreme") drawExtremeCut(ctx, t.katanaNotice, this.time - t.katanaNotice.born);
     }
   }
 
@@ -1516,7 +1331,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   drawFrostRingGuide(this, ctx, highContrast);
 
   // 已反射的弹丸属于友方，保留在粒子和武器下层。
-  for (const b of this.ebullets) if (b.reflected) drawMonsterProjectile(ctx, b, this.time);
+  for (const b of this.ebullets) if (b.reflected) drawMonsterProjectile(ctx, b, this.enemyTime);
 
   // 粒子
   ctx.alphaScale = allyFxAlpha;
@@ -1535,6 +1350,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   const slotState = floatingTextSlots(this);
   const progress: NoticeLabel[] = [];
   const arena: FloatingText[] = [];
+  const notices: FloatingText[] = [];
   const health: HealthLabel[] = [];
   let levelNotice: string | undefined;
   const activeTexts = new Set(this.texts);
@@ -1555,6 +1371,10 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       }
       continue;
     }
+    if (t.katanaNotice) {
+      notices.push(t);
+      continue;
+    }
     if (t.arenaNotice) {
       arena.push(t);
       continue;
@@ -1564,16 +1384,17 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   if (progress.length) layoutProgressNotices(this, progress, viewY);
   if (health.length) layoutHealthChanges(this, health, progress, viewY);
   for (const t of this.texts) {
-    if (t.progressNotice || t.arenaNotice || t.playerHealth) continue;
+    if (t.progressNotice || t.arenaNotice || t.playerHealth || t.katanaNotice) continue;
     const numeric = DAMAGE_NUMBER.test(t.s);
     if (!shouldDrawFloatingText(t, damageMode, numeric)) continue;
     ctx.alphaScale = numeric ? nearbyNumberAlpha(t, this.player, health, cx, cy) : 1;
     if (t.domainDmg && domainNumber?.(t)) continue;
+    const largeIai = t.iaiDmg && !t.small;
     const layers = t.reactionName
       ? 3
       : t.reactionId
         ? 4
-        : t.iaiDmg || t.triDmg
+        : largeIai || t.triDmg
           ? 4
         : t.trueDmg
           ? t.big
@@ -1626,11 +1447,11 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       ctx.fillTextSlot(slots[2], t.s, x + 1, y + 1);
       ctx.fillStyle = style.top;
       ctx.fillTextSlot(slots[3], t.s, x, y);
-    } else if (t.iaiDmg) {
+    } else if (largeIai) {
       // 居合斩：全场最大字号 + 冰白主体。四层从外到内：
       // 深青粗外圈（16px）→ 亮青细边（14px）→ 深色落影 → 冰白主体（12px）。
       // 两层描边必须都比主体大一圈，同字号会被主体完全盖住。
-      // 居合每波只出 2–6 次，数字必须能从满屏白字里一眼认出来。
+      // 折返的密集命中复用下方常规小字，给移动刀锋留出空间。
       ctx.font = '16px "Press Start 2P", monospace';
       ctx.fillStyle = "#0a3a4a";
       ctx.fillTextSlot(slots[0], t.s, x, y);
@@ -1734,18 +1555,20 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   }
   ctx.globalAlpha = ctx.alphaScale = 1;
   for (const label of health) drawNotice(ctx, label.text, Math.round(label.x + cx), Math.round(label.y + cy), true);
-  const labels = health.length ? [...progress, ...health] : progress;
+  const labels = health.length || notices.length ? [...progress, ...health] : progress;
+  // 流·极、刀心通明沿用首段命中时的坐标，给生命变化与奖励行让位。
+  for (const text of notices) labels.push(drawWorldNotice(this, ctx, text, labels, viewY));
   const boss = drawBossNotice(this, ctx, labels, viewY, damageMode);
   if (arena.length) {
     const occupied = boss ? [...labels, boss] : labels;
-    for (const text of arena) drawArenaNotice(this, ctx, text, occupied, viewY);
+    for (const text of arena) drawWorldNotice(this, ctx, text, occupied, viewY);
   }
   ctx.globalAlpha = 1;
   // 保证敌弹弹芯与高对比边缘不会被数字、枪管或粒子抹掉。只绘制一次。
   for (const b of this.ebullets) {
     if (b.reflected) continue;
     drawProjectileRim(ctx, b.x, b.y, b.r, highContrast);
-    drawMonsterProjectile(ctx, b, this.time);
+    drawMonsterProjectile(ctx, b, this.enemyTime);
   }
 
   ctx.screen(); // 结束镜头缩放，以下 HUD 用全分辨率绘制
@@ -1826,20 +1649,21 @@ function drawBossNotice(
   if (nearSummon) return;
   // 为可见飘字预留完整上浮行程，避免两次激光数字交接时只露出一帧招式。
   for (const t of core.texts) {
-    if (t.progressNotice || t.arenaNotice || t.playerHealth || Math.abs(t.y - text.y) >= 2 * HUD_FONT_SIZE) continue;
+    if (t.progressNotice || t.arenaNotice || t.playerHealth || t.katanaNotice || Math.abs(t.y - text.y) >= 2 * HUD_FONT_SIZE) continue;
     if (Math.abs(t.x - text.x) < half + estimateHudTextWidth(t.s, 16) / 2 && shouldDrawFloatingText(t, damageMode)) return;
   }
   drawNotice(ctx, text, text.x, text.y, true);
   return { text, x, y, width };
 }
 
-/** 机关提示跟随世界坐标。贴边时沿纵向就近避开角色、武器资源条和同列短提示。 */
-function drawArenaNotice(
+/** 机关和刀术的短提示跟随世界坐标。贴边时沿纵向就近避开角色、武器资源条和其他提示。 */
+function drawWorldNotice(
   core: GameCore, ctx: PixelPainter, text: FloatingText, labels: readonly NoticeLabel[], viewY: number,
-) {
-  const half = Math.ceil(measureHudText(text.s, HUD_FONT_SIZE) / 2) + 4;
+): NoticeLabel {
+  const width = measureHudText(text.s, HUD_FONT_SIZE);
+  const half = Math.ceil(width / 2) + (text.katanaNotice ? 10 : 4);
   const x = clamp(Math.round(text.x) - core.cam.x, half, W - half);
-  const top = isBossWave(core.waveN) ? 76 : 44;
+  const top = (isBossWave(core.waveN) ? 76 : 44) + (text.katanaNotice?.kind === "extreme" ? NOTICE_PITCH : 0);
   const bottom = H - 6;
   let y = clamp(Math.round(text.y) - viewY, top, bottom);
   const occupied: [number, number][] = [];
@@ -1857,7 +1681,13 @@ function drawArenaNotice(
     edges.sort((a, b) => Math.abs(a - y) - Math.abs(b - y));
     y = edges[0] ?? y;
   }
-  drawNotice(ctx, text, Math.round(x + core.cam.x), Math.round(y + viewY));
+  const tx = Math.round(x + core.cam.x), ty = Math.round(y + viewY);
+  if (text.katanaNotice) {
+    ctx.globalAlpha = Math.min(1, text.life * 3);
+    drawKatanaNotice(ctx, text, text.katanaNotice, tx, ty, Math.ceil(width / 2));
+    ctx.globalAlpha = 1;
+  } else drawNotice(ctx, text, tx, ty);
+  return { text, x, y, width: half * 2 };
 }
 
 // 保留开波提示的屏幕位置，只有角色或首领进入这块区域时才重新避让。
@@ -2374,32 +2204,6 @@ function updateHudHpTrail(core: GameCore): number {
   return prev.trailHp;
 }
 
-function drawHudBitmap(
-  ctx: PixelPainter,
-  rows: readonly string[],
-  x: number,
-  y: number,
-  colors: Readonly<Record<string, string>>,
-) {
-  for (let ry = 0; ry < rows.length; ry++) {
-    const row = rows[ry];
-    let rx = 0;
-    while (rx < row.length) {
-      const ch = row[rx];
-      const color = ch === "." ? undefined : colors[ch];
-      if (!color) {
-        rx++;
-        continue;
-      }
-      let end = rx + 1;
-      while (end < row.length && row[end] === ch) end++;
-      ctx.fillStyle = color;
-      ctx.fillRect(x + rx, y + ry, end - rx, 1);
-      rx = end;
-    }
-  }
-}
-
 function drawHudCapsule(
   ctx: PixelPainter,
   x: number,
@@ -2443,91 +2247,11 @@ function drawHudKeycap(
   ctx.globalAlpha = 1;
 }
 
-// 刀镡上的金色刻字。固定 5×7 像素，双位数也不改变刀刃起点。
-const GUARD_DIGITS = [
-  [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
-  ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."],
-  [".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"],
-  ["####.", "....#", "....#", ".###.", "....#", "....#", "####."],
-  ["...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."],
-  ["#####", "#....", "#....", "####.", "....#", "....#", "####."],
-  [".###.", "#....", "#....", "####.", "#...#", "#...#", ".###."],
-  ["#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."],
-  [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
-  [".###.", "#...#", "#...#", ".####", "....#", "....#", ".###."],
-] as const;
-
-/** 经验只占刀刃。按水平区段绘制弧度，避免每帧逐像素提交图形。 */
+/** 刀刃和终极槽共用左右端点。刀背预留等级、明镜和通明的位置。 */
 function drawKatanaHud(core: GameCore, ctx: PixelPainter) {
-  const { level, ratio, need } = katanaProgress(core.katanaXp);
-  const age = core.time - core.katanaLevelUpAt;
-  const flash = age < 0.14;
-  const sweep = age >= 0.14 && age < 0.64;
-  const bounce = age < 0.34 ? Math.round(1.4 * Math.sin(Math.PI * age / 0.34)) : 0;
-  const x = HUD_EDGE_PAD, y = H - 16;
-  const edge = "#090e20", gold = HUD_COLORS.gold;
-  const rect = (dx: number, dy: number, w: number, h: number, color: string) => {
-    ctx.fillStyle = color;
-    ctx.fillRect(x + dx, y + dy, w, h);
-  };
-
-  // 柄缠、柄头和刀镡。
-  rect(0, -1, 30, 7, edge);
-  rect(2, 1, 20, 3, "#8f3542");
-  for (let i = 4; i < 15; i += 4) {
-    rect(i, 1, 2, 1, "#ec9066");
-    rect(i + 1, 2, 2, 1, "#ec9066");
-    rect(i, 3, 2, 1, "#ec9066");
-  }
-  rect(1, 0, 3, 5, gold);
-  // 八角刀镡与刀柄、鎺相接，等级直接嵌在镡心。
-  rect(17, -6, 13, 17, edge);
-  rect(15, -4, 17, 13, edge);
-  rect(18, -5, 11, 15, "#a9652e");
-  rect(16, -3, 15, 11, "#a9652e");
-  rect(18, -5, 11, 1, gold);
-  rect(16, -3, 15, 1, gold);
-  rect(18, -4, 11, 13, "#24172a");
-  rect(17, -2, 13, 9, "#24172a");
-  rect(31, 0, 3, 5, "#d68f42");
-  rect(31, 0, 3, 1, gold);
-  const digits = String(level);
-  const digitColor = { "#": flash ? HUD_COLORS.white : "#ffdf86" };
-  for (let i = 0; i < digits.length; i++) {
-    drawHudBitmap(ctx, GUARD_DIGITS[Number(digits[i])],
-      x + (digits.length === 1 ? 21 : 18) + i * 6, y - 1 - bounce, digitColor);
-  }
-
-  const length = 82;
-  const filled = flash ? length : Math.floor(length * ratio);
-  const glint = Math.round((age - 0.14) * 184) - 5;
-  const pulse = !need ? 0.16 + 0.12 * Math.sin(core.time * 2.8) : 0;
-  function section(start: number, end: number, dy: number, height: number) {
-    const dx = 34 + start, width = end - start;
-    const lit = Math.min(width, filled - start);
-    rect(dx, dy - 1, width, height + 2, edge);
-    rect(dx, dy, width, height, "#505b77");
-    rect(dx, dy, width, 1, "#a6bad5");
-    if (lit > 0) {
-      rect(dx, dy, lit, height, flash ? "#fffbee" : gold);
-      rect(dx, dy, lit, 1, "#fffbe0");
-      if (!flash && height > 2) rect(dx, dy + height - 1, lit, 1, "#cd7832");
-      if (pulse) {
-        ctx.globalAlpha = pulse;
-        rect(dx, dy - 2, lit, height + 4, "#ffe896");
-        ctx.globalAlpha = 1;
-      }
-    }
-    if (sweep) {
-      const left = Math.max(start, glint - 4), right = Math.min(end, glint + 5);
-      if (right > left) rect(34 + left, dy, right - left, height, "#fff4c2");
-      if (glint >= start && glint < end) rect(34 + glint, dy - 2, 1, height + 4, "#ffffff");
-    }
-  }
-  section(0, 50, 0, 5);
-  section(50, 72, -1, 5);
-  section(72, 78, -2, 5);
-  for (let i = 78; i < length; i++) section(i, i + 1, -2, length - i);
+  const y = H - 15;
+  drawKatanaLevelHud(core, ctx, HUD_EDGE_PAD, y);
+  drawUltimateHud(core, ctx, HUD_EDGE_PAD, y - 16, measureHudText);
 }
 
 function drawTopHud(core: GameCore, ctx: PixelPainter, levelNotice?: string) {

@@ -21,7 +21,6 @@
  * StatKeyedMap 独立拥有，本模块保留历史重导出兼容；运行时不再从 shadow
  * 模块导入。本模块的 shadow 构建器仍是独立重述的对照侧，不参与结算。
  */
-import { COMBAT_BALANCE } from "../data/combatBalance";
 import type { DamageTypeId } from "../data/damageTypes";
 import { statBase } from "../data/stats";
 import { critMultiplier } from "./DamageMath";
@@ -86,90 +85,14 @@ export function playerShadowFromEntity(p: Player): PlayerShadowStats {
   );
 }
 
-/**
- * 来源 B（玩家）来源表——值逐字对照 data/talents.ts 与 data/stats.ts，
- * **不引用** talent.f：权威实现的漂移由 shadow 对照测试暴露，这里故意
- * 独立声明（对照的成立本身就是对两侧一致性的验证）。
- * 范围：磐石/铁布衫/致命一击（含觉醒）/元素亲和；范围外的 pick 忽略。
- */
-export function playerShadowFromPicks(
-  picks: readonly string[],
-): PlayerShadowStats {
+/** 兼容旧对照工具。现役天赋没有直接修改这组基础值的卡。 */
+export function playerShadowFromPicks(_picks: readonly string[]): PlayerShadowStats {
   const base = statBase();
-  const scalars: StatModifier[] = [];
-  const tdb: TypeDamageBonusModifier[] = [];
-  let critPicks = 0;
-  for (const name of picks) {
-    switch (name) {
-      case "磐石": // data/talents.ts：defense +15/级（增量 f）
-        scalars.push({
-          sourceId: "天赋:磐石",
-          stat: "defense",
-          stage: "flat",
-          value: 15,
-        });
-        break;
-      case "铁布衫": // data/talents.ts：tough +0.1/级（max 4；0.6 上限在消费点）
-        scalars.push({
-          sourceId: "天赋:铁布衫",
-          stat: "tough",
-          stage: "flat",
-          value: 0.1,
-        });
-        break;
-      case "致命一击": // data/talents.ts：crit +0.1/级（max 8）
-        critPicks += 1;
-        scalars.push({
-          sourceId: "天赋:致命一击",
-          stat: "critChance",
-          stage: "flat",
-          value: 0.1,
-        });
-        break;
-      case "会心深渊": // data/talents.ts：critMul +0.5/级（max 4；0.5 可精确表示）
-        scalars.push({
-          sourceId: "天赋:会心深渊",
-          stat: "critMultiplier",
-          stage: "flat",
-          value: 0.5,
-        });
-        break;
-      case "元素亲和": // data/talents.ts：火/雷 typeDamageBonus +0.1/级（增量 f）
-        tdb.push(
-          {
-            sourceId: "天赋:元素亲和",
-            stat: "typeDamageBonus",
-            stage: "flat",
-            value: 0.1,
-            key: "fire",
-          },
-          {
-            sourceId: "天赋:元素亲和",
-            stat: "typeDamageBonus",
-            stage: "flat",
-            value: 0.1,
-            key: "lightning",
-          },
-        );
-        break;
-      default: // shadow 范围外的天赋不进属性表
-        break;
-    }
-  }
-  // 觉醒（combatBalance.critMaxLevel=8）：暴伤 +critAwakeningCritMulBonus（一次性）
-  if (critPicks >= COMBAT_BALANCE.critMaxLevel) {
-    scalars.push({
-      sourceId: "天赋:致命一击·觉醒",
-      stat: "critMultiplier",
-      stage: "flat",
-      value: COMBAT_BALANCE.critAwakeningCritMulBonus,
-    });
-  }
   return resolvePlayerShadow(
     { critChance: base.crit, critMultiplier: base.critMul },
-    scalars,
+    [],
     {},
-    tdb,
+    [],
   );
 }
 

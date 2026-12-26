@@ -6,18 +6,17 @@ import {
   SPECIAL_LIFESTEAL_MUL,
 } from "../data/specialShot";
 import { KNOCK } from "../data/knockback";
-import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import type { GameCore } from "./GameCore";
 import type { Bullet } from "./types";
 import { HOSTILE_ATTACK_PROFILES as HA, PLAYER_ATTACK_PROFILES as PA, withDamageType } from "../data/attackProfiles";
-import { projectileTrailDamage, projectileHitDamage, projectilePierceDamage, ricochetDamage, reflectedProjectileDamage } from "./DamageMath";
+import { projectileTrailDamage, projectileHitDamage, projectilePierceDamage } from "./DamageMath";
 
 // 在每个接触点读取当前强化，不改变穿透弹命中敌人后才获得升级的顺序。
 function isTrueBullet(core: GameCore, b: Bullet): boolean {
   return (b.special === true && core.specialUpgrades.includes("trueDamage")) || b.inheritTrue === true;
 }
 
-export function updateProjectiles(this: GameCore, dt: number) {
+export function updateProjectiles(this: GameCore, dt: number, enemyDt = dt) {
   const p = this.player;
   // ---- 子弹 ----
   for (let i = this.bullets.length - 1; i >= 0; i--) {
@@ -130,21 +129,6 @@ export function updateProjectiles(this: GameCore, dt: number) {
           // S2：衰减系数从硬编码 0.85 改为发射时固化的属性值
           //（射手职业 0.5、快速装填 0.8；超载装填改为 30% 地板，不再回到 100%）
           b.dmg = projectilePierceDamage(b.dmg, b.falloff, b.launchDmg, b.pierceFloor);
-        } else if (b.jumps > 0) {
-          // 弹射: 转向最近的未命中敌人
-          const t = this.nearestEnemy(b.x, b.y, 95, e);
-          if (t) {
-            const a = Math.atan2(t.y - b.y, t.x - b.x);
-            const sp = Math.hypot(b.vx, b.vy);
-            b.vx = Math.cos(a) * sp;
-            b.vy = Math.sin(a) * sp;
-            b.dmg = ricochetDamage(b.dmg);
-            b.jumps--;
-            b.life = 1.1;
-            this.audio.beep(900, 0.04, "square", 0.02, 200);
-          } else {
-            remove = true;
-          }
         } else remove = true;
         if (remove) break;
       }
@@ -190,65 +174,11 @@ export function updateProjectiles(this: GameCore, dt: number) {
   // ---- 敌方弹幕 ----
   for (let i = this.ebullets.length - 1; i >= 0; i--) {
     const b = this.ebullets[i];
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
-    b.life -= dt;
+    b.x += b.vx * enemyDt;
+    b.y += b.vy * enemyDt;
+    b.life -= enemyDt;
     if (b.life <= 0) {
       this.ebullets.splice(i, 1);
-      continue;
-    }
-    // Issue #49：环绕飞刃反弹敌方弹幕（碰到即反弹，伤害不衰减，无冷却）
-    if (p.bladeReflect && !b.reflected && p.orbit > 0) {
-      const warriorReflect =
-        this.prof === "warrior" && (p.upCounts["刃返"] || 0) > 0;
-      const orbitR = warriorReflect ? WB.antiRanged.orbitRadius : 26;
-      const longerBlade =
-        warriorReflect && (p.upCounts["刃轮"] || 0) > 0
-          ? WB.antiRanged.hitRadiusBonus
-          : 0;
-      const hitR = b.r + 5 + longerBlade;
-      for (let i = 0; i < p.orbit; i++) {
-        const ba = p.orbA + (i * Math.PI * 2) / p.orbit;
-        const bx = p.x + Math.cos(ba) * orbitR;
-        const by = p.y + Math.sin(ba) * orbitR;
-        const rdx = b.x - bx,
-          rdy = b.y - by;
-        if (rdx * rdx + rdy * rdy < hitR * hitR) {
-          b.vx = -b.vx;
-          b.vy = -b.vy;
-          if (warriorReflect)
-            b.dmg = reflectedProjectileDamage(b.dmg, p.damage);
-          b.reflected = true;
-          b.life = Math.max(b.life, 3);
-          this.addText(b.x, b.y - 6, "反弹", "#9fe1ff");
-          this.audio.beep(1200, 0.05, "square", 0.03, 250);
-          break;
-        }
-      }
-    }
-    // 反弹后的弹幕对敌人结算（不衰减；不再伤害玩家）
-    if (b.reflected) {
-      let hit = false;
-      for (const e of this.enemies) {
-        if (e.dead) continue;
-        const edx = e.x - b.x,
-          edy = e.y - b.y;
-        const err = e.r + b.r;
-        if (edx * edx + edy * edy < err * err) {
-          const kx = (b.vx / 200) * KNOCK.shooter.reflect,
-            ky = (b.vy / 200) * KNOCK.shooter.reflect;
-          this.hurtEnemy(e, b.dmg, kx, ky, {
-            src: "reflect",
-            ...PA.reflect,
-          });
-          hit = true;
-          break;
-        }
-      }
-      if (hit) {
-        this.ebullets.splice(i, 1);
-        continue;
-      }
       continue;
     }
     const dx = p.x - b.x,

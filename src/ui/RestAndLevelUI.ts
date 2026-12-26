@@ -1,4 +1,5 @@
 import { katanaLevel } from "../game/data/katanaGrowth";
+import { SPEED_ADVANCED } from "../game/data/talents/warrior";
 import { isKatanaRun, KATANA_OPENING_PLACEHOLDERS } from "../game/data/katanaRework";
 import { ENEMY_ENTRIES, ENEMY_ID_PREFIX } from "../game/codex/codexData";
 import { attributeStatSources } from "../game/core/AttributeSources";
@@ -112,6 +113,7 @@ const DMG_BAR_COLOR: Readonly<Record<string, string>> = {
   reflect: "#9dff9d",
   melee: "#ff4d6d",
   iai: "#ff4d6d",
+  blades: "#7af1d7",
   qi: "#57e6ff",
   fissure: "#ff8c3a",
   tri: "#ffd24a",
@@ -258,6 +260,8 @@ function resolveStatCap(core: GameCore, stat: StatId): number | null {
       return lifestealCap(core.prof);
     case "regen":
       return ATTRIBUTE_CAPS.regen;
+    case "attackRange":
+      return isKatanaRun(core) ? ATTRIBUTE_CAPS.katanaRange : null;
     case "moveSpeed":
       return base.speed * ATTRIBUTE_CAPS.moveSpeedMul;
     case "laserRechargeEfficiency":
@@ -291,6 +295,7 @@ function formatProjectedStat(core: GameCore, stat: StatId, p: Player): string {
     return formatStatNum(value, digits) + unit;
   }
   const radius = (v: number) => `${formatStatNum(v)}px`;
+  if (stat === "attackRange" && isKatanaRun(core)) return `${Number(p.attackRange.toFixed(2))}px`;
   if (core.prof === "shooter") {
     if (core.shooterWeapon === "laser") {
       if (stat === "attackRange") return radius(laserRange(core, p));
@@ -676,7 +681,11 @@ export class RestAndLevelUI {
     box.scrollTop = 0;
     box.innerHTML = "";
     const opening = this.core.katanaOpening;
-    box.classList.toggle("katana-opening", opening);
+    // 仅在选择核心或第二项进阶时并排显示四个流派。占位不写入 slots。
+    const offerSchools = isKatanaRun(this.core) && this.core.bpMode === "level" &&
+      (this.core.slots[0]?.u.cat === "核心" ||
+        (this.core.slots[0]?.u.cat === "进阶" && SPEED_ADVANCED.some(card => this.core.player.upCounts[card.n])));
+    box.classList.toggle("katana-opening", offerSchools);
     if (this.core.blankKatanaChoice) {
       for (let i = 0; i < 3; i++) box.appendChild(katanaPlaceholder());
       return;
@@ -758,9 +767,9 @@ export class RestAndLevelUI {
       }
       box.appendChild(el);
     });
-    if (opening) {
+    if (offerSchools) {
       for (const [school, name] of KATANA_OPENING_PLACEHOLDERS) {
-        box.appendChild(katanaPlaceholder(school, name));
+        box.appendChild(katanaPlaceholder(school, opening ? name : "空白天赋"));
       }
     }
   }
@@ -773,14 +782,19 @@ export class RestAndLevelUI {
     }
     this.ensureStructure();
     const blank = this.core.blankKatanaChoice;
+    const speedStage = isKatanaRun(this.core) && mode === "level" ? this.core.slots[0]?.u.cat : undefined;
     element("bp-katana-skip").classList.toggle("hidden", !blank);
     element("bp-boxskip").classList.toggle("hidden", mode !== "box");
     const box = mode === "box";
     const pending = this.core.mageElementPickPending;
     const title = document.querySelector<HTMLElement>("#bp-level .bp-title");
     if (title) {
-      title.innerHTML = this.core.katanaOpening ? `${renderIcon("dagger", "1.1em")} <span>太刀 · 选择流派核心</span>`
-        : blank ? `${renderIcon("dagger", "1.1em")} <span>太刀 Lv.${katanaLevel(this.core.katanaXp)} · 天赋选择</span>`
+      const katanaTitle = speedStage === "核心" ? "太刀 · 选择流派核心"
+        : speedStage === "进阶" ? "极速流 · 居合进阶"
+        : speedStage === "终极" ? "极速流 · 终极二选一"
+        : blank ? `太刀 Lv.${katanaLevel(this.core.katanaXp)} · 天赋选择`
+        : undefined;
+      title.innerHTML = katanaTitle ? `${renderIcon("dagger", "1.1em")} <span>${katanaTitle}</span>`
         : box
         ? `${renderIcon("gift", "1.1em")} <span>开启宝箱</span>`
         : pending === "grandmaster"
@@ -810,12 +824,21 @@ export class RestAndLevelUI {
       "#bp-level .level-subhint",
     );
     if (hint) {
-      if (this.core.katanaOpening) {
-        const { iai, dash } = this.core.keybinds;
-        hint.textContent = `移动或挥砍命中积势，达 ${WARRIOR_BALANCE.iai.cap} 层按 ${keyLabel(iai)} 或 ${keyLabel(dash)} 释放居合`;
+      if (speedStage === "核心") {
+        hint.textContent = `移动或挥砍命中积势。满 ${WARRIOR_BALANCE.iai.cap} 层，脚下势条开始呼吸，按 ${keyLabel(this.core.keybinds.iai)} 或 ${keyLabel(this.core.keybinds.dash)} 释放居合。`;
+        hint.classList.remove("hidden");
+      } else if (speedStage === "进阶") {
+        hint.textContent = this.core.slots.length === 1
+          ? "继续专精极速流，学齐两项进阶后，太刀 Lv.11 可选终极。其余流派开发中。"
+          : "先选一项，下一次可学另一项。两项都学会后，太刀 Lv.11 可选终极。";
+        hint.classList.remove("hidden");
+      } else if (speedStage === "终极") {
+        hint.textContent = `首次获得时充满能量，战斗中按 [${keyLabel(this.core.keybinds.ultimate)}] 消耗 ${WARRIOR_BALANCE.ultimate.cost} 点释放。两种终极互斥。`;
         hint.classList.remove("hidden");
       } else if (blank) {
-        hint.textContent = "太刀天赋改造中，跳过本次不获得天赋或属性点";
+        hint.textContent = this.core.ultimate.art
+          ? "本次天赋尚未开放，跳过只消耗本次选择。"
+          : "本次天赋尚未开放，跳过不影响 Lv.11 的终极选择。";
         hint.classList.remove("hidden");
       } else if (pending === "grandmaster") {
         hint.textContent = "六种反应全开，主元素固定，休整可调整副元素顺序";

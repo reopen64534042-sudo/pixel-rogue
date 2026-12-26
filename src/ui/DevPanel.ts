@@ -1,4 +1,5 @@
-import { devSetKatanaLevel } from "../game/core/KatanaProgression";
+import { devEquipSpeedArt, devSetKatanaLevel } from "../game/core/KatanaProgression";
+import { keyLabel } from "../game/data/keybindings";
 import { KATANA_THRESHOLDS, katanaLevel } from "../game/data/katanaGrowth";
 import { isKatanaRun } from "../game/data/katanaRework";
 import { createLaserState } from "../game/data/laser";
@@ -40,7 +41,6 @@ const GROUPS: { key: string; label: string }[] = [
   { key: "shooter", label: "射手" },
   { key: "mage", label: "法师" },
   { key: "warrior", label: "战士" },
-  { key: "common", label: "通用" },
 ];
 
 /** 面板控件不应吞掉 WASD；方向键/回车仍由下拉框本地处理。 */
@@ -303,6 +303,23 @@ export class DevPanel {
         specialRow.appendChild(max);
       }
       root.appendChild(specialRow);
+      if (katana) {
+        const row = el("div", "display:flex;gap:4px;align-items:center");
+        row.appendChild(el("span", "color:#9fe1ff", `终极 [${keyLabel(this.core.keybinds.ultimate)}]`));
+        const feedback = el("div", "color:#c8a06a;margin:3px 0 6px", "配装补齐两项进阶，保留等级与待选次数");
+        feedback.setAttribute("role", "status");
+        for (const action of ["神速", "千刃", "充满"] as const) {
+          const button = el("button", specialGo.style.cssText + ";flex:1", action);
+          button.title = action === "充满" ? "充满当前终极能量" : `补齐极速流前置，换装${action}并充满能量`;
+          button.addEventListener("click", () => {
+            feedback.textContent = devEquipSpeedArt(this.core, action);
+            button.blur();
+            this.render();
+          });
+          row.appendChild(button);
+        }
+        root.append(row, feedback);
+      }
       if (isDomain(this.core)) {
         const valueRow=el('div','display:flex;gap:4px;margin-bottom:6px;align-items:center',`领域值 ${this.core.player.domainValue??100} / 200`);
         const boost=el('button','background:#1d2440;color:#cfe0ff;border:1px solid #3a4a7a','领域值 +10');
@@ -669,7 +686,7 @@ export class DevPanel {
    * 职业/流派也必须匹配：法师局不再能点射手卡；大剑局不能点太刀卡（v128 用户要求）。
    */
   private prereq(u: Talent): { ok: boolean; hint: string } {
-    if (isKatanaRun(this.core)) return { ok: false, hint: "太刀改造中" };
+    if (isKatanaRun(this.core)) return { ok: false, hint: u.warriorStyle === "katana" ? "上方配装" : "流派不符" };
     if (u.prof && u.prof !== "common" && u.prof !== this.core.prof)
       return { ok: false, hint: "职业不符" };
     if (
@@ -717,12 +734,12 @@ export class DevPanel {
     if (sig === this.sig) return;
     this.sig = sig;
     body.innerHTML = "";
-    // 只列当前职业与通用卡；其它职业在正常游玩中不可选，避免整页「职业不符」。
+    // 只列当前职业卡；其它职业在正常游玩中不可选，避免整页「职业不符」。
     const visibleGroups = GROUPS.filter(
-      (g) => g.key === "common" || g.key === this.core.prof,
+      (g) => g.key === this.core.prof,
     );
     for (const g of visibleGroups) {
-      const cards = UPGRADES.filter((u) => (u.prof ?? "legacy") === g.key);
+      const cards = UPGRADES.filter((u) => u.prof === g.key);
       if (!cards.length) continue;
       const sections =
         g.key === "warrior"

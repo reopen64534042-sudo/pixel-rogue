@@ -28,15 +28,17 @@ function begin(e: Enemy, kind: EnemyActionKind, at: Point, angle: number): void 
   e.action = { kind, phase: "windup", x: at.x, y: at.y, angle, t: max, max, tickT: 0, ticks: 0, hit: false };
 }
 
+/** 返回本次命中是否结束旧战斗，包含开发模式下同步复活。 */
 function hit(core: GameCore, e: Enemy, skill: Exclude<EnemyActionKind, "blink">,
-  aura: number, slow = false, knock = 0, knockAngle = 0): void {
+  aura: number, slow = false, knock = 0, knockAngle = 0): boolean {
   const p = core.player;
-  if (p.hurtCd > 0 || core.dashProtected) return;
+  if (p.hurtCd > 0 || core.dashProtected) return false;
   const result = core.damagePlayer(enemySkillDamage(e.dmg, skill, aura), {
     ...ENEMY_ATTACK_PROFILES[skill], src: e,
     cause: skill === "tether" || skill === "gaze" ? "projectile" : "explosion",
   });
-  if (core.state !== "play" || result.effectiveHpLoss <= 0) return;
+  if (result.killed || core.state !== "play") return true;
+  if (core.mirrorActive || result.effectiveHpLoss <= 0) return false;
   if (slow) core.enemySlowT = Math.max(core.enemySlowT, EYE_SLOW.duration);
   if (knock) {
     // #246：不再单帧写入坐标，改为短促衰减击退状态（applyPlayerKnock + updatePlayer）。
@@ -49,6 +51,7 @@ function hit(core: GameCore, e: Enemy, skill: Exclude<EnemyActionKind, "blink">,
       applyPlayerKnock(core, Math.cos(knockAngle), Math.sin(knockAngle), knock);
     }
   }
+  return false;
 }
 
 function circle(core: GameCore, at: Point, radius: number): boolean {
@@ -64,8 +67,7 @@ function advance(core: GameCore, e: Enemy, a: EnemyAction, dt: number, aura: num
     emitEnemyVisual(core, e, a.kind, a, radius, a.angle);
     switch (a.kind) {
       case "lob":
-        if (circle(core, a, S.lob.radius)) hit(core, e, "lob", aura);
-        if (core.state !== "play") return;
+        if (circle(core, a, S.lob.radius) && hit(core, e, "lob", aura)) return;
         addHostileHazard(core, { kind: "fire", x: a.x, y: a.y, r: S.lob.groundRadius,
           t: S.lob.groundLife, tickT: S.lob.tick, interval: S.lob.tick,
           dmg: enemySkillDamage(e.dmg, "fireGround", aura, S.lob.tick), slowF: 0, source: e });
@@ -119,12 +121,12 @@ function advance(core: GameCore, e: Enemy, a: EnemyAction, dt: number, aura: num
     const d = Math.hypot(core.player.x - a.x, core.player.y - a.y);
     if (!a.hit && d + core.player.r >= r0 && d - core.player.r <= r1) {
       a.hit = true;
-      hit(core, e, "sonic", aura);
+      if (hit(core, e, "sonic", aura)) return;
     }
     for (const ally of core.enemies) {
       if (ally === e || ally.dead || ally.boss) continue;
       const dist = Math.hypot(ally.x - a.x, ally.y - a.y);
-      if (dist + ally.r >= r0 && dist - ally.r <= r1) ally.rallyUntil = core.time + S.sonic.rally;
+      if (dist + ally.r >= r0 && dist - ally.r <= r1) ally.rallyUntil = core.enemyTime + S.sonic.rally;
     }
   }
   if (a.t <= 1e-8) {

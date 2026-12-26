@@ -5,7 +5,7 @@ import {
   findKeyConflict,
   isBindableKey,
   keyLabel,
-  normalizeKey,
+  keyForEvent,
   saveKeyBindings,
   type KeyAction,
 } from "../game/data/keybindings";
@@ -157,7 +157,7 @@ export class SettingsUI {
         this.renderKeybindings();
         return true;
       }
-      const key = normalizeKey(event.key);
+      const key = keyForEvent(event);
       if (!isBindableKey(key)) {
         this.settingsHint = "这个键被保留，请换一个";
         this.renderKeybindings();

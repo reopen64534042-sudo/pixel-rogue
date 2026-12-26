@@ -187,7 +187,7 @@ export class StartMenuUI {
       katana.setAttribute("aria-label", "太刀流 · " + KATANA_PAUSE_LABEL);
       role.textContent = KATANA_PAUSE_LABEL;
     } else {
-      role.textContent = "开发测试 · 极速流雷光一闪";
+      role.textContent = "极速流 · 神速 / 千刃";
       katana.onclick = () => this.chooseWarriorStyle("katana");
     }
     element("btn-warrior-greatsword").onclick = () =>
@@ -1036,7 +1036,7 @@ export class StartMenuUI {
     const total = tutorialTotalSteps(prof, this.core.mageWeapon);
     const kb = this.core.keybinds;
     const progress = this.core.tutorialStepReady ? "" : this.lessonHint(prof, step);
-    const sig = `${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady}:${this.manualPractice}:${this.touchPractice}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.pause}:${kb.stats}`;
+    const sig = `${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady}:${this.manualPractice}:${this.touchPractice}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.iai}:${kb.pause}:${kb.stats}`;
     // 进度变化只更新标题，保持教程按钮与键盘焦点稳定。
     if (sig === this.tutorialSig && progress === this.lessonProgress) return;
     this.lessonProgress = progress;
@@ -1207,7 +1207,7 @@ export class StartMenuUI {
       return this.core.warriorStyle === "katana"
         ? {
             title: "势与居合",
-            body: `移动或挥砍命中史莱姆，积满 ${WARRIOR_BALANCE.iai.cap} 层势即可过关。实战中按冲刺键或居合键主动出刀。`,
+            body: `移动或挥砍命中史莱姆，积满 ${WARRIOR_BALANCE.iai.cap} 层势即可过关。实战中脚下势条开始呼吸时，${this.touchPractice ? "点冲刺" : `按 ${keyLabel(kb.iai)} 或 ${keyLabel(kb.dash)}`}释放居合。`,
           }
         : {
             title: "保持近身",

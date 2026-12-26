@@ -20,14 +20,21 @@ const ACTION_ROW: Readonly<Record<Exclude<Action, "iaidash">, number>> = { idle:
 const ATTACK_FRAMES = [2, 2, 3, 0] as const;
 /**
  * M3 居合专属四帧序列：只复用现有表的出刀/冲刺帧重编排（不重画像素），
- * 帧序为 拔刀亮出(attack2) → 突进(dash1) → 最前(dash2) → 收刀(attack3)。
+ * 帧序为 压身(dash2) → 切出(attack2) → 减速(dash1) → 收刀(attack3)。
  * 与普通冲刺（dash 行四帧低伏循环）和跑动（run 行摆臂）有可辨认的剪影差异；
  * 左右向各一套（右侧表内帧 0-15，左侧 +16）。
  */
-const IAI_DASH_FRAMES_RIGHT = [10, 13, 14, 11] as const;
-const IAI_DASH_FRAMES_LEFT = [26, 29, 30, 27] as const;
+const IAI_DASH_FRAMES_RIGHT = [14, 10, 13, 11] as const;
+const IAI_DASH_FRAMES_LEFT = [30, 26, 29, 27] as const;
 /** 居合三段占 0.16s 冲刺的前/中/后；收刀在其后 0.12 秒内完成，不延长无敌。 */
 const IAI_SHEATH_SECONDS = 0.12;
+
+// 太刀与人物画在同一帧。千刃展开时仅裁掉露在身体外的长刀，保留刀柄和衣摆。
+// 正值为右边界，负值为左边界。短促冲刺帧的刀藏在身体后侧，保留原帧。
+const BLADE_EDGE = [
+  39, 39, 39, 39, 40, 0, 41, 0, 40, 41, 44, 40, 0, 0, 0, 0,
+  -24, -24, -24, -24, -23, -23, -23, 0, -23, -24, -23, -23, 0, 0, 0, 0,
+] as const;
 
 export function registerKatanaCharacter(textures: Phaser.Textures.TextureManager, image: HTMLImageElement): void {
   const { texture, frameSize, columns, rows } = KATANA_CHARACTER;
@@ -48,10 +55,12 @@ export class KatanaCharacter {
   private action: Action = "idle";
   private elapsed = 0;
   private frame: number | null = null;
+  private fragmented = false;
   /** 最近一次看到居合冲刺的模拟时间；-1 = 当前不在/未进入居合动作。 */
   private iaiLastSeenT = -1;
 
   reset(): void {
+    this.fragmented = false;
     this.player = null;
     this.frame = null;
     this.elapsed = 0;
@@ -74,6 +83,7 @@ export class KatanaCharacter {
       this.y = p.y;
       this.direction = p.dx < 0 ? "left" : "right";
     }
+    this.fragmented = !!core.ultimate.blades;
     // No simulation step means no animation, input-facing change, or pause snap.
     const dt = core.time - this.time;
     if (dt === 0 && this.frame !== null) return;
@@ -97,10 +107,22 @@ export class KatanaCharacter {
     if (rush || sheathing) {
       this.iaiLastSeenT = rush ? core.time : this.iaiLastSeenT;
       if (rush) this.direction = rush.dx < 0 ? "left" : "right";
+      // 真身原地朝锁定的阵心出刀，移动的只有刀影。
+      if (core.iaiStar && core.iaiStar.age < WB.iai.foldback.duration) {
+        const offset = core.iaiStar.center.x - p.x;
+        if (Math.abs(offset) > 1) this.direction = offset < 0 ? "left" : "right";
+        const progress = core.iaiStar.age / WB.iai.foldback.duration;
+        this.action = "iaidash";
+        this.frame = (this.direction === "left" ? 16 : 0) + (progress < 0.15 ? 8 : core.iaiStar.age <= WB.iai.motion.fifthStart ? 9 : 10);
+        this.time = core.time;
+        this.x = p.x;
+        this.y = p.y;
+        return;
+      }
       const frames = this.direction === "left" ? IAI_DASH_FRAMES_LEFT : IAI_DASH_FRAMES_RIGHT;
       const stage = rush
-        ? rush.flash ? 2 : rush.t < WB.iai.rushDuration / 3 ? 0
-          : rush.t < (WB.iai.rushDuration * 2) / 3 ? 1
+        ? rush.flash || rush.t <= WB.iai.motion.drawTime ? 0
+          : rush.t <= WB.iai.motion.burstEnd ? 1
             : 2
         : 3;
       this.action = "iaidash";
@@ -137,10 +159,13 @@ export class KatanaCharacter {
   draw(painter: PixelPainter, x: number, y: number): boolean {
     if (this.frame === null || !painter.hasTexture(KATANA_CHARACTER.texture)) return false;
     const { texture, frameSize, anchorX, anchorY, footOffsetY } = KATANA_CHARACTER;
+    const edge = this.fragmented ? BLADE_EDGE[this.frame] : 0;
+    const left = Math.max(0, -edge);
     painter.spriteFrame(texture, String(this.frame), {
       x: Math.round(x), y: Math.round(y) + footOffsetY,
       originX: anchorX / frameSize, originY: anchorY / frameSize,
       angle: 0, scaleX: 1, scaleY: 1,
+      ...(edge ? { crop: { x: left, y: 0, width: edge > 0 ? edge : frameSize - left, height: frameSize } } : {}),
     });
     return true;
   }

@@ -40,27 +40,18 @@ export const STAT_IDS = [
   "attack",
   "globalDamageBonus",
   "defense",
-  // S5：闪避（完全免伤概率）。属性池新增「闪避」词条后进入白名单；
-  // 旧卡「闪避本能」同时迁入 TalentStatSources 的 flat 来源，
-  // 否则 recompute 的 base 写回会把它的直接写入抹成 0。
+  // 闪避由当前属性池提供。
   "dodge",
   "maxHp",
   // S4-C C3-B：护盾链容量（铁壁/碎盾反震/重壁的 shieldMax flat +1；
   // 对应 Player 字段 p.shieldMax，base=statBase().shieldMax=0）。当前护盾
   // shield 与恢复倒计时 shieldCd 是 RuntimeState，不进属性模型。
   "shieldMax",
-  // S4-C C3-C：六张等级型机制卡的等级属性（旧 f 的等级写入 → flat 修饰符，
-  // 对应既有 Player 字段，base=statBase() 初始值）。对应运行状态——haste/
-  // hasteT（狂热 Buff）、rageT（战意剩余）、dashT/dashCharges/dashRe（冲刺
-  // 充能与冷却）、tempShield（壁垒临时盾）、ndUsed（不屈战魂本波已触发）——
-  // 不进属性模型，由 RuntimeStateProtection 快照保留。
-  "hasteLv",
+  // 冲刺与大剑免死只投影等级，充能、冷却与本波触发标记单独保留。
   "dashLv",
   "dashMax",
   "dashChargeLv",
-  "barrierLv",
   "nd",
-  "rageLv",
   "moveSpeed",
   "fireRate",
   "critChance",

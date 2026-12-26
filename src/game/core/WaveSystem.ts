@@ -55,7 +55,17 @@ export function startNextWave(this: GameCore) {
   this.enemyVisualEvents = [];
   this.texts = this.texts.filter(t => !t.progressNotice);
   this.arena.clearOnRest(this);
+  this.ultimate.cancel();
+  if (isKatanaRun(this)) {
+    this.warriorIaiRush = this.iaiStar = null;
+    this.iaiAfterblades.length = this.katanaThrusts.length = 0;
+    this.warriorIaiLanded = false;
+    this.warriorIaiContactUntil = -1;
+    this.warriorIaiTrailRelease = null;
+  }
   this.waveN++;
+  this.katanaMirrorUsed = false;
+  this.katanaMirror = null;
   const theme = waveTheme(this.waveN);
   this.themeGuarantee = isBossWave(this.waveN) ? null : theme.signature ?? null;
   // S2：每波重置节点天赋开关（同一波多只精英只发一次）
@@ -79,7 +89,6 @@ export function startNextWave(this: GameCore) {
     spawnQuotaBoss(this);
     this.spawnedThisWave = 1;
   }
-  this.player.tempShield = this.player.barrierLv; // 壁垒: 每波临时护盾
   // 大剑护盾链：铁壁每波至少给 1 层护盾，额外层数靠充能补。
   if ((this.player.upCounts["铁壁"] || 0) > 0) {
     this.player.shield = Math.max(1, this.player.shield);
@@ -108,6 +117,7 @@ export function enterRest(this: GameCore) {
   this.iaiStar = null;
   this.iaiAfterblades.length = 0;
   this.wavePhase = "rest";
+  this.katanaMirror = null;
   if (isKatanaRun(this)) {
     this.warriorSwingCount = 0;
     this.katanaGaleCount = 0;
@@ -204,7 +214,7 @@ export function updateWave(this: GameCore, dt: number) {
   } else if (this.wavePhase === "collect") {
     // 已经锁定的最后一次施法仍会获得法杖经验，可能排入一次元素选择。
     // 等冲刺或跃击结尾结算完毕，再一起保存武器进度与待选面板。
-    if (this.gems.length || this.boxes.length || this.dashProtected || this.warriorLeapState) return;
+    if (this.ultimate.charge.active || this.gems.length || this.boxes.length || this.dashProtected || this.warriorLeapState) return;
     if (this.prof === "mage" && this.mageWeapon === "arcane" && this.castPhase !== "idle") return;
     this.completeShardMilestone();
     this.enterRest();

@@ -27,10 +27,10 @@ export type DamageSource =
   | "laser"
   | "missileMain" | "missileSwarm" | "missileArc" | "missileBurn"
   // 战士技能拆分：让死亡总结能区分平A、居合、剑气、裂地、三段斩。
-  | "iai" | "qi" | "fissure" | "tri"
+  | "iai" | "blades" | "qi" | "fissure" | "tri"
   | "domain";
 /** Older v1 records/fixtures have no domain key; new runs initialize it to zero. */
-export type DamageTotals = Record<Exclude<DamageSource, "domain">, number> & { domain?: number };
+export type DamageTotals = Record<Exclude<DamageSource, "domain" | "blades">, number> & { domain?: number; blades?: number };
 export type DamageCause =
   | "contact"
   | "projectile"
@@ -173,7 +173,37 @@ export interface Point {
   x: number;
   y: number;
 }
-export interface Player extends Point {
+/** 仅保留历史断言依赖的字段形状。现役天赋不读写这些字段。 */
+interface LegacyTalentFields {
+  scorchVuln?: number;
+  burnSpread?: number;
+  meteorGuided?: number;
+  burnGround?: number;
+  bladeReflect?: number;
+  frostLv?: number;
+  ricochet?: number;
+  slow?: number;
+  burn?: number;
+  chain?: number;
+  meteor: number;
+  meteorT?: number;
+  thorns?: number;
+  explode?: number;
+  hasteLv: number;
+  haste: number;
+  hasteT?: number;
+  luck?: number;
+  orbit?: number;
+  orbitDmg?: number;
+  orbA?: number;
+  rageLv: number;
+  rageT?: number;
+  barrierLv?: number;
+  tempShield?: number;
+  chainDmg?: number;
+}
+
+export interface Player extends Point, LegacyTalentFields {
   r: number;
   hp: number;
   lvl: number;
@@ -193,12 +223,6 @@ export interface Player extends Point {
   attackRange: number;
   damage: number;
   boltDmgMul: number;
-  frostLv: number;
-  scorchVuln: number;
-  burnSpread: number;
-  meteorGuided: number;
-  burnGround: number;
-  bladeReflect: number;
   fireRate: number;
   multishot: number;
   /**
@@ -223,15 +247,7 @@ export interface Player extends Point {
   domainValue?: number;
   crit: number;
   critMul: number;
-  ricochet: number;
-  slow: number;
-  burn: number;
-  chain: number;
-  meteor: number;
-  meteorT: number;
-  thorns: number;
   lifesteal: number;
-  explode: number;
   shieldMax: number;
   shield: number;
   shieldCd: number;
@@ -243,26 +259,14 @@ export interface Player extends Point {
   dashChargeLv: number;
   dx: number;
   dy: number;
-  hasteLv: number;
-  haste: number;
-  hasteT: number;
-  luck: number;
   magnet: number;
   regen: number;
-  orbit: number;
-  orbitDmg: number;
-  orbA: number;
   hurtCd: number;
   dodge: number;
   tough: number;
-  rageLv: number;
-  rageT: number;
-  barrierLv: number;
-  tempShield: number;
   nd: number;
   ndUsed: boolean;
-  explodeDmg: number;
-  chainDmg: number;
+
   /* —— Combat Foundation S3-A 可配置战斗属性（全部可选、默认不写入）——
    * 字段命名与 CombatStatsSnapshot 一致；仅有数值来源（S3-B 批准后）时才出现，
    * 保证实体序列化形状与 v8/parity 逐字段对照一致（先例：Enemy.kx）。
@@ -646,6 +650,9 @@ export interface IaiEventRecord {
  * 全路径连续扫掠（每目标一次），攻击快照在释放时固化。
  */
 export interface WarriorIaiRushState {
+  /** 以出刀时为准，击杀升级不追溯本刀。 */
+  extreme?: boolean;
+  countsForClarity?: boolean;
   /** 本段实际扫过的路径，仅学会残刃时记录。 */
   bladePath?: IaiBladeSegment[];
   /** 存在时为追击段；目标与落点在交接时锁定，途中不重新索敌。 */
@@ -786,6 +793,10 @@ export interface Particle extends Point {
 export interface FloatingText extends Point {
   /** 玩家受伤或药水恢复，独立于输出数字的显示档位与颜色。 */
   playerHealth?: boolean;
+  /** 首段实际扣血后才生成，保存命中点供刃痕使用。只随飘字存活。 */
+  katanaNotice?:
+    | { kind: "extreme"; born: number; hitX: number; hitY: number; angle: number; healed: boolean }
+    | { kind: "clarity" };
   /** 机关说明使用原生像素字号，不套用伤害数字样式。 */
   arenaNotice?: boolean;
   /** 只合并尚未消失的同波提示，不参与升级、奖励或断点结算。 */
@@ -804,7 +815,7 @@ export interface FloatingText extends Point {
   specialDmg?: boolean;
   /** 暴击专属样式：橙红外圈 + 金色主体；强化弹暴击会再叠青色内圈 */
   critDmg?: boolean;
-  /** 附带真实伤害的补充数字：小一号，显示在主伤害右侧 */
+  /** 小号飘字：附带真实伤害的补充数字、折返连击与归位残刃 */
   small?: boolean;
   /**
    * 太刀「居合斩」专属样式：全场最大字号 + 冰白主体 + 双层青蓝描边。
@@ -865,7 +876,7 @@ export interface Slash extends Point {
   c: string;
   /** 近战武器类型：太刀/大剑使用各自刀光，旧卡使用同心弧。 */
   weapon?: "katana" | "greatsword";
-  /** 360° 回旋斩：使用 iai-spin-slash 素材，绘制在玩家中心。 */
+  /** 360° 回旋斩：以出刀位置为中心，按本次半径绘制。 */
   spin?: boolean;
   /** 本次挥砍是否为重斩，仅供表现选择；不参与命中与伤害。 */
   heavy?: boolean;
@@ -988,6 +999,8 @@ export const silentView: GameView = {
 };
 
 export interface IaiStar {
+  /** 折返开始时锁定的强敌或角色坐标，残刃复斩仍使用同一阵心。 */
+  center: Readonly<Point>;
   vertices: Point[];
   age: number;
   damage: number;

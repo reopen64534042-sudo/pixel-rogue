@@ -1,3 +1,4 @@
+import { KatanaUltimate } from "./KatanaUltimate";
 import { isKatanaRun, KATANA_ENTRY_PAUSED } from "../data/katanaRework";
 import { clearBossTransient } from "./BossSystem";
 import { createLaserState, type LaserUpgradeId } from "../data/laser";
@@ -18,7 +19,6 @@ import {
   cloneMageDamage,
   deserializeAttrChoices,
   deserializeTalentSlots,
-  isRetiredKatanaTalent,
   serializeAttrChoices,
   serializeSlots,
   type ActiveRunSnapshot,
@@ -70,6 +70,7 @@ import {
   chooseAttr,
   openAttrPanel,
   refreshAttr,
+  restoreRangeChoice,
   type AttrChoice,
 } from "./AttributeSystem";
 import { nearestEnemy, spawnEnemy } from "./EnemySystem";
@@ -201,7 +202,7 @@ export class GameCore {
   gems: Gem[] = [];
   potions: Point[] = [];
   boxes: Box[] = [];
-  /** Issue #45：焦土燃烧地带 */
+  /** 强化弹导弹燃烧区 */
   burnZones: {
     x: number;
     y: number;
@@ -299,6 +300,9 @@ export class GameCore {
   spawnCd = 1.2;
   shake = 0;
   hurtFlash = 0;
+  ultimate = new KatanaUltimate();
+  /** 敌人行动与表现共用的时钟，神速期间以敌方流速推进。 */
+  enemyTime = 0;
   /** 太刀累计击杀经验。等级由门槛表推导，待选次数独立持久化。 */
   katanaXp = 0;
   /** 仅供 HUD 读取，重开和读档不重播升级。 */
@@ -381,7 +385,7 @@ export class GameCore {
   laserUpgrades: LaserUpgradeId[] = [];
   /** 旧断点兼容字段，不参与战斗。 */
   warriorFlowStacks = 0;
-  katanaThrusts: { x: number; y: number; dx: number; dy: number; damage: number; delay: number }[] = [];
+  katanaThrusts: { x: number; y: number; dx: number; dy: number; damage: number; delay: number; blade: KatanaUltimate["blades"] }[] = [];
   /** 引风斩连续普攻计数；与乱刃的 warriorSwingCount 独立。 */
   katanaGaleCount = 0;
   /** 引风护体：按值吸收的限时护盾，与层数护盾 p.shield 独立。 */
@@ -389,6 +393,23 @@ export class GameCore {
   katanaWindShieldT = 0;
   /** 回旋斩自动冷却（秒）；只在太刀 Lv.8+ 使用，不存档。 */
   katanaSpinCd = 0;
+  katanaClarityCount = 0;
+  katanaClarityT = 0;
+  katanaMirrorUsed = false;
+  katanaMirror: { x: number; y: number; until: number } | null = null;
+
+  /** 明镜期间只留下触发时的坐标，敌人无法跟踪之后的位移。 */
+  get mirrorActive() {
+    return this.katanaMirror !== null && this.time + 1e-9 < this.katanaMirror.until;
+  }
+  get hostileTarget() {
+    return this.katanaMirror && this.mirrorActive ? this.katanaMirror : this.player;
+  }
+  resetKatanaFocus() {
+    this.katanaClarityCount = this.katanaClarityT = 0;
+    this.katanaMirrorUsed = false;
+    this.katanaMirror = null;
+  }
   /** 引风斩纯表现队列；只读模拟时间与真实牵引位移，不参与结算。 */
   katanaGales: {
     x: number;
@@ -404,7 +425,7 @@ export class GameCore {
   /** 大剑起手 / 坠落中的落点与攻击快照；空值表示可以自由行动。 */
   warriorLeapState: WarriorLeapState | null = null;
   /**
-   * 连斩链计数。旧卡上限 3，新太刀 Lv.7 上限 2；达到各自上限后必须走完一次
+   * 太刀 Lv.7 连斩上限 2 次，达到上限后必须走完一次
    * 正常攻击间隔才能重新掷概率。放 GameCore 而非 Player——recompute 会重建
    * Player 字段，运行时状态放那儿会被抹掉；旧档仍按原上限 3 校验。
    */
@@ -419,7 +440,7 @@ export class GameCore {
   warriorIaiStacks = 0;
   warriorIaiDist = 0;
   warriorIaiHasteT = 0;
-  /** 纯表现：最近一次跨入超额积势的战斗时间；不写入存档。 */
+  /** 纯表现：最近一次跨入居合就绪或超额积势的战斗时间；不写入存档。 */
   katanaIaiOverchargeAt = -Infinity;
   /**
    * M1 居合真实冲刺运行态（太刀专属）：独立于 p.dashT 的位移状态机，
@@ -787,6 +808,7 @@ export class GameCore {
     shock: 0,
     melee: 0,
     iai: 0,
+    blades: 0,
     qi: 0,
     fissure: 0,
     tri: 0,
@@ -808,6 +830,7 @@ export class GameCore {
     shock: 0,
     melee: 0,
     iai: 0,
+    blades: 0,
     qi: 0,
     fissure: 0,
     tri: 0,
@@ -1101,6 +1124,8 @@ export class GameCore {
     this.spawnCd = 1.2;
     this.shake = 0;
     this.hurtFlash = 0;
+    this.ultimate = new KatanaUltimate();
+    this.enemyTime = 0;
     this.katanaXp = 0;
     this.katanaLevelUpAt = -Infinity;
     this.pendingLevels = 0;
@@ -1147,6 +1172,7 @@ export class GameCore {
     this.katanaWindShield = 0;
     this.katanaWindShieldT = 0;
     this.katanaSpinCd = 0;
+    this.resetKatanaFocus();
     this.katanaGales.length = 0;
     this.warriorSwingCount = 0;
     this.warriorLeapState = null;
@@ -1224,6 +1250,7 @@ export class GameCore {
       burn: 0,
       melee: 0,
     iai: 0,
+    blades: 0,
     qi: 0,
     fissure: 0,
     tri: 0,
@@ -1500,6 +1527,7 @@ export class GameCore {
     this.katanaWindShield = 0;
     this.katanaWindShieldT = 0;
     this.katanaSpinCd = 0;
+    this.resetKatanaFocus();
     this.katanaGales.length = 0;
     this.warriorWaves = [];
     this.bpMode = null;
@@ -1520,6 +1548,7 @@ export class GameCore {
    * 清掉：picks/upCounts 与依赖天赋的运行态（护盾/充能/陨星/残域/法阵读条）。
    */
   devClearTalents() {
+    this.ultimate = new KatanaUltimate();
     clearDomainTransient(this);
     clearMissileTransient(this, true);
     this.laser = createLaserState();
@@ -1530,8 +1559,6 @@ export class GameCore {
     p.picks.length = 0;
     p.shield = 0;
     p.shieldCd = 0;
-    p.rageT = 0;
-    p.hasteT = 0;
     this.dashFireBoostT = 0;
     this.specialLoaded = false;
     this.dodgeNextCrit = false;
@@ -1557,6 +1584,7 @@ export class GameCore {
     this.katanaWindShield = 0;
     this.katanaWindShieldT = 0;
     this.katanaSpinCd = 0;
+    this.resetKatanaFocus();
     this.katanaGales.length = 0;
     this.warriorSwingCount = 0;
     this.warriorChainCount = 0;
@@ -1910,7 +1938,12 @@ export class GameCore {
         },
         ...(this.prof === "warrior" && {
           warrior: {
-            ...(isKatanaRun(this) && { katanaXp: this.katanaXp }),
+            ...(isKatanaRun(this) && {
+              katanaXp: this.katanaXp,
+              ultimateEnergy: this.ultimate.charge.energy,
+              clarityCount: this.katanaClarityCount,
+              clarityT: this.katanaClarityT,
+            }),
             swingCount: isKatanaRun(this) ? 0 : this.warriorSwingCount,
             chainCount: this.warriorChainCount,
             iaiStacks: this.warriorIaiStacks,
@@ -2006,9 +2039,9 @@ export class GameCore {
         ? deserializeAttrChoices(snap.rest.attrChoices)
         : [];
       restoredTalentSlots =
-        // 开发服旧太刀保留已学 picks/upCounts，待选只恢复次数，空卡由 UI 绘制。
+        // 太刀按当前阶段重建候选，旧卡已在读取时折算。
         !katana && !isElementSlotState && snap.rest.slots.length
-          ? deserializeTalentSlots(snap.rest.slots.filter(slot => !isRetiredKatanaTalent(slot.name)))
+          ? deserializeTalentSlots(snap.rest.slots)
           : [];
     } catch (error) {
       this.lastRunSaveError = error instanceof Error ? error.message : String(error);
@@ -2033,7 +2066,7 @@ export class GameCore {
     this.runTech = snap.tech ? copyRunTech(snap.tech) : createRunTech();
     this.runRecordTimestamp = snap.runRecordTimestamp;
     this.waveN = snap.waveN;
-    this.time = snap.time;
+    this.time = this.enemyTime = snap.time;
     this.kills = snap.kills;
     this.killLog = cloneCleanRecord(snap.killLog);
     this.qualityScore = snap.qualityScore;
@@ -2125,13 +2158,21 @@ export class GameCore {
     if (this.prof === "warrior" && warrior) {
       if (this.warriorStyle === "katana") {
         this.katanaXp = warrior.katanaXp ?? 0;
+        const art = this.player.picks.find(name => name === "神速" || name === "千刃");
+        if (art === "神速" || art === "千刃") {
+          this.ultimate.equip(art);
+          this.ultimate.charge.energy = warrior.ultimateEnergy ?? 0;
+        }
+        if (katanaLevel(this.katanaXp) >= WARRIOR_BALANCE.clarity.level) {
+          this.katanaClarityT = warrior.clarityT ?? 0;
+          this.katanaClarityCount = this.katanaClarityT > 0 ? 0 : warrior.clarityCount ?? 0;
+        }
         const cap = warriorIaiCap(this);
         this.warriorIaiStacks = Math.min(cap, warrior.iaiStacks);
         this.katanaIaiOverchargeAt = -Infinity;
         if (this.warriorIaiStacks < cap) this.warriorIaiDist = warrior.iaiDist;
-        if ((this.player.upCounts["连斩"] || 0) > 0 ||
-            katanaLevel(this.katanaXp) >= WARRIOR_BALANCE.katanaChain.level)
-          this.warriorChainCount = warrior.chainCount;
+        if (katanaLevel(this.katanaXp) >= WARRIOR_BALANCE.katanaChain.level)
+          this.warriorChainCount = Math.min(warrior.chainCount, WARRIOR_BALANCE.katanaChain.maxChain);
       } else {
         this.warriorSwingCount = warrior.swingCount;
         if (this.player.upCounts["三段斩"]) this.warriorTriDashStage = warrior.triDashStage;
@@ -2142,13 +2183,6 @@ export class GameCore {
       }
     }
 
-    // 逐槽补换退役候选，保留刷新状态。排除原有候选和之前补入的卡。
-    for (const [index, slot] of snap.rest.slots.entries()) {
-      if (katana || !isRetiredKatanaTalent(slot.name)) continue;
-      const replacement = this.rollOne(restoredTalentSlots.map(s => s.u.n));
-      if (replacement) restoredTalentSlots.splice(index, 0, { u: replacement, used: slot.used });
-    }
-    // 恢复休整期队列与刷新状态
     this.pendingLevels = snap.rest.pendingLevels;
     this.attributePoints = snap.rest.attributePoints;
     this.attrPicks = snap.rest.attrPicks;
@@ -2185,7 +2219,7 @@ export class GameCore {
       restoredAttrChoices.length > 0
     ) {
       this.bpMode = "attr";
-      this.attrChoices = restoredAttrChoices;
+      this.attrChoices = restoredAttrChoices.map(choice => restoreRangeChoice(this, choice));
       this.slots = [];
       this.view.attr();
       return true;
@@ -2246,6 +2280,8 @@ export class GameCore {
   }
 
   gameOver() {
+    this.ultimate.cancel();
+    this.katanaThrusts.length = 0;
     this.iaiStar = null;
     this.iaiAfterblades.length = 0;
     this.arena.clearOnRest(this);
