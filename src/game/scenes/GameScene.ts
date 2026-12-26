@@ -24,12 +24,11 @@ import { PixelPainter } from "../rendering/PixelPainter";
 import { draw } from "../rendering/draw";
 import { SPR } from "../rendering/sprites";
 import { registerSprite } from "../rendering/assetRegistry";
-import { IAI_SPIN_SLASH, registerIaiSpinSlash } from "../rendering/vfx/iaiSpinSlash";
+import { preloadKatanaSlashes } from "../rendering/vfx/iaiSpinSlash";
 import {
   GREATSWORD_SLASH_SHEETS,
   registerGreatswordSlash,
 } from "../rendering/vfx/greatswordSlash";
-import { KATANA_DASH, registerKatanaDash } from "../rendering/vfx/katanaDash";
 import { MageCharacter, MAGE_CHARACTER, registerMageCharacter } from "../rendering/characters/MageCharacter";
 import { MageVfx, MAGE_VFX, registerMageVfx } from "../rendering/vfx/MageVfx";
 import { KatanaCharacter, KATANA_CHARACTER, registerKatanaCharacter } from "../rendering/characters/KatanaCharacter";
@@ -57,14 +56,6 @@ declare global {
 
 /** 外部贴图清单：由 scripts/pixelize.mjs 在入库时维护，缺失即表示全部使用程序化贴图。 */
 const SPRITE_MANIFEST = "assets/sprites/manifest.json";
-
-/** 太刀刀光素材（PR #172）：10 帧 32×32 横向精灵表，透明度已烘焙。 */
-const TAIDAO_SLASH_SHEETS = [
-  ["taidao-slash-", "assets/vfx/taidao-slash-32x32-10f.png"],
-  ["taidao-slash-ccw-", "assets/vfx/taidao-slash-ccw-32x32-10f.png"],
-] as const;
-const TAIDAO_SLASH_FRAMES = 10;
-const TAIDAO_SLASH_SIZE = 32;
 
 function loadImageElement(url: string) {
   return new Promise<HTMLImageElement>((resolve, reject) => {
@@ -137,6 +128,7 @@ export class GameScene extends Phaser.Scene {
   }
   preload() {
     preloadMonsterAnimation(this);
+    preloadKatanaSlashes(this);
     preloadDomainArt(this);
     preloadBossArt(this);
     preloadLaserVfx(this);
@@ -364,10 +356,7 @@ export class GameScene extends Phaser.Scene {
         counts: () => this.painter.counts,
       };
     void this.loadSpriteOverrides();
-    void this.loadTaidaoSlash();
-    void this.loadIaiSpinSlash();
     void this.loadGreatswordSlashes();
-    void this.loadKatanaDash();
     void this.loadDomainCharacter();
     void this.loadKatanaCharacter();
     void this.loadGreatswordCharacter();
@@ -675,52 +664,6 @@ export class GameScene extends Phaser.Scene {
       }),
     );
   }
-  /** 太刀精灵表按帧切为独立纹理，draw 按 slash 进度取帧，无需逐次创建动画。 */
-  private async loadTaidaoSlash() {
-    for (const [prefix, url] of TAIDAO_SLASH_SHEETS) {
-      try {
-        const image = await loadImageElement(url);
-        for (let i = 0; i < TAIDAO_SLASH_FRAMES; i++) {
-          const key = `${prefix}${i}`;
-          if (this.textures.exists(key)) continue;
-          const canvas = document.createElement("canvas");
-          canvas.width = TAIDAO_SLASH_SIZE;
-          canvas.height = TAIDAO_SLASH_SIZE;
-          const g = canvas.getContext("2d");
-          if (!g) continue;
-          g.imageSmoothingEnabled = false;
-          g.drawImage(
-            image,
-            i * TAIDAO_SLASH_SIZE,
-            0,
-            TAIDAO_SLASH_SIZE,
-            TAIDAO_SLASH_SIZE,
-            0,
-            0,
-            TAIDAO_SLASH_SIZE,
-            TAIDAO_SLASH_SIZE,
-          );
-          this.textures.addCanvas(key, canvas);
-        }
-      } catch (error) {
-        if (import.meta.env.DEV)
-          console.warn(`[assets] 太刀刀光加载失败: ${url}`, error);
-      }
-    }
-  }
-
-  /** Load the ready-to-use spin VFX without binding it to a combat trigger. */
-  private async loadIaiSpinSlash() {
-    try {
-      const image = await loadImageElement(IAI_SPIN_SLASH.image);
-      if (!this.sys.isActive()) return;
-      registerIaiSpinSlash(this.textures, image);
-    } catch (error) {
-      if (import.meta.env.DEV)
-        console.warn("[assets] Iai spin slash loading failed", error);
-    }
-  }
-
   /** Preload all greatsword sheets, including the ready-to-call wave/dash-cut views. */
   private async loadGreatswordSlashes() {
     await Promise.all(GREATSWORD_SLASH_SHEETS.map(async (sheet) => {
@@ -733,18 +676,6 @@ export class GameScene extends Phaser.Scene {
           console.warn(`[assets] Greatsword slash loading failed: ${sheet.image}`, error);
       }
     }));
-  }
-
-  /** Preload once; both dash phases are driven by the existing simulation state. */
-  private async loadKatanaDash() {
-    try {
-      const image = await loadImageElement(KATANA_DASH.image);
-      if (!this.sys.isActive()) return;
-      registerKatanaDash(this.textures, image);
-    } catch (error) {
-      if (import.meta.env.DEV)
-        console.warn("[assets] Katana dash loading failed; using procedural blade", error);
-    }
   }
 
   private captureLaserAnimation() {

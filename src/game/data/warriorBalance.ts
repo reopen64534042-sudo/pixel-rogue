@@ -289,6 +289,13 @@ export const WARRIOR_BALANCE = {
     contactGuardSeconds: 0.2,
     /** M1 居合真实冲刺：位移时长（秒）。 */
     rushDuration: 0.16,
+    /** 居合变速。时间均为段内累计秒数，距离为累计占比。折返的停顿占用原有时长。 */
+    motion: {
+      drawTime: 2 / 60, burstEnd: 6 / 60,
+      drawDistance: 0.08, burstDistance: 0.90,
+      flashPower: 1.45, flashPowerStep: 0.4,
+      fourthEnd: 18 / 60, fifthStart: 20 / 60,
+    },
     /** M2 全路径斩击：扫掠半宽（px），命中判定为 半宽 + 敌人半径。 */
     pathHalfWidth: 12,
     /** 核心：首段造成伤害，收刀后 1.5 秒攻速 +50%。 */

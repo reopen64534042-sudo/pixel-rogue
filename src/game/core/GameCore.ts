@@ -440,7 +440,7 @@ export class GameCore {
   warriorIaiStacks = 0;
   warriorIaiDist = 0;
   warriorIaiHasteT = 0;
-  /** 纯表现：最近一次跨入超额积势的战斗时间；不写入存档。 */
+  /** 纯表现：最近一次跨入居合就绪或超额积势的战斗时间；不写入存档。 */
   katanaIaiOverchargeAt = -Infinity;
   /**
    * M1 居合真实冲刺运行态（太刀专属）：独立于 p.dashT 的位移状态机，

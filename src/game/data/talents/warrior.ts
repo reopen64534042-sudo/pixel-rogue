@@ -24,7 +24,7 @@ function speedCard(n: string, ico: string, d: string, summary: string, ultimate 
 
 export const SPEED_ADVANCED = [
   speedCard("居合·残刃", "✦", "居合与每段追击留下刀痕，0.35 秒后按该段 30% 伤害复斩。有折返时，归位后统一复斩。", "每段留痕 · 复斩 30%"),
-  speedCard("居合·折返", "✴", "首段命中后，追击结束时无敌画出五芒星。每笔造成首段 25% 伤害，每敌至多三笔。星斩命中返 1 层势。", "五笔星斩 · 命中返势"),
+  speedCard("居合·折返", "✴", `首段命中后，追击结束时无敌斩出五芒星。阵心优先锁定 ${WB.iai.flash.radius}px 内的首领，其次精英，否则以自身为中心。每笔造成首段 ${WB.iai.foldback.ratio * 100}% 伤害，每敌至多三笔。命中返 1 层势。`, "优先强敌 · 命中返势"),
 ];
 export const SPEED_ULTIMATES = [
   speedCard("神速", "⚡⏱", "4 秒内敌方减速 90%，自身移速与攻速提高 50%。已有吸血与续闪即时生效，收刀时统一结算伤害。", "时缓穿行 · 收刀结算", true),

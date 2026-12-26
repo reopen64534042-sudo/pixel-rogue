@@ -20,12 +20,12 @@ const ACTION_ROW: Readonly<Record<Exclude<Action, "iaidash">, number>> = { idle:
 const ATTACK_FRAMES = [2, 2, 3, 0] as const;
 /**
  * M3 居合专属四帧序列：只复用现有表的出刀/冲刺帧重编排（不重画像素），
- * 帧序为 拔刀亮出(attack2) → 突进(dash1) → 最前(dash2) → 收刀(attack3)。
+ * 帧序为 压身(dash2) → 切出(attack2) → 减速(dash1) → 收刀(attack3)。
  * 与普通冲刺（dash 行四帧低伏循环）和跑动（run 行摆臂）有可辨认的剪影差异；
  * 左右向各一套（右侧表内帧 0-15，左侧 +16）。
  */
-const IAI_DASH_FRAMES_RIGHT = [10, 13, 14, 11] as const;
-const IAI_DASH_FRAMES_LEFT = [26, 29, 30, 27] as const;
+const IAI_DASH_FRAMES_RIGHT = [14, 10, 13, 11] as const;
+const IAI_DASH_FRAMES_LEFT = [30, 26, 29, 27] as const;
 /** 居合三段占 0.16s 冲刺的前/中/后；收刀在其后 0.12 秒内完成，不延长无敌。 */
 const IAI_SHEATH_SECONDS = 0.12;
 
@@ -107,10 +107,22 @@ export class KatanaCharacter {
     if (rush || sheathing) {
       this.iaiLastSeenT = rush ? core.time : this.iaiLastSeenT;
       if (rush) this.direction = rush.dx < 0 ? "left" : "right";
+      // 真身原地朝锁定的阵心出刀，移动的只有刀影。
+      if (core.iaiStar && core.iaiStar.age < WB.iai.foldback.duration) {
+        const offset = core.iaiStar.center.x - p.x;
+        if (Math.abs(offset) > 1) this.direction = offset < 0 ? "left" : "right";
+        const progress = core.iaiStar.age / WB.iai.foldback.duration;
+        this.action = "iaidash";
+        this.frame = (this.direction === "left" ? 16 : 0) + (progress < 0.15 ? 8 : core.iaiStar.age <= WB.iai.motion.fifthStart ? 9 : 10);
+        this.time = core.time;
+        this.x = p.x;
+        this.y = p.y;
+        return;
+      }
       const frames = this.direction === "left" ? IAI_DASH_FRAMES_LEFT : IAI_DASH_FRAMES_RIGHT;
       const stage = rush
-        ? rush.flash ? 2 : rush.t < WB.iai.rushDuration / 3 ? 0
-          : rush.t < (WB.iai.rushDuration * 2) / 3 ? 1
+        ? rush.flash || rush.t <= WB.iai.motion.drawTime ? 0
+          : rush.t <= WB.iai.motion.burstEnd ? 1
             : 2
         : 3;
       this.action = "iaidash";

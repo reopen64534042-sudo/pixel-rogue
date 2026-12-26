@@ -807,7 +807,7 @@ export class RestAndLevelUI {
     );
     if (hint) {
       if (speedStage === "核心") {
-        hint.textContent = `移动或挥砍命中积势。满 ${WARRIOR_BALANCE.iai.cap} 层后，按 ${keyLabel(this.core.keybinds.iai)} 或 ${keyLabel(this.core.keybinds.dash)} 释放居合。`;
+        hint.textContent = `移动或挥砍命中积势。满 ${WARRIOR_BALANCE.iai.cap} 层，脚下势条开始呼吸，按 ${keyLabel(this.core.keybinds.iai)} 或 ${keyLabel(this.core.keybinds.dash)} 释放居合。`;
         hint.classList.remove("hidden");
       } else if (speedStage === "进阶") {
         hint.textContent = this.core.slots.length === 1
