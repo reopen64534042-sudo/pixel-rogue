@@ -67,6 +67,7 @@ const PICK_OVERLAY_IDS = [
 const PREVIEW_FOOT_X = 24;
 const PREVIEW_FOOT_Y = 40;
 const PREVIEW_FRAME_MS = 100;
+const WARRIOR_PREVIEW = KATANA_ENTRY_PAUSED ? "warrior-greatsword" : "warrior-katana";
 
 const BUILD_BASE_STATS: Record<
   PreviewKey,
@@ -172,6 +173,12 @@ export class StartMenuUI {
     const katana = element("btn-warrior-katana");
     const role = elementWithin(katana, ".prof-card-role");
     if (KATANA_ENTRY_PAUSED) {
+      for (const id of ["btn-pick-warrior", "btn-tutorial-warrior"]) {
+        const card = element(id);
+        elementWithin(card, "canvas[data-preview]").dataset.preview = WARRIOR_PREVIEW;
+        elementWithin(card, ".prof-card-role").textContent =
+          id === "btn-pick-warrior" ? "近战 · 大剑" : "大剑 · 贴身挥砍";
+      }
       katana.setAttribute("disabled", "");
       katana.setAttribute("aria-label", "太刀流 · " + KATANA_PAUSE_LABEL);
       role.textContent = KATANA_PAUSE_LABEL;
@@ -251,6 +258,10 @@ export class StartMenuUI {
 
   hideStart(): void {
     hide("ov-start");
+  }
+
+  get isManualPractice(): boolean {
+    return this.manualPractice;
   }
 
   resetState(): void {
@@ -732,12 +743,12 @@ export class StartMenuUI {
         if (!prof) return;
         const primary =
           prof === "warrior"
-            ? BUILD_BASE_STATS["warrior-katana"]
+            ? BUILD_BASE_STATS[WARRIOR_PREVIEW]
             : prof === "mage"
               ? BUILD_BASE_STATS["mage-arcane"]
               : BUILD_BASE_STATS["shooter-charged"];
         const secondary =
-          prof === "warrior"
+          prof === "warrior" && !KATANA_ENTRY_PAUSED
             ? BUILD_BASE_STATS["warrior-greatsword"]
             : prof === "mage"
               ? BUILD_BASE_STATS["mage-domain"]

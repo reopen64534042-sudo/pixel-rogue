@@ -541,6 +541,8 @@ export class GameUI {
    * 职业重建一次再被覆盖。
    */
   private returnToStart(): void {
+    // 练习结束和暂停退出共用此处。重置后会丢失手动练习与首次开局引导的区别。
+    const fromPractice = this.startMenu.isManualPractice;
     const leavingVictory =
       this.core.state === "over" && this.core.victory && !this.core.endlessMode;
     this.disarmRestart();
@@ -568,6 +570,7 @@ export class GameUI {
     this.startMenu.resetState();
     this.startMenu.showStart();
     this.syncModalState();
+    if (fromPractice) element("btn-tutorial").focus();
   }
 
   /** 重新开始需二次确认：首次点击只改按钮文案，4 秒内没有第二次点击则自动复原。 */
