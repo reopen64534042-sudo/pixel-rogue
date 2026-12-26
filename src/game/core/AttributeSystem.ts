@@ -1,3 +1,4 @@
+import { isKatanaRun } from "../data/katanaRework";
 import { ATTRIBUTE_CAPS, DODGE_OFFER_LIMIT, DOMAIN_VALUE_GAINS, lifestealCap } from "../data/attributeBalance";
 import { statBase } from "../data/stats";
 import { TIERS } from "../data/talents";
@@ -172,7 +173,9 @@ export const ATTR_DEFS: readonly AttrDef[] = [
   { group: "utility", label: "移速", stat: "moveSpeed", stage: "percent", base: 0.035, kind: "pct", capped: (p, prof, style, mageWeapon) => p.speed >= statBase(prof, style, mageWeapon).speed * ATTRIBUTE_CAPS.moveSpeedMul },
   // v137：移除「拾取范围」属性候选。magnet 仍保留给旧卡「磁力护符」
   // 与 ProgressionSystem 的吸附逻辑，但不再作为升级选项投放。
-  { group: "utility", label: "射程", labels: { mage: "施法距离", warrior: "近战范围" }, hints: { missile: "延长导弹索敌与可追踪距离" }, stat: "attackRange", stage: "percent", base: 0.045, kind: "pct" },
+  { group: "utility", label: "射程", labels: { mage: "施法距离", warrior: "近战范围" }, hints: { missile: "延长导弹索敌与可追踪距离" }, stat: "attackRange", stage: "percent", base: 0.045, kind: "pct",
+    capped: (p, prof, warriorStyle) => isKatanaRun({ prof, warriorStyle }) && p.attackRange >= ATTRIBUTE_CAPS.katanaRange,
+  },
   // 法阵范围：S2（#135）因射手零感知被移出面板，S3 法师的法阵半径直接读
   // `p.area`（mageCircleRadius），因此只对法师投放。
   { group: "utility", label: "法阵范围", labels:{domain:'领域范围'}, prof: "mage", stat: "area", stage: "percent", base: 0.045, kind: "pct" },
@@ -273,8 +276,8 @@ function makeChoice(
   prof: Profession = "shooter",
   shooterWeapon: ShooterWeapon = "charged",
   mageWeapon: MageWeapon = 'arcane',
+  rarity = pickRarity(p.lvl),
 ): AttrChoice {
-  const rarity = pickRarity(p.lvl);
   const value = def.stat==='domainValue' ? Math.min(DOMAIN_VALUE_GAINS[rarity],ATTRIBUTE_CAPS.domainValue-(p.domainValue??100)) : quantize(def, def.base * RARITY_MUL[rarity]);
   const presentation = prof === "shooter" ? shooterWeapon : prof==='mage'?mageWeapon:prof;
   const hint = def.hints?.[presentation] ?? def.hints?.[prof];
@@ -325,6 +328,17 @@ export function rollAttrChoices(
   return choices;
 }
 
+/** 旧断点可能正停在已满的太刀范围卡上，仅补换该槽，保留原品质。 */
+export function restoreRangeChoice(core: GameCore, choice: AttrChoice): AttrChoice {
+  if (choice.def.stat !== "attackRange" || !isKatanaRun(core) ||
+      core.player.attackRange < ATTRIBUTE_CAPS.katanaRange) return choice;
+  const replacement = ATTR_DEFS.find(d => d.stat === "moveSpeed" &&
+    !d.capped?.(core.player, core.prof, core.warriorStyle, core.mageWeapon))
+    ?? ATTR_DEFS.find(d => d.stat === "attack");
+  if (!replacement) throw new Error("属性池缺少补位属性");
+  return makeChoice(replacement, core.player, core.prof, core.shooterWeapon, core.mageWeapon, choice.rarity);
+}
+
 /** 候选 → 可提交的属性点（stage 与数值原样带过去） */
 export function toAttributePoint(choice: AttrChoice): AttributePoint {
   return {
@@ -349,6 +363,12 @@ export function resolveAttrChoice(core: GameCore, offered: AttrChoice) {
   let choice = blessed ? boostAttrChoice(offered) : offered;
   if (choice.def.stat === "domainValue") {
     const value = Math.min(choice.value, ATTRIBUTE_CAPS.domainValue - (core.player.domainValue ?? 100));
+    choice = { ...choice, value, text: formatAttrDelta(choice.def, value) };
+  }
+  if (choice.def.stat === "attackRange" && isKatanaRun(core)) {
+    const base = statBase(core.prof, core.warriorStyle).attackRange;
+    const room = Math.max(0, (ATTRIBUTE_CAPS.katanaRange - core.player.attackRange) / base);
+    const value = Math.min(choice.value, room);
     choice = { ...choice, value, text: formatAttrDelta(choice.def, value) };
   }
   const qualityDelta = choice.def.group === "utility"
@@ -420,6 +440,7 @@ export function chooseAttr(this: GameCore, index: number) {
   const offered = this.attrChoices[index];
   if (!offered) return false;
   const { choice, blessed, qualityDelta } = resolveAttrChoice(this, offered);
+  if (choice.def.stat === "attackRange" && choice.value <= 0) return false;
   if (blessed) {
     this.attrQualityBoosts--;
     showReward(this, "已用宝箱祝福");

@@ -22,11 +22,11 @@ export function updateHostileHazards(core: GameCore, dt: number): boolean {
       const p = core.player;
       if (h.source?.boss && (h.source.dead || core.bossState?.action === "transition")) continue;
       if (h.dmg > 0 && p.hurtCd <= 0 && !core.dashProtected && Math.hypot(p.x - h.x, p.y - h.y) <= h.r) {
-        core.damagePlayer(h.dmg, { src: h.source, attackerStats: h.stats,
+        const result = core.damagePlayer(h.dmg, { src: h.source, attackerStats: h.stats,
           ...(h.attackProfile ?? (h.kind === "fire" ? HA.groundFire
             : h.kind === "frost" ? HA.groundFrost : HA.groundLightning)),
           cause: "dot", kind: "dot" });
-        if (core.state !== "play") return true;
+        if (result.killed || core.state !== "play") return true;
       }
     }
   }

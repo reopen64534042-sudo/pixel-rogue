@@ -273,6 +273,8 @@ function resolveStatCap(core: GameCore, stat: StatId): number | null {
       return lifestealCap(core.prof);
     case "regen":
       return ATTRIBUTE_CAPS.regen;
+    case "attackRange":
+      return isKatanaRun(core) ? ATTRIBUTE_CAPS.katanaRange : null;
     case "moveSpeed":
       return base.speed * ATTRIBUTE_CAPS.moveSpeedMul;
     case "laserRechargeEfficiency":
@@ -286,6 +288,7 @@ function resolveStatCap(core: GameCore, stat: StatId): number | null {
 function formatProjectedStat(core: GameCore, stat: StatId, p: Player): string {
   const seconds = (v: number) => `${v.toFixed(3).replace(/0$/, "")}秒`;
   const radius = (v: number) => `${formatStatNum(v)}px`;
+  if (stat === "attackRange" && isKatanaRun(core)) return `${Number(p.attackRange.toFixed(2))}px`;
   if (core.prof === "shooter") {
     if (core.shooterWeapon === "laser") {
       if (stat === "fireRate") return `${laserDps(p, core.laserLevel).toFixed(1)} DPS`;

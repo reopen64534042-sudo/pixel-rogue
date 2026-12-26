@@ -86,17 +86,12 @@ export function canOffer(this: GameCore, u: Talent) {
 
 export function recompute(this: GameCore) {
   const hpBefore = this.player.hp;
-  // Combat Foundation S4-C C3-B/C3-C（D-C3-02/03/04/06）：重建前捕获有效
-  // 上限协调面（shieldMax/dashChargeMax/hasteCap——hasteCap 零级哨兵见模块）
-  // 与 RuntimeState 全量白名单快照（15 字段）——运行状态重算保留现值：
-  // 盾层/恢复倒计时（R-2 修复）、狂热 Buff（R-3 修复）、冲刺充能/冷却/
-  // 进行中冲刺（D-C3-06）、meteorT/tempShield/ndUsed/orbA/hurtCd/dx/dy
-  // （R-4 修复）
+  // 保留运行状态，重建后按新的盾和冲刺容量夹紧。
   const capsBefore = effectiveCaps(this.player);
   const runtime = captureRuntimeState(this.player);
   Object.assign(this.player, statBase(this.prof, this.warriorStyle, this.mageWeapon));
   // Combat Foundation S3-B：statBase 不含可选战斗属性键，Object.assign 不会清除
-  // 残留值——磐石/元素亲和等增量型天赋重放前必须清键，否则在旧值上叠加
+  // 清除上一轮的可选属性键，防止重算叠加。
   for (const key of [
     "defense",
     "resistances",
@@ -111,13 +106,6 @@ export function recompute(this: GameCore) {
     if (!talent) throw new Error(`未知天赋: ${n}`);
     talent.f(this.player);
   }
-  // Combat Foundation S4-C C1/C2-A/C2-B/C3-A/C3-B/C3-C：已迁移天赋卡（C1 纯 flat
-  // 五张 + C2-A 全局伤害三张 + C2-B 乘法属性五张 + C3-A 生命 flat 两张 +
-  // C3-B 护盾容量一张 + C3-C 等级型六张）的属性由权威来源表解析投影，不经
-  // talent.f 累积（这些卡的 f 是空操作）——单一权威来源，重算幂等零重复叠加。
-  // C3-A（契约 v1.2 §10.8）：persistent **必传**当前实例的持久来源
-  // （potionMaxHpGrow），杜绝漏传静默按 0 重建 maxHp 的 R-1 复活路径
-  // S1：属性强化作为第二个来源并入同一次解析——另起一次投影会互相抹
   const attributes = attributeStatSources(this.attributePicks);
   applyTalentStatProjection(
     this.player,
@@ -130,10 +118,6 @@ export function recompute(this: GameCore) {
     this.mageWeapon,
     attributes.keyed,
   );
-  // C3-B/C3-C：属性重建完成后原样回写全部运行状态（不恢复资源、不刷新
-  // 倒计时、不重放获得时效果），再按「上限降低」方向协调——置换移除层级
-  // 使 shieldMax/dashChargeMax/hasteCap 下降时向下夹紧（haste 部分降级不
-  // 刷新 hasteT、末级移除清空 Buff）；上限升高或不变时为无操作
   restoreRuntimeState(this.player, runtime);
   reconcileRuntimeToCaps(this.player, capsBefore, effectiveCaps(this.player));
   this.player.hp = Math.max(1, Math.min(hpBefore, this.player.maxhp));
@@ -144,11 +128,7 @@ export function learnTalent(this: GameCore, u: Talent) {
       this.bpMode !== "level" || this.pendingLevels <= 0)) return false;
   // max 校验保留；hidden 只影响卡池投放，不影响直接学习（测试/宝箱链路）
   if ((this.player.upCounts[u.n] || 0) >= u.max) return false;
-  // C3-A：记录获得前等级（OnAcquireEffect 判定依据；在 upCounts 递增前捕获，
-  // 契约 §8.5）。max 校验失败/满级路径在此早退，不产生任何来源或治疗副作用
   const lvBefore = this.player.upCounts[u.n] || 0;
-  // 未迁移卡保持旧时序：f 先执行、记录在后（本批两张生命卡 f 已空操作，
-  // 属性与治疗分别由投影与 OnAcquireEffects 承接——不可调换为「记录 → 所有 f」）
   u.f(this.player);
   this.player.upCounts[u.n] = lvBefore + 1;
   this.player.picks.push(u.n);
@@ -167,9 +147,6 @@ export function learnTalent(this: GameCore, u: Talent) {
     this.mageWeapon,
     attributes.keyed,
   );
-  // C3-A：获得时效果在投影**之后**执行（生命之泉回满依赖新有效 maxhp）；
-  // 仅对已登记卡生效（未登记 no-op），melt 输出卡路径经本函数自动复用，
-  // recompute 绝不经过此处（D-C3-02/03：重算不得重放获得时效果）
   applyOnAcquireEffect(u.n, this.player, lvBefore);
   if (this.prof==='mage' && this.mageWeapon==='domain') {
     const sound=DOMAIN_TALENT_AUDIO[u.n as keyof typeof DOMAIN_TALENT_AUDIO];

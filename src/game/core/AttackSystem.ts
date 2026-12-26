@@ -9,7 +9,6 @@ import {
   PIERCE_FLOOR_OVERLOAD,
   getSpecialLevelStats,
 } from "../data/specialShot";
-import { currentHealingEfficiency } from "./CombatSystem";
 import { getPlayerCombatStats } from "./CombatStats";
 import {
   fireSpecialLaser,
@@ -17,7 +16,6 @@ import {
   updateSpecialMissiles,
 } from "./SpecialSystem";
 import { professionPierce } from "./AttributeSources";
-import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import {
   laserOutputRate,
   shooterBaseDamage,
@@ -25,13 +23,9 @@ import {
   chargedShotDamage,
   shooterShotDamage,
   shooterDistanceBonus,
-  orbitDamage,
-  meteorDamage,
   multishotSpread,
-  burnGroundDps,
 } from "./DamageMath";
 import { updateWarriorCombat } from "./WarriorSystem";
-import { KNOCK } from "../data/knockback";
 
 /** 强化弹普通射击频率，包含狂热、战意与冲刺加速。 */
 export function chargedFireRate(core: GameCore): number {
@@ -42,7 +36,6 @@ export function updateAttacks(this: GameCore, dt: number) {
   const p = this.player;
   // ---- 自动攻击 ----
   // S3：法师的主输出是法阵施法（MageSystem），不是魔弹。
-  // 只门控「发射弹丸」这一段——环绕飞刃等共享机制仍在下面照常结算。
   // 射手路径条件恒真，逐位不变。
   p.fireCd -= dt;
   if (this.prof === "warrior") updateWarriorCombat.call(this, dt);
@@ -142,7 +135,7 @@ export function updateAttacks(this: GameCore, dt: number) {
                 ? Number.POSITIVE_INFINITY
                 : p.attackRange / p.projSpeed,
             size: 2 * p.area,
-            jumps: p.ricochet,
+            jumps: 0,
             hitList: [],
             trail: hasTrail && special ? 0.6 : 0,
             critBonus,
@@ -180,49 +173,7 @@ export function updateAttacks(this: GameCore, dt: number) {
     } else p.fireCd = 0.06;
   }
 
-  // ---- 环绕飞刃 ----
-  if (p.orbit > 0) {
-    const warriorBlades =
-      this.prof === "warrior" && (p.upCounts["护刃"] || 0) > 0;
-    const cfg = WB.antiRanged;
-    p.orbA += (warriorBlades ? cfg.orbitSpeed : 4) * dt;
-    const orbitR = warriorBlades ? cfg.orbitRadius : 26 * p.area;
-    const hitBonus = warriorBlades
-      ? cfg.hitRadiusBonus
-      : 3 + 3 * p.area;
-    for (let i = 0; i < p.orbit; i++) {
-      const a = p.orbA + (i * Math.PI * 2) / p.orbit;
-      const bx = p.x + Math.cos(a) * orbitR,
-        by = p.y + Math.sin(a) * orbitR;
-      for (const e of this.enemies) {
-        if (e.dead || e.orbCd > 0) continue;
-        const dx = e.x - bx,
-          dy = e.y - by;
-        const orbR = e.r + hitBonus;
-        if (dx * dx + dy * dy < orbR * orbR) {
-          e.orbCd = 0.35;
-          const kd = Math.hypot(e.x - p.x, e.y - p.y) || 1;
-          this.hurtEnemy(
-            e,
-            orbitDamage(p, warriorBlades),
-            ((e.x - p.x) / kd) * KNOCK.orbit,
-            ((e.y - p.y) / kd) * KNOCK.orbit,
-            {
-              src: "orbit",
-              ...(warriorBlades ? PA.warriorOrbit : PA.orbit),
-            },
-          );
-          if (warriorBlades && (p.upCounts["刃轮"] || 0) > 0)
-            p.hp = Math.min(
-              p.maxhp,
-              p.hp + p.maxhp * cfg.healPct * currentHealingEfficiency(this),
-            );
-        }
-      }
-    }
-  }
-
-  // ---- 焦土燃烧地带（Issue #45） ----
+  // 强化弹导弹留下的灼烧区域，伤害在发射时锁定。
   for (let i = this.burnZones.length - 1; i >= 0; i--) {
     const z = this.burnZones[i];
     z.t -= dt;
@@ -242,7 +193,7 @@ export function updateAttacks(this: GameCore, dt: number) {
         // 死亡/掉落顺序与旧直算一致；中性敌人数值逐位不变
         const result = this.applyBurnGroundDot(
           e,
-          z.dps ?? burnGroundDps(p),
+          z.dps ?? 0,
           dt,
         );
         if (z.showDamage)
@@ -260,69 +211,6 @@ export function updateAttacks(this: GameCore, dt: number) {
       }
     }
   }
-
-  // ---- 陨星 ----
-  if (p.meteor > 0) {
-    p.meteorT -= dt;
-    if (p.meteorT <= 0) {
-      p.meteorT = Math.max(2.2, 4.6 - p.meteor * 0.4);
-      const tgt = this.enemies.filter((e) => !e.dead);
-      if (tgt.length) {
-        let t = tgt[Math.floor(Math.random() * tgt.length)];
-        // Issue #45 天眼制导：砸向敌人最密集处
-        if (p.meteorGuided) {
-          let best = -1;
-          for (const c of tgt) {
-            const n = tgt.filter(
-              (o) => (o.x - c.x) ** 2 + (o.y - c.y) ** 2 < 90 * 90,
-            ).length;
-            if (n > best) {
-              best = n;
-              t = c;
-            }
-          }
-        }
-        this.meteors.push({ x: t.x, y: t.y, t: 0.8, R: 34 * p.area });
-      }
-    }
-  }
-  for (let i = this.meteors.length - 1; i >= 0; i--) {
-    const m = this.meteors[i];
-    m.t -= dt;
-    if (m.t <= 0) {
-      this.meteors.splice(i, 1);
-      const R = m.R;
-      for (const e of this.enemies) {
-        if (e.dead) continue;
-        const dx = e.x - m.x,
-          dy = e.y - m.y;
-        if (dx * dx + dy * dy < R * R)
-          this.hurtEnemy(e, meteorDamage(p), 0, 0, {
-            origin: m,
-            noChain: true,
-            fromExplode: true,
-            src: "meteor",
-            ...PA.meteor,
-          });
-      }
-      // Issue #45 焦土燃烧：陨星落点燃烧地带
-      if (p.burnGround) this.burnZones.push({ x: m.x, y: m.y, R: m.R, t: 5 });
-      for (let j = 0; j < 14; j++) {
-        const a = Math.random() * Math.PI * 2;
-        this.parts.push({
-          x: m.x,
-          y: m.y,
-          vx: Math.cos(a) * 140,
-          vy: Math.sin(a) * 140,
-          life: 0.4,
-          c: Math.random() < 0.5 ? "#ff9a3d" : "#ffe14a",
-        });
-      }
-      this.shake = Math.min(this.shake + 3, 6);
-      this.audio.beep(90, 0.25, "sawtooth", 0.07, -40);
-    }
-  }
-
   for (let i = this.lasers.length - 1; i >= 0; i--) {
     this.lasers[i].t -= dt;
     if (this.lasers[i].t <= 0) this.lasers.splice(i, 1);

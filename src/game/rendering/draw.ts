@@ -232,6 +232,43 @@ function drawIaiOvercharge(
   ctx.globalAlpha = previousAlpha;
 }
 
+/** 通明只装饰槽外，空势时仍可辨认。用效果剩余时间驱动，暂停时同步停住。 */
+function drawIaiClarity(ctx: PixelPainter, cx: number, y: number, remaining: number) {
+  if (remaining <= 0) return;
+  const age = WB.clarity.duration - remaining;
+  const phase = (age % 0.75) / 0.75;
+  const half = IAI_BAR_W / 2;
+  const alpha = ctx.globalAlpha;
+  const pulse = Math.max(0, 1 - age / 0.24);
+  const mid = y + 1;
+  // 两端刀锋向外挑起，金白扫光沿上下边缘从中心出发。
+  for (const side of [-1, 1]) {
+    const edge = cx + side * half;
+    const tip = edge + side * (5 + Math.round(pulse * 3));
+    const span = Math.abs(tip - edge);
+    const left = Math.min(edge, tip);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = "#392038";
+    ctx.fillRect(left + (side < 0 ? -1 : 0), mid - 2, span + 1, 5);
+    ctx.fillStyle = "#ff9d38";
+    ctx.fillRect(left, mid, span, 1);
+    ctx.fillRect(Math.min(edge, edge + side * 3), mid + 1, 3, 1);
+    ctx.fillStyle = "#ffe06b";
+    ctx.fillRect(left, mid - 1, span, 1);
+    ctx.fillRect(Math.min(tip, tip - side * 3), mid - 2, 3, 1);
+    ctx.fillStyle = "#fff9d9";
+    ctx.fillRect(edge + (side < 0 ? -2 : 0), mid - 1, 2, 2);
+    ctx.fillRect(tip + (side < 0 ? 0 : -1), mid - 3, 1, 2);
+    const reach = Math.round(phase * half);
+    const width = Math.min(5, reach);
+    const x = side < 0 ? cx - reach : cx + reach - width;
+    ctx.globalAlpha = alpha * (1 - phase * 0.6);
+    ctx.fillRect(x, y - 1, width, 1);
+    ctx.fillRect(x, y + IAI_BAR_H, width, 1);
+  }
+  ctx.globalAlpha = alpha;
+}
+
 export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => boolean, character?: CharacterDrawing,
   shooterWeapon?: () => void, shooterEcho?: ShooterEchoDrawing, mageVfx?: MageVfx, domainNumber?: (t: FloatingText) => boolean, monsterDrawing?: (e: Enemy) => boolean) {
   const displayPrefs = getDisplayPreferences();
@@ -392,26 +429,6 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   drawBossGround(this, ctx);
   drawEnemySkills(this, ctx, highContrast);
   if (highContrast) drawHighContrastTelegraphs(this, ctx);
-  // 陨星预告（#112）：圆环与十字合并为一次 lineStyle + strokePath。
-  // 原先每个陨石要 2 次 beginPath + 2 次 strokePath，多个陨石时反复打断批次。
-  ctx.alphaScale = allyFxAlpha;
-  if (this.meteors.length) {
-    const rings: number[] = [];
-    for (const m of this.meteors)
-      rings.push(
-        Math.round(m.x),
-        Math.round(m.y),
-        Math.round((m.R * m.t) / 0.8 + 8),
-      );
-    ctx.meteorRing(rings, "#ff5b5b", 0.5 + Math.sin(this.time * 20) * 0.3);
-    // 坠落中的陨星小块
-    for (const m of this.meteors) {
-      if (m.t >= 0.3) continue;
-      ctx.fillStyle = "#ff9a3d";
-      ctx.fillRect(m.x + m.t * 120, m.y - m.t * 300 - 40, 3, 6);
-    }
-  }
-
   // ---- S3 法师：法阵（施法落点）----
   // 正常加载素材时由 MageVfx 中心图案表现；缺图才回退旧圆环/中心方块。
   if (
@@ -866,7 +883,6 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       ctx.fillRect(x, y, w, h);
       ctx.globalAlpha = 1;
     }
-    // Issue #38：冰冻泛蓝（旧表 frozenT 与法师冻结统一由下方冰壳表现）
     // S3 法师：元素印记旧染色仅在新素材缺失时兜底；层数只体现在浓度上。
     if (e.elemFire?.length && !(mageStatus & MAGE_STATUS.fire)) {
       ctx.globalAlpha = Math.min(0.55, 0.18 + e.elemFire.length * 0.1);
@@ -885,8 +901,8 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       ctx.fillRect(x, y, w, h);
       ctx.globalAlpha = 1;
     }
-    // 冻结冰壳（旧 frozenT 与法师冻结共用，替代「冻结」飘字）
-    if (e.frozenT > 0 || isFrozen(e))
+    // 法师冻结冰壳
+    if (isFrozen(e))
       drawFrozenOverlay(ctx, x, y, w, h);
     // 霜牢：比冻结更重的冰壳 + 深蓝外框，表示锚定且优先级更高。
     if (isFrostLocked(e)) {
@@ -1086,21 +1102,6 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
     ctx.globalAlpha = 1;
   }
-  // 壁垒临时护盾光环
-  if (this.player.tempShield > 0) {
-    ctx.globalAlpha = 0.4 + Math.sin(this.time * 8) * 0.2;
-    ctx.strokeStyle = "#ff9a3d";
-    ctx.beginPath();
-    ctx.arc(
-      Math.round(this.player.x),
-      Math.round(this.player.y),
-      11,
-      0,
-      Math.PI * 2,
-    );
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
   // S3 法师：值型限时护盾光环（与上面的层数制护盾是两种表现）
   // 呼吸底环只表示「护盾存在」；亮色弧从 12 点顺时针绘制，长度 = 剩余时间比例。
   // 用户要求「直接从护盾本身看还剩多久」，不新增下方状态条。
@@ -1257,6 +1258,14 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
         cap,
         this.warriorIaiStacks + this.warriorIaiDist / step,
       );
+      if (this.mirrorActive) {
+        ctx.strokeStyle = "#8cfaff";
+        ctx.globalAlpha = 0.65 + 0.25 * Math.sin(this.time * 14);
+        ctx.beginPath();
+        ctx.arc(cx, py - 2, 16, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
       drawIaiBaseBar(ctx, cx, py + 16, cap, value);
       const extra = this.warriorIaiStacks - cap;
       drawIaiOvercharge(
@@ -1268,6 +1277,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
         this.time - this.katanaIaiOverchargeAt,
         this.time,
       );
+      drawIaiClarity(ctx, cx, py + 16, this.katanaClarityT);
       // M1/M2：势满可释放提示——角色头顶脉冲显示冲刺键/居合键，满层才出现。
       if (
         this.state === "play" &&
@@ -1385,23 +1395,6 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
   }
 
-  // 环绕飞刃（Issue #3：刀形精灵，刃尖朝外）
-  if (this.player.orbit > 0) {
-    const warriorBlades =
-      this.prof === "warrior" &&
-      (this.player.upCounts["护刃"] || 0) > 0;
-    const orbitR = warriorBlades ? WB.antiRanged.orbitRadius : 26;
-    const bladeScale =
-      warriorBlades && (this.player.upCounts["刃轮"] || 0) > 0
-        ? 1.25
-        : 1;
-    for (let i = 0; i < this.player.orbit; i++) {
-      const a = this.player.orbA + (i * Math.PI * 2) / this.player.orbit;
-      const bx = this.player.x + Math.cos(a) * orbitR;
-      const by = this.player.y + Math.sin(a) * orbitR;
-      ctx.spriteRot("blade", bx, by, a + Math.PI / 2, bladeScale);
-    }
-  }
 
   // 战士剑气（短寿命表现层）
   if (this.warriorQi.length) {
@@ -2314,6 +2307,32 @@ function drawKatanaHud(core: GameCore, ctx: PixelPainter) {
     ctx.fillStyle = color;
     ctx.fillRect(x + dx, y + dy, w, h);
   };
+
+  // 明镜的青色镜面耗尽后变暗。三枚刀刻记录有效居合，通明期间合为倒计时。
+  if (level >= WB.mirror.level) {
+    const active = core.mirrorActive;
+    const rim = active ? "#ffffff" : core.katanaMirrorUsed ? "#50596b" : "#66dcec";
+    rect(37, -9, 6, 8, edge);
+    rect(36, -8, 8, 6, edge);
+    rect(38, -8, 4, 6, rim);
+    rect(37, -7, 6, 4, rim);
+    rect(38, -7, 4, 4, active ? "#67f8ff" : "#17324a");
+    if (!core.katanaMirrorUsed || active) rect(39, -6, 2, 2, "#e9ffff");
+  }
+  if (level >= WB.clarity.level) {
+    const width = 14 * WB.clarity.hits;
+    rect(47, -7, width + 2, 5, edge);
+    if (core.katanaClarityT > 0) {
+      rect(48, -6, width, 3, "#4b3729");
+      rect(48, -6, Math.ceil(width * core.katanaClarityT / WB.clarity.duration), 3, "#ffd765");
+    } else {
+      for (let i = 0; i < WB.clarity.hits; i++) {
+        const color = i < core.katanaClarityCount ? "#ffdf80" : "#505773";
+        rect(48 + i * 14, -5, 12, 2, color);
+        rect(50 + i * 14, -6, 12, 1, color);
+      }
+    }
+  }
 
   // 柄缠、柄头和刀镡。
   rect(0, -1, 30, 7, edge);

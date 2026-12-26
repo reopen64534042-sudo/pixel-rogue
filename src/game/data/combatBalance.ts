@@ -18,42 +18,24 @@ export interface CombatBalance {
   resistanceCap: number;
   /** 元素抗性下限（负值 = 弱点，对应元素伤害按 1 - res 放大；-0.5 即最多 +50%） */
   resistanceFloor: number;
-  /** 通用减伤（韧性 tough）上限，兼容既有「铁布衫」60% */
+  /** 通用减伤（韧性 tough）上限 */
   toughCap: number;
 
   /** —— Issue #38-#45 平衡批次 —— */
-  /** #25 魔弹特化：每级魔弹倍率 */
-  boltMulPerLevel: number;
-  /** #41 致命一击：满层觉醒 */
-  critMaxLevel: number;
-  critPerLevel: number;
-  critAwakeningCritMulBonus: number;
   /** #45 陨星：伤害系数（重做后） */
   meteorBase: number;
   meteorPerLevel: number;
   /** #43 护盾破碎反震 */
   shieldShock: number;
-  shieldShockRadius: number;
   /** #42 灼烧叠层 */
   burnDpsPerStack: number;
-  burnStackCap: number;
-  burnDuration: number;
-  burnSpreadRadius: number;
   /** #45 焦土燃烧 */
   burnGroundDps: number;
-  burnGroundDuration: number;
-  /** #38 冰霜叠层 → 冰冻 */
-  frostStacksToFreeze: number;
-  frostFreezeBase: number;
-  frostFreezePerLevel: number;
-  frostImmunityWindow: number;
   /** #36 多弹道动态散布 */
   spreadMin: number;
   spreadMax: number;
   spreadRampTargets: number;
   spreadDetectRadius: number;
-  /** #42 灼热易伤 */
-  scorchVulnPerLevel: number;
 }
 export const COMBAT_BALANCE: CombatBalance = {
   armorK: 50,
@@ -61,29 +43,15 @@ export const COMBAT_BALANCE: CombatBalance = {
   resistanceFloor: -0.5,
   toughCap: 0.6,
 
-  boltMulPerLevel: 1.25,
-  critMaxLevel: 8,
-  critPerLevel: 0.1,
-  critAwakeningCritMulBonus: 0.4,
   meteorBase: 3,
   meteorPerLevel: 8,
   shieldShock: 2,
-  shieldShockRadius: 80,
   burnDpsPerStack: 0.1,
-  burnStackCap: 4,
-  burnDuration: 2,
-  burnSpreadRadius: 80,
   burnGroundDps: 0.2,
-  burnGroundDuration: 5,
-  frostStacksToFreeze: 3,
-  frostFreezeBase: 0.4,
-  frostFreezePerLevel: 0.2,
-  frostImmunityWindow: 2.5,
   spreadMin: 0.04,
   spreadMax: 0.16,
   spreadRampTargets: 4,
   spreadDetectRadius: 110,
-  scorchVulnPerLevel: 0.1,
 };
 
 /** v132 激光首版系数，集中留待自然试玩校准。 */

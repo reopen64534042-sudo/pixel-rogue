@@ -40,7 +40,6 @@ const GROUPS: { key: string; label: string }[] = [
   { key: "shooter", label: "射手" },
   { key: "mage", label: "法师" },
   { key: "warrior", label: "战士" },
-  { key: "common", label: "通用" },
 ];
 
 /** 面板控件不应吞掉 WASD；方向键/回车仍由下拉框本地处理。 */
@@ -717,12 +716,12 @@ export class DevPanel {
     if (sig === this.sig) return;
     this.sig = sig;
     body.innerHTML = "";
-    // 只列当前职业与通用卡；其它职业在正常游玩中不可选，避免整页「职业不符」。
+    // 只列当前职业卡；其它职业在正常游玩中不可选，避免整页「职业不符」。
     const visibleGroups = GROUPS.filter(
-      (g) => g.key === "common" || g.key === this.core.prof,
+      (g) => g.key === this.core.prof,
     );
     for (const g of visibleGroups) {
-      const cards = UPGRADES.filter((u) => (u.prof ?? "legacy") === g.key);
+      const cards = UPGRADES.filter((u) => u.prof === g.key);
       if (!cards.length) continue;
       const sections =
         g.key === "warrior"

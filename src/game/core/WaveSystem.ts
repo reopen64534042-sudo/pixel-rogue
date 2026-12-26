@@ -61,6 +61,8 @@ export function startNextWave(this: GameCore) {
   this.texts = this.texts.filter(t => !t.progressNotice);
   this.arena.clearOnRest(this);
   this.waveN++;
+  this.katanaMirrorUsed = false;
+  this.katanaMirror = null;
   const theme = waveTheme(this.waveN);
   this.themeGuarantee = isBossWave(this.waveN) ? null : theme.signature ?? null;
   // S2：每波重置节点天赋开关（同一波多只精英只发一次）
@@ -84,7 +86,6 @@ export function startNextWave(this: GameCore) {
     spawnQuotaBoss(this);
     this.spawnedThisWave = 1;
   }
-  this.player.tempShield = this.player.barrierLv; // 壁垒: 每波临时护盾
   // 大剑护盾链：铁壁每波至少给 1 层护盾，额外层数靠充能补。
   if ((this.player.upCounts["铁壁"] || 0) > 0) {
     this.player.shield = Math.max(1, this.player.shield);
@@ -142,6 +143,7 @@ export function enterRest(this: GameCore) {
   this.iaiStar = null;
   this.iaiAfterblades.length = 0;
   this.wavePhase = "rest";
+  this.katanaMirror = null;
   if (isKatanaRun(this)) {
     this.warriorSwingCount = 0;
     this.katanaGaleCount = 0;

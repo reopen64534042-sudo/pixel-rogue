@@ -173,7 +173,37 @@ export interface Point {
   x: number;
   y: number;
 }
-export interface Player extends Point {
+/** 仅保留历史断言依赖的字段形状。现役天赋不读写这些字段。 */
+interface LegacyTalentFields {
+  scorchVuln?: number;
+  burnSpread?: number;
+  meteorGuided?: number;
+  burnGround?: number;
+  bladeReflect?: number;
+  frostLv?: number;
+  ricochet?: number;
+  slow?: number;
+  burn?: number;
+  chain?: number;
+  meteor: number;
+  meteorT?: number;
+  thorns?: number;
+  explode?: number;
+  hasteLv: number;
+  haste: number;
+  hasteT?: number;
+  luck?: number;
+  orbit?: number;
+  orbitDmg?: number;
+  orbA?: number;
+  rageLv: number;
+  rageT?: number;
+  barrierLv?: number;
+  tempShield?: number;
+  chainDmg?: number;
+}
+
+export interface Player extends Point, LegacyTalentFields {
   r: number;
   hp: number;
   lvl: number;
@@ -193,12 +223,6 @@ export interface Player extends Point {
   attackRange: number;
   damage: number;
   boltDmgMul: number;
-  frostLv: number;
-  scorchVuln: number;
-  burnSpread: number;
-  meteorGuided: number;
-  burnGround: number;
-  bladeReflect: number;
   fireRate: number;
   multishot: number;
   /**
@@ -223,15 +247,7 @@ export interface Player extends Point {
   domainValue?: number;
   crit: number;
   critMul: number;
-  ricochet: number;
-  slow: number;
-  burn: number;
-  chain: number;
-  meteor: number;
-  meteorT: number;
-  thorns: number;
   lifesteal: number;
-  explode: number;
   shieldMax: number;
   shield: number;
   shieldCd: number;
@@ -243,26 +259,14 @@ export interface Player extends Point {
   dashChargeLv: number;
   dx: number;
   dy: number;
-  hasteLv: number;
-  haste: number;
-  hasteT: number;
-  luck: number;
   magnet: number;
   regen: number;
-  orbit: number;
-  orbitDmg: number;
-  orbA: number;
   hurtCd: number;
   dodge: number;
   tough: number;
-  rageLv: number;
-  rageT: number;
-  barrierLv: number;
-  tempShield: number;
   nd: number;
   ndUsed: boolean;
-  explodeDmg: number;
-  chainDmg: number;
+
   /* —— Combat Foundation S3-A 可配置战斗属性（全部可选、默认不写入）——
    * 字段命名与 CombatStatsSnapshot 一致；仅有数值来源（S3-B 批准后）时才出现，
    * 保证实体序列化形状与 v8/parity 逐字段对照一致（先例：Enemy.kx）。
@@ -646,6 +650,9 @@ export interface IaiEventRecord {
  * 全路径连续扫掠（每目标一次），攻击快照在释放时固化。
  */
 export interface WarriorIaiRushState {
+  /** 以出刀时为准，击杀升级不追溯本刀。 */
+  extreme?: boolean;
+  countsForClarity?: boolean;
   /** 本段实际扫过的路径，仅学会残刃时记录。 */
   bladePath?: IaiBladeSegment[];
   /** 存在时为追击段；目标与落点在交接时锁定，途中不重新索敌。 */
