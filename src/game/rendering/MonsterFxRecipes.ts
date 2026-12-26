@@ -14,6 +14,7 @@ export type MonsterFxKind = "impact" | "muzzle" | "fire" | "frost" | "stone" | "
 export interface MonsterFxGeometry {
   x: number; y: number; radius: number; angle?: number; length?: number; width?: number;
   innerRadius?: number; seed?: number; time?: number; arc?: number; endX?: number; endY?: number; tint?: string;
+  laneCue?: "gaze" | "tether" | "channel";
 }
 type Colors = Readonly<Record<string, string>>;
 const TAU = Math.PI * 2;
@@ -51,16 +52,55 @@ function arcBolt(c: MonsterFxPainter, x: number, y: number, x2: number, y2: numb
   }
 }
 
-export function monsterWarningCircle(c: MonsterFxPainter, x: number, y: number, r: number, progress: number, C: Colors, inner = 0, cold = false): void {
-  const k = sat(progress), color = cold ? C.iceCyan : C.fireOrange;
-  ring(c, x, y, r, C.danger, 0.64, 36);
+export function monsterWarningCircle(c: MonsterFxPainter, x: number, y: number, r: number, progress: number, C: Colors,
+  inner = 0, style?: "frost" | "web" | "lob"): void {
+  const k = sat(progress), web = style === "web";
+  const color = web ? C.steelLight : style === "frost" ? C.iceCyan : C.fireOrange;
+  ring(c, x, y, r, web ? C.gold : C.danger, web || style === "lob" ? 0.85 : 0.64, 36);
   if (inner > 0) ring(c, x, y, inner, C.iceDeep, 0.8);
   // 收缩圈与最后一格刻度在 k=1 才收束/点亮，避免预警视觉早于伤害结算结束。
   if (k < 1 || inner > 0) ring(c, x, y, Math.max(inner + 1, r - (r - inner) * k), color, 0.38, 28);
   for (let i = 0; i < 8; i++) {
     const a = i / 8 * TAU, dx = Math.cos(a), dy = Math.sin(a);
-    c.beam(x + dx * (r - 3), y + dy * (r - 3), x + dx * (r + 3), y + dy * (r + 3), 1, color, 0.7);
+    if (style === "lob" && i % 2 === 0) {
+      // 四枚尖角指向爆心，与收缩圈共用时间，不提前标记落地后的余火。
+      const px = x + dx * (r - 3), py = y + dy * (r - 3);
+      shard(c, px, py, 4 + k * 3, 3, a + Math.PI, C.fireOrange, C.fireYellow, 0.72 + k * 0.25);
+    } else if (!web) {
+      c.beam(x + dx * (r - 3), y + dy * (r - 3), x + dx * (r + 3), y + dy * (r + 3), 1, color, 0.7);
+    }
     if (i < Math.floor(k * 8)) fleck(c, x + dx * (r + 5), y + dy * (r + 5), color, 0.8, 1);
+  }
+}
+
+/** 眼魔的三处瞳光同步收束。水母的两股折线对准引导时的三个接点。 */
+function drawBeamCue(c: MonsterFxPainter, g: MonsterFxGeometry, length: number, dx: number, dy: number, k: number, C: Colors): void {
+  const alpha = 0.65 + 0.35 * k;
+  for (let i = 1; i <= 3; i++) {
+    const x = g.x + dx * length * i / 4, y = g.y + dy * length * i / 4;
+    if (g.laneCue === "gaze") {
+      const h = Math.min((g.width ?? 20) / 2 - 1, 6 - 3 * k);
+      for (const side of [-1, 1]) {
+        const px = x - dy * h * side, py = y + dx * h * side;
+        c.beam(x - dx * 10, y - dy * 10, px - dx * 3, py - dy * 3, 1, C.psiPurple, alpha);
+        c.beam(px - dx * 3, py - dy * 3, px + dx * 3, py + dy * 3, 1, C.psiPurple, alpha);
+        c.beam(px + dx * 3, py + dy * 3, x + dx * 10, y + dy * 10, 1, C.psiPurple, alpha);
+      }
+      c.beam(x - dy * (h - 1), y + dx * (h - 1), x + dy * (h - 1), y - dx * (h - 1), 3, C.psiLime, alpha);
+      fleck(c, x, y, C.ink0, 1, 1);
+    } else {
+      // 蓄力时两股电流分开，真正引导后才交汇。
+      const h = Math.min((g.width ?? 20) / 2 - 3, 5 - 2 * k);
+      for (const side of [-1, 1]) {
+        const px = x - dy * h * side, py = y + dx * h * side;
+        const color = side > 0 ? C.iceCyan : C.psiPurple;
+        const ax = px - dx * 2 + dy * 2, ay = py - dy * 2 - dx * 2;
+        const bx = px + dx * 2 - dy * 2, by = py + dy * 2 + dx * 2;
+        c.beam(px - dx * 14, py - dy * 14, ax, ay, 1, color, alpha);
+        c.beam(ax, ay, bx, by, 1, C.bone, alpha);
+        c.beam(bx, by, px + dx * 14, py + dy * 14, 1, color, alpha);
+      }
+    }
   }
 }
 
@@ -88,6 +128,12 @@ export function monsterWarningLane(c: MonsterFxPainter, g: MonsterFxGeometry, pr
   };
   if (highContrast) border(width / 2 + 1, C.ink0, 0.95);
   border(width / 2, C.danger, highContrast ? 1 : 0.65 + 0.2 * sat(progress));
+  // 持续引导只保留判定边界，束心交给真正的放电效果。冲锋和突刺仍用方向箭头。
+  if (g.laneCue === "channel") return;
+  if (g.laneCue) {
+    drawBeamCue(c, g, length, dx, dy, sat(progress), C);
+    return;
+  }
   for (let d = 18; d < length; d += 28) {
     const x = g.x + dx * d, y = g.y + dy * d;
     c.beam(x - dx * 5 - dy * 3, y - dy * 5 + dx * 3, x, y, 1, C.fireOrange, 0.25 + sat(progress) * 0.45);
@@ -154,8 +200,11 @@ function moltenGround(c: MonsterFxPainter, x: number, y: number, r: number, time
   const glow = 0.35 + fade * 0.65;
   for (let i = 0; i < 8; i++) {
     const a = TAU * i / 8 + noise(seed + i) * 0.4;
-    const d = r * (0.4 + noise(i - seed) * 0.38);
-    const px = Math.round(x + Math.cos(a) * d), py = Math.round(y + Math.sin(a) * d);
+    const d = r * (0.4 + noise(i - seed) * 0.34);
+    const px = Math.round(x + Math.cos(a) * d);
+    // 将最高火尖和火星也留在火圈内，尤其是圆的上缘。
+    const top = y - Math.sqrt(Math.max(0, (r - 1) ** 2 - (Math.abs(px - x) + 2) ** 2));
+    const py = Math.max(Math.ceil(top + 11), Math.round(y + Math.sin(a) * d));
     const q = phase(time * 1.6 + noise(i + seed));
     const h = Math.round(2 + (3 + noise(i) * 4) * Math.sin(q * Math.PI));
     const mx = Math.round((x + px) / 2 + Math.sin(a) * 4), my = Math.round((y + py) / 2 - Math.cos(a) * 4);
@@ -196,16 +245,20 @@ function spiderWeb(c: MonsterFxPainter, x: number, y: number, r: number, k: numb
       c.stroke(); c.globalAlpha = 1;
     }
   }
-  for (const { dx, dy } of WEB_SPOKES) {
+  for (let i = 0; i < WEB_SPOKES.length; i++) {
+    const { dx, dy, mx, my } = WEB_SPOKES[i];
     const d = r - 4;
     const px = x + dx * d, py = y + dy * d;
     if (armed) {
       c.beam(x, y, px, py, 1, C.steelLight, 0.34);
       fleck(c, x + dx * r * open * 0.84, y + dy * r * open * 0.84, C.bone, 1 - k * 0.45, 1);
-    } else {
-      // 预警只出现短小的挂丝，保留收缩刻度与空心落点。
-      const tip = d - 3 - k * 4;
-      c.beam(px, py, x + dx * tip, y + dy * tip, 1, C.steelLight, 0.54);
+    } else if (i % 2 === 0) {
+      // 预警只挂四段下垂的丝，不提前封网。
+      const sag = d * (0.86 - k * 0.14), next = WEB_SPOKES[i + 1];
+      const tx = x + mx * sag, ty = y + my * sag;
+      c.beam(px, py, tx, ty, 1, C.psiPurple, 0.65 + k * 0.25);
+      c.beam(tx, ty, x + next.dx * d, y + next.dy * d, 1, C.psiPurple, 0.65 + k * 0.25);
+      c.beam(tx, ty, tx - mx * 4, ty - my * 4, 1, C.steelLight, 0.8);
     }
     fleck(c, px - 1, py - 1, C.psiViolet, 0.65, 2);
     fleck(c, px, py, C.bone, armed ? 0.95 : 0.7, 1);

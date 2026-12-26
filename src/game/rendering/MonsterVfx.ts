@@ -54,7 +54,7 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter, highContrast 
     if (!visible(core, z.x, z.y, z.R)) continue;
     if (z.arm > 0) {
       const progress = 1 - z.arm / WEB_ZONE.arm;
-      monsterWarningCircle(ctx, z.x, z.y, z.R, progress, C);
+      monsterWarningCircle(ctx, z.x, z.y, z.R, progress, C, 0, "web");
       drawMonsterEffect(ctx, "web-anchor", progress, { ...z, radius: z.R }, C);
     } else drawMonsterEffect(ctx, "web", (WEB_ZONE.duration - z.t) / 0.2, { ...z, radius: z.R }, C);
   }
@@ -82,7 +82,7 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter, highContrast 
     if (e.chargeState === "windup" || e.chargeState === "dash") drawChargeLane(core, ctx, e, highContrast);
     if (e.chargeState === "dash") drawMonsterEffect(ctx, "dash", (time * 5 + seed) % 1,
       { ...e, radius: 28, angle: Math.atan2(e.chargeDy ?? 0, e.chargeDx ?? 1), seed, time }, C);
-    if ((e.novaT ?? 0) > 0) monsterWarningCircle(ctx, e.x, e.y, ELITE_NOVA.radius, 1 - (e.novaT ?? 0) / ELITE_NOVA.windup, C, 0, true);
+    if ((e.novaT ?? 0) > 0) monsterWarningCircle(ctx, e.x, e.y, ELITE_NOVA.radius, 1 - (e.novaT ?? 0) / ELITE_NOVA.windup, C, 0, "frost");
     const a = e.action;
     if (!a) continue;
     const k = clamp(1 - a.t / a.max, 0, 1), geometry = { ...a, radius: 16, seed, time };
@@ -97,8 +97,9 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter, highContrast 
           : S[a.kind].length;
         const origin = thrust ? e : a;
         const radius = S[a.kind].width / 2 + core.player.r;
+        const laneCue = a.kind === "thrust" ? undefined : windup ? a.kind : "channel";
         monsterWarningLane(ctx, { x: origin.x, y: origin.y, angle: a.angle, length,
-          radius, width: radius * 2 }, windup ? k : 1, C, true, highContrast);
+          radius, width: radius * 2, laneCue }, windup ? k : 1, C, true, highContrast);
       }
       if (windup) continue;
     }
@@ -109,7 +110,7 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter, highContrast 
         drawMonsterEffect(ctx, "rift", k * 0.7, { x, y, radius: 12, seed, time }, C);
       } else {
         const radius = a.kind === "lob" ? S.lob.radius : a.kind === "stomp" ? S.stomp.radius : a.kind === "collapse" ? S.collapse.radius : S.sonic.radius;
-        monsterWarningCircle(ctx, a.x, a.y, radius, k, C);
+        monsterWarningCircle(ctx, a.x, a.y, radius, k, C, 0, a.kind === "lob" ? "lob" : undefined);
         if (a.kind === "lob") drawMonsterEffect(ctx, "lob-flight", k, { x: e.x, y: e.y, radius: 4, endX: a.x, endY: a.y }, C);
       }
     } else if (a.kind === "tether") drawMonsterEffect(ctx, "beam", 1 - a.tickT / S.tether.tick,

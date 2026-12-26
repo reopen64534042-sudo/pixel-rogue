@@ -27,10 +27,11 @@ export function renderMonsterPreview(p, card, time, C, fx, warningCircle, warnin
   const geometry = { x, y, radius, seed, time, angle: 0, width: effect === "beam" ? 12 : 10, length: 125, arc: 1.1 };
   p.polygon([x - 17, y + 9, x, y + 4, x + 17, y + 9, x, y + 13], C.ink0, 0.35);
   if (effect === "aura") fx(p, "aura", 0, geometry, C);
-  else if (effect === "beam" && active && showWarnings) warningLane(p, geometry, 1, C);
+  else if (effect === "beam" && active && showWarnings) warningLane(p, { ...geometry, laneCue: "channel" }, 1, C);
   else if (showWarnings && preparing && !["impact", "shot", "slime", "blink", "summon"].includes(effect)) {
-    if (lane) warningLane(p, geometry, prep, C);
-    else warningCircle(p, targeted || effect === "rift" ? targetX : x, y, radius, prep, C, 0, effect === "frost");
+    if (lane) warningLane(p, { ...geometry, laneCue: effect === "beam" ? "tether" : effect === "gaze" ? "gaze" : undefined }, prep, C);
+    else warningCircle(p, targeted || effect === "rift" ? targetX : x, y, radius, prep, C, 0,
+      targeted || effect === "frost" ? effect : undefined);
     if (effect === "web") fx(p, "web-anchor", prep, { ...geometry, x: targetX }, C);
   }
   if (effect === "crystal") fx(p, "guard", active ? k : 0, { x, y, radius: 21, angle: 0, arc: 2.1 }, C);
