@@ -27,6 +27,7 @@ export function renderMonsterPreview(p, card, time, C, fx, warningCircle, warnin
   const geometry = { x, y, radius, seed, time, angle: 0, width: effect === "beam" ? 12 : 10, length: 125, arc: 1.1 };
   p.polygon([x - 17, y + 9, x, y + 4, x + 17, y + 9, x, y + 13], C.ink0, 0.35);
   if (effect === "aura") fx(p, "aura", 0, geometry, C);
+  else if (effect === "beam" && active && showWarnings) warningLane(p, geometry, 1, C);
   else if (showWarnings && preparing && !["impact", "shot", "slime", "blink", "summon"].includes(effect)) {
     if (lane) warningLane(p, geometry, prep, C);
     else warningCircle(p, targeted || effect === "rift" ? targetX : x, y, radius, prep, C, 0, effect === "frost");
@@ -53,7 +54,9 @@ export function renderMonsterPreview(p, card, time, C, fx, warningCircle, warnin
       if (k > 0.5) fx(p, "stone", (k - 0.5) * 2, { ...geometry, x: x + 28, radius: 24 }, C);
     } else if (effect === "aura") fx(p, "pulse", k, { ...geometry, radius: 18 }, C);
     else if (effect === "rift") fx(p, effect, k, { ...geometry, x: targetX, radius: 35 }, C);
-    else fx(p, effect, effect === "beam" || effect === "gaze" || effect === "breath" ? 0.15 : k,
+    else if (effect === "beam") fx(p, "beam", (k * 4) % 1, geometry, C);
+    else if (effect === "gaze") fx(p, "gaze", k / 0.49, geometry, C);
+    else fx(p, effect, effect === "breath" ? 0.15 : k,
       { ...geometry, radius: effect === "breath" ? 102 : radius }, C);
   }
   let pose = preparing ? prep < 0.55 ? 3 : 4 : active ? k < 0.25 ? 5 : k < 0.75 ? 6 : 7 : Math.floor(time * 7) % 2 ? 1 : 2;

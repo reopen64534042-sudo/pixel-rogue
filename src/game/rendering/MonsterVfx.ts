@@ -105,7 +105,7 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter, highContrast 
         monsterWarningCircle(ctx, a.x, a.y, radius, k, C);
         if (a.kind === "lob") drawMonsterEffect(ctx, "lob-flight", k, { x: e.x, y: e.y, radius: 4, endX: a.x, endY: a.y }, C);
       }
-    } else if (a.kind === "tether") drawMonsterEffect(ctx, "beam", 0.2,
+    } else if (a.kind === "tether") drawMonsterEffect(ctx, "beam", 1 - a.tickT / S.tether.tick,
       { ...geometry, length: S.tether.length, width: S.tether.width }, C);
     else if (a.kind === "thrust") drawMonsterEffect(ctx, "crystal", k, { ...geometry, x: e.x, y: e.y, radius: 20 }, C);
     else if (a.kind === "sonic") drawMonsterEffect(ctx, "pulse", k,

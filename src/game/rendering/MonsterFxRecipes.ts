@@ -212,6 +212,62 @@ function spiderWeb(c: MonsterFxPainter, x: number, y: number, r: number, k: numb
   }
 }
 
+/** 凝视在出手时整条结算。瞳芯和两端的棱光同时收窄，不能画成沿途移动的弹体。 */
+function eyeFlash(c: MonsterFxPainter, x: number, y: number, angle: number, length: number, width: number,
+  k: number, seed: number, C: Colors): void {
+  // 用释放事件的前 28%（约 0.18 秒），结束后不留持续放电的余像。
+  const light = sat(1 - k / 0.28);
+  if (!light) return;
+  const dx = Math.cos(angle), dy = Math.sin(angle), ex = x + dx * length, ey = y + dy * length;
+  c.beam(x, y, ex, ey, width * light * 0.64, C.psiViolet, light * 0.32);
+  c.beam(x, y, ex, ey, 1 + width * light * 0.18, C.psiLime, light);
+  c.beam(x, y, ex, ey, 1, C.bone, light);
+  for (const d of [16, length - 9]) {
+    const px = x + dx * d, py = y + dy * d, h = width * 0.44 * light;
+    c.polygon([px - dx * 8, py - dy * 8, px + dy * h, py - dx * h, px + dx * 8, py + dy * 8,
+      px - dy * h, py + dx * h], C.psiPurple, light * 0.86);
+    c.beam(px - dy * h * 0.7, py + dx * h * 0.7, px + dy * h * 0.7, py - dx * h * 0.7, 2, C.psiLime, light);
+    fleck(c, px - 1, py - 1, C.bone, light, 3);
+  }
+  for (let i = 1; i <= 10; i++) {
+    const d = length * (i + noise(i + seed) - 0.5) / 11;
+    const offset = (i % 2 ? 1 : -1) * width * (0.08 + 0.36 * (1 - light));
+    const px = x + dx * d - dy * offset, py = y + dy * d + dx * offset;
+    shard(c, px, py, 3 + noise(seed - i) * 6, 1, angle, C.psiPurple, C.psiLime, light);
+  }
+}
+
+/** 缚电水母的两条电弧共用三个接点。每次判定前电弧向束心收拢，只跟随实际通道。 */
+function tetherBeam(c: MonsterFxPainter, x: number, y: number, angle: number, length: number, width: number,
+  tick: number, time: number, seed: number, C: Colors): void {
+  const dx = Math.cos(angle), dy = Math.sin(angle), ex = x + dx * length, ey = y + dy * length;
+  const surge = tick * tick, frame = Math.floor(time * 12);
+  c.beam(x, y, ex, ey, width * 0.6, C.iceDeep, 0.16 + surge * 0.1);
+  c.beam(x, y, ex, ey, 1 + surge * 2, C.iceCyan, 0.26 + surge * 0.55);
+  for (const side of [-1, 1]) {
+    c.strokeStyle = side > 0 ? C.iceCyan : C.psiPurple;
+    c.beginPath(); c.moveTo(x, y);
+    for (let i = 1; i <= 24; i++) {
+      const d = length * i / 24;
+      const span = Math.sin(i * Math.PI / 6);
+      const offset = width * span * side * (0.12 + noise(i * side + seed + frame) * 0.3) * (1 - surge * 0.63);
+      c.lineTo(Math.round(x + dx * d - dy * offset), Math.round(y + dy * d + dx * offset));
+    }
+    c.stroke();
+  }
+  for (let i = 1; i <= 3; i++) {
+    const px = x + dx * length * i / 4, py = y + dy * length * i / 4;
+    // 在接点冒出短促的折线火花，留出预警边缘。
+    const side = i % 2 ? 1 : -1;
+    const h = width * side * (0.24 + noise(seed + i + frame) * 0.18);
+    const mx = px + dx * 4 - dy * h * 0.4, my = py + dy * 4 + dx * h * 0.4;
+    c.beam(px, py, mx, my, 1, C.bone, 0.72);
+    c.beam(mx, my, px + dx * 2 - dy * h, py + dy * 2 + dx * h, 1, C.iceCyan, 0.72);
+    fleck(c, px - 1, py - 1, C.iceDeep, 1, 3);
+    fleck(c, px, py, C.bone, 1, surge > 0.5 ? 2 : 1);
+  }
+}
+
 /** Art recipes use supplied collision geometry and never create their own damage zones. */
 export function drawMonsterEffect(c: MonsterFxPainter, kind: MonsterFxKind, progress: number, g: MonsterFxGeometry, C: Colors): void {
   const k = sat(progress), fade = sat((1 - k) * 2), angle = g.angle ?? 0, seed = g.seed ?? 1;
@@ -294,7 +350,11 @@ export function drawMonsterEffect(c: MonsterFxPainter, kind: MonsterFxKind, prog
       fleck(c, px, py, C.slimeDark, fade, 3); fleck(c, px, py, C.slimeLite, fade, 2);
     }
     ring(c, x, y + 2, r * k, C.slimeMid, fade * 0.4, 16);
-  } else if (kind === "beam" || kind === "gaze" || kind === "lightning" || kind === "marks") {
+  } else if (kind === "gaze") {
+    eyeFlash(c, x, y, angle, g.length ?? r, g.width ?? 12, k, seed, C);
+  } else if (kind === "beam") {
+    tetherBeam(c, x, y, angle, g.length ?? r, g.width ?? 12, k, time, seed, C);
+  } else if (kind === "lightning" || kind === "marks") {
     const length = g.length ?? r, dx = Math.cos(angle), dy = Math.sin(angle);
     if (kind === "marks") {
       arcBolt(c, x - 8, y - Math.max(65, r * 2.4), x, y, seed + Math.floor(k * 12), 12, C, fade);
@@ -302,7 +362,7 @@ export function drawMonsterEffect(c: MonsterFxPainter, kind: MonsterFxKind, prog
       for (let i = 0; i < 10; i++) shard(c, x, y, r * (0.2 + k * 0.8), 1, i / 10 * TAU, C.psiViolet, C.fireYellow, fade * 0.6);
     } else {
       const endX = x + dx * length, endY = y + dy * length, width = g.width ?? 12;
-      c.beam(x, y, endX, endY, Math.max(2, width * 0.5), kind === "gaze" ? C.psiLime : C.iceDeep, fade * 0.18);
+      c.beam(x, y, endX, endY, Math.max(2, width * 0.5), C.iceDeep, fade * 0.18);
       for (const side of [-1, 1]) arcBolt(c, x - dy * side * 2, y + dx * side * 2, endX, endY, seed + Math.floor(time * 22) + side, width * 0.6, C, fade * 0.8);
       for (let i = 0; i < 5; i++) {
         const d = phase(time * 1.8 + i / 5) * length;
