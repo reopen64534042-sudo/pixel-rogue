@@ -1,3 +1,4 @@
+import { SHADOW_CORE, SHADOW_ENABLED } from "../game/data/katanaRework";
 import { KATANA_MAX_XP, katanaIaiCap } from "../game/data/katanaGrowth";
 import type { AttributePoint } from "../game/core/AttributeSources";
 import {
@@ -357,6 +358,7 @@ const DAMAGE_SOURCE_MAP: Record<DamageSource, true> = {
   missileBurn: true,
   iai: true,
   blades: true,
+  shadow: true,
   qi: true,
   fissure: true,
   tri: true,
@@ -364,7 +366,7 @@ const DAMAGE_SOURCE_MAP: Record<DamageSource, true> = {
 };
 
 const REQUIRED_DAMAGE_SOURCES = (Object.keys(DAMAGE_SOURCE_MAP) as DamageSource[]).filter(
-  (key): key is Exclude<DamageSource, "domain" | "blades"> => key !== "domain" && key !== "blades",
+  (key): key is Exclude<DamageSource, "domain" | "blades" | "shadow"> => key !== "domain" && key !== "blades" && key !== "shadow",
 );
 const DAMAGE_CAUSE_KEYS = Object.keys(VALID_DAMAGE_CAUSES) as DamageCause[];
 const INCOMING_SKILL_IDS = new Set<string>([
@@ -465,6 +467,7 @@ function isValidDamageTotals(value: unknown): value is DamageTotals {
   for (const key of REQUIRED_DAMAGE_SOURCES) {
     if (!isNonNegNumber(value[key])) return false;
   }
+  if (value.shadow !== undefined && !isNonNegNumber(value.shadow)) return false;
   if (value.blades !== undefined && !isNonNegNumber(value.blades)) return false;
   if (value.domain !== undefined && !isNonNegNumber(value.domain)) return false;
   return true;
@@ -628,9 +631,9 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   if (!isPosNumber(player.xpNext)) return false;
   const katana = value.prof === "warrior" && value.warriorStyle === "katana";
   // 同名旧卡仍按 v256 补选。新版即便尚未拿到终极，也明确保存 0 点。
-  const speedTree = isPlainObject(value.weapons) && isPlainObject(value.weapons.warrior)
+  const currentKatana = isPlainObject(value.weapons) && isPlainObject(value.weapons.warrior)
     && value.weapons.warrior.ultimateEnergy !== undefined;
-  const legacyKatana = readLegacy && katana && !speedTree;
+  const legacyKatana = readLegacy && katana && !currentKatana;
   if (!Array.isArray(player.picks) || !player.picks.every((n) =>
     typeof n === "string" && (TALENT_BY_NAME.has(n) || (legacyKatana && isRetiredKatanaTalent(n))))) return false;
   if (legacyKatana && isPlainObject(player.upCounts)) {
@@ -642,16 +645,17 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
     }
     if (!isValidUpCounts(current)) return false;
   } else if (!isValidUpCounts(player.upCounts)) return false;
-  if (speedTree && !katana) return false;
+  if (currentKatana && !katana) return false;
   if (!isPlainObject(player.upCounts)) return false;
-  for (const name of ["雷光一闪", "居合·折返", "居合·残刃", "神速", "千刃"]) {
+  for (const name of [SHADOW_CORE, "雷光一闪", "居合·折返", "居合·残刃", "神速", "千刃"]) {
     const count = player.picks.filter(pick => pick === name).length;
     if (count > 1 || count !== (player.upCounts[name] ?? 0) || (count && !katana)) return false;
   }
   const has = (name: string) => (player.picks as string[]).includes(name);
-  if (!speedTree && !legacyKatana && (has("居合·折返") || has("居合·残刃"))) return false;
+  if (has(SHADOW_CORE) && (!SHADOW_ENABLED || !currentKatana || has("雷光一闪"))) return false;
+  if (!currentKatana && !legacyKatana && (has("居合·折返") || has("居合·残刃"))) return false;
   const arts = Number(has("神速")) + Number(has("千刃"));
-  if (arts > 1 || (arts && !speedTree)) return false;
+  if (arts > 1 || (arts && !currentKatana)) return false;
 
   if (!Array.isArray(value.attributePicks) || !value.attributePicks.every(isValidAttributePoint)) {
     return false;
@@ -731,7 +735,7 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
     const w = weapons.warrior;
     if (!isPlainObject(w) || value.prof !== "warrior") return false;
     const clarity = WARRIOR_BALANCE.clarity;
-    if (speedTree) {
+    if (currentKatana) {
       const advanced = Number(has("居合·折返")) + Number(has("居合·残刃"));
       if ((advanced && !has("雷光一闪")) || (arts && advanced !== 2)) return false;
       if (!isNonNegNumber(w.ultimateEnergy) || w.ultimateEnergy > arts * WARRIOR_BALANCE.ultimate.cost) return false;
@@ -777,6 +781,10 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
       isPlainObject(s) && isRetiredKatanaTalent(s.name) && typeof s.used === "boolean"))) {
     return false;
   }
+
+  // 开局不写断点。残影的待选只可能是空轮，不能混入极速或开局卡。
+  if (rest.slots.some(slot => isPlainObject(slot) && slot.name === SHADOW_CORE) ||
+      (has(SHADOW_CORE) && rest.slots.length > 0)) return false;
 
   if (!isPlainObject(value.stats)) return false;
   const stats = value.stats;

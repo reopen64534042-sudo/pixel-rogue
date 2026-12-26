@@ -266,6 +266,8 @@ export const WARRIOR_BALANCE = {
     innerRatio: 0.70,
     outerMul: 1.5,
   },
+  // 从主动居合起手计时，锁向前 36 步，出刀后仅保留 12 步余光。
+  shadow: { lockStep: 36, cutStep: 42, fadeSteps: 12, reach: 144, halfWidth: 14, minAim: 16 },
   iai: {
     /** 核心居合：8 层可释放，流·初后额外积势。 */
     cap: 8,

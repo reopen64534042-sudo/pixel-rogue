@@ -1,4 +1,4 @@
-import { KATANA_ENTRY_PAUSED, isKatanaRun } from "../data/katanaRework";
+import { KATANA_ENTRY_PAUSED, SHADOW_CORE, SHADOW_ENABLED, hasKatanaShadow, isKatanaRun } from "../data/katanaRework";
 import type { MageWeapon, Profession, ShooterWeapon, WarriorStyle } from "./types";
 import type { GameCore } from "./GameCore";
 import { WORLD, clamp } from "../data/constants";
@@ -155,6 +155,22 @@ function spawnDummy(this: GameCore, x: number, y: number) {
   e.resistances = {};
 }
 
+/** 独立练习，不改变新手教程的课程、通关条件或已读标记。 */
+export function startShadowPractice(core: GameCore) {
+  if (!SHADOW_ENABLED) return;
+  core.startTutorial("warrior", "katana");
+  const p = core.player;
+  p.picks.push(SHADOW_CORE);
+  p.upCounts[SHADOW_CORE] = 1;
+  p.dx = 1;
+  p.dy = 0;
+  core.warriorIaiStacks = WARRIOR_BALANCE.iai.cap;
+  // 松开方向时优先瞄准正桩。侧桩刚好在直线判定外，横走约 10px 后才会被扫到。
+  spawnDummy.call(core, p.x + 72, p.y);
+  spawnDummy.call(core, p.x + 128, p.y - 30);
+  spawnDummy.call(core, p.x + 128, p.y + 30);
+}
+
 /** Each domain lesson starts with fresh targets and snapshots at the player's position. */
 function prepareDomainLesson(core: GameCore): void {
   clearDomainTransient(core);
@@ -210,6 +226,7 @@ export function updateTutorial(this: GameCore, dt: number) {
   if (!this.tutorialMode) return;
   // 等待阅读和「下一步」期间仍有自动攻击，木桩只承受本步真实命中，不会被耗尽。
   for (const e of this.enemies) if (e.tutorialDummy && !e.dead) e.hp = e.maxhp;
+  if (hasKatanaShadow(this)) return;
   const prof = this.tutorialProf ?? this.prof;
   const total = tutorialTotalSteps(prof, this.mageWeapon);
   if (this.tutorialStep >= total || this.tutorialStepReady) return;

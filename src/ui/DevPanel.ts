@@ -1,7 +1,7 @@
 import { devEquipSpeedArt, devSetKatanaLevel } from "../game/core/KatanaProgression";
 import { keyLabel } from "../game/data/keybindings";
-import { KATANA_THRESHOLDS, katanaLevel } from "../game/data/katanaGrowth";
-import { isKatanaRun } from "../game/data/katanaRework";
+import { KATANA_THRESHOLDS, katanaIaiCap, katanaLevel } from "../game/data/katanaGrowth";
+import { hasKatanaShadow, isKatanaRun } from "../game/data/katanaRework";
 import { createLaserState } from "../game/data/laser";
 import { isDomain } from '../game/core/DomainSystem';
 import { DOMAIN_UNLOCK_LEVELS } from '../game/data/domain';
@@ -62,6 +62,7 @@ export class DevPanel {
   /** 面板打开时轮询「已学数量」的签名，正常游玩选卡也能实时反映 */
   private timer: ReturnType<typeof setInterval> | null = null;
   private sig = "";
+  private showingShadowControls = false;
   /** 「起始波次」输入框的保留值（面板重开时还原） */
   private lastWave = 1;
   private readonly onKey = (e: KeyboardEvent) => {
@@ -99,6 +100,7 @@ export class DevPanel {
   }
 
   private build() {
+    this.showingShadowControls = hasKatanaShadow(this.core);
     const root = el(
       "div",
       "position:fixed;right:8px;top:8px;width:270px;max-height:82vh;overflow:auto;" +
@@ -303,7 +305,17 @@ export class DevPanel {
         specialRow.appendChild(max);
       }
       root.appendChild(specialRow);
-      if (katana) {
+      if (katana && hasKatanaShadow(this.core)) {
+        const ready = el("button", specialGo.style.cssText, "补满势 · 牵锋");
+        ready.onclick = () => {
+          ready.blur();
+          if (!hasKatanaShadow(this.core) || this.core.inIaiStep || this.core.wavePhase !== "fight") return;
+          this.core.warriorIaiStacks = katanaIaiCap(this.core.katanaXp);
+          this.core.warriorIaiDist = 0;
+          this.core.katanaIaiOverchargeAt = this.core.time;
+        };
+        root.appendChild(ready);
+      } else if (katana) {
         const row = el("div", "display:flex;gap:4px;align-items:center");
         row.appendChild(el("span", "color:#9fe1ff", `终极 [${keyLabel(this.core.keybinds.ultimate)}]`));
         const feedback = el("div", "color:#c8a06a;margin:3px 0 6px", "配装补齐两项进阶，保留等级与待选次数");
@@ -727,6 +739,11 @@ export class DevPanel {
   private render() {
     const body = this.body;
     if (!body) return;
+    if (this.showingShadowControls !== hasKatanaShadow(this.core)) {
+      this.close();
+      this.build();
+      return;
+    }
     // 只有数量/职业/流派变化才重建 DOM（避免无意义的 74 行重排，也保住滚动位置）
     const sig =
       `${this.core.prof}|${this.core.warriorStyle}|${this.core.shooterWeapon}|${this.core.mageWeapon}|${this.core.domain.level}|${this.core.mageStaffLevel}|` +

@@ -1,6 +1,6 @@
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { KATANA_ARTS, KATANA_MAX_XP, KATANA_PICK_LEVELS, KATANA_THRESHOLDS, katanaLevel } from "../data/katanaGrowth";
-import { isKatanaRun } from "../data/katanaRework";
+import { hasKatanaShadow, isKatanaRun } from "../data/katanaRework";
 import { LIGHTNING_FLASH, SPEED_ADVANCED, SPEED_ULTIMATES } from "../data/talents/warrior";
 import type { GameCore } from "./GameCore";
 import { showReward } from "./ProgressNotices";
@@ -55,6 +55,7 @@ export function devSetKatanaLevel(core: GameCore, level: number) {
 export function devEquipSpeedArt(core: GameCore, art: "神速" | "千刃" | "充满"): string {
   if (!import.meta.env.DEV || !isKatanaRun(core) || core.tutorialMode || core.state !== "play")
     return "请进入太刀对局";
+  if (hasKatanaShadow(core)) return "残影流暂未开放终极";
   if (core.startTalentPending || (core.bpMode && core.bpMode !== "rest") || core.wavePhase === "collect")
     return "请先完成当前选择或收球";
   if (core.ultimate.charge.active || core.inIaiStep || core.iaiStar || core.iaiAfterblades.length)

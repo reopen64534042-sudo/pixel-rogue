@@ -59,6 +59,7 @@ export function startNextWave(this: GameCore) {
   if (isKatanaRun(this)) {
     this.warriorIaiRush = this.iaiStar = null;
     this.iaiAfterblades.length = this.katanaThrusts.length = 0;
+    this.katanaShadows.length = 0;
     this.warriorIaiLanded = false;
     this.warriorIaiContactUntil = -1;
     this.warriorIaiTrailRelease = null;
@@ -116,6 +117,7 @@ export function enterRest(this: GameCore) {
   this.syncRunCodex();
   this.iaiStar = null;
   this.iaiAfterblades.length = 0;
+  this.katanaShadows.length = 0;
   this.wavePhase = "rest";
   this.katanaMirror = null;
   if (isKatanaRun(this)) {
@@ -201,6 +203,7 @@ export function updateWave(this: GameCore, dt: number) {
       clearBossTransient(this);
       // 本波怪清空 → 收尾: 先吸经验球、选完升级，再收宝箱，最后休整
       this.arena.clearOnRest(this);
+      this.katanaShadows.length = 0;
       this.wavePhase = "collect";
       // 战斗已结束，敌方在途攻击不应命中正在收球或选卡的玩家。
       this.ebullets = [];

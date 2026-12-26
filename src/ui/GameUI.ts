@@ -210,6 +210,8 @@ export class GameUI {
     // #182：按钮上的键位文案跟随已保存的键位，不再依赖 index.html 的硬编码
     this.syncKeyLabels();
     this.syncModalState();
+    if (import.meta.env.DEV && new URLSearchParams(location.search).has("shadowPractice"))
+      this.startMenu.openShadowPractice();
   }
 
   private observeBottomPanels(): void {
@@ -566,6 +568,7 @@ export class GameUI {
     this.core.clearDomainTransient();
     this.core.clearBossEncounter();
     this.core.clearArenaObjects();
+    this.core.katanaShadows.length = 0;
     this.core.state = "start";
     if (this.core.tutorialMode) {
       const g = this.core;

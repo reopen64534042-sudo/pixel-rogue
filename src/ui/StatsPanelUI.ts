@@ -1,5 +1,6 @@
 import { ATTRIBUTE_CAPS } from "../game/data/attributeBalance";
-import { isKatanaRun } from "../game/data/katanaRework";
+import { SHADOW_CUT_RATIO } from "../game/data/combatBalance";
+import { hasKatanaShadow, isKatanaRun } from "../game/data/katanaRework";
 import { iaiDamageRatio } from "../game/core/DamageMath";
 import { chargedFireRate } from "../game/core/AttackSystem";
 import { professionPierce } from "../game/core/AttributeSources";
@@ -1233,6 +1234,8 @@ export class StatsPanelUI {
                     lbl("sword", "居合 · 主动"),
                     `${+(iaiDamageRatio(iaiStacks, katanaLv >= extreme.level) * 100).toFixed(1)}% · ${iaiStacks >= iai.cap ? "可释放" : iai.cap + " 层可用"} [${keyLabel(this.core.keybinds.iai)} / ${keyLabel(this.core.keybinds.dash)}]`,
                   ],
+                  ...(hasKatanaShadow(this.core) ? [[lbl("shadowCut", "残影 · 牵锋"),
+                    `居合首段 ${SHADOW_CUT_RATIO * 100}% · ${WARRIOR_BALANCE.shadow.reach}px · 不暴击、不吸血`]] : []),
                   ...(art ? [
                     [lbl(art === "神速" ? "timeCut" : "bladeField", `${art} [${ultimateKey}]`), ultimateState],
                     [lbl("wave", "终极能量"), `${Math.floor(charge.energy + 1e-8)}/${charge.cap} · ${charge.active

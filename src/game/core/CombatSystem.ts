@@ -300,7 +300,7 @@ export function hurtEnemy(
       e.y - e.r - 2,
       mainDamageLabel,
       // 居合/三段斩优先用专属主色（配对应四层描边，见 draw.ts）
-      opts.triHit
+      opts.src === "shadow" ? "#dcb3ff" : opts.triHit
         ? "#fff1c4"
         : opts.iaiHit
           ? "#e8ffff"
@@ -484,7 +484,7 @@ export function hurtEnemy(
         }
       }
     }
-    this.killEnemy(e, opts.fromExplode, opts.iaiHit);
+    this.killEnemy(e, opts.fromExplode, opts.iaiHit || opts.src === "shadow");
   }
   // §3.5：结算伤害与实际生命损失分开，溢出部分不计入 effectiveHpLoss；
   // 击杀爆炸/掉落等副作用已在上方按原顺序执行，killed 与 lethal 同真
@@ -501,7 +501,7 @@ export function hurtEnemy(
   };
 }
 
-export function killEnemy(this: GameCore, e: Enemy, _fromExplode?: boolean, iaiHit = false) {
+export function killEnemy(this: GameCore, e: Enemy, _fromExplode?: boolean, suppressKillShake = false) {
   if (e.dead) return;
   e.dead = true;
   // v176 元素使死亡传播：带附着死亡时把最近附着传给附近敌人；只施加状态，不触发反应。
@@ -524,7 +524,7 @@ export function killEnemy(this: GameCore, e: Enemy, _fromExplode?: boolean, iaiH
       for (let i = 0; i < BOSS.reward.chests; i++)
         this.boxes.push({ x: clamp(e.x + (i === 0 ? -12 : 12), 24, WORLD.w - 24), y: e.y, kind: "chest" });
       for (let i = 0; i < BOSS.reward.potions; i++) this.potions.push({ x: e.x, y: e.y + 10 });
-      if (!iaiHit) this.shake = Math.max(this.shake, 3);
+      if (!suppressKillShake) this.shake = Math.max(this.shake, 3);
     } else if (e.elite) {
       // S2 修订（用户反馈）：天赋**不再由精英死亡触发**。
       // 原实现是「打死节点精英才给」，等于把奖励放在苦战之后——玩家打精英时
@@ -537,7 +537,7 @@ export function killEnemy(this: GameCore, e: Enemy, _fromExplode?: boolean, iaiH
       );
       this.gems.push({ x: e.x, y: e.y, vx: 0, vy: 0, v: eliteXp, e: true });
       this.potions.push({ x: e.x + 8, y: e.y });
-      if (!iaiHit) this.shake = Math.min(this.shake + 5, 8);
+      if (!suppressKillShake) this.shake = Math.min(this.shake + 5, 8);
       // 精英宝箱：2026-10-30 用户裁定改回概率掉落（50%），不再必掉。
       // 用确定性 pseudo-random，避免像 Math.random 那样推进 parity 随机序列。
       if (hash01(e.seed, this.waveN + 0.5) < ELITE_BOX_DROP_RATE)

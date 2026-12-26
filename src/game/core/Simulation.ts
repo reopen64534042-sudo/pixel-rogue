@@ -3,6 +3,7 @@ import { updateBosses } from "./BossSystem";
 import { updateHostileHazards } from "./HostileHazards";
 import { updateDomain } from './DomainSystem';
 import { VIEW, WORLD, clamp } from "../data/constants";
+import { updateKatanaShadows } from "./KatanaShadow";
 import { updateAttacks } from "./AttackSystem";
 import { updateEffects } from "./EffectsSystem";
 import { updateEnemies } from "./EnemySystem";
@@ -43,6 +44,7 @@ export function update(this: GameCore, dt: number) {
   updatePlayer.call(this, dt);
   // 以移动后的真实位置判定机关，传送等位移在相机、出手和敌人行动前完成。
   this.arena.update(this, dt);
+  if (this.katanaShadows.length) updateKatanaShadows(this);
   syncPlayerCamera(this, dt);
   updateAttacks.call(this, dt);
   // S3 法师：施法状态机（射手路径直接返回）与元素印记推进。

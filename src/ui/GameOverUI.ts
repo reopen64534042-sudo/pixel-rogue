@@ -32,6 +32,7 @@ const SOURCE_TALENT: Record<string, string> = {
   melee: "平A / 近战增幅",
   iai: "居合",
   blades: "千刃",
+  shadow: "残影·牵锋",
   qi: "剑气",
   fissure: "裂地",
   tri: "三段斩",

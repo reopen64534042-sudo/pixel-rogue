@@ -70,6 +70,7 @@ export const DMG_NAMES: Record<string, string> = {
   melee: "近战",
   iai: "居合",
   blades: "千刃",
+  shadow: "残影·牵锋",
   qi: "剑气",
   fissure: "裂地",
   tri: "三段斩",

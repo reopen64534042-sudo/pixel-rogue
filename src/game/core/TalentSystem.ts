@@ -1,6 +1,6 @@
-import { SPEED_ADVANCED, SPEED_ULTIMATES } from "../data/talents/warrior";
+import { KATANA_CORES, SPEED_ADVANCED, SPEED_ULTIMATES } from "../data/talents/warrior";
 import { KATANA_PICK_LEVELS, katanaLevel } from "../data/katanaGrowth";
-import { isKatanaRun } from "../data/katanaRework";
+import { hasKatanaShadow, isKatanaRun } from "../data/katanaRework";
 import { TALENT_FALLBACK_POINTS, hash01 } from "../data/constants";
 import { DOMAIN_TALENT_AUDIO } from '../data/domainAudio';
 import { statBase } from "../data/stats";
@@ -129,7 +129,9 @@ export function recompute(this: GameCore) {
 export function katanaChoices(core: GameCore): Talent[] {
   if (core.pendingLevels <= 0) return [];
   const owned = core.player.upCounts;
-  if (!owned[LIGHTNING_FLASH.n]) return [LIGHTNING_FLASH];
+  // 只有开局允许选残影。旧档补选仍只给雷光，残影后续空轮不能误发极速卡。
+  if (hasKatanaShadow(core)) return [];
+  if (!owned[LIGHTNING_FLASH.n]) return core.startTalentPending ? [...KATANA_CORES] : [LIGHTNING_FLASH];
   const unlocked = KATANA_PICK_LEVELS.filter(lv => lv <= katanaLevel(core.katanaXp));
   const level = unlocked[Math.max(0, unlocked.length - core.pendingLevels)] ?? 1;
   if (level < 3) return [];
