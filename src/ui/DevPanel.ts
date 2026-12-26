@@ -1,7 +1,9 @@
 import { devEquipSpeedArt, devSetKatanaLevel } from "../game/core/KatanaProgression";
+import { canDevEquipShadow, devLearnShadowAdvance } from "../game/core/TalentSystem";
+import { SHADOW_ADVANCED } from "../game/data/talents/warrior";
 import { keyLabel } from "../game/data/keybindings";
 import { KATANA_THRESHOLDS, katanaIaiCap, katanaLevel } from "../game/data/katanaGrowth";
-import { hasKatanaShadow, isKatanaRun } from "../game/data/katanaRework";
+import { hasKatanaShadow, isKatanaRun, SHADOW_CORE } from "../game/data/katanaRework";
 import { createLaserState } from "../game/data/laser";
 import { isDomain } from '../game/core/DomainSystem';
 import { DOMAIN_UNLOCK_LEVELS } from '../game/data/domain';
@@ -33,7 +35,7 @@ import { esc, renderTalentIcon } from "./icons";
  * 边界：
  * - `GameScene` 只在 `import.meta.env.DEV` 下实例化，生产包既没有入口、
  *   也不会加载控制桥（与 AGENTS「生产不得暴露控制接口」一致）。
- * - 走 `core.learnTalent()`，因此属性投影 / 图鉴 / upCounts 都是正常路径。
+ * - 残影进阶仅在 DEV 放开选卡时机，与正常学习共用天赋应用及属性投影。
  * - 面板自己的 `prereq` 仍检查职业/战士流派、前置、互斥和变体组，避免点到
  *   另一流派的卡；仅属性次数等数值校验被绕过，用于开发环境组合测试。
  */
@@ -100,7 +102,7 @@ export class DevPanel {
   }
 
   private build() {
-    this.showingShadowControls = hasKatanaShadow(this.core);
+    this.showingShadowControls = canDevEquipShadow(this.core);
     const root = el(
       "div",
       "position:fixed;right:8px;top:8px;width:270px;max-height:82vh;overflow:auto;" +
@@ -305,8 +307,8 @@ export class DevPanel {
         specialRow.appendChild(max);
       }
       root.appendChild(specialRow);
-      if (katana && hasKatanaShadow(this.core)) {
-        const ready = el("button", specialGo.style.cssText, "补满势 · 牵锋");
+      if (katana && this.showingShadowControls) {
+        const ready = el("button", specialGo.style.cssText, "补满势 · " + SHADOW_CORE);
         ready.onclick = () => {
           ready.blur();
           if (!hasKatanaShadow(this.core) || this.core.inIaiStep || this.core.wavePhase !== "fight") return;
@@ -315,7 +317,7 @@ export class DevPanel {
           this.core.katanaIaiOverchargeAt = this.core.time;
         };
         root.appendChild(ready);
-      } else if (katana) {
+      } else if (katana && !hasKatanaShadow(this.core)) {
         const row = el("div", "display:flex;gap:4px;align-items:center");
         row.appendChild(el("span", "color:#9fe1ff", `终极 [${keyLabel(this.core.keybinds.ultimate)}]`));
         const feedback = el("div", "color:#c8a06a;margin:3px 0 6px", "配装补齐两项进阶，保留等级与待选次数");
@@ -692,12 +694,22 @@ export class DevPanel {
     this.render();
   }
 
+  private learn(u: Talent) {
+    const learned = SHADOW_ADVANCED.includes(u)
+      ? devLearnShadowAdvance(this.core, u)
+      : this.core.learnTalent(u);
+    if (learned) this.render();
+  }
+
   /**
    * 正常游玩的前置判定：职业归属、战士流派、`requires`（链前置）、`req`（自定义条件）、
    * 互斥（双向）与变体组 N 选 1（含 `variantBypass` 豁免）。
    * 职业/流派也必须匹配：法师局不再能点射手卡；大剑局不能点太刀卡（v128 用户要求）。
    */
   private prereq(u: Talent): { ok: boolean; hint: string } {
+    if (SHADOW_ADVANCED.includes(u)) {
+      return { ok: canDevEquipShadow(this.core), hint: this.core.tutorialMode ? "练习固定" : "需 " + SHADOW_CORE };
+    }
     if (isKatanaRun(this.core)) return { ok: false, hint: u.warriorStyle === "katana" ? "上方配装" : "流派不符" };
     if (u.prof && u.prof !== "common" && u.prof !== this.core.prof)
       return { ok: false, hint: "职业不符" };
@@ -739,7 +751,7 @@ export class DevPanel {
   private render() {
     const body = this.body;
     if (!body) return;
-    if (this.showingShadowControls !== hasKatanaShadow(this.core)) {
+    if (this.showingShadowControls !== canDevEquipShadow(this.core)) {
       this.close();
       this.build();
       return;
@@ -751,6 +763,21 @@ export class DevPanel {
     if (sig === this.sig) return;
     this.sig = sig;
     body.innerHTML = "";
+    if (this.showingShadowControls) {
+      const row = el("div", "display:flex;gap:4px;margin:5px 0");
+      for (const card of SHADOW_ADVANCED) {
+        const owned = !!this.core.player.upCounts[card.n];
+        const button = el("button",
+          "flex:1;border:1px solid #77619d;border-radius:3px;padding:4px 0;" +
+          (owned ? "background:#19253a;color:#8ed9c9" : "background:#35254d;color:#efe4ff;cursor:pointer"),
+          (owned ? "✓ " : "学会 ") + card.n) as HTMLButtonElement;
+        button.disabled = owned;
+        button.title = card.d;
+        button.onclick = () => this.learn(card);
+        row.appendChild(button);
+      }
+      body.append(row, el("div", "color:#a59cc2", "直接学习，保留太刀等级和待选次数"));
+    }
     // 只列当前职业卡；其它职业在正常游玩中不可选，避免整页「职业不符」。
     const visibleGroups = GROUPS.filter(
       (g) => g.key === this.core.prof,
@@ -827,10 +854,7 @@ export class DevPanel {
               `${lv}/${u.max}`,
             ),
           );
-          if (!maxed && !locked)
-            row.addEventListener("click", () => {
-              if (this.core.learnTalent(u)) this.render();
-            });
+          if (!maxed && !locked) row.addEventListener("click", () => this.learn(u));
           body.appendChild(row);
         }
       }

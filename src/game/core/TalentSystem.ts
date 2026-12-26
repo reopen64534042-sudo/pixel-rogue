@@ -1,5 +1,5 @@
-import { KATANA_CORES, SPEED_ADVANCED, SPEED_ULTIMATES } from "../data/talents/warrior";
-import { KATANA_PICK_LEVELS, katanaLevel } from "../data/katanaGrowth";
+import { KATANA_CORES, SHADOW_ADVANCED, SPEED_ADVANCED, SPEED_ULTIMATES } from "../data/talents/warrior";
+import { isShadowAdvancePick, katanaPickLevel } from "../data/katanaGrowth";
 import { hasKatanaShadow, isKatanaRun } from "../data/katanaRework";
 import { TALENT_FALLBACK_POINTS, hash01 } from "../data/constants";
 import { DOMAIN_TALENT_AUDIO } from '../data/domainAudio';
@@ -129,11 +129,14 @@ export function recompute(this: GameCore) {
 export function katanaChoices(core: GameCore): Talent[] {
   if (core.pendingLevels <= 0) return [];
   const owned = core.player.upCounts;
-  // 只有开局允许选残影。旧档补选仍只给雷光，残影后续空轮不能误发极速卡。
-  if (hasKatanaShadow(core)) return [];
+  if (hasKatanaShadow(core)) {
+    // v288 已跳过的轮次不追补，只在尚未结清的 Lv.3 / Lv.5 选择中提供进阶。
+    return isShadowAdvancePick(core.katanaXp, core.pendingLevels)
+      ? SHADOW_ADVANCED.filter(card => !owned[card.n]) : [];
+  }
+  // 只有新局允许选残影。旧版核心补选仍只给雷光。
   if (!owned[LIGHTNING_FLASH.n]) return core.startTalentPending ? [...KATANA_CORES] : [LIGHTNING_FLASH];
-  const unlocked = KATANA_PICK_LEVELS.filter(lv => lv <= katanaLevel(core.katanaXp));
-  const level = unlocked[Math.max(0, unlocked.length - core.pendingLevels)] ?? 1;
+  const level = katanaPickLevel(core.katanaXp, core.pendingLevels);
   if (level < 3) return [];
   const missing = SPEED_ADVANCED.filter(card => !owned[card.n]);
   if (missing.length) return missing;
@@ -144,6 +147,27 @@ export function katanaChoices(core: GameCore): Talent[] {
 export function learnTalent(this: GameCore, u: Talent) {
   if (u.warriorStyle === "katana" && !isKatanaRun(this)) return false;
   if (isKatanaRun(this) && (this.bpMode !== "level" || !katanaChoices(this).includes(u))) return false;
+  return applyTalent.call(this, u);
+}
+
+export function canDevEquipShadow(core: GameCore): boolean {
+  return import.meta.env.DEV && hasKatanaShadow(core) && !core.tutorialMode &&
+    (core.state === "play" || core.state === "pause" || core.state === "stats");
+}
+
+/** F2 仅允许残影局提前学习本流派的两张进阶，不改变等级或消耗波末次数。 */
+export function devLearnShadowAdvance(core: GameCore, card: Talent): boolean {
+  if (!canDevEquipShadow(core) || !SHADOW_ADVANCED.includes(card)) return false;
+  if (!applyTalent.call(core, card)) return false;
+  // 已打开的选卡面板不能保留刚学过的选项。空轮仍按原规则由玩家跳过。
+  if (core.bpMode === "level" && core.slots.some(slot => slot.u.n === card.n)) {
+    core.slots = core.slots.filter(slot => slot.u.n !== card.n);
+    core.view.level();
+  }
+  return true;
+}
+
+function applyTalent(this: GameCore, u: Talent) {
   // max 校验保留；hidden 只影响卡池投放，不影响直接学习（测试/宝箱链路）
   if ((this.player.upCounts[u.n] || 0) >= u.max) return false;
   const lvBefore = this.player.upCounts[u.n] || 0;

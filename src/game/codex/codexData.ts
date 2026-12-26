@@ -1,5 +1,6 @@
 import { UPGRADES, displayTalentTier, talentChain, talentRequirement } from "../data/talents";
 import { ETYPES, MONSTER_SKILLS as MS, BULWARK_GUARD, CHARGER_CHARGE, DRUMMER_AURA, ELITE_DRUMMER_AURA, EYE_SLOW, WEB_ZONE } from "../data/enemies";
+import { KATANA_TALENT_RENAMES } from "../data/katanaRework";
 import { BOSS } from "../data/boss";
 import { BOSS_DAMAGE, DOMAIN_DAMAGE } from "../data/combatBalance";
 import { domainWeaponMultiplier } from "../core/DamageMath";
@@ -76,7 +77,7 @@ export function talentId(name: string): string {
  * 天赋改名登记表：旧名 → 现名。
  * 只在天赋改名时追加一行，平时保持为空；旧存档读到旧名会被 `resolveEntryId` 映射到现条目。
  */
-export const TALENT_RENAMES: Readonly<Record<string, string>> = { "居合·穿透": "居合·残刃" };
+export const TALENT_RENAMES: Readonly<Record<string, string>> = KATANA_TALENT_RENAMES;
 
 function aliasesOf(name: string): string[] | undefined {
   const renamed = Object.keys(TALENT_RENAMES).filter(

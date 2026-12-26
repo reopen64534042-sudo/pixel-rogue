@@ -128,6 +128,7 @@ export function hurtEnemy(
 ): DamageResult | undefined {
   if (e.dead || this.ultimate.frozen(e) || this.state !== "play" || bossInvulnerable(this, e)) return undefined;
   const p = this.player;
+  const shadowHit = opts.src === "shadowRush" || opts.src === "shadowReturn" || opts.src === "shadowSever";
   if (this.tutorialMode) this.tutorialHit = true;
   // §3.4 步骤 3：暴击判定留在编排层，掷骰条件与次数与旧路径一致。
   // PR #4 评审 P2：暴击率与倍率同源——弹丸命中优先读发射时快照的 critChance，
@@ -161,8 +162,9 @@ export function hurtEnemy(
   if (!opts.noCrit && (opts.critical ?? (Math.random() < critChance))) {
     crit = true;
   }
-  // 血偿：受伤后的近战伤害加成覆盖挥砍、剑气、飞刃等所有 melee 形式。
+  // 残影使用居合起手快照，不重复读取之后的血偿或触发旧裂甲。
   if (
+    !shadowHit &&
     this.prof === "warrior" &&
     opts.form === "melee" &&
     this.warriorBloodDebtStacks > 0
@@ -179,6 +181,7 @@ export function hurtEnemy(
   }
   // 裂甲：本次命中是第 3 层时，本次伤害 +80%，随后破甲并清空层数。
   const lieJiaOwned =
+    !shadowHit &&
     opts.form === "melee" &&
     dmg > 0 &&
     (p.upCounts["裂甲"] || 0) > 0;
@@ -300,7 +303,8 @@ export function hurtEnemy(
       e.y - e.r - 2,
       mainDamageLabel,
       // 居合/三段斩优先用专属主色（配对应四层描边，见 draw.ts）
-      opts.src === "shadow" ? "#dcb3ff" : opts.triHit
+      opts.src === "shadowReturn" ? "#93b8ff"
+        : opts.src === "shadowSever" ? "#99f7e2" : opts.src === "shadowRush" ? "#dcb3ff" : opts.triHit
         ? "#fff1c4"
         : opts.iaiHit
           ? "#e8ffff"
@@ -484,7 +488,7 @@ export function hurtEnemy(
         }
       }
     }
-    this.killEnemy(e, opts.fromExplode, opts.iaiHit || opts.src === "shadow");
+    this.killEnemy(e, opts.fromExplode, opts.iaiHit || shadowHit);
   }
   // §3.5：结算伤害与实际生命损失分开，溢出部分不计入 effectiveHpLoss；
   // 击杀爆炸/掉落等副作用已在上方按原顺序执行，killed 与 lethal 同真

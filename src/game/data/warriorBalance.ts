@@ -257,17 +257,23 @@ export const WARRIOR_BALANCE = {
     cooldown: 5,
     life: 0.18,
   },
-  /** 刃锋（太刀 Lv.9）：普攻与回旋斩的外圈命中增伤；首版仅适用这两类刀术。 */
-  extreme: { level: 10, damageMul: 1.1, healRatio: 0.05 },
+  /** 流·极仅在 12 层出刀时，将满势居合的基础倍率再提高 20%。 */
+  extreme: { level: 10, damageMul: 1.2, healRatio: 0.05 },
   mirror: { level: 11, threshold: 0.30, duration: 1.5 },
   clarity: { level: 12, hits: 3, duration: 6, gainMul: 2, attackSpeedMul: 1.30 },
+  /** 刃锋（太刀 Lv.9）：普攻与回旋斩的外圈命中增伤；首版仅适用这两类刀术。 */
   bladeEdge: {
     level: 9,
     innerRatio: 0.70,
     outerMul: 1.5,
   },
-  // 从主动居合起手计时，锁向前 36 步，出刀后仅保留 12 步余光。
-  shadow: { lockStep: 36, cutStep: 42, fadeSteps: 12, reach: 144, halfWidth: 14, minAim: 16 },
+  // R2 以主动居合起手为第 0 步。前冲和回斩在第 36 步同时到达。
+  shadow: {
+    reach: 202, drawDistance: 52, halfWidth: 18,
+    startSeconds: 0.11, rushSeconds: 0.48, endStep: 36, fadeSteps: 26,
+    rewind: { historySteps: 120, startStep: 19, radius: 26, breakDistance: 36 },
+    sever: { lockStep: 6, minProjection: 105, range: 84, maxTargets: 3 },
+  },
   iai: {
     /** 核心居合：8 层可释放，流·初后额外积势。 */
     cap: 8,

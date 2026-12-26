@@ -1,5 +1,4 @@
 import { katanaLevel } from "../game/data/katanaGrowth";
-import { SPEED_ADVANCED } from "../game/data/talents/warrior";
 import { hasKatanaShadow, isKatanaRun, KATANA_OPENING_PLACEHOLDERS, SHADOW_CORE } from "../game/data/katanaRework";
 import { ENEMY_ENTRIES, ENEMY_ID_PREFIX } from "../game/codex/codexData";
 import { attributeStatSources } from "../game/core/AttributeSources";
@@ -115,6 +114,10 @@ const DMG_BAR_COLOR: Readonly<Record<string, string>> = {
   iai: "#ff4d6d",
   blades: "#7af1d7",
   shadow: "#c699ff",
+  shadowCross: "#99f7e2",
+  shadowRush: "#c699ff",
+  shadowReturn: "#93b8ff",
+  shadowSever: "#99f7e2",
   qi: "#57e6ff",
   fissure: "#ff8c3a",
   tri: "#ffd24a",
@@ -682,10 +685,10 @@ export class RestAndLevelUI {
     box.scrollTop = 0;
     box.innerHTML = "";
     const opening = this.core.katanaOpening;
-    // 开局只补未开放的流派。极速第二项进阶时仍保留四个副派占位。
+    // 开局只补未开放的流派。第二项进阶时保留其余四派的副派占位。
     const offerSchools = isKatanaRun(this.core) && this.core.bpMode === "level" &&
       (this.core.slots[0]?.u.cat === "核心" ||
-        (this.core.slots[0]?.u.cat === "进阶" && SPEED_ADVANCED.some(card => this.core.player.upCounts[card.n])));
+        (this.core.slots[0]?.u.cat === "进阶" && this.core.slots.length === 1));
     box.classList.toggle("katana-opening", offerSchools);
     box.classList.toggle("katana-two-cores", opening && this.core.slots.length === 2);
     if (this.core.blankKatanaChoice) {
@@ -707,7 +710,7 @@ export class RestAndLevelUI {
       const requirement = isElementPick ? "" : talentRequirement(u);
       const next = chain?.steps[chain.current]?.map((card) => card.n).join(" 或 ");
       const isNew = lv === 0 && (u.mech || firstPick) && !isElementPick;
-      const categoryName = opening ? (u.n === SHADOW_CORE ? "残影流 · 牵锋" : "极速流") : isElementPick ? u.pv(this.core.player) : u.cat;
+      const categoryName = opening ? (u.n === SHADOW_CORE ? u.pv(this.core.player) : "极速流") : isElementPick ? u.pv(this.core.player) : u.cat;
       const catColor = CAT_COLOR[u.cat] ?? "#eef1fb";
       const el = document.createElement("div");
       el.className =
@@ -770,7 +773,10 @@ export class RestAndLevelUI {
       box.appendChild(el);
     });
     if (offerSchools) {
+      const shadow = hasKatanaShadow(this.core);
+      if (shadow) box.appendChild(katanaPlaceholder("极速流", "空白天赋"));
       for (const [school, name] of KATANA_OPENING_PLACEHOLDERS) {
+        if (name === SHADOW_CORE && shadow) continue;
         if (opening && this.core.slots.some(slot => slot.u.n === name)) continue;
         box.appendChild(katanaPlaceholder(school, opening ? name : "空白天赋"));
       }
@@ -793,7 +799,7 @@ export class RestAndLevelUI {
     const title = document.querySelector<HTMLElement>("#bp-level .bp-title");
     if (title) {
       const katanaTitle = katanaStage === "核心" ? "太刀 · 选择流派核心"
-        : katanaStage === "进阶" ? "极速流 · 居合进阶"
+        : katanaStage === "进阶" ? (hasKatanaShadow(this.core) ? "残影流 · 选择进阶" : "极速流 · 居合进阶")
         : katanaStage === "终极" ? "极速流 · 终极二选一"
         : blank ? `太刀 Lv.${katanaLevel(this.core.katanaXp)} · 天赋选择`
         : undefined;
@@ -830,6 +836,11 @@ export class RestAndLevelUI {
       if (katanaStage === "核心") {
         hint.textContent = `移动或挥砍命中积势。满 ${WARRIOR_BALANCE.iai.cap} 层，脚下势条开始呼吸，按 ${keyLabel(this.core.keybinds.iai)} 或 ${keyLabel(this.core.keybinds.dash)} 释放居合。`;
         hint.classList.remove("hidden");
+      } else if (katanaStage === "进阶" && hasKatanaShadow(this.core)) {
+        hint.textContent = this.core.slots.length === 1
+          ? "补齐第二项残影进阶。副流派与终极暂未开放。"
+          : "把敌人引到自己和旧影之间可用回斩。想攻击侧翼可选斩影。太刀 Lv.5 可学另一项。";
+        hint.classList.remove("hidden");
       } else if (katanaStage === "进阶") {
         hint.textContent = this.core.slots.length === 1
           ? "继续专精极速流，学齐两项进阶后，太刀 Lv.11 可选终极。其余流派开发中。"
@@ -839,7 +850,7 @@ export class RestAndLevelUI {
         hint.textContent = `首次获得时充满能量，战斗中按 [${keyLabel(this.core.keybinds.ultimate)}] 消耗 ${WARRIOR_BALANCE.ultimate.cost} 点释放。两种终极互斥。`;
         hint.classList.remove("hidden");
       } else if (blank && hasKatanaShadow(this.core)) {
-        hint.textContent = "残影流目前开放起笔与牵锋。跳过仅结清这一次选择。";
+        hint.textContent = "残影流目前开放核心与两项进阶。跳过仅结清这一次选择。";
         hint.classList.remove("hidden");
       } else if (blank) {
         hint.textContent = this.core.ultimate.art

@@ -9,6 +9,17 @@ export const KATANA_MAX_XP = KATANA_THRESHOLDS[KATANA_THRESHOLDS.length - 1];
 export const KATANA_PICK_LEVELS = [3, 5, 7, 9, 11, 12, 13, 14, 15] as const;
 export const KATANA_KILL_XP = { normal: 1, elite: 5 } as const;
 
+/** 队首对应的武器等级。按获得顺序逐次选择，不因一次跨过多级而提前获得后面的卡。 */
+export function katanaPickLevel(xp: number, pending: number) {
+  const unlocked = KATANA_PICK_LEVELS.filter(lv => lv <= katanaLevel(xp));
+  return unlocked[Math.max(0, unlocked.length - pending)] ?? 1;
+}
+
+export function isShadowAdvancePick(xp: number, pending: number) {
+  const level = katanaPickLevel(xp, pending);
+  return level === 3 || level === 5;
+}
+
 const pct = (ratio: number) => Number((ratio * 100).toFixed(1)) + "%";
 const { iai, flurry, gale, flow, katanaChain, spin, bladeEdge, extreme, mirror, clarity } = WB;
 
@@ -23,7 +34,7 @@ export const KATANA_ARTS = [
   { level: katanaChain.level, name: "连斩", effect: `普攻命中有 ${pct(katanaChain.chance)} 概率重置攻击间隔，最多连续触发 ${katanaChain.maxChain} 次。` },
   { level: spin.level, name: "回旋斩", effect: `身边至少 ${spin.surroundCount} 名敌人时自动环斩，伤害 ${pct(spin.ratio)}，冷却 ${spin.cooldown} 秒。` },
   { level: bladeEdge.level, name: "刃锋", effect: `普攻和回旋斩最外侧 ${pct(1 - bladeEdge.innerRatio)} 范围内，伤害提高 ${pct(bladeEdge.outerMul - 1)}。` },
-  { level: extreme.level, name: "流·极", effect: `${iai.overflowCap} 层居合伤害升至 ${pct(iai.fullRatio * extreme.damageMul)}，首段造成伤害时回复 ${pct(extreme.healRatio)} 最大生命。` },
+  { level: extreme.level, name: "流·极", effect: `${iai.overflowCap} 层居合在 ${pct(iai.fullRatio)} 基础上提高 ${pct(extreme.damageMul - 1)}，达到 ${pct(iai.fullRatio * extreme.damageMul)}。首段造成伤害时回复 ${pct(extreme.healRatio)} 最大生命。` },
   { level: mirror.level, name: "明镜止水", effect: `每波生命首次跌破 ${pct(mirror.threshold)} 时补满势并无敌 ${mirror.duration} 秒，致命伤保留 1 血。` },
   { level: clarity.level, name: "刀心通明", effect: `居合首段有效命中 ${clarity.hits} 次后，${clarity.duration} 秒内移动与普攻击势速度 ×${clarity.gainMul}，攻速 +${pct(clarity.attackSpeedMul - 1)}。` },
 ] as const;

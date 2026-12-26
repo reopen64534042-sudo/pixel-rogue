@@ -27,10 +27,14 @@ export type DamageSource =
   | "laser"
   | "missileMain" | "missileSwarm" | "missileArc" | "missileBurn"
   // 战士技能拆分：让死亡总结能区分平A、居合、剑气、裂地、三段斩。
-  | "iai" | "blades" | "shadow" | "qi" | "fissure" | "tri"
+  | "iai" | "blades" | "shadowRush" | "shadowReturn" | "shadowSever" | "qi" | "fissure" | "tri"
+  // 旧留影斩和普攻追斩仅保留历史伤害归属，续局后的新攻击另计。
+  | "shadow" | "shadowCross"
   | "domain";
-/** Older v1 records/fixtures have no domain key; new runs initialize it to zero. */
-export type DamageTotals = Record<Exclude<DamageSource, "domain" | "blades" | "shadow">, number> & { domain?: number; blades?: number; shadow?: number };
+/** 旧战绩与断点可缺省后续新增的分项。 */
+export type OptionalDamageSource = "domain" | "blades" | "shadow" | "shadowCross" | "shadowRush" | "shadowReturn" | "shadowSever";
+export type DamageTotals = Record<Exclude<DamageSource, OptionalDamageSource>, number> &
+  Partial<Record<OptionalDamageSource, number>>;
 export type DamageCause =
   | "contact"
   | "projectile"

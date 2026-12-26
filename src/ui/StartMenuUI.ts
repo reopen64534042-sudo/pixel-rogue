@@ -31,7 +31,7 @@ import {
   markTutorialSeen,
   tutorialSeen,
 } from "../game/data/tutorialState";
-import { startShadowPractice } from "../game/core/TutorialSystem";
+import { SHADOW_LESSONS, startShadowPractice, type ShadowLesson } from "../game/core/TutorialSystem";
 import { hasKatanaShadow, isKatanaRun, KATANA_ENTRY_PAUSED, KATANA_PAUSE_LABEL, SHADOW_ENABLED } from "../game/data/katanaRework";
 import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
 import {
@@ -132,6 +132,8 @@ export class StartMenuUI {
   private tutorialHudEl: HTMLElement | null = null;
   private tutorialSig = "";
   private manualPractice = false;
+  private shadowLesson: ShadowLesson = "core";
+  private shadowPicker?: HTMLDivElement;
   private readonly sprites: SpriteAssets = {};
   private spritesRequested = false;
   private previewTimer: number | undefined;
@@ -188,7 +190,7 @@ export class StartMenuUI {
       katana.setAttribute("aria-label", "太刀流 · " + KATANA_PAUSE_LABEL);
       role.textContent = KATANA_PAUSE_LABEL;
     } else {
-      role.textContent = SHADOW_ENABLED ? "极速流 / 残影流 · 牵锋试玩" : "极速流 · 神速 / 千刃";
+      role.textContent = SHADOW_ENABLED ? "极速流 / 残影流 · 两项进阶" : "极速流 · 神速 / 千刃";
       katana.onclick = () => this.chooseWarriorStyle("katana");
     }
     element("btn-warrior-greatsword").onclick = () =>
@@ -210,8 +212,26 @@ export class StartMenuUI {
       const practice = document.createElement("button");
       practice.className = "btn pick-back-btn";
       practice.id = "btn-shadow-practice";
-      practice.textContent = "残影流 · 牵锋练习";
-      practice.onclick = () => this.openShadowPractice();
+      practice.textContent = "残影流 · 练习";
+      practice.onclick = () => this.openShadowPractice("both");
+      const picker = document.createElement("div");
+      picker.className = "shadow-lesson-picker";
+      picker.setAttribute("role", "group");
+      picker.setAttribute("aria-label", "选择残影练习");
+      for (const lesson of Object.keys(SHADOW_LESSONS) as ShadowLesson[]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn";
+        button.dataset.lesson = lesson;
+        button.textContent = SHADOW_LESSONS[lesson];
+        button.onclick = () => {
+          button.blur();
+          this.openShadowPractice(lesson);
+        };
+        picker.appendChild(button);
+      }
+      element("tutorial-hud").after(picker);
+      this.shadowPicker = picker;
       element("btn-tutorial-pick-back").before(practice);
     }
     element("btn-tutorial-stats").onclick = () => {
@@ -242,6 +262,10 @@ export class StartMenuUI {
 
   dispose(): void {
     this.techTree.dispose();
+    if (SHADOW_ENABLED) {
+      this.shadowPicker?.remove();
+      document.getElementById("btn-shadow-practice")?.remove();
+    }
     this.disarmNewGame();
     this.stopPreviewLoop();
   }
@@ -977,9 +1001,13 @@ export class StartMenuUI {
     this.manualPractice = true;
   }
 
-  openShadowPractice(): void {
+  openShadowPractice(lesson: ShadowLesson = this.shadowLesson): void {
     if (!SHADOW_ENABLED) return;
-    startShadowPractice(this.core);
+    this.shadowLesson = lesson;
+    startShadowPractice(this.core, lesson);
+    this.shadowPicker?.querySelectorAll("button").forEach(button => {
+      button.setAttribute("aria-pressed", String(button.dataset.lesson === lesson));
+    });
     this.manualPractice = true;
   }
 
@@ -1059,25 +1087,22 @@ export class StartMenuUI {
     const total = tutorialTotalSteps(prof, this.core.mageWeapon);
     const kb = this.core.keybinds;
     const shadow = hasKatanaShadow(this.core);
-    const progress = shadow
-      ? this.core.tutorialProfDone ? "已扫中侧桩" : this.core.tutorialStepReady ? "试试横移" : ""
+    const progress = shadow ? this.shadowProgress()
       : this.core.tutorialStepReady ? "" : this.lessonHint(prof, step);
-    const sig = `${shadow}:${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady}:${this.manualPractice}:${this.touchPractice}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.iai}:${kb.pause}:${kb.stats}`;
+    const sig = `${shadow}:${this.shadowLesson}:${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady}:${this.manualPractice}:${this.touchPractice}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.iai}:${kb.pause}:${kb.stats}`;
     // 进度变化只更新标题，保持教程按钮与键盘焦点稳定。
     if (sig === this.tutorialSig && progress === this.lessonProgress) return;
     this.lessonProgress = progress;
-    const content = shadow ? {
-      title: "残影起笔 · 牵锋",
-      body: `松开方向按${this.touchPractice ? "冲刺" : " " + keyLabel(kb.iai) + " "}直斩。再练一次，出刀后立刻按住上或下，引导残影扫侧桩。`,
-    } : this.tutorialContent(prof, step);
+    const content = shadow ? this.shadowContent() : this.tutorialContent(prof, step);
     element("tutorial-title").textContent = progress ? `${content.title} · ${progress}` : content.title;
     if (sig === this.tutorialSig) return;
     this.tutorialSig = sig;
     hud.classList.remove("hidden");
 
+    hud.classList.toggle("shadow-lesson", shadow);
     const course = isDomain(this.core) ? "领域师教程" : "新手教程";
     element("tutorial-step").textContent =
-      shadow ? "侧桩练习 · 起手满势 · 暂停普攻" : step >= total
+      shadow ? "残影练习 · 起手满势" : step >= total
         ? course
         : `${course} · ${step + 1} / ${total}${this.core.tutorialStepReady ? " · 已达成" : ""}`;
 
@@ -1102,6 +1127,35 @@ export class StartMenuUI {
     );
     element("btn-tutorial-skip").classList.toggle("hidden", step >= total);
     element("btn-tutorial-start").classList.toggle("hidden", step < total);
+  }
+
+  private shadowProgress(): string {
+    const g = this.core;
+    const rewind = this.shadowLesson === "return" || this.shadowLesson === "both";
+    if (!g.warriorIaiEventSeq) {
+      if (!rewind) return "向右出刀";
+      const distance = g.player.x - g.tutorialStartX;
+      if (distance < 62) return "先跑过两只正桩";
+      return distance <= 108 ? "现在向右出刀" : "向右出刀看回程";
+    }
+    const rows = ["突斩 " + (g.dmgBy.shadowRush ?? 0)];
+    if (rewind) rows.push("回斩 " + (g.dmgBy.shadowReturn ?? 0));
+    if (this.shadowLesson === "sever" || this.shadowLesson === "both")
+      rows.push("斩影 " + (g.dmgBy.shadowSever ?? 0));
+    return rows.join(" · ");
+  }
+
+  private shadowContent() {
+    const key = this.touchPractice ? "冲刺" : keyLabel(this.core.keybinds.iai);
+    const right = this.touchPractice ? "向右走" : "按住 " + keyLabel(this.core.keybinds.right);
+    const preview = `${right} 跑过前两桩，看到「现在向右出刀」时按 ${key}，再松开方向。`;
+    const hints: Record<ShadowLesson, string> = {
+      core: `松开方向按 ${key}。真身停下后，紫色分身会继续向前斩中远桩。`,
+      return: preview + "回斩从脚下直切旧影。",
+      sever: `松开方向按 ${key}。分身钩回三道地影，斩断时三只侧桩受伤。`,
+      both: preview + "直切旧影，前方钩三只。",
+    };
+    return { title: SHADOW_LESSONS[this.shadowLesson], body: hints[this.shadowLesson] };
   }
 
   private lessonProgress = "";

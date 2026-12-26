@@ -54,6 +54,8 @@ export const PLAYER_ATTACK_PROFILES = {
   warriorAfterblade: { type: "physical", form: "melee", skillId: "warrior:iai-afterblade" },
   warriorStar: { type: "physical", form: "melee", skillId: "warrior:iai-star" },
   warriorFlash: { type: "physical", form: "melee", skillId: "warrior:iai-flash" },
+  katanaShadowReturn: { type: "physical", form: "melee", skillId: "katana:shadow-return" },
+  katanaShadowSever: { type: "physical", form: "melee", skillId: "katana:shadow-sever" },
   katanaShadow: { type: "physical", form: "melee", skillId: "katana:shadow-cut" },
   warriorIai: { type: "physical", form: "melee", skillId: "warrior:iai" },
   warriorTri: { type: "physical", form: "melee", skillId: "warrior:tri" },
