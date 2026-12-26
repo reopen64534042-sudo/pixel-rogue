@@ -125,7 +125,7 @@ function startAttack(core: GameCore, s: BossState, attack: BossAttackId): void {
   s.lastAttack = attack;
   s.action = "windup";
   s.actionT = BOSS_ATTACKS[attack].windup;
-  s.angle = Math.atan2(core.player.y - s.enemy.y, core.player.x - s.enemy.x);
+  s.angle = Math.atan2(core.hostileTarget.y - s.enemy.y, core.hostileTarget.x - s.enemy.x);
   s.targets = [];
   s.castRepeats = 0;
   s.castTickT = 0;
@@ -148,13 +148,13 @@ function startAttack(core: GameCore, s: BossState, attack: BossAttackId): void {
 }
 
 function queueMarks(core: GameCore, s: BossState): void {
-  const angle = Math.atan2(core.player.y - s.enemy.y, core.player.x - s.enemy.x);
+  const angle = Math.atan2(core.hostileTarget.y - s.enemy.y, core.hostileTarget.x - s.enemy.x);
   s.targets = [];
   for (let i = 0; i < BOSS.marks.count; i++) {
     const offset = (i - (BOSS.marks.count - 1) / 2) * BOSS.marks.offset;
     const target = {
-      x: clamp(core.player.x - Math.sin(angle) * offset, BOSS.margin, WORLD.w - BOSS.margin),
-      y: clamp(core.player.y + Math.cos(angle) * offset, BOSS.margin, WORLD.h - BOSS.margin),
+      x: clamp(core.hostileTarget.x - Math.sin(angle) * offset, BOSS.margin, WORLD.w - BOSS.margin),
+      y: clamp(core.hostileTarget.y + Math.cos(angle) * offset, BOSS.margin, WORLD.h - BOSS.margin),
     };
     s.targets.push(target);
     core.bossStrikes.push({ ...target, attack: "marks", windup: BOSS_ATTACKS.marks.windup, innerR: 0,
@@ -186,7 +186,7 @@ function hitPlayer(core: GameCore, s: BossState, damage: number, attack: BossAtt
     cause: "explosion", kind: "hit",
   });
   return core.bossState === s && core.state === "play" && !s.enemy.dead &&
-    !hit.dodged && !hit.preventedDeath && hit.effectiveHpLoss > 0;
+    !core.mirrorActive && !hit.dodged && !hit.preventedDeath && hit.effectiveHpLoss > 0;
 }
 
 function circleContains(core: GameCore, target: Point, r: number): boolean {
@@ -270,7 +270,7 @@ function resolveAttack(core: GameCore, s: BossState): void {
     if (bossLineContains(e, s.angle, p, BOSS.chain.length, BOSS.chain.width)) {
       hitPlayer(core, s, bossAttackDamage(e.dmg, "chain"), "chain");
     } else {
-      const relay = core.enemies.find((o) => bossChainRelay(s, o) &&
+      const relay = !core.mirrorActive && core.enemies.find((o) => bossChainRelay(s, o) &&
         Math.hypot(o.x - p.x, o.y - p.y) <= BOSS.chain.jumpRange);
       if (relay) {
         points = [{ x: relay.x, y: relay.y }, { x: p.x, y: p.y }];
@@ -325,16 +325,10 @@ export function updateBosses(core: GameCore, dt: number): boolean {
   updateHazards(core, s, dt);
   if (core.bossState !== s || core.state !== "play") return true;
   e.flash = Math.max(0, e.flash - dt);
-  e.orbCd -= dt;
   e.slowT = Math.max(0, e.slowT - dt);
   if (e.armorBreakT) e.armorBreakT = Math.max(0, e.armorBreakT - dt);
-  if (e.burnT > 0) {
-    e.burnT -= dt;
-    core.applyBurnDot(e, dt);
-    if (e.hp <= 0) { core.killEnemy(e); return false; }
-  } else e.burnStacks = 0;
   for (const id of Object.keys(s.cooldowns) as BossAttackId[]) s.cooldowns[id] = Math.max(0, s.cooldowns[id] - dt);
-  const distance = Math.hypot(core.player.x - e.x, core.player.y - e.y);
+  const distance = Math.hypot(core.hostileTarget.x - e.x, core.hostileTarget.y - e.y);
   const moveX = e.x, moveY = e.y;
   if (core.prof === "mage") { e.vx = 0; e.vy = 0; }
   if (distance > BOSS.enrageDistance) s.farT += dt;
@@ -397,7 +391,7 @@ export function updateBosses(core: GameCore, dt: number): boolean {
     const attack = s.actionT <= 0 ? chooseAttack(s, distance) : null;
     if (attack) startAttack(core, s, attack);
     else if (distance > e.r + core.player.r) {
-      s.angle = Math.atan2(core.player.y - e.y, core.player.x - e.x);
+      s.angle = Math.atan2(core.hostileTarget.y - e.y, core.hostileTarget.x - e.x);
       const slow = (1 - (e.slowT > 0 ? e.slowF : 0) * BOSS.slowEffectMul) *
         (1 - frostSlowFactor(e) * BOSS.slowEffectMul);
       const speed = e.speed * slow * (1 - (e.domainSlowF ?? 0)) * (s.phase === 3 ? BOSS.finalSpeedMul : 1) * (s.enraged ? BOSS.enrageSpeedMul : 1);

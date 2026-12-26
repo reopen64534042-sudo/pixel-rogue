@@ -22,7 +22,6 @@ export function getPlayerCombatStats(p: Player): CombatStatsSnapshot {
     attack: p.damage,
     defense: p.defense ?? 0,
     critChance: p.crit,
-    // 经 DamageMath 取有效值：含 #41 致命一击满层觉醒
     critMultiplier: critMultiplier(p),
     tough: p.tough,
     resistances: { ...p.resistances },

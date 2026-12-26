@@ -2,7 +2,7 @@
 
 > 由 node scripts/audit-combat-contracts.mjs --write 从当前 TypeScript 源码生成；静态声明与接线检查，不是运行时或平衡验收。
 
-共 77 个攻击声明、44 个明确分类的受击调用点、17 份怪物配置，对应 18 条图鉴；HP 扣除收口为 2 处。
+共 71 个攻击声明、39 个明确分类的受击调用点、17 份怪物配置，对应 18 条图鉴；HP 扣除收口为 2 处。
 
 ## 1. 攻击声明目录
 
@@ -29,10 +29,6 @@
 | PLAYER_ATTACK_PROFILES | fission | physical | ranged | charged:fission |
 | PLAYER_ATTACK_PROFILES | counterShot | physical | ranged | charged:counter |
 | PLAYER_ATTACK_PROFILES | trail | physical | ranged | charged:trail |
-| PLAYER_ATTACK_PROFILES | reflect | physical | ranged | common:reflect |
-| PLAYER_ATTACK_PROFILES | orbit | physical | other | common:orbit |
-| PLAYER_ATTACK_PROFILES | warriorOrbit | physical | melee | warrior:orbit |
-| PLAYER_ATTACK_PROFILES | meteor | fire | other | common:meteor |
 | PLAYER_ATTACK_PROFILES | legacyLaser | physical | other | charged:legacyLaser |
 | PLAYER_ATTACK_PROFILES | legacyMissile | physical | other | charged:legacyMissile |
 | PLAYER_ATTACK_PROFILES | laserMain | physical | ranged | laser:main |
@@ -72,10 +68,8 @@
 | PLAYER_ATTACK_PROFILES | domainBirth | gravity | other | domain:birth |
 | PLAYER_ATTACK_PROFILES | domainTrue | true | other | domain:true |
 | PLAYER_ATTACK_PROFILES | domainCompression | gravity | other | domain:compression |
-| PLAYER_ATTACK_PROFILES | chain | lightning | other | common:chain |
 | PLAYER_ATTACK_PROFILES | burn | fire | other | common:burn |
 | PLAYER_ATTACK_PROFILES | ground | fire | other | common:ground |
-| PLAYER_ATTACK_PROFILES | explode | fire | other | common:explode |
 | PLAYER_ATTACK_PROFILES | shock | physical | melee | warrior:shieldShock |
 | PLAYER_ATTACK_PROFILES | thorns | physical | other | warrior:thorns |
 | ARENA_ATTACK_PROFILES | obeliskPulse | physical | other | arena:obeliskPulse |
@@ -97,23 +91,21 @@
 | [src/game/core/HostileHazards.ts:25](../src/game/core/HostileHazards.ts) | damagePlayer | "physical" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
 | [src/game/core/BossSystem.ts:183](../src/game/core/BossSystem.ts) | damagePlayer | "physical" \| "fire" \| "frost" \| "lightning" | "melee" \| "other" | "boss:stomp" \| "boss:charge" \| "boss:breath" \| "boss:nova" \| "boss:spikes" \| "boss:marks" \| "boss:chain" |
 | [src/game/core/MeleeSystem.ts:111](../src/game/core/MeleeSystem.ts) | hurtEnemy | "physical" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
-| [src/game/core/WarriorSystem.ts:345](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai" |
-| [src/game/core/WarriorSystem.ts:467](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-flash" |
-| [src/game/core/WarriorSystem.ts:511](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-afterblade" |
-| [src/game/core/WarriorSystem.ts:593](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-star" |
-| [src/game/core/WarriorSystem.ts:618](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-afterblade" |
-| [src/game/core/WarriorSystem.ts:753](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:gale" |
-| [src/game/core/WarriorSystem.ts:1047](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:qi" \| "warrior:fissure" |
-| [src/game/core/WarriorSystem.ts:1339](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:flurry" |
-| [src/game/core/EnemyBehaviors.ts:34](../src/game/core/EnemyBehaviors.ts) | damagePlayer | "physical" \| "fire" \| "lightning" | "ranged" \| "melee" | "enemy:lob" \| "enemy:thrust" \| "enemy:tether" \| "enemy:stomp" \| "enemy:gaze" \| "enemy:collapse" \| "enemy:sonic" |
+| [src/game/core/WarriorSystem.ts:351](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai" |
+| [src/game/core/WarriorSystem.ts:493](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-flash" |
+| [src/game/core/WarriorSystem.ts:537](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-afterblade" |
+| [src/game/core/WarriorSystem.ts:619](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-star" |
+| [src/game/core/WarriorSystem.ts:644](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-afterblade" |
+| [src/game/core/WarriorSystem.ts:778](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:gale" |
+| [src/game/core/WarriorSystem.ts:1072](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:qi" \| "warrior:fissure" |
+| [src/game/core/WarriorSystem.ts:1364](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:flurry" |
+| [src/game/core/EnemyBehaviors.ts:35](../src/game/core/EnemyBehaviors.ts) | damagePlayer | "physical" \| "fire" \| "lightning" | "ranged" \| "melee" | "enemy:lob" \| "enemy:thrust" \| "enemy:tether" \| "enemy:stomp" \| "enemy:gaze" \| "enemy:collapse" \| "enemy:sonic" |
 | [src/game/core/ElementSystem.ts:204](../src/game/core/ElementSystem.ts) | hurtEnemy | MageElement | "other" | "mage:reaction" |
 | [src/game/core/ElementSystem.ts:429](../src/game/core/ElementSystem.ts) | hurtEnemy | "lightning" | "other" | "mage:chain" |
 | [src/game/core/ElementSystem.ts:871](../src/game/core/ElementSystem.ts) | applyEnemyDotDamage | "physical" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | "other" | "mage:burn" |
-| [src/game/core/CombatSystem.ts:479](../src/game/core/CombatSystem.ts) | hurtEnemy | "lightning" | "other" | "common:chain" |
-| [src/game/core/CombatSystem.ts:701](../src/game/core/CombatSystem.ts) | hurtEnemy | "fire" | "other" | "common:explode" |
-| [src/game/core/CombatSystem.ts:884](../src/game/core/CombatSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:shieldShock" |
-| [src/game/core/CombatSystem.ts:1010](../src/game/core/CombatSystem.ts) | hurtEnemy | "physical" | "other" | "warrior:thorns" |
-| [src/game/core/CombatSystem.ts:1060](../src/game/core/CombatSystem.ts) | applyEnemyDotDamage | "physical" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
+| [src/game/core/CombatSystem.ts:770](../src/game/core/CombatSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:shieldShock" |
+| [src/game/core/CombatSystem.ts:912](../src/game/core/CombatSystem.ts) | hurtEnemy | "physical" | "other" | "warrior:thorns" |
+| [src/game/core/CombatSystem.ts:957](../src/game/core/CombatSystem.ts) | applyEnemyDotDamage | "physical" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
 | [src/game/core/DomainSystem.ts:208](../src/game/core/DomainSystem.ts) | hurtEnemy | "gravity" | "other" | "domain:field" \| "domain:hole" \| "domain:fieldSlash" \| "domain:holeSlash" \| "domain:terminal" |
 | [src/game/core/DomainSystem.ts:289](../src/game/core/DomainSystem.ts) | hurtEnemy | "gravity" | "other" | "domain:birth" |
 | [src/game/core/MissileCombat.ts:13](../src/game/core/MissileCombat.ts) | hurtEnemy | "physical" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
@@ -123,21 +115,18 @@
 | [src/game/core/LaserSystem.ts:160](../src/game/core/LaserSystem.ts) | hurtEnemy | "physical" | "ranged" | "laser:auxiliary" |
 | [src/game/core/LaserSystem.ts:233](../src/game/core/LaserSystem.ts) | hurtEnemy | "physical" | "ranged" | "laser:pulse" |
 | [src/game/core/LaserSystem.ts:253](../src/game/core/LaserSystem.ts) | hurtEnemy | "physical" | "ranged" | "laser:scatter" |
-| [src/game/core/EnemySystem.ts:364](../src/game/core/EnemySystem.ts) | damagePlayer | "frost" | "other" | "enemy:eliteNova" |
-| [src/game/core/EnemySystem.ts:483](../src/game/core/EnemySystem.ts) | damagePlayer | "fire" | "other" | "enemy:bomber" |
-| [src/game/core/EnemySystem.ts:789](../src/game/core/EnemySystem.ts) | damagePlayer | "physical" | "melee" | "enemy:contact" \| "enemy:chargeContact" |
+| [src/game/core/EnemySystem.ts:339](../src/game/core/EnemySystem.ts) | damagePlayer | "frost" | "other" | "enemy:eliteNova" |
+| [src/game/core/EnemySystem.ts:458](../src/game/core/EnemySystem.ts) | damagePlayer | "fire" | "other" | "enemy:bomber" |
+| [src/game/core/EnemySystem.ts:764](../src/game/core/EnemySystem.ts) | damagePlayer | "physical" | "melee" | "enemy:contact" \| "enemy:chargeContact" |
 | [src/game/core/MageSystem.ts:158](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "other" | "mage:body" |
 | [src/game/core/MageSystem.ts:294](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "other" | "mage:refract" |
 | [src/game/core/MageSystem.ts:448](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "other" | "mage:body" |
 | [src/game/core/MageSystem.ts:556](../src/game/core/MageSystem.ts) | hurtEnemy | "lightning" | "other" | "mage:body" |
 | [src/game/core/SpecialSystem.ts:83](../src/game/core/SpecialSystem.ts) | hurtEnemy | "physical" \| "true" | "other" | "charged:legacyLaser" |
 | [src/game/core/SpecialSystem.ts:170](../src/game/core/SpecialSystem.ts) | hurtEnemy | "physical" | "other" | "charged:legacyMissile" |
-| [src/game/core/AttackSystem.ts:205](../src/game/core/AttackSystem.ts) | hurtEnemy | "physical" | "melee" \| "other" | "common:orbit" \| "warrior:orbit" |
-| [src/game/core/AttackSystem.ts:300](../src/game/core/AttackSystem.ts) | hurtEnemy | "fire" | "other" | "common:meteor" |
-| [src/game/core/ProjectileSystem.ts:112](../src/game/core/ProjectileSystem.ts) | hurtEnemy | "physical" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
-| [src/game/core/ProjectileSystem.ts:179](../src/game/core/ProjectileSystem.ts) | hurtEnemy | "physical" | "ranged" | "charged:trail" |
-| [src/game/core/ProjectileSystem.ts:240](../src/game/core/ProjectileSystem.ts) | hurtEnemy | "physical" | "ranged" | "common:reflect" |
-| [src/game/core/ProjectileSystem.ts:266](../src/game/core/ProjectileSystem.ts) | damagePlayer | "physical" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
+| [src/game/core/ProjectileSystem.ts:111](../src/game/core/ProjectileSystem.ts) | hurtEnemy | "physical" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
+| [src/game/core/ProjectileSystem.ts:163](../src/game/core/ProjectileSystem.ts) | hurtEnemy | "physical" | "ranged" | "charged:trail" |
+| [src/game/core/ProjectileSystem.ts:196](../src/game/core/ProjectileSystem.ts) | damagePlayer | "physical" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
 
 ## 3. 全部怪物基础防御
 
@@ -193,7 +182,7 @@
 | 源码 | 函数 |
 | --- | --- |
 | [src/game/core/EnemyDamageApplication.ts:13](../src/game/core/EnemyDamageApplication.ts) | applyEnemyHpDamage |
-| [src/game/core/CombatSystem.ts:959](../src/game/core/CombatSystem.ts) | damagePlayer |
+| [src/game/core/CombatSystem.ts:862](../src/game/core/CombatSystem.ts) | damagePlayer |
 
 ## 5. 保留的机制语义
 

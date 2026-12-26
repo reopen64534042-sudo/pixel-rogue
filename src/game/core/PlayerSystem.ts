@@ -32,6 +32,7 @@ export function playerMoveSpeed(core: GameCore): number {
       ? 1 + WB.dashBoostMul * (core.warriorDashBoostT / WB.dashBoostWindow)
       : 1;
   const boost = (core.dodgeBoostT > 0 ? 1.2 : 1) * dashBoost;
+  if (core.mirrorActive) return p.speed * boost;
   const webSlow = core.webZones.some((z) => {
     if (z.arm > 0) return false;
     const dx = p.x - z.x;
@@ -62,6 +63,8 @@ export function applyPlayerKnock(core: GameCore, dirX: number, dirY: number, dis
 }
 
 export function updatePlayer(this: GameCore, dt: number) {
+  if (this.wavePhase === "fight" && this.katanaClarityT > 0)
+    this.katanaClarityT = this.katanaClarityT <= dt + 1e-9 ? 0 : this.katanaClarityT - dt;
   this.enemySlowT = Math.max(0, this.enemySlowT - dt);
   const p = this.player;
   // v131：跃击起手/坠落由 WarriorSystem 统一推进；先于移动和相机。
@@ -316,17 +319,10 @@ export function updatePlayer(this: GameCore, dt: number) {
       this.audio.beep(760, 0.1, "sine", 0.05, 150);
     }
   }
-  // 狂热衰减
-  if (p.haste > 0) {
-    p.hasteT -= dt;
-    if (p.hasteT <= 0) p.haste = 0;
-  }
-  if (p.rageT > 0) p.rageT -= dt;
   // S2 闪避窗口递减（冷读/余韵是一次性标记，不在这里递减）
   if (this.dodgeProcT > 0) this.dodgeProcT -= dt;
   if (this.dodgeBoostT > 0) this.dodgeBoostT -= dt;
   // S2「惊弓 / 逆矢」冷却
   if (this.contactKnockCd > 0) this.contactKnockCd -= dt;
   if (this.counterCd > 0) this.counterCd -= dt;
-  this.chainCd -= dt;
 }

@@ -33,7 +33,7 @@ export class MonsterAnimation {
       let m = this.motions.get(e);
       if (!m) { m = { x: e.x, y: e.y, distance: 0, age: 0, pose: "idle", angle: 0 }; this.motions.set(e, m); }
       const dx = e.x - m.x, dy = e.y - m.y, moved = Math.hypot(dx, dy);
-      const controlled = e.frozenT > 0 || isFrozen(e) || isFrostLocked(e) || (e.stunT ?? 0) > 0 || (e.domainStunUntil ?? 0) > core.time;
+      const controlled = isFrozen(e) || isFrostLocked(e) || (e.stunT ?? 0) > 0 || (e.domainStunUntil ?? 0) > core.time;
       m.x = e.x; m.y = e.y;
       if (controlled || core.state !== "play") continue;
       m.age += dt;

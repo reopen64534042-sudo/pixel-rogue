@@ -1,3 +1,5 @@
+import { ATTRIBUTE_CAPS } from "../game/data/attributeBalance";
+import { isKatanaRun } from "../game/data/katanaRework";
 import { iaiDamageRatio } from "../game/core/DamageMath";
 import { chargedFireRate } from "../game/core/AttackSystem";
 import { professionPierce } from "../game/core/AttributeSources";
@@ -978,7 +980,7 @@ export class StatsPanelUI {
       this.core.prof === "shooter" && this.core.shooterWeapon === "missile";
     const isWarrior = this.core.prof === "warrior";
     const bladeLevel = katanaLevel(this.core.katanaXp);
-    const { flurry, iai } = WARRIOR_BALANCE;
+    const { flurry, iai, extreme, mirror, clarity } = WARRIOR_BALANCE;
     const currentElement = isMage ? mageCurrentElement(this.core) : null;
     const bodyDamage = currentElement
       ? mageDirectHitDamage(
@@ -1100,7 +1102,7 @@ export class StatsPanelUI {
                   ],
                   [
                     lbl("sword", "居合 · 主动"),
-                    `${+(iaiDamageRatio(iaiStacks) * 100).toFixed(1)}% · ${iaiStacks >= iai.cap ? "可释放" : iai.cap + " 层可用"} [${keyLabel(this.core.keybinds.iai)}]`,
+                    `${+(iaiDamageRatio(iaiStacks, katanaLv >= extreme.level) * 100).toFixed(1)}% · ${iaiStacks >= iai.cap ? "可释放" : iai.cap + " 层可用"} [${keyLabel(this.core.keybinds.iai)}]`,
                   ],
                   ...(katanaLv >= iai.hasteLevel
                     ? ([
@@ -1160,6 +1162,15 @@ export class StatsPanelUI {
                         ],
                       ] as [string, string][])
                     : []),
+                  ...(katanaLv >= extreme.level ? [[lbl("sword", "流·极"),
+                    `${iai.overflowCap} 层居合 ${Math.round(iaiDamageRatio(iai.overflowCap, true) * 100)}% · 首段命中回血 ${extreme.healRatio * 100}%`]] : []),
+                  ...(katanaLv >= mirror.level ? [[lbl("wave", "明镜止水"),
+                    this.core.mirrorActive ? "无敌 · 不可锁定" : this.core.katanaMirrorUsed ? "本波已用" :
+                      `低于 ${mirror.threshold * 100}% 生命 · 满势无敌 ${mirror.duration}s`]] : []),
+                  ...(katanaLv >= clarity.level ? [[lbl("sword", "刀心通明"),
+                    this.core.katanaClarityT > 0
+                      ? `剩 ${this.core.katanaClarityT.toFixed(1)}s · 积势 ×${clarity.gainMul} · 攻速 +${Math.round((clarity.attackSpeedMul - 1) * 100)}%`
+                      : `居合命中 ${this.core.katanaClarityCount}/${clarity.hits} · 持续 ${clarity.duration}s`]] : []),
                 ] as [string, string | number][])
               : []
           : isLaser
@@ -1211,8 +1222,7 @@ export class StatsPanelUI {
             : [
                 lbl("lightning", isWarrior ? "常规挥砍" : "当前攻速"),
                 (isWarrior ? warriorSwingRate(this.core) : chargedFireRate(this.core)).toFixed(2) +
-                  "/秒" +
-                  (!isWarrior && p.haste ? `（狂热+${p.haste * 10}%）` : ""),
+                    "/秒",
               ],
       [
         lbl("explosion", "暴击"),
@@ -1251,7 +1261,7 @@ export class StatsPanelUI {
             ? ([
                 [lbl("sword", "乱刃"), `每 ${flurry.every} 刀追加 ${flurry.count} 刺 · 每刺 ${flurry.ratio * 100}%`],
                 ...(bladeLevel >= iai.overflowLevel
-                  ? [[lbl("wave", "流·初"), `${iai.cap} 层后增伤 · ${iaiCap} 层 ${iai.fullRatio * 100}%`]]
+                  ? [[lbl("wave", "流·初"), `${iai.cap} 层后增伤 · ${iaiCap} 层 ${Math.round(iaiDamageRatio(iaiCap, katanaLv >= extreme.level) * 100)}%`]]
                   : []),
               ] as [string, string | number][])
             : []
@@ -1326,9 +1336,8 @@ export class StatsPanelUI {
       if (this.core.specialUpgrades.includes("laser"))
         knockRows.push([lbl("laser", "激光"), knockLevel(KNOCK.shooter.laser)]);
     }
-    if (p.orbit > 0) knockRows.push([lbl("swirl", "环绕飞刃"), knockLevel(KNOCK.orbit)]);
     if (p.shield > 0) knockRows.push([lbl("shield", "护盾反震"), knockLevel(KNOCK.shock)]);
-    if (p.thorns > 0) knockRows.push([lbl("cactus", "荆棘反伤"), knockLevel(KNOCK.thorns)]);
+    if (p.upCounts["荆棘重铠"]) knockRows.push([lbl("cactus", "荆棘反伤"), knockLevel(KNOCK.thorns)]);
 
     const survivalRows: [string, string | number][] = [
       [lbl("heart", "生命"), fmtHp(p.hp, p.maxhp)],
@@ -1376,7 +1385,7 @@ export class StatsPanelUI {
       [lbl("boot", "移动速度"), Math.round(playerMoveSpeed(this.core))],
       [
         isMage ? lbl("target", "施法距离") : isWarrior ? lbl("target", "近战范围") : lbl("target", "射程"),
-        Math.round(
+        isKatanaRun(this.core) ? `${Number(p.attackRange.toFixed(2))} / ${ATTRIBUTE_CAPS.katanaRange}` : Math.round(
           isLaser
             ? laserRange(this.core)
             : isMissile

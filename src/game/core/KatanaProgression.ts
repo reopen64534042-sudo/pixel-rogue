@@ -24,6 +24,9 @@ export function grantKatanaXp(core: GameCore, amount: number) {
     before < WB.katanaChain.level && level >= WB.katanaChain.level ? "连斩" : "",
     before < WB.spin.level && level >= WB.spin.level ? "回旋斩" : "",
     before < WB.bladeEdge.level && level >= WB.bladeEdge.level ? "刃锋" : "",
+    before < WB.extreme.level && level >= WB.extreme.level ? "流·极" : "",
+    before < WB.mirror.level && level >= WB.mirror.level ? "明镜止水" : "",
+    before < WB.clarity.level && level >= WB.clarity.level ? "刀心通明" : "",
   ].filter(Boolean).join("、");
   showReward(core, `太刀 Lv.${level}${unlocked ? " · " + unlocked : ""}${suffix}`, "#ffd24a");
 }
@@ -46,6 +49,8 @@ export function devSetKatanaLevel(core: GameCore, level: number) {
   }
   if (level < WB.iai.hasteLevel) core.warriorIaiHasteT = 0;
   if (level < WB.katanaChain.level) core.warriorChainCount = 0;
+  if (level < WB.clarity.level) core.katanaClarityCount = core.katanaClarityT = 0;
+  if (level < WB.mirror.level) core.katanaMirror = null; // 调级不刷新每波额度
   if (level < WB.spin.level) core.katanaSpinCd = 0;
   if (level < WB.iai.overflowLevel && core.warriorIaiStacks >= WB.iai.cap) {
     core.warriorIaiStacks = WB.iai.cap;

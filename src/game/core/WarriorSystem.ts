@@ -1,3 +1,4 @@
+import { currentHealingEfficiency } from "./CombatSystem";
 import { katanaIaiCap, katanaLevel, KATANA_THRESHOLDS } from "../data/katanaGrowth";
 import {
   WARRIOR_BALANCE as WB,
@@ -134,12 +135,13 @@ export function warriorIaiStep(core: GameCore): number {
  * 势能统一累积入口（行势与斩势共用同一个槽，地位平等）。
  * 满层后清空余量，避免释放后立刻又攒出零头。
  */
-export function warriorIaiGainDistance(core: GameCore, px: number): void {
+export function warriorIaiGainDistance(core: GameCore, px: number, source: "movement" | "refund" = "movement"): void {
   const cap = warriorIaiCap(core);
   if (cap <= 0 || core.warriorIaiStacks >= cap) return;
   const before = core.warriorIaiStacks;
   const step = warriorIaiStep(core);
-  core.warriorIaiDist += px;
+  const boosted = source === "movement" && core.katanaClarityT > 0 && core.wavePhase === "fight";
+  core.warriorIaiDist += px * (boosted ? WB.clarity.gainMul : 1);
   while (core.warriorIaiDist >= step && core.warriorIaiStacks < cap) {
     core.warriorIaiDist -= step;
     core.warriorIaiStacks++;
@@ -233,6 +235,8 @@ export function warriorIaiRelease(this: GameCore): boolean {
 
   // 释放即消耗：势能整槽清零（含移动余量），追加/流派不得再消费。
   const stacks = this.warriorIaiStacks;
+  const level = katanaLevel(this.katanaXp);
+  const extreme = level >= WB.extreme.level && stacks === WB.iai.overflowCap;
   this.warriorIaiStacks = 0;
   this.warriorIaiDist = 0;
   this.katanaIaiOverchargeAt = -Infinity;
@@ -244,7 +248,7 @@ export function warriorIaiRelease(this: GameCore): boolean {
   const style = WB.styles.katana;
   const breakout = warriorBreakoutActive(this);
   const dmg = warriorResolvedDamage(warriorSwingDamage(this), false, breakout)
-    * iaiDamageRatio(stacks);
+    * iaiDamageRatio(stacks, extreme);
   const knock =
     style.knock *
     (breakout ? WB.breakoutKnockMul : 1) *
@@ -270,6 +274,8 @@ export function warriorIaiRelease(this: GameCore): boolean {
   // 生效后独占位移，清除先前受击留下的推力，避免与锁定路径叠加。
   this.playerKnockT = this.playerKnockVx = this.playerKnockVy = 0;
   this.warriorIaiRush = {
+    extreme,
+    countsForClarity: level >= WB.clarity.level && this.katanaClarityT <= 0,
     dx,
     dy,
     angle,
@@ -348,6 +354,26 @@ function sweepWarriorIaiPath(
       iaiHit: true,
     });
     const after = e.hp;
+    // 只处理主动首段首次实际扣血。追击有独立路径，空刀、免疫与多目标不重复结算。
+    if (before > after && !rush.record.hits.some(hit => hit.hpLost > 0)) {
+      const p = core.player;
+      const level = katanaLevel(core.katanaXp);
+      if (rush.extreme && level >= WB.extreme.level) {
+        const heal = Math.min(p.maxhp - p.hp, p.maxhp * WB.extreme.healRatio * currentHealingEfficiency(core));
+        if (heal > 0) {
+          p.hp += heal;
+          core.addText(p.x, p.y - 25, "流·极 +" + +heal.toFixed(1), "#70ffbb");
+        }
+      }
+      if (rush.countsForClarity && level >= WB.clarity.level && core.katanaClarityT <= 0) {
+        core.katanaClarityCount++;
+        if (core.katanaClarityCount >= WB.clarity.hits) {
+          core.katanaClarityCount = 0;
+          core.katanaClarityT = WB.clarity.duration;
+          core.addText(p.x, p.y - 34, "刀心通明", "#ffe38a", true);
+        }
+      }
+    }
     rush.record.hits.push({
       enemy: e,
       hpLost: Math.max(0, Math.min(before, before - after)),
@@ -600,7 +626,7 @@ function advanceStar(core: GameCore, dt: number): boolean {
       const record = core.warriorIaiRush!.record;
       if (star.landed) {
         record.refund = cfg.refund;
-        warriorIaiGainDistance(core, cfg.refund * warriorIaiStep(core));
+        warriorIaiGainDistance(core, cfg.refund * warriorIaiStep(core), "refund");
       }
       finishIai(core, record);
     }
@@ -624,7 +650,6 @@ function advanceStar(core: GameCore, dt: number): boolean {
   return active;
 }
 
-// 旧断点的「一闪」「居合·连闪」仍沿用原倍率。
 function flashRaw(core: GameCore, rush: WarriorIaiRushState) {
   return warriorFlashDamage(rush.dmg, rush.record.followUps > 1 && !!core.player.upCounts["雷光一闪"]);
 }
@@ -632,9 +657,9 @@ function flashRaw(core: GameCore, rush: WarriorIaiRushState) {
 function shouldFlash(core: GameCore, rush: WarriorIaiRushState): boolean {
   const { record } = rush;
   const owned = core.player.upCounts;
-  if (!rush.flash) return !!(owned["雷光一闪"] || owned["一闪"]) && record.hits.some(h => h.hpLost > 0);
+  if (!rush.flash) return !!owned["雷光一闪"] && record.hits.some(h => h.hpLost > 0);
   const cfg = WB.iai.chain;
-  if (!(owned["雷光一闪"] || owned["居合·连闪"]) || record.followUps >= 1 + cfg.maxExtra) return false;
+  if (!owned["雷光一闪"] || record.followUps >= 1 + cfg.maxExtra) return false;
   const last = record.flashes[record.followUps - 1];
   // 整段只判定一次，穿透多杀不叠加追击次数。
   if (!last.hits.some(h => h.hpLost > 0)) return false;
@@ -1141,7 +1166,7 @@ export function warriorSwingRate(core: GameCore): number {
   const haste =
     (core.warriorLeapHasteT > 0 ? 1 + WB.leapHasteMul : 1) *
     (core.warriorIaiHasteT > 0 ? 1 + WB.iai.hasteMul : 1);
-  return p.fireRate * flowSpeed * haste;
+  return p.fireRate * flowSpeed * haste * (core.katanaClarityT > 0 ? WB.clarity.attackSpeedMul : 1);
 }
 
 /**
@@ -1411,7 +1436,7 @@ function resolveWarriorSwing(
     spawnWarriorHeavyWaves.call(this, angle);
   }
 
-  // 连斩（Lv.7）：每次普攻至少命中 1 个敌人，30% 概率立即重置间隔，最多连 3 次。
+  // 连斩（Lv.7）：每次普攻至少命中 1 个敌人，20% 概率立即重置间隔，最多连 2 次。
   // 新体系已移除旧卡的 3% 回血；达到上限后必须走完一次正常间隔才归零。
   let resetCd = false;
   if (

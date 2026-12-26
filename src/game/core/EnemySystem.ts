@@ -208,21 +208,20 @@ export function updateEnemies(this: GameCore, dt: number) {
     (d) =>
       (d.type === "drummer" || d.type === "drummer_elite") &&
       !d.dead &&
-      d.frozenT <= 0 &&
       !isFrozen(d) &&
       !isFrostLocked(d) && (d.type !== "drummer_elite" || ((d.stunT ?? 0) <= 0 && (d.domainStunUntil ?? 0) <= this.time)),
   );
-  // ---- 敌人 AI ----
-  for (let i = this.enemies.length - 1; i >= 0; i--) {
-    const e = this.enemies[i];
+  // 自动复活会同步重开本波，state 仍是 play，但旧敌人列表已失效。
+  const waveEnemies = this.enemies;
+  for (let i = waveEnemies.length - 1; i >= 0; i--) {
+    const e = waveEnemies[i];
     if (e.dead) {
-      this.enemies.splice(i, 1);
+      waveEnemies.splice(i, 1);
       continue;
     }
     // Boss 的移动、持续状态与攻击由独立固定步系统推进。
     if (e.boss) continue;
     e.flash -= dt;
-    e.orbCd -= dt;
     e.slowT -= dt;
     if (e.armorBreakT) e.armorBreakT = Math.max(0, e.armorBreakT - dt);
     // 击退位移（近战模块写入，先于 AI 移动结算）
@@ -265,33 +264,8 @@ export function updateEnemies(this: GameCore, dt: number) {
       });
     }
     // 「贯穿标记」为常驻标记；markT/markHits 仅保留给旧存档与实体形状。
-    if (e.burnT > 0) {
-      e.burnT -= dt;
-      this.applyBurnDot(e, dt);
-      if (Math.random() < dt * 8)
-        this.parts.push({
-          x: e.x,
-          y: e.y,
-          vx: (Math.random() - 0.5) * 20,
-          vy: -30,
-          life: 0.3,
-          c: "#ff9a3d",
-        });
-      if (e.hp <= 0) {
-        this.killEnemy(e);
-        continue;
-      }
-    } else if (e.burnStacks) {
-      e.burnStacks = 0;
-    }
-    // Issue #38：冰冻定身（仍可受伤害/灼烧）
-    e.frostImmuneT = Math.max(0, e.frostImmuneT - dt);
-    if (e.action && (e.frozenT > 0 || isFrozen(e) || isFrostLocked(e) ||
+    if (e.action && (isFrozen(e) || isFrostLocked(e) ||
       (e.stunT ?? 0) > 0 || (e.domainStunUntil ?? 0) > this.time)) interruptEnemyAction(e);
-    if (e.frozenT > 0) {
-      e.frozenT -= dt;
-      continue;
-    }
     // 元素法师：冻结（凝冰满层）与霜牢都定身。计时由
     // ElementSystem.updateMageElements 推进，这里只判定。
     if (isFrozen(e)) continue;
@@ -306,9 +280,10 @@ export function updateEnemies(this: GameCore, dt: number) {
     }
     // S3 法师「镜像」残影：存在残影时敌人改攻残影（吸引仇恨）。
     if ((e.domainStunUntil??0)>this.time) continue;
-    // 残影不存在时下面的目标点仍是玩家，射手路径逐位不变。
-    let targetX = p.x;
-    let targetY = p.y;
+    // 明镜锁定最后可见位置。法师残影仍只改变原本受嘲讽的攻击。
+    const visible = this.hostileTarget;
+    let targetX = visible.x;
+    let targetY = visible.y;
     let decoy: MageDecoy | null = null;
     if (this.mageDecoys.length) {
       let bestD = Infinity;
@@ -386,7 +361,7 @@ export function updateEnemies(this: GameCore, dt: number) {
           e.affixT = (e.affixT ?? 3.5) - dt;
           if (
             e.affixT <= 0 &&
-            Math.hypot(p.x - e.x, p.y - e.y) < ELITE_NOVA.triggerRange
+            Math.hypot(visible.x - e.x, visible.y - e.y) < ELITE_NOVA.triggerRange
           ) {
             e.novaT = ELITE_NOVA.windup;
             e.affixT = ELITE_NOVA.cooldown * paraActionMul(e);
@@ -405,7 +380,7 @@ export function updateEnemies(this: GameCore, dt: number) {
       (1 - frostSlowFactor(e)) *
       (isParalyzed(e) ? 1 - ELEMENTAL_MAGE.paralyze.moveSlow : 1) * domainMove;
     if (updateEnemyBehavior(this, e, { x: targetX, y: targetY }, spd, aura.dmg, dt)) {
-      if (this.state !== "play") return true;
+      if (this.state !== "play" || this.enemies !== waveEnemies) return true;
     } else if (e.type === "shooter") {
       // 远程: 远则靠近、近则后撤、中距离横向游走并射击
       // S3：距离改用当前目标（默认玩家；存在镜像残影时是残影），

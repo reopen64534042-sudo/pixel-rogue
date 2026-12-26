@@ -19,18 +19,9 @@ import {
 } from "../data/specialShot";
 
 export const projectileTrailDamage = (damage: number) => damage * OLD.trail;
-export const ricochetDamage = (damage: number) => damage * OLD.ricochet;
 export const fissionDamage = (damage: number) => damage * FISSION_DAMAGE_MUL;
-export const legacyChainDamage = (damage: number, bonus: number) => damage * (OLD.chain + bonus);
-export const killExplosionDamage = (p: Pick<Player, "damage" | "explode" | "explodeDmg">) =>
-  (p.damage * OLD.explodePerAttack + p.explode * OLD.explodePerLevel) * (1 + p.explodeDmg);
-export const thornsDamage = (p: Pick<Player, "damage" | "thorns" | "upCounts">) =>
-  p.thorns + ((p.upCounts["荆棘重铠"] || 0) > 0 ? p.damage * WARRIOR_BALANCE.counterChain.thornsMeleeMul : 0);
-export const reflectedProjectileDamage = (damage: number, attack: number) =>
-  damage + attack * WARRIOR_BALANCE.antiRanged.reflectMeleeMul;
-export function orbitDamage(p: Pick<Player, "damage" | "orbitDmg">, warrior: boolean): number {
-  return warrior ? p.damage * WARRIOR_BALANCE.antiRanged.dmgMul : p.orbitDmg + p.damage * OLD.orbitPerAttack;
-}
+export const thornsDamage = (p: Pick<Player, "damage" | "upCounts">) =>
+  (p.upCounts["荆棘重铠"] || 0) > 0 ? p.damage * WARRIOR_BALANCE.counterChain.thornsMeleeMul : 0;
 export function projectileHitDamage(base: number, hp: number, maxhp: number,
   currentHp: boolean, maxHp: boolean, trueDamage: boolean): number {
   let damage = base;
@@ -111,9 +102,10 @@ export const warriorBladeEdgeDamage = (base: number, outer: boolean) =>
   outer ? base * WARRIOR_BALANCE.bladeEdge.outerMul : base;
 export const isWarriorBladeEdgeOuter = (distance: number, radius: number) =>
   radius > 0 && distance >= radius * WARRIOR_BALANCE.bladeEdge.innerRatio;
-export function iaiDamageRatio(stacks: number) {
+export function iaiDamageRatio(stacks: number, extreme = false) {
   const { cap, overflowCap, baseRatio, fullRatio } = WARRIOR_BALANCE.iai;
   const extra = Math.max(0, Math.min(stacks, overflowCap) - cap);
+  if (extreme && stacks >= overflowCap) return fullRatio * WARRIOR_BALANCE.extreme.damageMul;
   return baseRatio + (fullRatio - baseRatio) * extra / (overflowCap - cap);
 }
 export function warriorResolvedDamage(base: number, heavy: boolean, breakout: boolean) {
@@ -193,14 +185,8 @@ export function chargedShotDamage(base: number, mul: number) {
   return base * mul;
 }
 
-/** 暴击倍率：含致命一击满层觉醒（Issue #41） */
-export function critMultiplier(p: Pick<Player, "critMul" | "upCounts">) {
-  return (
-    p.critMul +
-    ((p.upCounts["致命一击"] || 0) >= CB.critMaxLevel
-      ? CB.critAwakeningCritMulBonus
-      : 0)
-  );
+export function critMultiplier(p: Pick<Player, "critMul">) {
+  return p.critMul;
 }
 
 /** 陨星单发伤害（Issue #45 重做：×3 基础系数） */
@@ -221,19 +207,9 @@ export function burnStackDps(p: Pick<Player, "damage">, stacks: number) {
   return stacks * p.damage * CB.burnDpsPerStack;
 }
 
-/** 灼热易伤：灼烧目标受伤倍率（Issue #42，用户授权的规范扩展） */
-export function scorchVulnMultiplier(p: Pick<Player, "scorchVuln">) {
-  return 1 + p.scorchVuln;
-}
-
 /** 焦土燃烧：燃烧地带每秒伤害（Issue #45） */
 export function burnGroundDps(p: Pick<Player, "damage">) {
   return p.damage * CB.burnGroundDps;
-}
-
-/** 冰冻时长：0.4 + 0.2 × 冰霜等级（Issue #38 重做） */
-export function frostFreezeDuration(p: Pick<Player, "frostLv">) {
-  return CB.frostFreezeBase + CB.frostFreezePerLevel * p.frostLv;
 }
 
 /** 多弹道动态散布：near = 目标检测半径内敌人数（Issue #36） */
@@ -245,13 +221,12 @@ export function multishotSpread(near: number) {
   );
 }
 
-/** 激光输出速率：战斗与属性面板共用，临时狂热 / 战意在这里计入。 */
-export function laserOutputRate(p: Pick<Player, "fireRate" | "haste" | "rageT" | "rageLv">) {
-  return p.fireRate * (1 + p.haste * 0.1 + (p.rageT > 0 ? 0.2 * p.rageLv : 0));
+export function laserOutputRate(p: Pick<Player, "fireRate">) {
+  return p.fireRate;
 }
 
 /** 激光攻速只缩放 DPS；不缩放结算/暴击/命中特效的时间窗。 */
-export function laserDps(p: Pick<Player, "damage" | "boltDmgMul" | "fireRate" | "haste" | "rageT" | "rageLv">, level: number) {
+export function laserDps(p: Pick<Player, "damage" | "boltDmgMul" | "fireRate">, level: number) {
   const rate = laserOutputRate(p);
   return boltDamage(p) * rate * LD.dpsPerAttack * (1 + (level - 1) * LD.dpsPerLevel);
 }

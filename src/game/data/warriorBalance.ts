@@ -126,16 +126,6 @@ export const WARRIOR_BALANCE = {
   // 原 1 秒 +25% → 2 秒 +40%；v138 按用户要求延长到 4 秒。
   leapHasteWindow: 4,
   leapHasteMul: 0.4,
-  /** 旧卡「连斩」留存参数：历史定义与旧存档计数校验使用，不再驱动新太刀。 */
-  lianZhanChance: 0.3,
-  lianZhanHeal: 0.03,
-  /**
-   * #179：单次链式最多连续触发几次。
-   * 用户裁决「最多连 3 次」——原来 30% 独立掷骰会让短时间内连出 3、4 次，
-   * 观感像「一刀多段伤害」且节奏不可预期。加上限后节奏可读，
-   * 代价是削弱太刀清场，故与 #180（伤害 9→12、射程 34→42）同批配平。
-   */
-  lianZhanMaxChain: 3,
   /** 新体系：太刀 Lv.7 起普通挥砍命中按概率重置攻击间隔，不回血。 */
   katanaChain: {
     level: 7,
@@ -161,15 +151,6 @@ export const WARRIOR_BALANCE = {
     guardChance: 0.2,
     shockDmgMul: 2.5,
     shockStunT: 1,
-  },
-  /** 太刀反远程链：环绕飞刃与弹幕反弹。 */
-  antiRanged: {
-    orbitSpeed: 4.8,
-    orbitRadius: 30,
-    hitRadiusBonus: 4,
-    dmgMul: 0.6,
-    reflectMeleeMul: 0.5,
-    healPct: 0.008,
   },
   /** 大剑反击链：反伤与受伤后的挥砍强化。 */
   counterChain: {
@@ -272,6 +253,9 @@ export const WARRIOR_BALANCE = {
     life: 0.18,
   },
   /** 刃锋（太刀 Lv.9）：普攻与回旋斩的外圈命中增伤；首版仅适用这两类刀术。 */
+  extreme: { level: 10, damageMul: 1.1, healRatio: 0.05 },
+  mirror: { level: 11, threshold: 0.30, duration: 1.5 },
+  clarity: { level: 12, hits: 3, duration: 6, gainMul: 2, attackSpeedMul: 1.30 },
   bladeEdge: {
     level: 9,
     innerRatio: 0.70,

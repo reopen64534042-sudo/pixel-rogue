@@ -13,7 +13,7 @@ const RELEASE_FX: Readonly<Record<EnemyVisualKind, MonsterFxKind>> = {
   stomp: "stone", gaze: "gaze", collapse: "rift", blink: "rift", sonic: "pulse",
 };
 function held(e: Enemy, time: number): boolean {
-  return e.frozenT > 0 || isFrozen(e) || isFrostLocked(e) || (e.stunT ?? 0) > 0 || (e.domainStunUntil ?? 0) > time;
+  return isFrozen(e) || isFrostLocked(e) || (e.stunT ?? 0) > 0 || (e.domainStunUntil ?? 0) > time;
 }
 function visible(core: GameCore, x: number, y: number, radius: number): boolean {
   return x + radius >= core.cam.x - 24 && y + radius >= core.cam.y - 24 && x - radius <= core.cam.x + VIEW.w + 24 && y - radius <= core.cam.y + VIEW.h + 24;
