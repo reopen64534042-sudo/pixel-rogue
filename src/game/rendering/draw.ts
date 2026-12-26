@@ -13,6 +13,7 @@ import type { PixelPainter } from "./PixelPainter";
 import type { ShooterEchoDrawing } from "./characters/ShooterCharacter";
 import { MAGE_STATUS, type MageVfx } from "./vfx/MageVfx";
 import { W, H, VIEW, WORLD, clamp, fmtTime, fmtHp } from "../data/constants";
+import { keyLabel } from "../data/keybindings";
 import { isBrittle, isFrostLocked, isFrozen, isParalyzed, isShocked } from "../core/ElementMath";
 import { mageCircleRadius, mageWindup } from "../core/MageSystem";
 import { mageCurrentElement, mageElementForBeat, mageBeatKind, mageIsGrandmaster } from "../core/MageProgressionSystem";
@@ -2136,18 +2137,6 @@ function measureHudText(text: string, fontSize: number): number {
   return measured > 0 ? measured : estimateHudTextWidth(text, fontSize);
 }
 
-function hudKeyLabel(key: string): string {
-  const k = key.toLowerCase();
-  if (k === " ") return "空格";
-  if (k === "escape") return "Esc";
-  if (k === "arrowup") return "↑";
-  if (k === "arrowdown") return "↓";
-  if (k === "arrowleft") return "←";
-  if (k === "arrowright") return "→";
-  if (k.length === 1) return k.toUpperCase();
-  return k.charAt(0).toUpperCase() + k.slice(1);
-}
-
 function updateHudHpTrail(core: GameCore): number {
   const maxHp = Number.isFinite(core.player.maxhp) && core.player.maxhp > 0 ? core.player.maxhp : 1;
   const hp = Number.isFinite(core.player.hp) ? Math.max(0, Math.min(maxHp, core.player.hp)) : 0;
@@ -2237,18 +2226,18 @@ function drawHudKeycap(
   y: number,
   w: number,
   h: number,
-  active: boolean,
+  highlighted: boolean,
 ) {
   ctx.fillStyle = HUD_COLORS.voidBg;
   ctx.fillRect(x + 1, y, w - 2, h);
   ctx.fillRect(x, y + 1, w, h - 2);
-  ctx.fillStyle = active ? HUD_COLORS.gold : HUD_COLORS.borderKeycap;
+  ctx.fillStyle = highlighted ? HUD_COLORS.iceDeep : HUD_COLORS.borderKeycap;
   ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
   ctx.fillStyle = HUD_COLORS.surfaceL3Shadow;
   ctx.fillRect(x + 1, y + h - 3, w - 2, 2);
   ctx.fillStyle = HUD_COLORS.surfaceL3;
   ctx.fillRect(x + 2, y + 2, w - 4, h - 5);
-  ctx.globalAlpha = active ? 0.2 : 0.12;
+  ctx.globalAlpha = highlighted ? 0.2 : 0.12;
   ctx.fillStyle = HUD_COLORS.white;
   ctx.fillRect(x + 2, y + 2, w - 4, 1);
   ctx.globalAlpha = 1;
@@ -2481,8 +2470,9 @@ function drawTopHud(core: GameCore, ctx: PixelPainter, levelNotice?: string) {
     }
   }
 
-  // 5. 右上角：像素骷髅击杀胶囊 + 立体像素暂停键帽（仅在 state === "play" 渲染）
-  const pauseKey = hudKeyLabel(core.keybinds?.pause ?? "p");
+  // 5. 底板打开时右上角兼作暂停按钮（命中区见 touch.css），和面板共用金色计数、冰蓝操作色。
+  const panelOpen = core.bpMode !== null;
+  const pauseKey = keyLabel(core.keybinds?.pause ?? "p");
   const pauseKeyW = measureHudText(pauseKey, HUD_FONT_SIZE);
   const pausePadX = 4;
   const pauseIconW = 5;
@@ -2490,9 +2480,9 @@ function drawTopHud(core: GameCore, ctx: PixelPainter, levelNotice?: string) {
   const pauseW = Math.max(22, pausePadX * 2 + pauseIconW + pauseIconGap + pauseKeyW);
   const pauseX = W - HUD_EDGE_PAD - pauseW;
 
-  drawHudKeycap(ctx, pauseX, HUD_Y, pauseW, HUD_H, false);
+  drawHudKeycap(ctx, pauseX, HUD_Y, pauseW, HUD_H, panelOpen);
   drawHudBitmap(ctx, ICON_PAUSE_BARS, pauseX + pausePadX, HUD_Y + 5, {
-    "1": HUD_COLORS.textSecondary,
+    "1": panelOpen ? HUD_COLORS.iceCyan : HUD_COLORS.textSecondary,
   });
   ctx.fillStyle = HUD_COLORS.textPrimary;
   ctx.fillText(pauseKey, pauseX + pausePadX + pauseIconW + pauseIconGap, HUD_TEXT_Y - 1);
@@ -2505,13 +2495,14 @@ function drawTopHud(core: GameCore, ctx: PixelPainter, levelNotice?: string) {
   const killW = Math.max(30, killPadX * 2 + skullW + skullGap + killTextW);
   const killX = pauseX - HUD_GAP - killW;
 
-  drawHudCapsule(ctx, killX, HUD_Y, killW, HUD_H, HUD_COLORS.borderRidge, HUD_COLORS.steelMid);
+  drawHudCapsule(ctx, killX, HUD_Y, killW, HUD_H, HUD_COLORS.borderRidge,
+    panelOpen ? HUD_COLORS.gold : HUD_COLORS.steelMid);
   drawHudBitmap(ctx, ICON_SKULL, killX + killPadX, HUD_Y + 5, {
     "0": HUD_COLORS.ink0,
     "1": HUD_COLORS.bone,
     "2": HUD_COLORS.white,
     "3": HUD_COLORS.steelLight,
   });
-  ctx.fillStyle = HUD_COLORS.textPrimary;
+  ctx.fillStyle = panelOpen ? HUD_COLORS.gold : HUD_COLORS.textPrimary;
   ctx.fillText(killText, killX + killPadX + skullW + skullGap, HUD_TEXT_Y);
 }

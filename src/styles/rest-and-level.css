@@ -66,7 +66,7 @@
   display: none !important;
 }
 
-/* 短屏换卡时标题会滚出视野。异常提示独立放在 HUD 下方，随选卡面板一起隐藏。 */
+/* 异常提示独立放在 HUD 下方，随选卡面板一起隐藏。 */
 #choice-save-warning {
   display: none;
   position: absolute;
@@ -88,70 +88,82 @@
 #stage:not(.modal-open) .level-panel:not(.hidden) ~ #choice-save-warning:not(:empty) {
   display: block;
 }
+/* 同一条标题栏。右侧依次显示来源或库存，最后一项是本轮真正能选几次。 */
+.level-panel > * { flex: none; }
 .level-header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 4px 10px;
-  padding: 0 2px;
+  min-height: var(--heading-height);
+  padding-inline: 2px;
+}
+.bp-title,
+.bp-pills,
+.choice-resource,
+.choice-count {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
 }
 .bp-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--px-accent-gold);
-  font-size: clamp(12px, 1.8vmin, 15px);
-  letter-spacing: 0.05em;
-  text-shadow: 0 2px 0 var(--px-bg-void);
-  line-height: 1.2;
-  min-width: 0;
-}
-.bp-pills {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 6px;
-  min-width: 0;
-}
-.bp-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  font-size: 12px;
-  line-height: 1.25;
-  border: 1px solid var(--px-border-card);
-  background: var(--px-surface-l2);
-  color: var(--px-text-primary);
-  box-shadow: inset 0 1px 0 rgba(238, 241, 251, 0.08);
-  white-space: nowrap;
-}
-.bp-pill.is-cyan {
-  border-color: var(--px-accent-cyan);
-  color: var(--px-accent-cyan);
-  background: rgba(26, 159, 212, 0.16);
-}
-.bp-pill.is-green {
-  border-color: var(--px-accent-positive);
-  color: var(--px-accent-positive);
-  background: rgba(47, 158, 95, 0.18);
-}
-.bp-pill.is-gold {
-  border-color: var(--px-accent-gold);
   color: var(--px-accent-gold);
-  background: rgba(255, 210, 74, 0.16);
+  font-size: 20px;
+  letter-spacing: .05em;
+  text-shadow: 0 2px var(--px-bg-void);
+  line-height: 1.2;
 }
 .level-subhint {
-  flex: 1 0 100%;
+  flex: 0 1 auto;
   color: var(--px-text-secondary);
   font-size: 12px;
-  line-height: 1.3;
-  text-align: center;
+  line-height: 1.4;
+  text-wrap: balance;
 }
-.level-subhint.hidden {
-  display: none;
+.level-header::after {
+  content: "";
+  height: 2px;
+  flex: 1 1 0;
+  background: linear-gradient(90deg, #51638e, var(--px-border-ridge));
+  box-shadow: 0 2px var(--px-bg-void);
 }
+.bp-pills {
+  --resource-icon: 24px;
+  margin-left: auto;
+  order: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 0;
+  padding: 2px;
+  color: #c6d1ed;
+  background: #0b0f20;
+  border: 1px solid var(--px-border-ridge);
+  box-shadow: 0 1px #39466a, inset 0 2px var(--px-bg-void);
+  font-size: 14px;
+  line-height: 1.2;
+}
+.choice-resource,
+.choice-count {
+  gap: 5px;
+  padding: 3px 10px;
+  white-space: nowrap;
+}
+.choice-resource + .choice-resource { border-left: 2px solid var(--px-border-ridge); }
+.choice-resource.is-special { color: #ffda7a; }
+.choice-resource.attr-boost { padding-block: 0; }
+.bp-pills b {
+  color: var(--px-text-primary);
+  font-weight: 400;
+  font-size: 1.15em;
+}
+.choice-count {
+  color: #7fffc2;
+  background: #103639;
+  box-shadow: inset 0 2px #258368, inset 0 -2px #1c574d;
+  clip-path: polygon(4px 0,100% 0,100% calc(100% - 4px),calc(100% - 4px) 100%,0 100%,0 4px);
+}
+.choice-count b { color: #bfffd4; }
 
 /* 品质内框与操作焦点分层，悬停只移动内部画面，卡片的命中区域不变。 */
 .level-panel .card.px-card {
@@ -189,17 +201,17 @@
   background-repeat: no-repeat;
   filter: drop-shadow(0 2px var(--px-bg-void));
 }
-.card:focus-visible .choice-face::after,
-.card:active .choice-face::after { opacity: 1; }
+/* 切换键只亮按钮，不触发整卡白角。按钮和卡片的命中区域都不跟着悬停移动。 */
+:is(.attr-card:focus-visible, .talent-select:has(:focus-visible), .attr-card:active, .talent-select:active) .choice-face::after { opacity: 1; }
 @media (hover: hover) {
-  .card:hover .choice-face::after { opacity: 1; }
+  :is(.attr-card, .talent-select):hover .choice-face::after { opacity: 1; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .card:focus-visible .choice-face { transform: translateY(-2px); }
+  :is(.attr-card:focus-visible, .talent-select:has(:focus-visible)) .choice-face { transform: translateY(var(--choice-lift, -2px)); }
   @media (hover: hover) {
-    .card:hover .choice-face { transform: translateY(-3px); }
+    :is(.attr-card, .talent-select):hover .choice-face { transform: translateY(var(--choice-lift, -3px)); }
   }
-  .card:active .choice-face { transform: translateY(1px); }
+  :is(.attr-card, .talent-select):active .choice-face { transform: translateY(1px); }
 }
 .choice-frame.tier-0 {
   --rim: #93a4c8; --rim-light: #dde7ff; --rim-shadow: #536383;
@@ -287,36 +299,6 @@
   to { transform: translateY(-50%); opacity: 0; }
 }
 
-/* 以实际舞台高度控制密度，整数缩放下舞台可能远小于浏览器视口。 */
-.level-panel > * { flex: none; }
-.level-panel .level-header { min-height: var(--heading-height, 36px); }
-.level-panel .bp-title { font-size: 20px; }
-#attr-pills {
-  margin-left: auto;
-  gap: 4px 0;
-  max-width: 100%;
-  justify-content: flex-end;
-  font-size: 14px;
-  color: var(--px-text-secondary);
-}
-.attr-count,
-.attr-remaining {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding-inline: 12px;
-  line-height: 1.3;
-}
-.attr-count + .attr-count { border-left: 2px solid var(--px-border-ridge); }
-.attr-count b { color: var(--px-text-primary); font-size: 1.1em; font-weight: 400; }
-.attr-boost { color: var(--px-accent-gold); }
-.attr-remaining {
-  color: var(--px-accent-positive);
-  padding: 3px 10px;
-  background: #122c2e;
-  box-shadow: inset 0 -2px #1d5746;
-}
 #attr-tax {
   order: 4;
   flex: 1 0 100%;
@@ -329,17 +311,9 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-#attr-hint {
-  order: 2;
-  flex: 1 1 auto;
-  text-align: left;
-  font-size: 12px;
-}
-#attr-pills { order: 3; }
-#bp-attr .level-header { row-gap: 2px; }
 #attr-cards,
 #bp-cards {
-  /* 给外侧白角预留不参与排版的空间。只滚动候选，操作按钮始终完整可见。 */
+  /* 给外侧白角预留不参与排版的空间。多行时滚动候选，保留底部操作区。 */
   align-content: start;
   grid-auto-rows: max-content;
   flex: 0 1 auto;
@@ -347,10 +321,12 @@
   margin: -8px;
   padding: 8px;
   overflow: auto;
+  scrollbar-color: #7993bf #12162b;
   overscroll-behavior: contain;
   scroll-padding-block: 8px;
 }
 
+#bp-attr.level-panel.safe-choice { max-height: 54%; }
 #attr-cards {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -377,8 +353,8 @@
   filter: drop-shadow(0 2px 0 var(--px-bg-void));
   pointer-events: none;
 }
-.attr-name,
-.attr-symbol,
+.choice-name,
+.choice-symbol,
 .attr-delta,
 .attr-compare,
 .attr-note {
@@ -387,20 +363,20 @@
   justify-content: center;
   min-width: 0;
 }
-.attr-name {
+.choice-name {
   font-size: var(--name-size, 22px);
   line-height: 1.3;
   min-height: 32px;
   margin-inline: 10px;
   text-shadow: 0 2px var(--px-bg-void);
 }
-.attr-blessed + .attr-name { margin-inline: calc(var(--badge-size) + 4px); }
-.attr-symbol {
+.attr-blessed + .choice-name { margin-inline: calc(var(--badge-size) + 4px); }
+.choice-symbol {
   position: relative;
   height: var(--symbol-height, 96px);
   color: var(--tier-color);
 }
-.attr-symbol .px-icon { filter: drop-shadow(0 3px 0 var(--px-bg-void)); }
+.choice-symbol .px-icon { filter: drop-shadow(0 3px 0 var(--px-bg-void)); }
 .choice-sigil {
   position: absolute;
   width: 100%;
@@ -452,66 +428,144 @@
   .tax-outcome { display: inline; }
 }
 
-/* 天赋按实际说明自然扩展，三栏保持同一行。 */
+/* 三选一和四选一使用相同的中轴和星纹。候选不足三张时不横向拉伸。 */
+#bp-level.level-panel {
+  --talent-width: 244px;
+  --talent-height: 304px;
+  --talent-gap: 16px;
+  --symbol-height: 86px;
+  --switch-height: 32px;
+  --switch-inset: 12px;
+  width: min(96%, 808px);
+}
+#bp-level.level-panel.safe-choice {
+  /* 长说明可以向上扩展，给顶栏和角色留出约 60 个逻辑像素。 */
+  max-height: 76%;
+}
+/* 候选变少时缩短底板，两侧不空出整张卡的位置。 */
+#bp-level:has(.talent-card:nth-child(2):last-child) {
+  max-width: min(96%, calc(2 * var(--talent-width) + var(--talent-gap) + 32px));
+}
+#bp-level:has(.talent-card:only-child) { max-width: min(96%, 456px); }
 #bp-cards {
   display: grid;
-  grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
-  gap: 16px;
+  grid-auto-columns: minmax(0, var(--talent-width));
+  justify-content: center;
+  gap: var(--talent-gap);
+}
+.talent-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: var(--talent-height);
+}
+.talent-select,
+.talent-card .choice-action {
+  grid-area: 1 / 1;
+}
+.talent-select {
+  display: flex;
+  cursor: pointer;
+  min-width: 0;
+  min-height: 0;
 }
 .talent-card .choice-face {
   display: flex;
   flex-direction: column;
-  height: 100%;
-  padding: 14px 14px 12px;
-  gap: 7px;
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+  padding: 12px 14px 14px;
+  gap: 5px;
+  text-align: center;
 }
-.talent-head,
+.talent-card :is(.choice-name, .choice-symbol, .talent-meta) { flex-shrink: 0; }
+.talent-card:has(.choice-action) .choice-face {
+  padding-bottom: calc(var(--switch-height) + var(--switch-inset) + 9px);
+}
 .talent-meta,
 .talent-category,
-.new-badge,
-.ico-frame {
+.new-badge {
   display: flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
+  gap: 4px;
 }
-.talent-head {
-  gap: 10px;
-  padding: 1px 5px 7px;
-  border-bottom: 1px solid color-mix(in srgb, var(--tier-color) 30%, transparent);
+.talent-meta {
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.3;
+  margin-inline: 6px;
 }
-.talent-head .ico-frame {
-  padding: 4px;
-  background: var(--px-surface-l1);
-  border: 1px solid color-mix(in srgb, var(--tier-color) 60%, transparent);
-  box-shadow: inset 0 0 0 2px var(--px-bg-void), 0 2px var(--px-bg-void);
+.talent-meta::before,
+.talent-meta::after {
+  content: "";
+  flex: 1;
+  height: 6px;
+  color: color-mix(in srgb, var(--tier-color) 58%, transparent);
+  background:
+    linear-gradient(currentColor 0 0) right center / 4px 4px no-repeat,
+    linear-gradient(90deg, transparent, currentColor) center / 100% 2px no-repeat;
 }
-.talent-title-col { min-width: 0; overflow-wrap: anywhere; }
-.talent-card .nm {
-  color: var(--px-text-primary);
-  font-size: 18px;
-  line-height: 1.35;
-  text-shadow: 0 2px var(--px-bg-void);
-}
-.talent-meta { flex-wrap: wrap; font-size: 12px; gap: 3px 8px; }
+.talent-meta::after { transform: scaleX(-1); }
+.talent-category { color: color-mix(in srgb, var(--category), white 20%); }
 .new-badge { color: var(--px-accent-gold); gap: 2px; }
+.talent-pick {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: 5px;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  background: none;
+  outline: none;
+}
+.talent-pick > * { flex: none; }
+.talent-card .ds {
+  font-size: 14px;
+  line-height: 1.45;
+  text-wrap: pretty;
+  text-align: left;
+  overflow-wrap: anywhere;
+  margin-block: 2px;
+}
+/* 三张并排时只卷动效果和路线，读长卡时不遮住同排其他卡的换卡键。 */
+@container stage (width > 450px) {
+  .safe-choice #bp-cards {
+    grid-template-rows: minmax(0, auto);
+    align-content: stretch;
+  }
+  .safe-choice .talent-pick {
+    overflow-y: auto;
+    scrollbar-color: #7993bf #12162b;
+    overscroll-behavior: contain;
+  }
+}
+.num-hi {
+  color: #ffda73;
+  font-weight: 400;
+  white-space: nowrap;
+}
 
 /* 链层级进度点（●─●─○） */
 .chain-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 3px 5px;
-  margin: 0;
-  padding: 2px 5px;
-  background: var(--px-surface-l1);
-  border-left: 2px solid var(--tier-color);
+  margin-top: auto;
+  padding: 3px 5px;
+  background: #0d1225;
+  box-shadow: inset 0 1px #283451;
   font-size: 12px;
-  line-height: 1.15;
+  line-height: 1.25;
   min-width: 0;
-}
-.chain-row.is-secret {
-  border-left-color: var(--px-accent-gold);
 }
 .chain-dots {
   display: inline-flex;
@@ -558,109 +612,131 @@
   min-width: 0;
 }
 
-.talent-card .ds {
-  flex: 1 1 auto;
-  padding: 0 3px;
-  color: var(--px-text-primary);
-  font-size: 14px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
+/* 换卡是选卡的同级按钮，刷新后原地显示已用状态。 */
+.talent-card .choice-action {
+  place-self: end center;
+  position: relative;
+  margin-bottom: var(--switch-inset);
+  min-height: var(--switch-height);
+  min-width: min(100%, 108px);
+  padding: 3px 12px;
+  font-size: 13px;
 }
-.talent-card .ds-inner {
-  display: block;
-}
-.num-hi {
-  color: var(--px-accent-gold);
-  font-weight: 400;
-}
-
-/* 卡内单卡刷新按钮 */
-#bp-cards .card .refr {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  margin: auto 5px 0;
-  padding: 4px 9px;
-  cursor: pointer;
-  background: var(--px-surface-l1);
-  border: 1px solid var(--px-border-card);
-  color: var(--px-text-secondary);
-  font-family: var(--font-pixel);
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  line-height: 1.25;
-  align-self: center;
-  transition:
-    border-color 0.1s ease,
-    color 0.1s ease,
-    background-color 0.1s ease;
-}
-#bp-cards .card .refr:focus-visible {
-  outline: 2px solid var(--px-accent-gold);
-  outline-offset: 1px;
-}
-@media (pointer: coarse) {
-  #bp-cards .card .refr {
-    padding: 5px 10px;
-    font-size: 12px;
-  }
-}
-@media (hover: hover) {
-  #bp-cards .card .refr:hover {
-    border-color: var(--px-accent-cyan);
-    color: var(--px-accent-cyan);
-    background: var(--px-surface-l2-hover);
-  }
-}
-
-/* 底部操作栏（刷新 [R] / 查看属性 [C] / 跳过宝箱） */
 .bp-footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 6px 10px;
-  padding-top: 0;
+  gap: 7px 12px;
 }
-.bp-sub-btn:not(.hidden) {
+.bp-footer::before,
+.bp-footer::after {
+  content: "";
+  flex: 1 1 0;
+  height: 8px;
+  background:
+    linear-gradient(#8ca7de 0 0) right 2px center / 4px 4px no-repeat,
+    linear-gradient(#4c638f 0 0) right center / 8px 8px no-repeat,
+    linear-gradient(90deg, transparent, #4c638f) center / 100% 2px no-repeat;
+}
+.bp-footer::after { transform: scaleX(-1); }
+.choice-action {
+  --action-edge: #788dc5;
+  --action-ink: var(--px-text-primary);
+  --action-face: #243052;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 4px 12px;
-  font-size: 14px;
-  line-height: 1.2;
-  letter-spacing: 0.04em;
-  border: 1px solid var(--px-border-keycap);
-  background: var(--px-surface-l2);
-  color: var(--px-text-primary);
+  gap: 7px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 5px 14px;
+  font: 14px / 1.25 var(--font-pixel);
+  letter-spacing: .04em;
+  color: var(--action-ink);
+  cursor: pointer;
+  border: 2px solid var(--action-edge);
+  background: linear-gradient(180deg, var(--action-face), #141a31);
   box-shadow:
-    inset 0 1px 0 rgba(238, 241, 251, 0.1),
-    0 2px 0 var(--px-bg-void);
+    inset 0 2px #ffffff16, inset 0 -3px #0d142a,
+    0 0 0 2px var(--px-bg-void), 0 3px var(--px-bg-void);
+  transition: color 90ms, border-color 90ms;
 }
-.bp-sub-btn.hidden,
-#bp-boxskip.hidden {
-  display: none !important;
+.choice-action.hidden { display: none; }
+.choice-action .px-keycap {
+  background: #111932;
+  color: #c8deff;
+  border: 1px solid #819ad1;
+  font-size: 12px;
+  min-width: 22px;
+  padding: 3px 5px;
+  box-shadow: inset 0 1px #3b4b74, 0 2px #070912;
 }
-.bp-sub-btn:disabled {
-  border-color: var(--px-border-ridge);
-  color: var(--px-text-muted);
-  background: var(--px-surface-l1);
-  opacity: 0.72;
+.touch-mode .choice-action .px-keycap { display: none; }
+#attr-refresh, .talent-card .refr {
+  --action-edge: #4e92a9;
+  --action-ink: #a7f2ff;
+  --action-face: #1c4056;
+}
+#attr-refresh { min-width: 148px; }
+.choice-action:disabled {
+  border-color: #445273;
+  color: #a4b2cc;
+  background: #151b30;
+  box-shadow: inset 0 2px #090e1e;
+  cursor: default;
+  opacity: 1;
+}
+.choice-action:focus-visible {
+  outline: 2px solid var(--px-accent-gold);
+  outline-offset: 2px;
 }
 @media (hover: hover) {
-  .bp-sub-btn:not(:disabled):hover {
+  .choice-action:not(:disabled):hover {
+    background: #283f63;
     border-color: var(--px-accent-cyan);
-    color: var(--px-accent-cyan);
-    background: var(--px-surface-l2-hover);
-    transform: translateY(-1px);
+    color: #fff;
+    transform: none;
   }
 }
+.choice-action:not(:disabled):active {
+  background: #0d1a32;
+  box-shadow: inset 0 3px var(--px-bg-void), 0 0 0 2px #54cfe5;
+  transform: none;
+}
 
-/* 先缩短装饰区域，保留 12px 以上的说明与实际比较值。 */
+/* 按舞台实际尺寸排版，兼容严格整数倍缩放。大屏图标以 16px 的整数倍放大。 */
+@container stage (min-height: 920px) {
+  #bp-level.level-panel.safe-choice, #bp-attr.level-panel.safe-choice {
+    --choice-icon: 80px;
+    --name-size: 24px;
+    --symbol-height: 104px;
+    --heading-height: 36px;
+    gap: 11px;
+    padding-block: 10px 12px;
+  }
+  #bp-level.level-panel.safe-choice {
+    --talent-height: 352px;
+    --talent-width: 280px;
+    --switch-height: 38px;
+    width: min(96%, 920px);
+  }
+  #bp-attr.level-panel.safe-choice {
+    --symbol-height: 120px;
+    --compare-size: 18px;
+    --gain-size: 36px;
+    width: min(96%, 1104px);
+  }
+  .safe-choice .bp-title { font-size: 22px; }
+  .safe-choice :is(.bp-pills, .ds, .talent-meta, .choice-action) { font-size: 16px; }
+  .safe-choice :is(.chain-row, .attr-note, .level-subhint, #attr-tax, .px-keycap) { font-size: 14px; }
+  .safe-choice .talent-card .choice-face { padding-inline: 16px; gap: 8px; }
+  .safe-choice .bp-footer .choice-action { min-height: 40px; }
+  .safe-choice .attr-card .choice-face { padding-block: 16px; }
+}
+/* 短屏优先压缩图纹，正文至少 12px。 */
 @container stage (max-height: 820px) {
-  #bp-attr.level-panel {
+  #bp-attr.level-panel, #bp-level.level-panel {
     --heading-height: 30px;
     --choice-icon: 48px;
     --badge-size: 28px;
@@ -668,41 +744,39 @@
     --name-size: 20px;
     --gain-size: 28px;
     --compare-size: 16px;
-    gap: 7px;
-  }
-  #bp-level.level-panel {
-    --heading-height: 26px;
-    padding-block: 6px 7px;
     gap: 8px;
   }
-  .talent-card .choice-face { padding-block: 10px; gap: 5px; }
-  .talent-head { padding-bottom: 4px; }
-  .talent-card .ds { line-height: 1.4; }
+  #bp-level.level-panel {
+    --talent-height: 280px;
+    --symbol-height: 68px;
+  }
+  .talent-card .choice-face { padding: 10px 12px; gap: 4px; }
+  .talent-card .ds { line-height: 18px; }
   .attr-card .choice-face { padding-block: 9px; }
   #bp-attr:has(#attr-tax:not(.hidden)) { --symbol-height: 57px; }
   .attr-card .choice-face:has(.attr-tax-change) { padding-block: 8px; }
   .attr-note { align-content: start; min-height: 18px; font-size: 12px; }
 }
-/* 720p 的休整不再挤压竖卡。候选条件多时，优先给卡面留出说明行。 */
-@container stage (min-height: 651px) and (max-height: 820px) {
-  #bp-attr.level-panel.safe-choice {
+@container stage (height > 650px) and (max-height: 820px) {
+  #bp-attr.level-panel.safe-choice, #bp-level.level-panel.safe-choice {
     --choice-icon: 64px;
     --badge-size: 30px;
-    --symbol-height: 96px;
     --name-size: 22px;
+  }
+  #bp-level.level-panel.safe-choice { --symbol-height: 76px; --talent-height: 300px; }
+  #bp-attr.level-panel.safe-choice {
+    --symbol-height: 96px;
     --gain-size: 32px;
     --compare-size: 17px;
-    max-height: 54%;
   }
   #bp-attr.safe-choice:has(#attr-tax:not(.hidden)) { --symbol-height: 78px; }
   #bp-attr.safe-choice .choice-face { padding-block: 12px; }
 }
-@container stage (min-height: 501px) and (max-height: 820px) {
-  #bp-attr.safe-choice:has(#attr-tax:not(.hidden)) { max-height: 60%; }
+@container stage (height > 500px) and (max-height: 820px) {
+  #bp-attr.safe-choice:has(#attr-tax:not(.hidden)) { max-height: max(60%, 360px); }
 }
 @container stage (max-height: 650px) {
-  #bp-attr.level-panel,
-  #bp-level.level-panel {
+  #bp-attr.level-panel, #bp-level.level-panel {
     --heading-height: 24px;
     --corner-size: 28px;
     --choice-icon: 48px;
@@ -714,87 +788,173 @@
     padding-block: 5px 7px;
     gap: 7px;
   }
-  #attr-cards, #bp-cards { column-gap: 12px; }
+  #bp-level.level-panel {
+    --talent-height: 252px;
+    --talent-width: 232px;
+    --talent-gap: 12px;
+    --switch-inset: 8px;
+    --switch-height: 28px;
+    --symbol-height: 48px;
+    width: min(96%, 752px);
+  }
+  #attr-cards { column-gap: 12px; }
   #bp-attr:has(#attr-tax:not(.hidden)) { --symbol-height: 34px; --choice-icon: 32px; }
-  .safe-choice:is(#bp-attr, #bp-level).level-panel { max-height: 51%; }
-  .attr-name { min-height: 24px; }
+  #bp-attr.level-panel.safe-choice {
+    width: min(96%, 816px);
+    max-height: 62%;
+    --symbol-height: 80px;
+    --gain-size: 28px;
+    --name-size: 18px;
+  }
+  #bp-attr.safe-choice:has(#attr-tax:not(.hidden)) { --symbol-height: 56px; }
+  .choice-name { min-height: 24px; }
   .attr-blessed { top: 9px; left: 9px; }
   .attr-compare { column-gap: 6px; }
-  .attr-card .choice-face { padding: 8px; }
-  .level-panel .bp-title { font-size: 16px; }
-  .attr-count { padding-inline: 7px; }
-  .attr-remaining { padding: 2px 6px; }
-  #attr-pills { font-size: 12px; }
-  .talent-card .choice-face { padding: 10px 12px; gap: 4px; }
-  .talent-head { gap: 6px; padding-bottom: 4px; }
-  .talent-card .nm { font-size: 16px; }
-  .talent-card .ds { font-size: 12px; }
-  .bp-sub-btn:not(.hidden) { padding: 3px 8px; font-size: 12px; }
+  .attr-card .choice-face { padding: 10px 8px; }
+  .bp-title { font-size: 16px; }
+  .choice-resource, .choice-count { padding: 2px 6px; gap: 4px; }
+  .bp-pills { font-size: 12px; --resource-icon: 20px; }
+  .talent-card .choice-face { padding: 8px 10px; gap: 2px; }
+  .talent-pick { gap: 3px; }
+  .talent-card .ds, .talent-meta { font-size: 12px; line-height: 1.27; }
+  .choice-action { min-height: 30px; padding: 3px 10px; font-size: 12px; }
+  .bp-footer { gap: 8px; }
 }
 @container stage (max-height: 500px) {
-  #bp-attr.level-panel,
-  #bp-level.level-panel {
+  #bp-attr.level-panel, #bp-level.level-panel {
     --choice-icon: 32px;
+    --choice-lift: -1px;
     --corner-size: 22px;
     --badge-size: 18px;
     --symbol-height: 38px;
     --name-size: 15px;
     --gain-size: 20px;
     --compare-size: 12px;
-    width: 97%;
     padding-inline: 8px;
     max-height: 48%;
   }
-  /* 战斗中只占下半屏。开局选天赋和休整时没有敌人进攻，短屏优先展现完整选择。 */
-  .safe-choice:is(#bp-attr, #bp-level).level-panel { max-height: calc(100% - 64px); }
-  .attr-name { min-height: 21px; margin-inline: 3px; }
+  /* 选卡期间仅开局、休整可放宽底板，战斗中始终留出上半屏。 */
+  .safe-choice:is(#bp-attr, #bp-level).level-panel { max-height: 78%; width: min(96%, 620px); }
+  #bp-attr.level-panel.safe-choice { --symbol-height: 50px; --gain-size: 22px; --name-size: 15px; }
+  #bp-attr.safe-choice:has(#attr-tax:not(.hidden)) {
+    --symbol-height: 32px;
+    width: min(96%, 720px);
+    max-height: calc(100% - 56px);
+  }
+  #bp-level.level-panel {
+    --talent-width: 192px;
+    --talent-height: min(214px, calc(76cqh - 68px));
+    --switch-inset: 7px;
+    width: min(96%, 620px);
+  }
+  #bp-level:has(#bp-boxskip:not(.hidden)) { --talent-height: min(214px, calc(76cqh - 94px)); }
+  .choice-name { min-height: 21px; margin-inline: 3px; }
   .attr-compare { column-gap: 3px; }
   .cmp-arrow { width: 10px; height: 7px; }
   .attr-note { margin-inline: 3px; min-height: auto; }
   .attr-card .choice-face { padding: 8px 6px; }
-  .choice-face::after { inset: -4px; --bracket: 12px; }
-  .attr-count { padding-inline: 5px; }
-  .level-panel .level-header { gap: 3px; }
-  .level-panel .bp-title { font-size: 14px; }
-  .talent-card .choice-face { padding: 8px; height: auto; min-height: 100%; }
-  .talent-head { padding-inline: 1px; flex-wrap: wrap; }
+  .choice-face::after { inset: -3px; --bracket: 12px; }
+  .choice-resource, .choice-count { padding-inline: 5px; }
+  .level-header { gap: 3px 6px; }
+  .bp-title { font-size: 14px; }
+  .talent-card .choice-face { padding: 7px 9px; gap: 1px; }
+  .talent-card:has(.choice-action) .choice-face {
+    padding-bottom: calc(var(--switch-height) + var(--switch-inset) + 5px);
+  }
+  .talent-card .ds { line-height: 1.32; }
+  .talent-card .choice-action { padding-inline: 7px; min-width: 96px; }
+  .talent-pick { gap: 2px; }
+}
+@container stage (max-width: 740px) {
+  .level-subhint { order: 2; flex: 1 0 100%; text-align: center; }
+  #attr-pills .choice-resource:not(.attr-boost) .px-icon { display: none !important; }
+}
+@container stage (width > 620px) and (max-height: 500px) {
+  /* 仍能并排放四张属性卡的短屏，把操作并入顶行，给备注与命运税留出高度。 */
+  #bp-attr.level-panel.safe-choice {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+    gap: 3px 5px;
+  }
+  #bp-attr.safe-choice .level-header { display: contents; }
+  #bp-attr.safe-choice .level-header::after, #attr-footer::before, #attr-footer::after { display: none; }
+  #attr-title { grid-area: 1 / 1; }
+  #attr-pills { grid-area: 1 / 2; place-self: center; margin: 0; }
+  #attr-pills > * { padding-inline: 3px; gap: 3px; }
+  #attr-footer { grid-area: 1 / 3; }
+  #attr-footer .choice-action { padding-inline: 6px; gap: 4px; }
+  #attr-refresh { min-width: 110px; }
+  #attr-hint { grid-area: 2 / 1 / 3 / -1; text-align: center; }
+  #attr-tax { grid-area: 3 / 1 / 4 / -1; }
+  #attr-cards { grid-area: 4 / 1 / 5 / -1; margin-block: -2px; padding-block: 5px; column-gap: 10px; }
+  .attr-card .choice-face:has(.attr-tax-change) { padding-block: 6px; }
+  .attr-note { margin-inline: 1px; line-height: 1.2; }
+  .attr-compare { line-height: 1.2; }
 }
 @container stage (max-width: 620px) {
-  #attr-pills { order: 1; }
   .safe-choice:is(#bp-attr, #bp-level).level-panel {
-    max-height: calc(100% - 38px);
+    max-height: calc(100% - 56px);
     gap: 5px;
   }
-  /* 第二排滚动时不能滑到操作栏或标题下方。 */
   #attr-cards, #bp-cards { margin-block: -3px; padding-block: 5px; }
   .attr-card .attr-note { line-height: 1.2; }
-  .level-panel .level-header { min-height: 20px; }
-  #attr-hint { text-align: center; flex: 1 0 100%; }
+  .level-header { min-height: 20px; }
   .attr-blessed { left: 7px; top: 6px; }
-  .talent-head .ico-frame { padding: 1px; }
-  .talent-card .nm { font-size: 14px; }
   #attr-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #attr-cards .attr-card:nth-child(n + 3) { margin-top: 12px; }
   .attr-card, .attr-card .choice-face { grid-row: span 4; }
   .attr-card .choice-face { grid-template-columns: 36px 1fr; padding-block: 6px; }
-  .attr-symbol { grid-column: 1; grid-row: 2 / span 2; }
-  .attr-name, .attr-blessed + .attr-name { grid-column: 1 / -1; margin-inline: 16px; }
+  .attr-card .choice-symbol { grid-column: 1; grid-row: 2 / span 2; }
+  .attr-card .choice-name, .attr-blessed + .choice-name { grid-column: 1 / -1; margin-inline: 16px; }
   .attr-note { grid-column: 1 / -1; }
   .attr-delta, .attr-compare { margin-right: 5px; }
+  #attr-refresh { min-width: 100px; }
+}
+@container stage (width > 450px) and (max-height: 500px) {
+  /* 极短横屏把查看属性并入标题行，给说明和换卡各自留出空间。 */
+  #bp-level.safe-choice:has(#bp-boxskip.hidden) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  #bp-level.safe-choice #bp-cards { grid-column: 1 / -1; margin-block: -3px; padding-block: 4px; }
+  #bp-level.safe-choice:has(#bp-boxskip.hidden) .bp-footer { grid-area: 1 / 2; }
+  #bp-level .bp-footer::before, #bp-level .bp-footer::after { display: none; }
+}
+@container stage (450px < width <= 620px) {
+  #bp-level.level-panel { --talent-gap: 8px; --choice-icon: 24px; --talent-height: 0px; }
+  .talent-card .choice-face {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    padding: 6px 8px;
+  }
+  .talent-card .choice-name, .talent-pick { grid-column: 1 / -1; }
+  .talent-card .choice-symbol { width: 32px; height: 26px; }
+  .talent-card .choice-sigil, .talent-meta::before { display: none; }
+  .talent-category .px-icon { display: none !important; }
+  .talent-meta { margin-inline: 0; gap: 3px; }
+  .talent-card .ds { line-height: 1.26; }
 }
 @container stage (max-width: 450px) {
-  #bp-cards { grid-auto-flow: row; }
+  #bp-cards { grid-auto-flow: row; grid-template-columns: minmax(0, 224px); }
   .attr-card .choice-face { grid-template-columns: 1fr; }
-  .attr-symbol { display: none; }
+  .attr-card .choice-symbol { display: none; }
   .attr-delta, .attr-compare { margin: 0; }
-  #attr-pills { margin-inline: auto; }
-  .attr-name { font-size: 13px; }
-  #bp-attr .level-header { justify-content: center; }
+  .bp-pills { margin-inline: auto; }
+  .attr-card .choice-name { font-size: 13px; }
+  .level-header { justify-content: center; }
+  .level-header::after { display: none; }
   #bp-attr #attr-cards, #bp-level #bp-cards { flex: none; overflow: visible; }
+  .bp-footer::before, .bp-footer::after { display: none; }
 }
 @media (pointer: coarse) {
-  .bp-footer .bp-sub-btn:not(.hidden),
-  #bp-cards .card .refr { min-height: 36px; }
+  #bp-level.level-panel { --switch-height: 36px; }
+  .bp-footer .choice-action { min-height: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .choice-action, .choice-face { transition: none; }
 }
 
 /* ============================================================

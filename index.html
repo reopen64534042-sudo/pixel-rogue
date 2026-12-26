@@ -26,24 +26,25 @@
   <!-- 升级选择面板 (独立组件，专注升级选卡，居于中下方) -->
   <div id="bp-level" class="level-panel hidden">
     <div class="level-header">
-      <div class="bp-title"><span data-icon="arrowUp" data-icon-size="1.1em"></span> 等级提升！选择一项天赋强化</div>
+      <div class="bp-title"><span data-icon="arrowUp" data-icon-size="1.1em"></span> 天赋强化</div>
       <div class="level-subhint hidden"></div>
     </div>
     <div id="bp-cards"></div>
     <button class="btn hidden" id="bp-boxskip" type="button">
-      跳过剩余宝箱（转为经验 + 血包）
+      <span data-icon="fastForward" data-icon-size="16"></span>
+      <span>跳过剩余宝箱（转为经验 + 血包）</span>
     </button>
   </div>
 
   <!-- 属性强化面板（S1）：四方向各一格，可整体刷新一次 -->
   <div id="bp-attr" class="level-panel hidden">
     <div class="level-header">
-      <div class="bp-title" id="attr-title"><span data-icon="diamond" data-icon-size="1.1em"></span> 属性强化 · 选择一项</div>
+      <div class="bp-title" id="attr-title"><span data-icon="diamond" data-icon-size="1.1em"></span> 属性强化</div>
       <div class="level-subhint hidden" id="attr-hint"></div>
       <div class="hidden" id="attr-tax"></div>
     </div>
     <div id="attr-cards"></div>
-    <button class="btn" id="attr-refresh">刷新（每轮一次）</button>
+    <button class="btn" id="attr-refresh" type="button">刷新全部</button>
   </div>
 
   <div id="choice-save-warning" role="status"></div>

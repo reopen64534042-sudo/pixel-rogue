@@ -469,6 +469,16 @@ function formatTalentDesc(text: string): string {
     .join("");
 }
 
+/** 两类选卡共用标题、星纹和次数标记。图标单独传入以兼容元素和武器天赋。 */
+function choiceHeading(name: string, icon: string): string {
+  return `<span class="choice-name">${esc(name)}</span>` +
+    `<span class="choice-symbol">${CHOICE_SIGIL}${icon}</span>`;
+}
+
+function choiceCount(count: number): string {
+  return `<span class="choice-count">${renderIcon("check", 16)} 可选 <b>${count}</b> 次</span>`;
+}
+
 function renderChainBar(u: Talent, meta: ReturnType<typeof talentChain>, requirement: string): string {
   const req = requirement ? `<span class="chain-req">${esc(requirement)}</span>` : "";
   if (meta) {
@@ -485,12 +495,12 @@ function renderChainBar(u: Talent, meta: ReturnType<typeof talentChain>, require
     }
     const next = meta.steps[meta.current]?.map((card) => card.n).join(" / ");
     const preview = next ? `<span class="chain-req">→ ${esc(next)}</span>` : "";
-    return `<div class="chain-row"><span class="chain-dots" aria-hidden="true">${dots.join("")}</span><span class="chain-label">L${meta.current}/${meta.max}</span>${req}${preview}</div>`;
+    return `<span class="chain-row"><span class="chain-dots" aria-hidden="true">${dots.join("")}</span><span class="chain-label">L${meta.current}/${meta.max}</span>${req}${preview}</span>`;
   }
   if (u.slot === "秘传") {
-    return `<div class="chain-row is-secret"><span class="chain-secret-tag">${renderIcon("crown", "0.95em")} 秘传</span>${req}</div>`;
+    return `<span class="chain-row is-secret"><span class="chain-secret-tag">${renderIcon("crown", "0.95em")} 秘传</span>${req}</span>`;
   }
-  return req ? `<div class="chain-row">${req}</div>` : "";
+  return req ? `<span class="chain-row">${req}</span>` : "";
 }
 
 /** 短提示只在保底或新加入普通池时出现，完整数值留给图鉴。 */
@@ -564,7 +574,7 @@ function ensureStatsButton(
   const btn = document.createElement("button");
   btn.id = id;
   btn.type = "button";
-  btn.className = "btn bp-sub-btn";
+  btn.className = "btn bp-sub-btn choice-action";
   btn.onclick = onClick;
   parent.insertBefore(btn, insertBefore ?? null);
   return btn;
@@ -621,7 +631,7 @@ export class RestAndLevelUI {
     for (const id of ["bp-attr-stats", "bp-level-stats", "bp-rest-stats"]) {
       const btn = document.getElementById(id);
       if (btn) {
-        btn.innerHTML = `${renderIcon("chart", "1em")} <span>查看属性</span> <span class="px-keycap">${esc(statsKey)}</span>`;
+        btn.innerHTML = `${renderIcon("chart", 16)} <span>查看属性</span> <span class="px-keycap">${esc(statsKey)}</span>`;
       }
     }
     this.syncRefreshButton();
@@ -675,51 +685,57 @@ export class RestAndLevelUI {
       el.className =
         `card px-card px-card-r${displayTier} talent-card` +
         (isNew ? " new" : "");
-      el.tabIndex = 0;
-      el.setAttribute("role", "button");
-      el.setAttribute(
-        "aria-label",
-        [`第 ${i + 1} 项：${u.n}`, TIERS[displayTier], chain && `第 ${chain.current} 层，共 ${chain.max} 层`, requirement, next && `后续可选 ${next}`, desc].filter(Boolean).join("，"),
-      );
-      el.onkeydown = (event) => {
-        if (activateCard(event)) this.choose(i);
-      };
-
-      const category = `<span class="talent-category" style="color:${esc(catColor)}">${renderTalentIcon(CAT_ICO[u.cat] ?? "", 14)} ${esc(u.cat)}</span>`;
-      const newBadge = isNew ? `<span class="new-badge">${renderIcon("star", 14)} 新</span>` : "";
-      const chainHtml = isElementPick ? "" : renderChainBar(u, chain, requirement);
-
-      const face = document.createElement("div");
+      // 让可滚动的正文自身成为选卡按钮，避免浏览器把长说明当成额外的 Tab 停靠点。
+      // 标签覆盖整个卡面，换卡是标签外的独立按钮，已用过的换卡键也不会选中天赋。
+      const label = document.createElement("label");
+      label.className = "talent-select";
+      const face = document.createElement("span");
       face.className = "choice-face";
-      face.innerHTML =
-        choiceFrame(displayTier) +
-        `<div class="talent-head">` +
-        `<span class="ico-frame">${renderTalentIcon(u.ico, 32)}</span>` +
-        `<div class="talent-title-col"><div class="nm">${esc(u.n)}</div>` +
-        `<div class="talent-meta">${category}${newBadge}</div></div></div>` +
-        chainHtml +
-        `<div class="ds"><span class="ds-inner">${formatTalentDesc(desc)}</span></div>`;
-      el.appendChild(face);
+      const pick = document.createElement("button");
+      pick.type = "button";
+      pick.className = "talent-pick";
+      pick.setAttribute(
+        "aria-label",
+        [`第 ${i + 1} 项：${u.n}`, u.cat, TIERS[displayTier], chain && `第 ${chain.current} 层，共 ${chain.max} 层`, requirement, next && `后续可选 ${next}`, desc].filter(Boolean).join("，"),
+      );
+      const category = `<span class="talent-category" style="--category:${esc(catColor)}">${renderTalentIcon(CAT_ICO[u.cat] ?? "", 16)} ${esc(u.cat)}</span>`;
+      const newBadge = isNew && !firstPick ? `<span class="new-badge">${renderIcon("star", 16)} 新</span>` : "";
+      const chainHtml = isElementPick ? "" : renderChainBar(u, chain, requirement);
+      face.innerHTML = choiceFrame(displayTier) +
+        choiceHeading(u.n, renderTalentIcon(u.ico, "var(--choice-icon)")) +
+        `<span class="talent-meta">${category}${newBadge}</span>`;
+      pick.innerHTML = `<span class="ds">${formatTalentDesc(desc)}</span>` + chainHtml;
+      // 短屏上的长说明可用翻页键阅读，方向键仍按原有移动键处理。
+      pick.onkeydown = (event) => {
+        if (event.key !== "PageDown" && event.key !== "PageUp") return;
+        if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing ||
+            Object.values(this.core.keybinds).includes(event.key.toLowerCase()) ||
+            pick.scrollHeight <= pick.clientHeight) return;
+        event.preventDefault();
+        pick.scrollTop += (event.key === "PageDown" ? 1 : -1) * Math.max(16, pick.clientHeight - 18);
+      };
+      pick.onclick = () => this.choose(i);
+      face.appendChild(pick);
+      label.appendChild(face);
+      el.appendChild(label);
 
-      if (!s.used && hasReplacement) {
+      if (hasReplacement) {
         const rb = document.createElement("button");
         rb.type = "button";
-        rb.className = "refr";
-        rb.innerHTML = `${renderIcon("refresh", "0.95em")} <span>换一张</span>`;
-        rb.setAttribute("aria-label", `刷新第 ${i + 1} 张卡片（限一次）`);
-        rb.onclick = (e) => {
-          e.stopPropagation();
-          if (this.core.refreshSlot(i)) {
-            const nextCard = box.querySelectorAll<HTMLElement>(".card")[i];
-            if (e.detail === 0) nextCard?.focus();
-            nextCard?.scrollIntoView({ block: "nearest" });
-          }
+        rb.className = s.used ? "choice-action replaced" : "choice-action refr";
+        rb.disabled = s.used;
+        rb.innerHTML = s.used
+          ? `${renderIcon("check", 16)} <span>已更换</span>`
+          : `${renderIcon("refresh", 16)} <span>换一张</span>`;
+        rb.setAttribute("aria-label", s.used ? `已更换第 ${i + 1} 张卡片` : `换一张，第 ${i + 1} 张卡片限换一次`);
+        rb.onclick = (event) => {
+          if (!this.core.refreshSlot(i)) return;
+          const nextCard = box.querySelectorAll<HTMLButtonElement>(".talent-pick")[i];
+          if (event.detail === 0) nextCard?.focus({ preventScroll: true });
+          nextCard?.closest(".talent-card")?.scrollIntoView({ block: "nearest" });
         };
-        face.appendChild(rb);
+        el.appendChild(rb);
       }
-      el.onclick = () => {
-        this.choose(i);
-      };
       box.appendChild(el);
     });
   }
@@ -746,26 +762,17 @@ export class RestAndLevelUI {
     }
     const pills = document.getElementById("level-pills");
     if (pills) {
-      const items: string[] = [];
       if (box) {
-        items.push(
-          `<span class="bp-pill is-gold">剩余强化 ${this.core.boxPicks} 次</span>`,
-        );
-      } else if (pending === "grandmaster") {
-        items.push('<span class="bp-pill is-gold">选择主元素</span>');
+        pills.innerHTML = choiceCount(this.core.boxPicks);
       } else if (pending) {
-        items.push(
-          `<span class="bp-pill is-cyan">选择第${pending === "first" ? "一" : pending === "second" ? "二" : "三"}元素</span>`,
-        );
+        const prompt = pending === "grandmaster" ? "选择主元素"
+          : `选择第${pending === "first" ? "一" : pending === "second" ? "二" : "三"}元素`;
+        pills.innerHTML = `<span class="choice-resource is-special">${renderIcon("orb", 16)} ${prompt}</span>`;
       } else {
-        if (this.core.startTalentPending) {
-          items.push('<span class="bp-pill is-gold">开局首卡</span>');
-        }
-        items.push(
-          `<span class="bp-pill is-cyan">待选 ${this.core.pendingLevels}</span>`,
-        );
+        const opening = this.core.startTalentPending
+          ? `<span class="choice-resource is-special">${renderIcon("star", 16)} 开局首卡</span>` : "";
+        pills.innerHTML = opening + choiceCount(this.core.pendingLevels);
       }
-      pills.innerHTML = items.join("");
     }
     const hasReplacement = this.core.hasTalentReplacement();
     const hint = document.querySelector<HTMLElement>(
@@ -832,14 +839,14 @@ export class RestAndLevelUI {
     const pills = document.getElementById("attr-pills");
     if (pills) {
       const list = [
-        `<span class="attr-count">属性点 <b>${g.attributePoints}</b></span>`,
-        `<span class="attr-count">选择额度 <b>${g.attrPicks}</b></span>`,
-        `<span class="attr-remaining">可选 ${Math.min(g.attributePoints, g.attrPicks)} 次</span>`,
+        `<span class="choice-resource">${renderIcon("diamond", 16)} 属性点 <b>${g.attributePoints}</b></span>`,
+        `<span class="choice-resource">${renderIcon("scroll", 16)} 选择额度 <b>${g.attrPicks}</b></span>`,
+        choiceCount(Math.min(g.attributePoints, g.attrPicks)),
       ];
       if (g.attrQualityBoosts > 0) {
         list.unshift(
-          `<span class="attr-count attr-boost" role="img" aria-label="宝箱祝福剩余 ${g.attrQualityBoosts} 次，选带宝箱的卡消耗一次" title="选择带宝箱标记的卡会消耗一次祝福">` +
-          `${renderIcon("blessedChest", "var(--badge-size)")} ×${g.attrQualityBoosts}</span>`,
+          `<span class="choice-resource attr-boost is-special" role="img" aria-label="宝箱祝福剩余 ${g.attrQualityBoosts} 次，选带宝箱的卡消耗一次" title="选择带宝箱标记的卡会消耗一次祝福">` +
+          `${renderIcon("blessedChest", "var(--resource-icon)")} ×${g.attrQualityBoosts}</span>`,
         );
       }
       pills.innerHTML = list.join("");
@@ -928,8 +935,7 @@ export class RestAndLevelUI {
         : esc(preview.gainText);
       el.innerHTML =
         `<div class="choice-face">${choiceFrame(effectiveRarity, reveal ? c.rarity : undefined)}${badge}` +
-        `<div class="attr-name">${esc(preview.label)}</div>` +
-        `<div class="attr-symbol">${CHOICE_SIGIL}${renderIcon(iconId, "var(--choice-icon)")}</div>` +
+        choiceHeading(preview.label, renderIcon(iconId, "var(--choice-icon)")) +
         `<div class="attr-delta">${gain}</div>` +
         `<div class="attr-compare"><span class="cmp-before">${esc(preview.beforeText)}</span>` +
         `<span class="cmp-arrow" aria-hidden="true">→</span><span class="cmp-after">${esc(preview.afterText)}</span></div>` +
@@ -1222,8 +1228,8 @@ export class RestAndLevelUI {
     const used = this.core.attrRefreshUsed;
     btn.disabled = used;
     btn.innerHTML = used
-      ? `${renderIcon("refresh", "1em")} <span>本轮已刷新</span>`
-      : `${renderIcon("refresh", "1em")} <span>刷新</span> <span class="px-keycap">R</span>`;
+      ? `${renderIcon("check", 16)} <span>本轮已刷新</span>`
+      : `${renderIcon("refresh", 16)} <span>刷新全部</span> <span class="px-keycap">R</span>`;
   }
 
   private ensureStructure(): void {
@@ -1246,7 +1252,7 @@ export class RestAndLevelUI {
       "bp-footer",
     );
     const boxSkip = element("bp-boxskip");
-    boxSkip.classList.add("bp-sub-btn");
+    boxSkip.classList.add("bp-sub-btn", "choice-action");
     if (boxSkip.parentElement !== levelFooter) {
       levelFooter.appendChild(boxSkip);
     }
@@ -1265,7 +1271,7 @@ export class RestAndLevelUI {
     }
     const attrFooter = ensureChildDiv(attrPanel, "attr-footer", "bp-footer");
     const refreshBtn = element("attr-refresh");
-    refreshBtn.classList.add("bp-sub-btn");
+    refreshBtn.classList.add("bp-sub-btn", "choice-action");
     if (refreshBtn.parentElement !== attrFooter) {
       attrFooter.appendChild(refreshBtn);
     }

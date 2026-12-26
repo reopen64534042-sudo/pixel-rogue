@@ -115,16 +115,50 @@
   padding: 0 5px;
   font-size: 12px;
 }
+#stage.touch-mode #btn-pause .px-keycap { display: none; }
 
-/* 休整和选卡层最高占下半屏。把暂停键移到面板上方，保留其原本的点击区。 */
-#stage:has(> :is(.level-panel, .rest-panel):not(.hidden)) #btn-pause {
-  bottom: calc(50% + 14px);
+/* 开局和休整选卡时，冲刺键和摇杆在底板后面，只露出半圈会被误认成操作提示。 */
+#stage:has(> .level-panel.safe-choice:not(.hidden)) #touch-layer {
+  visibility: hidden;
 }
 
-@container stage (max-height: 500px) {
-  #stage:has(> .level-panel.safe-choice:not(.hidden)) #btn-pause {
-    top: 4px;
-    bottom: auto;
+/* 选卡和休整时，操作区贴合画布上的暂停键帽，不在面板上再画一个暂停按钮。
+   与 drawTopHud 的 480×270 逻辑坐标对齐，改绑长键名时按文字自然扩宽。 */
+#stage:has(> :is(.level-panel, .rest-panel):not(.hidden)) #btn-pause {
+  top: calc(100% * 6 / 270);
+  right: calc(100% * 6 / 480);
+  bottom: auto;
+  width: max-content;
+  height: calc(100% * 16 / 270);
+  min-width: calc(100% * 22 / 480);
+  padding: 0;
+  gap: 0;
+  border: 0;
+  box-shadow: none;
+  background: none;
+  font-size: 0;
+  color: transparent;
+  opacity: 1;
+  transition: none;
+}
+#stage:has(> :is(.level-panel, .rest-panel):not(.hidden)) #btn-pause .px-keycap {
+  display: inline-flex;
+  min-width: 0;
+  padding: 0 calc(100cqw * 8 / 480);
+  font-size: calc(100cqw * 12 / 480);
+  border: 0;
+  opacity: 0;
+}
+#stage.touch-mode:has(> :is(.level-panel, .rest-panel):not(.hidden)) #btn-pause {
+  min-width: max(40px, 100% * 22 / 480);
+}
+#btn-pause:focus-visible {
+  outline: 2px solid var(--px-accent-gold);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  #stage:has(> :is(.level-panel, .rest-panel):not(.hidden)) #btn-pause:hover {
+    box-shadow: 0 0 0 2px var(--px-accent-cyan);
   }
 }
 

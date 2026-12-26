@@ -3,7 +3,6 @@ import { JOYPAD, Joypad, knobOffset, type JoypadMode } from "../input/joystick";
 import { JoypadSettings } from "../input/joypadSettings";
 import { resolveTouchMode } from "../input/touchDevice";
 import { element } from "./dom";
-import { esc, renderIcon } from "./icons";
 
 /**
  * Issue #95：触控操作层（八向摇杆 + 冲刺键 + 摇杆模式设置）。
@@ -92,8 +91,6 @@ export class TouchControls {
     const entry = element("btn-settings-input");
     entry.classList.remove("hidden");
     entry.onclick = () => this.openSettings();
-    // 触屏没有键盘，暂停键去掉快捷键后缀，并按下文的 .touch-mode 放大点击区
-    element("btn-pause").textContent = "暂停";
     this.rewriteStartHints();
     window.addEventListener("resize", this.layout);
     window.addEventListener("orientationchange", this.layout);
@@ -111,7 +108,7 @@ export class TouchControls {
       "左半屏拖拽 移动",
       "右下角 冲刺（解锁后显示）",
       "攻击全自动",
-      "右下角 暂停 / 属性 / 图鉴",
+      "点暂停可查看属性和图鉴",
     ]
       .map((text) => `<span class="key">${text}</span>`)
       .join("");
@@ -369,7 +366,6 @@ export class TouchControls {
     window.removeEventListener("resize", this.layout);
     window.removeEventListener("orientationchange", this.layout);
     document.getElementById("stage")?.classList.remove("touch-mode");
-    element("btn-pause").innerHTML = `${renderIcon("pause", "1.05em")}${esc(" 暂停 (P)")}`;
     const hints = document.querySelector("#ov-start .keys");
     if (hints && this.hintsBackup !== null) hints.innerHTML = this.hintsBackup;
     this.core.clearTouchInput();
