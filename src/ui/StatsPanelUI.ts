@@ -101,7 +101,10 @@ import {
   replaceEmojisWithIcons,
   type IconId,
 } from "./icons";
-import { growthRows, hide, lifestealRule, renderTalentBadge, show, talentDescription, waveInfo } from "./uiShared";
+import {
+  displayProgress, greatswordHeavyHint, growthRows, hide, lifestealRule, renderTalentBadge,
+  show, talentDescription, warriorTimeLeft, waveInfo,
+} from "./uiShared";
 
 const compactSep = (value: string | number): string =>
   String(value)
@@ -110,6 +113,28 @@ const compactSep = (value: string | number): string =>
 
 const lbl = (icon: IconId, text: string) =>
   `<span class="stat-icon" aria-hidden="true">${renderIcon(icon, "1.05em")}</span><span class="stat-label-text">${esc(compactSep(text))}</span>`;
+
+/** 回充所需的总时长放在左栏。这里显示此刻的动作、可用次数或当前段剩余时间。 */
+function greatswordMovement(core: GameCore): [string, string] {
+  const p = core.player;
+  const leap = !!p.upCounts["跃击"];
+  if (p.upCounts["三段斩"]) {
+    const i = core.warriorTriDashStage;
+    const attack = leap ? ["扇斩", "旋斩", "跃击"][i] : ["扇斩", "扇斩", "旋斩"][i];
+    const timer = core.warriorTriSlotRe[i];
+    const status = core.warriorLeapState?.triStage3 ? "无敌中"
+      : core.warriorTriDashActive ? "施放中" : timer <= 0 ? "就绪"
+      : timer < 0.1 ? "即将就绪" : `${timer.toFixed(1)} 秒后就绪`;
+    return [lbl("swirl", `第 ${i + 1} 段`), `${attack} · ${status}`];
+  }
+  const action = core.warriorLeapState
+    ? core.warriorLeapState.phase === "fall" ? "下落无敌" : "蓄力中"
+    : p.dashT > 0 ? "冲刺中" : "";
+  const capacity = 1 + p.dashChargeLv;
+  const progress = p.dashCharges >= capacity ? "已充满"
+    : p.dashRe < 0.1 ? "即将充好" : `下一格还需 ${p.dashRe.toFixed(1)} 秒`;
+  return [leap ? lbl("leap", "跃击") : lbl("dagger", "冲刺"), `${p.dashCharges}/${capacity} 格 · ${action || progress}`];
+}
 
 /** 自动射击的常驻数值。发射目标、齐射与过载等条件不计入基准。 */
 function chargedStats(core: GameCore) {
@@ -128,12 +153,6 @@ function chargedStats(core: GameCore) {
   };
 }
 
-/** 正常四舍五入，但进度接近触发门槛时，不能把尚未达标显示成已满。 */
-function laserProgress(value: number, cap: number, digits = 2) {
-  if (value >= cap) return cap;
-  return Number(Math.min(value, cap - 10 ** -digits).toFixed(digits));
-}
-
 /** 只读当前这一轮。照射开始后，武器升级不会追溯修改这一轮的时间和单束基准。 */
 function laserReadout(core: GameCore, healing: number) {
   const p = core.player, l = core.laser;
@@ -149,7 +168,7 @@ function laserReadout(core: GameCore, healing: number) {
     [lbl("sprout", l.phase === "idle" || core.tutorialMode || maxed ? "武器经验" : "本轮经验"),
       core.tutorialMode ? "练习不计" : maxed ? "已满级" : l.phase === "idle"
         ? `命中 1 秒 +${LASER.xpPerSecond}`
-        : `${laserProgress(l.cycleXp, LASER.xpPerCycle)}/${LASER.xpPerCycle}`],
+        : `${displayProgress(l.cycleXp, LASER.xpPerCycle)}/${LASER.xpPerCycle}`],
     [lbl("clock", channel ? "本轮照射" : "每轮照射"), seconds(channel ? l.total : laserDuration(core))],
     [lbl("battery", "常规回充"), seconds(laserRecharge(core))],
   ];
@@ -165,8 +184,8 @@ function laserReadout(core: GameCore, healing: number) {
     const aims = count === 3 ? [l, l.sideAims[-1], l.sideAims[1]] : [l];
     aims.forEach((aim, i) => {
       const threshold = aim.focus < LASER_DAMAGE.highFocus ? LASER_DAMAGE.highFocus : 1;
-      const focus = laserProgress(aim.focus * 100, threshold * 100, 1) + "%";
-      const bonus = laserProgress((laserFocusMultiplier(aim.focus) - 1) * 100, LASER_DAMAGE.focusBonus * 100, 1);
+      const focus = displayProgress(aim.focus * 100, threshold * 100, 1) + "%";
+      const bonus = displayProgress((laserFocusMultiplier(aim.focus) - 1) * 100, LASER_DAMAGE.focusBonus * 100, 1);
       const value = aim.target ? `${focus} · 增伤 ${bonus}%` :
         aim.focus > 0 ? `接力保留 ${focus}` : "等待锁定";
       rows.push([lbl("target", count === 3 ? `第 ${i + 1} 束焦点` : "当前焦点"), value]);
@@ -848,8 +867,8 @@ export class StatsPanelUI {
       const lv = this.core.laserLevel;
       const maxLv = LASER_XP.length;
       const need = LASER_XP[lv - 1];
-      const pct = need == null ? 100 : laserProgress((this.core.laserXp / need) * 100, 100, 1);
-      const txt = this.core.tutorialMode ? "练习不计" : need == null ? "已满级" : `${laserProgress(this.core.laserXp, need)}/${need} 点经验`;
+      const pct = need == null ? 100 : displayProgress((this.core.laserXp / need) * 100, 100, 1);
+      const txt = this.core.tutorialMode ? "练习不计" : need == null ? "已满级" : `${displayProgress(this.core.laserXp, need)}/${need} 点经验`;
       progressHtml = this.heroProgressBar(`武器 Lv.${lv}/${maxLv}`, txt, pct, "cyan");
     } else if (isMissile) {
       const lv = this.core.missile.level;
@@ -864,11 +883,13 @@ export class StatsPanelUI {
       progressHtml = this.heroProgressBar(`太刀 Lv.${level}/${KATANA_THRESHOLDS.length}`, txt, ratio * 100, "gold");
     } else if (isWarrior) {
       const learnedCount = Object.values(p.upCounts).filter((v) => v > 0).length;
+      const xp = displayProgress(p.xp, p.xpNext);
+      const progress = p.xpNext > 0 ? displayProgress((p.xp / p.xpNext) * 100, 100, 1) : 0;
       progressHtml =
         `<div class="hero-prog">` +
-        `<div class="hero-prog-top"><strong class="hero-prog-lv">流派成长</strong><span class="hero-prog-txt">由天赋驱动 · 已学 ${learnedCount} 项</span></div>` +
-        `<div class="hero-prog-meta"><span>经验</span><strong>${Math.round(p.xp)}/${p.xpNext}</strong></div>` +
-        `<div class="hero-prog-track"><div class="hero-prog-fill is-warrior" style="width:${Math.max(0, Math.min(100, p.xpNext > 0 ? (p.xp / p.xpNext) * 100 : 0)).toFixed(1)}%"></div></div>` +
+        `<div class="hero-prog-top"><strong class="hero-prog-lv">大剑天赋</strong><span class="hero-prog-txt">${this.core.tutorialMode ? "练习临时获得" : "本局已学"} ${learnedCount} 项</span></div>` +
+        `<div class="hero-prog-meta"><span>人物经验</span><strong>${xp}/${p.xpNext}</strong></div>` +
+        `<div class="hero-prog-track" role="progressbar" aria-label="人物经验" aria-valuemin="0" aria-valuemax="${p.xpNext}" aria-valuenow="${xp}"><div class="hero-prog-fill is-warrior" style="width:${progress}%"></div></div>` +
         `</div>`;
     } else {
       const lv = this.core.specialLevel;
@@ -1102,18 +1123,8 @@ export class StatsPanelUI {
       isWarrior && this.core.warriorStyle === "katana"
         ? warriorIaiCap(this.core)
         : 0;
-    const triStage = this.core.warriorTriDashStage;
-    const triLeapOwned = (p.upCounts["跃击"] || 0) > 0;
-    const triLabel =
-      triStage === 0
-        ? "扇斩"
-        : triStage === 1
-          ? triLeapOwned
-            ? "旋斩"
-            : "扇斩"
-          : triLeapOwned
-            ? "跃击"
-            : "旋斩";
+    const triOwned = !!p.upCounts["三段斩"];
+    const leapOwned = !!p.upCounts["跃击"];
     const iaiStacks = this.core.warriorIaiStacks;
     const katanaLv =
       isWarrior && this.core.warriorStyle === "katana" ? bladeLevel : 0;
@@ -1153,31 +1164,21 @@ export class StatsPanelUI {
         : isWarrior
           ? this.core.warriorStyle === "greatsword"
             ? ([
-                [lbl("axe", "重斩"), "每3下 · 250% · 范围+50%"],
-                ...(triLeapOwned && !p.upCounts["三段斩"]
-                  ? [[lbl("leap", "跃击回充"), `${dashRechargeSeconds(p).toFixed(1)} 秒 / 格`] as [string, string]]
-                  : []),
-                ...((p.upCounts["三段斩"] || 0) > 0
-                  ? ([
-                      [
-                        lbl("swirl", "冲刺段"),
-                        `${triStage + 1}/3 · ${triLabel} · CD ${warriorTriDashCd(p.dashMax, p.lvl).toFixed(1)}s`,
-                      ],
-                    ] as [string, string][])
-                  : []),
-                ...(this.core.warriorHeavyReadyT > 0
-                  ? ([
-                      [
-                        lbl("dagger", "下一刀"),
-                        `重斩就绪 · 剩 ${this.core.warriorHeavyReadyT.toFixed(1)}s`,
-                      ],
-                    ] as [string, string][])
+                [
+                  lbl("axe", "重斩"),
+                  `每 ${WARRIOR_BALANCE.heavyEvery} 刀 · 伤害 ${pct(WARRIOR_BALANCE.heavyDamageMul)} · 范围 +${pct(WARRIOR_BALANCE.heavyRangeMul - 1)}`,
+                ],
+                triOwned
+                  ? [lbl("swirl", "三段斩回充"), `每段独立 · ${warriorTriDashCd(p.dashMax, p.lvl).toFixed(1)} 秒/段`]
+                  : [leapOwned ? lbl("leap", "跃击回充") : lbl("dagger", "冲刺回充"), `${dashRechargeSeconds(p).toFixed(1)} 秒/格`],
+                ...(this.core.warriorLeapHasteT > 0
+                  ? [[lbl("lightning", "强袭"), `攻速 +${pct(WARRIOR_BALANCE.leapHasteMul)} · ${warriorTimeLeft(this.core.warriorLeapHasteT)}`] as [string, string]]
                   : []),
                 ...(this.core.warriorLeapInvulnT > 0
                   ? ([
                       [
                         lbl("shield", "跃击无敌"),
-                        `剩 ${this.core.warriorLeapInvulnT.toFixed(1)}s`,
+                        warriorTimeLeft(this.core.warriorLeapInvulnT),
                       ],
                     ] as [string, string][])
                   : []),
@@ -1187,7 +1188,7 @@ export class StatsPanelUI {
                         lbl("shield", "护盾"),
                         `${p.shield}/${p.shieldMax}${
                           p.shield < p.shieldMax
-                            ? ` · 下层 ${Math.ceil(p.shieldCd)}s`
+                            ? ` · 下一层还需 ${Math.ceil(p.shieldCd)} 秒`
                             : ""
                         }`,
                       ],
@@ -1197,7 +1198,7 @@ export class StatsPanelUI {
                   ? ([
                       [
                         lbl("blood", "血偿"),
-                        `${this.core.warriorBloodDebtStacks}/${WARRIOR_BALANCE.counterChain.bloodDebtMaxStacks} · 剩 ${this.core.warriorBloodDebtT.toFixed(1)}s`,
+                        `${this.core.warriorBloodDebtStacks} 层 · 近战 +${pct(this.core.warriorBloodDebtStacks * WARRIOR_BALANCE.counterChain.bloodDebtPerStack)} · ${warriorTimeLeft(this.core.warriorBloodDebtT)}`,
                       ],
                     ] as [string, string][])
                   : []),
@@ -1404,10 +1405,12 @@ export class StatsPanelUI {
           lbl("axe", "破围挥砍（3敌+）"),
           knockLevel(style.knock * WARRIOR_BALANCE.breakoutKnockMul),
         ]);
-      if ((p.upCounts["剑气"] || 0) > 0)
+      if (p.upCounts["裂地"])
+        knockRows.push([lbl("dagger", "裂地"), knockLevel(KNOCK.warrior.fissure)]);
+      else if (p.upCounts["剑气"])
         knockRows.push([lbl("dagger", "剑气"), knockLevel(KNOCK.warrior.qi)]);
-      if ((p.upCounts["跃击"] || 0) > 0)
-        knockRows.push([lbl("leap", "跃击"), knockLevel(KNOCK.warrior.leap)]);
+      if (leapOwned)
+        knockRows.push([lbl("leap", triOwned ? "第三段跃击" : "跃击"), knockLevel(KNOCK.warrior.leap * (triOwned ? WARRIOR_BALANCE.triDash.leapKnockMul : 1))]);
     } else if (isLaser) {
       knockRows.push([
         lbl("laser", "激光"),
@@ -1598,13 +1601,17 @@ export class StatsPanelUI {
     if (this.warriorStyleCard) {
       if (isWarrior) {
         const isGreatsword = this.core.warriorStyle === "greatsword";
+        const count = this.core.warriorSwingCount;
+        const heavyEvery = WARRIOR_BALANCE.heavyEvery;
+        const chain = this.core.warriorHeavyReadyT <= 0 ? ""
+          : count === heavyEvery - 1 ? " · 连闪后可再重斩" : " · 连闪重斩不计数";
         this.warriorStyleCard.hidden = false;
         this.warriorStyleCard.innerHTML = isGreatsword
-          ? `<div class="weapon-card-head"><h3 class="stats-group-title">${renderIcon("dagger", "1.05em")} <span>大剑流核心</span></h3><span class="hero-pill is-lv">重斩周期 3</span></div>` +
-            `<div class="stat-group-grid weapon-stats">` +
-            `<div class="row"><span class="k">${lbl("axe", "重斩倍率")}</span><span class="v">250% · 范围+50%</span></div>` +
-            `<div class="row"><span class="k">${lbl("axe", "护甲穿透")}</span><span class="v">${pct(WARRIOR_BALANCE.armorPen)}</span></div>` +
-            `</div>`
+          ? `<div class="weapon-card-head"><h3 class="stats-group-title">${renderIcon("dagger", "1.05em")} <span>大剑</span></h3><span class="hero-pill is-lv">${esc(greatswordHeavyHint(this.core))}</span></div>` +
+            `<div class="stat-group-grid weapon-stats">${renderRows([
+              [lbl("axe", "挥砍计数"), `${count}/${heavyEvery} 刀${chain}`],
+              greatswordMovement(this.core),
+            ], () => true)}</div>`
           : `<div class="weapon-card-head"><h3 class="stats-group-title">${renderIcon("sword", "1.05em")} <span>太刀流核心</span></h3><span class="hero-pill is-lv">快攻连击</span></div>` +
             `<div class="stat-group-grid weapon-stats">` +
             `<div class="row"><span class="k">${lbl("sword", "挥砍伤害")}</span><span class="v">${warriorSwingDamage(this.core).toFixed(1)}</span></div>` +

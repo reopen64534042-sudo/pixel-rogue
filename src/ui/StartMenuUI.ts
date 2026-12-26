@@ -40,7 +40,7 @@ import {
 import { element, elementWithin } from "./dom";
 import { esc, renderIcon, replaceEmojisWithIcons, type IconId } from "./icons";
 import { TechTreeUI, techLoadoutLabel } from "./TechTreeUI";
-import { hide, show } from "./uiShared";
+import { greatswordHeavyHint, hide, show } from "./uiShared";
 
 const START_BUTTON_IDS = [
   "btn-start",
@@ -819,7 +819,7 @@ export class StartMenuUI {
       "mage-arcane": `射程 ${MAGE_BALANCE.castRange} · 法阵半径 ${MAGE_BALANCE.circleRadius}`,
       "mage-domain": `射程 ${MAGE_BALANCE.castRange} · 每 ${DOMAIN.castInterval} 秒布场一次`,
       "warrior-katana": `射程 ${WARRIOR_BALANCE.styles.katana.range} · 攻速 ${WARRIOR_BALANCE.styles.katana.fireRate}/s`,
-      "warrior-greatsword": `射程 ${WARRIOR_BALANCE.styles.greatsword.range} · 攻速 ${WARRIOR_BALANCE.styles.greatsword.fireRate}/s`,
+      "warrior-greatsword": `近战范围 ${WARRIOR_BALANCE.styles.greatsword.range} · 重斩伤害 ×${WARRIOR_BALANCE.heavyDamageMul}`,
     };
     document
       .querySelectorAll<HTMLElement>("[data-weapon-meta]")
@@ -1092,7 +1092,7 @@ export class StartMenuUI {
     if (prof === "warrior" && step === 4) {
       return g.warriorStyle === "katana"
         ? `势 ${g.warriorIaiStacks}/${WARRIOR_BALANCE.iai.cap}`
-        : `${g.warriorSwingCount} / ${WARRIOR_BALANCE.heavyEvery} 刀`;
+        : greatswordHeavyHint(g);
     }
     return "";
   }
@@ -1155,6 +1155,12 @@ export class StartMenuUI {
         body: "正式战斗从武器 Lv.1 开始，练习时的升级不会带入。尽量让敌人留在圈内，等三个领域收拢，黑洞形成时就能打中更多敌人。",
       };
     }
+    const greatsword = prof === "warrior" && this.core.warriorStyle === "greatsword";
+    if (step === 2 && greatsword)
+      return {
+        title: "自动挥砍",
+        body: "靠近绿色史莱姆，大剑会自动朝最近的目标挥砍。练习用的史莱姆不会反击。",
+      };
     if (step === 2)
       return {
         title: "自动攻击",
@@ -1169,7 +1175,9 @@ export class StartMenuUI {
       if (prof === "warrior")
         return {
           title: "贴身挥砍",
-          body: "贴近敌人自动挥砍，扇形内所有敌人一起受伤；离得越近越容易打满。试着一次命中至少 2 个木桩。",
+          body: greatsword
+            ? "靠近中间的史莱姆，一刀打中至少 2 只。一次打中多只也只算挥了 1 刀。"
+            : "贴近敌人自动挥砍，扇形内所有敌人一起受伤；离得越近越容易打满。试着一次命中至少 2 个木桩。",
         };
       if (this.core.shooterWeapon === "missile")
         return {
@@ -1193,10 +1201,15 @@ export class StartMenuUI {
             body: "移动或挥砍命中木桩，积满 8 层势即可过关。实战中按冲刺键或居合键主动出刀。",
           }
         : {
-            title: "重斩",
-            body: "大剑自带重斩：每第 3 次挥砍重击，范围 +50%。破甲→剑气→裂地会依次强化它；试着打出一次重斩。",
+            title: "保持近身",
+            body: `用第 ${WARRIOR_BALANCE.heavyEvery} 刀重斩击中史莱姆。伤害 ×${WARRIOR_BALANCE.heavyDamageMul}，范围 +${Math.round((WARRIOR_BALANCE.heavyRangeMul - 1) * 100)}%。学会「破甲」还能降低护甲。`,
           };
     }
+    if (greatsword && step === tutorialGemStep(prof, this.core.mageWeapon))
+      return {
+        title: "拾取经验球",
+        body: "靠近蓝色经验球。实战中人物升级得属性点。大剑没有单独等级，开局和第 3 波后可选天赋。",
+      };
     if (step === tutorialGemStep(prof, this.core.mageWeapon))
       return {
         title: "经验球",

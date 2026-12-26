@@ -687,7 +687,8 @@ export class RestAndLevelUI {
       const u = s.u;
       const lv = this.core.player.upCounts[u.n] || 0;
       // 选卡先说明触发、收益和代价，完整细节保留在已学天赋与图鉴。
-      const desc = (u.prof === "shooter" || u.mageWeapon === "domain") && u.max === 1 && !u.dyn
+      const greatsword = u.prof === "warrior" && this.core.prof === "warrior" && this.core.warriorStyle === "greatsword";
+      const desc = u.max === 1 && (greatsword || (!u.dyn && (u.prof === "shooter" || u.mageWeapon === "domain")))
         ? u.pv(this.core.player)
         : talentDescription(u, this.core);
       const displayTier = displayTalentTier(u, UPGRADES);

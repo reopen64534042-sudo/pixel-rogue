@@ -26,11 +26,17 @@ export function obeliskRewardLabel(reward: ObeliskReward): string {
   return reward === "choice" ? "选择额度 +1" : `本波新增额度已满，经验 +${OVERFLOW_REWARD_XP} 和血包`;
 }
 
+/** 去掉浮点尾数。实际进度还没达到门槛时，不因四舍五入提前显示已满。 */
+export function displayProgress(value: number, cap: number, digits = 2): number {
+  if (value >= cap) return cap;
+  return Number(Math.min(value, cap - 10 ** -digits).toFixed(digits));
+}
+
 /** 普通武器和坍缩领域共用人物经验与休整资源。练习场不进入波末选卡。 */
 export function growthRows(core: GameCore): [string, string, IconId][] {
   const { player, attributePoints, attrPicks, attrQualityBoosts } = core;
   const rows: [string, string, IconId][] = [
-    ["人物经验", `${player.xp}/${player.xpNext}`, "book"],
+    ["人物经验", `${displayProgress(player.xp, player.xpNext)}/${player.xpNext}`, "book"],
   ];
   if (core.tutorialMode) return rows;
   const count = Math.min(attributePoints, attrPicks);
@@ -140,7 +146,21 @@ export function lifestealRule(
   return `仅${source}按目标实际损失的生命吸血。${rate}，${period}上限为最大生命的 ${difficultyPercent(cap * healing)}。`;
 }
 
-/** 卡面和已学详情共用当前构筑。共享卡「连闪」还要区分战士流派。 */
+/** 正在生效的短倒计时不显示为 0 秒。 */
+export function warriorTimeLeft(seconds: number): string {
+  return seconds < 0.1 ? "不足 0.1 秒" : `剩 ${seconds.toFixed(1)} 秒`;
+}
+
+/** 只读挥砍进度。连闪的限时重斩优先，消耗时保留普通挥砍计数。 */
+export function greatswordHeavyHint(core: GameCore): string {
+  if (core.warriorHeavyReadyT > 0) {
+    return `连闪重斩 · ${warriorTimeLeft(core.warriorHeavyReadyT)}`;
+  }
+  const remaining = WARRIOR_BALANCE.heavyEvery - core.warriorSwingCount;
+  return remaining === 1 ? "下一刀重斩" : `再挥 ${remaining} 刀触发重斩`;
+}
+
+/** 已学详情按当前构筑说明。共享卡「连闪」还要区分战士流派。 */
 export function talentDescription(u: Talent, core: GameCore): string {
   const p = core.player;
   if (u.n !== "连闪") return u.dyn?.(p) ?? u.d;
