@@ -1552,6 +1552,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   ctx.textAlign = "center";
   const slotState = floatingTextSlots(this);
   const progress: ProgressLabel[] = [];
+  const arena: FloatingText[] = [];
   let levelNotice: string | undefined;
   const activeTexts = new Set(this.texts);
   for (const [text, slots] of slotState.slots) {
@@ -1561,13 +1562,17 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
   }
   for (const t of this.texts) {
-    // 升级只占用左上角的等级徽章，不进入角色飘字或分配绘制槽。
-    if (t.progressNotice?.kind === "level") {
-      levelNotice = t.s;
+    // 低频短提示不占用伤害飘字槽。升级只在左上角的等级徽章显示。
+    if (t.progressNotice) {
+      if (t.progressNotice.kind === "level") levelNotice = t.s;
+      else if (this.state === "play")
+        progress.push({ text: t, width: measureHudText(t.s, HUD_FONT_SIZE), x: 0, y: 0 });
       continue;
     }
-    // 奖励提示在 HUD 阶段才绘制，遮罩下不要为未显示的文字预占新槽。
-    if (t.progressNotice && this.state !== "play") continue;
+    if (t.arenaNotice) {
+      arena.push(t);
+      continue;
+    }
     if (!shouldDrawFloatingText(t, damageMode)) continue;
     if (t.domainDmg && domainNumber?.(t)) continue;
     const layers = t.reactionName
@@ -1598,21 +1603,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     ctx.globalAlpha = Math.min(1, t.life * 3);
     const x = Math.round(t.x);
     const y = Math.round(t.y);
-    if (t.progressNotice) {
-      progress.push({ text: t, slots, width: measureHudText(t.s, HUD_FONT_SIZE) });
-    } else if (t.arenaNotice) {
-      // 首次提示跟随方尖碑，避开角色脚下。碑身靠近屏幕边缘时仍须读得完整。
-      const halfWidth = Math.ceil(measureHudText(t.s, 12) / 2) + 4;
-      const tx = Math.round(clamp(x - this.cam.x, halfWidth, W - halfWidth) + this.cam.x);
-      const ty = Math.round(clamp(y - viewY, isBossWave(this.waveN) ? 76 : 44, H - 6) + viewY);
-      ctx.font = '12px "Fusion Pixel 12px", monospace';
-      ctx.textPaddingBottom = 3;
-      ctx.fillStyle = "#07080f";
-      ctx.fillTextSlot(slots[0], t.s, tx + 1, ty + 1);
-      ctx.fillStyle = t.c;
-      ctx.fillTextSlot(slots[1], t.s, tx, ty);
-      ctx.textPaddingBottom = 0;
-    } else if (t.reactionName) {
+    if (t.reactionName) {
       // 反应名与六反应伤害数字同套配色：前元素外圈 → 深色落影 → 后元素主体。
       // 比旧版缩小一号（12/11px），中文回退字形额外留 4px 底部内边距。
       const style = t.reactionId ? REACTION_TEXT[t.reactionId] : null;
@@ -1747,6 +1738,8 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       ctx.fillTextSlot(slots[1], t.s, x, y);
     }
   }
+  if (progress.length) layoutProgressNotices(this, progress, viewY);
+  for (const text of arena) drawArenaNotice(this, ctx, text, progress, viewY);
   ctx.globalAlpha = 1;
 
   ctx.screen(); // 结束镜头缩放，以下 HUD 用全分辨率绘制
@@ -1755,7 +1748,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   // 仅在非全屏模态的局内状态（state === "play"，涵盖 phase 的 play/levelup/report）绘制顶部 HUD 与 Boss 血条，
   // 排除 start / stats / pause / over，避免全屏遮罩边缘透出 Canvas HUD 文字。
   if (this.state === "play") {
-    if (progress.length) drawProgressNotices(this, ctx, progress, viewY);
+    for (const label of progress) drawNotice(ctx, label.text, label.x, label.y);
     drawOffscreenIndicators(this, ctx);
     drawTopHud(this, ctx, levelNotice);
     if (iaiOwned(this) && !this.tutorialMode) drawKatanaHud(this, ctx);
@@ -1779,13 +1772,55 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
 
 interface ProgressLabel {
   text: FloatingText;
-  slots: number[];
   width: number;
+  x: number;
+  y: number;
+}
+
+const NOTICE_PITCH = 15;
+
+function drawNotice(ctx: PixelPainter, text: FloatingText, x: number, y: number) {
+  ctx.font = HUD_FONT;
+  ctx.textPaddingBottom = 3;
+  ctx.globalAlpha = Math.min(1, text.life * 3);
+  ctx.fillStyle = "#07080f";
+  ctx.fillNoticeText(text.s, x + 1, y + 1);
+  ctx.fillStyle = text.c;
+  ctx.fillNoticeText(text.s, x, y);
+  ctx.textPaddingBottom = 0;
+  ctx.globalAlpha = 1;
+}
+
+/** 机关提示跟随世界坐标。贴边时沿纵向就近避开角色、武器资源条和同列奖励。 */
+function drawArenaNotice(
+  core: GameCore, ctx: PixelPainter, text: FloatingText, rewards: readonly ProgressLabel[], viewY: number,
+) {
+  const half = Math.ceil(measureHudText(text.s, HUD_FONT_SIZE) / 2) + 4;
+  const x = clamp(Math.round(text.x) - core.cam.x, half, W - half);
+  const top = isBossWave(core.waveN) ? 76 : 44;
+  const bottom = H - 6;
+  let y = clamp(Math.round(text.y) - viewY, top, bottom);
+  const occupied: [number, number][] = [];
+  if (Math.abs(core.player.x - core.cam.x - x) < half + 16) {
+    const playerY = core.player.y - viewY;
+    occupied.push([playerY - 26, playerY + 46]);
+  }
+  for (const r of rewards) {
+    if (Math.abs(r.x - x) < r.width / 2 + half)
+      occupied.push([r.y - NOTICE_PITCH, r.y + NOTICE_PITCH]);
+  }
+  const fits = (at: number) => at >= top && at <= bottom && occupied.every(([a, b]) => at <= a || at >= b);
+  if (!fits(y)) {
+    const edges = occupied.flat().filter(fits);
+    edges.sort((a, b) => Math.abs(a - y) - Math.abs(b - y));
+    y = edges[0] ?? y;
+  }
+  drawNotice(ctx, text, Math.round(x + core.cam.x), Math.round(y + viewY));
 }
 
 /** 清场可能同时收球、开箱和发天赋。奖励短提示在留白足够时并排。 */
-function drawProgressNotices(core: GameCore, ctx: PixelPainter, labels: ProgressLabel[], viewY: number) {
-  const gap = 18, pitch = 15;
+function layoutProgressNotices(core: GameCore, labels: ProgressLabel[], viewY: number) {
+  const gap = 18;
   const rows: { items: ProgressLabel[]; width: number }[] = [];
   for (const label of labels) {
     const row = rows.at(-1);
@@ -1800,28 +1835,20 @@ function drawProgressNotices(core: GameCore, ctx: PixelPainter, labels: Progress
   const playerY = core.player.y - viewY;
   const fight = core.wavePhase === "fight";
   const top = core.bossState && fight ? 72 : 41;
-  const block = (rows.length - 1) * pitch;
+  const block = (rows.length - 1) * NOTICE_PITCH;
   // 战斗时避开角色附近与首领血条。贴近世界上沿时换到下方，收球、选卡时留出下半屏。
   let y = fight
     ? (playerY - 36 >= top + block ? top : H - 26 - block)
     : Math.round(Math.max(top, Math.min(playerY, H / 2) - 44 - block));
-  ctx.font = HUD_FONT;
-  ctx.textPaddingBottom = 3;
   for (const row of rows) {
     let x = clamp(left - row.width / 2, 8, W - 8 - row.width);
-    for (const { text, width, slots } of row.items) {
-      const center = Math.round(x + width / 2);
-      ctx.globalAlpha = Math.min(1, text.life * 3);
-      ctx.fillStyle = "#07080f";
-      ctx.fillTextSlot(slots[0], text.s, center + 1, y + 1);
-      ctx.fillStyle = text.c;
-      ctx.fillTextSlot(slots[1], text.s, center, y);
-      x += width + gap;
+    for (const label of row.items) {
+      label.x = Math.round(x + label.width / 2);
+      label.y = y;
+      x += label.width + gap;
     }
-    y += pitch;
+    y += NOTICE_PITCH;
   }
-  ctx.textPaddingBottom = 0;
-  ctx.globalAlpha = 1;
 }
 
 /** 根据 DisplayPreferences.damageNumbers 过滤飘字；系统/波次/升级/状态提示始终保留。 */

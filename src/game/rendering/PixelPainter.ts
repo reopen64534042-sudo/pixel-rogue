@@ -27,7 +27,7 @@ interface TextDrawState {
 }
 
 /**
- * 一组 Phaser Text label。浮动文字用固定槽位池，HUD 用顺序池。
+ * 一组 Phaser Text label。伤害飘字用固定槽位池，HUD 和短提示各用一个顺序池。
  *
  * Phaser Text 每次 setText/setFontSize/setColor/setStroke 都会重绘内部 canvas
  * 并上传纹理；固定槽位让一条浮动文字在生命周期内复用同一个 label，
@@ -106,27 +106,32 @@ export class PixelPainter {
   private graphics: Phaser.GameObjects.Graphics[] = [];
   private images: Phaser.GameObjects.Image[] = [];
   private hudLabels: TextLabelPool;
+  private noticeLabels: TextLabelPool;
   private floatLabels: TextLabelPool;
   private gi = 0;
   private ii = 0;
   private hudIndex = 0;
+  private noticeIndex = 0;
   private depth = 0;
   private hud = false;
   private active: Phaser.GameObjects.Graphics | null = null;
   constructor(private scene: Phaser.Scene) {
     // 12px 字体直接栅格化会留下半透明笔画。奇数倍纹理配合最近邻采到像素中心。
-    // 仅对顶栏和首领提示使用，保持逻辑字号、布局和高频伤害飘字的纹理成本不变。
+    // 短提示单独复用，出现和消失时不挤动顶栏槽位。高频伤害飘字仍用原分辨率。
     this.hudLabels = new TextLabelPool(scene, 3);
+    this.noticeLabels = new TextLabelPool(scene, 3);
     this.floatLabels = new TextLabelPool(scene);
   }
   begin() {
     for (const g of this.graphics) g.setVisible(false).clear();
     for (const i of this.images) i.setVisible(false);
     this.hudLabels.begin();
+    this.noticeLabels.begin();
     this.floatLabels.begin();
     this.gi = 0;
     this.ii = 0;
     this.hudIndex = 0;
+    this.noticeIndex = 0;
     this.depth = 0;
     this.hud = false;
     this.active = null;
@@ -312,6 +317,10 @@ export class PixelPainter {
     this.active = null;
     this.hudLabels.draw(this.hudIndex++, value, x, y, this.textState());
   }
+  fillNoticeText(value: string, x: number, y: number) {
+    this.active = null;
+    this.noticeLabels.draw(this.noticeIndex++, value, x, y, this.textState());
+  }
   /** 浮动文字专用：slot 在文字生命周期内保持稳定，避免每帧重建纹理。 */
   fillTextSlot(slot: number, value: string, x: number, y: number) {
     this.active = null;
@@ -325,7 +334,7 @@ export class PixelPainter {
     return {
       graphics: this.graphics.length,
       images: this.images.length,
-      text: this.hudLabels.count + this.floatLabels.count,
+      text: this.hudLabels.count + this.noticeLabels.count + this.floatLabels.count,
     };
   }
 }
