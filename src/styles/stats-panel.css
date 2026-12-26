@@ -297,6 +297,204 @@
   background: #4dff88;
 }
 
+/* 太刀的成长表由原经验条展开，不改变属性与天赋栏的高度。 */
+@container (min-width: 891px) {
+  .stats-hero:has(.katana-growth) {
+    grid-template-columns: minmax(195px, 1fr) minmax(222px, 1.1fr) minmax(0, 1.9fr);
+  }
+}
+
+@container (min-width: 421px) and (max-width: 890px) {
+  .stats-hero:has(.katana-growth) {
+    grid-template-columns: minmax(0, 1fr) minmax(210px, 1fr);
+  }
+}
+
+.katana-growth summary {
+  cursor: pointer;
+  list-style: none;
+  gap: 4px;
+  padding-block: 5px;
+  background: #0e1428;
+  border-color: #364971;
+}
+
+/* 收起时不让面板的 Tab 焦点循环把表内控件算进去。 */
+.katana-growth:not([open]) .kg-sheet { display: none; }
+.katana-growth summary::-webkit-details-marker { display: none; }
+.katana-growth .hero-prog-fill { display: block; }
+.katana-growth .hero-prog-txt { font-size: 12px; }
+
+.katana-growth summary:hover,
+.katana-growth[open] summary,
+.katana-growth summary:focus-visible {
+  background: #172441;
+  border-color: var(--stats-accent);
+}
+
+.kg-preview,
+.kg-arts,
+.kg-link,
+.kg-head,
+.kg-head strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kg-preview {
+  justify-content: space-between;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--stats-secondary);
+}
+
+.kg-arts {
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+
+.kg-arts > span { white-space: nowrap; }
+.kg-arts strong { color: var(--px-accent-gold); }
+.kg-arts b { color: var(--stats-accent); }
+
+.kg-link {
+  gap: 3px;
+  flex-shrink: 0;
+  padding: 1px 4px;
+  color: var(--stats-accent);
+  background: #112d42;
+  border: 1px solid #235372;
+}
+
+.katana-growth[open] .kg-link svg { transform: rotate(180deg); }
+
+.katana-growth .kg-sheet {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% - 1px);
+  left: 39%;
+  transform: translateX(-50%);
+  width: min(672px, 94%);
+  max-height: calc(100cqh - 180px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 5px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--px-text-primary);
+  text-align: left;
+  box-shadow: inset 0 0 0 2px #45547c, 0 4px 0 #07080f, 0 10px 28px #030511bf;
+}
+
+.kg-head {
+  gap: 12px;
+  padding: 3px 6px 6px 9px;
+  color: var(--stats-secondary);
+  font-size: 12px;
+}
+
+.kg-head strong {
+  color: var(--stats-accent);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.kg-head button {
+  margin-left: auto;
+  background: var(--px-surface-l2);
+  border: 1px solid var(--px-border-card);
+  color: var(--px-text-primary);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  cursor: pointer;
+}
+
+.kg-head button:hover,
+.kg-head button:focus-visible { border-color: var(--stats-accent); }
+
+.kg-sheet ol {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  background: var(--px-surface-l2);
+}
+
+.kg-sheet ol:focus-visible {
+  outline: 1px solid var(--stats-accent);
+  outline-offset: -1px;
+}
+
+.kg-row {
+  display: grid;
+  grid-template-columns: 43px 118px minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border-left: 3px solid transparent;
+  border-top: 1px solid var(--stats-line);
+}
+
+.kg-level { color: var(--stats-secondary); }
+.kg-effect { color: #c8d2ed; text-wrap: balance; }
+.kg-row.is-current .kg-state,
+.kg-row.is-next .kg-state { font-weight: bold; }
+.kg-row.is-future strong { color: #d1daf4; }
+.kg-row.is-future .kg-effect { color: #adbcdc; }
+.kg-state { text-align: center; font-size: 12px; }
+.kg-row.is-past .kg-state { color: var(--px-accent-positive); }
+.kg-row.is-current { background: #352f29; border-left-color: var(--px-accent-gold); }
+.kg-row.is-current :is(.kg-level, strong, .kg-state) { color: var(--px-accent-gold); }
+.kg-row.is-next { background: #102e43; border-left-color: var(--stats-accent); }
+.kg-row.is-next :is(.kg-level, strong, .kg-state) { color: var(--stats-accent); }
+.kg-row:is(.is-current, .is-next) .kg-effect { color: var(--px-text-primary); }
+
+@container (min-height: 810px) {
+  .katana-growth .kg-sheet {
+    width: min(740px, 76%);
+    font-size: 14px;
+  }
+}
+
+@container (max-width: 930px) {
+  .katana-growth .kg-sheet { left: 50%; }
+}
+
+@container (max-width: 610px) {
+  .katana-growth summary { padding: 4px 5px; gap: 3px; }
+  .kg-preview { gap: 3px; }
+  .kg-arts { column-gap: 6px; }
+  .kg-row {
+    grid-template-columns: 43px minmax(0, 1fr) 32px;
+    gap: 1px 6px;
+  }
+  .kg-effect { grid-area: 2 / 2 / 3 / 4; }
+  .kg-head { gap: 6px; }
+  .kg-head button { min-width: 32px; min-height: 30px; }
+}
+
+/* 单列短屏先露出成长表入口，避免被底部操作栏挡住。 */
+@container (max-width: 420px) and (max-height: 300px) {
+  .stats-hero-prog:has(.katana-growth) { grid-row: 1; }
+}
+
+@container (max-height: 565px) or (max-width: 620px) {
+  .stats-hero:has(.katana-growth[open]) { position: static; }
+  .katana-growth .kg-sheet {
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    max-height: calc(100cqh - 14px);
+    box-shadow: inset 0 0 0 2px #45547c, 0 0 0 100vmax #05071299;
+  }
+}
+
 /* ---- Hero 4 Core KPI Cards ---- */
 .stats-kpi-grid {
   display: grid;

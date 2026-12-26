@@ -1,5 +1,5 @@
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
-import { KATANA_MAX_XP, KATANA_PICK_LEVELS, KATANA_THRESHOLDS, katanaLevel } from "../data/katanaGrowth";
+import { KATANA_ARTS, KATANA_MAX_XP, KATANA_PICK_LEVELS, KATANA_THRESHOLDS, katanaLevel } from "../data/katanaGrowth";
 import { isKatanaRun } from "../data/katanaRework";
 import { LIGHTNING_FLASH, SPEED_ADVANCED, SPEED_ULTIMATES } from "../data/talents/warrior";
 import type { GameCore } from "./GameCore";
@@ -16,19 +16,9 @@ export function grantKatanaXp(core: GameCore, amount: number) {
   const picks = KATANA_PICK_LEVELS.filter(lv => before < lv && lv <= level).length;
   core.pendingLevels += picks;
   const suffix = picks ? ` · 波末选卡 +${picks}` : "";
-  const unlocked = [
-    before < WB.flurry.level && level >= WB.flurry.level ? "乱刃" : "",
-    before < WB.iai.overflowLevel && level >= WB.iai.overflowLevel ? "流·初" : "",
-    before < WB.iai.hasteLevel && level >= WB.iai.hasteLevel ? "疾刃" : "",
-    before < WB.gale.level && level >= WB.gale.level ? "引风斩、引风护体" : "",
-    before < WB.flow.level && level >= WB.flow.level ? "流·续" : "",
-    before < WB.katanaChain.level && level >= WB.katanaChain.level ? "连斩" : "",
-    before < WB.spin.level && level >= WB.spin.level ? "回旋斩" : "",
-    before < WB.bladeEdge.level && level >= WB.bladeEdge.level ? "刃锋" : "",
-    before < WB.extreme.level && level >= WB.extreme.level ? "流·极" : "",
-    before < WB.mirror.level && level >= WB.mirror.level ? "明镜止水" : "",
-    before < WB.clarity.level && level >= WB.clarity.level ? "刀心通明" : "",
-  ].filter(Boolean).join("、");
+  const unlocked = KATANA_ARTS
+    .filter(art => before < art.level && level >= art.level)
+    .map(art => art.name).join("、");
   showReward(core, `太刀 Lv.${level}${unlocked ? " · " + unlocked : ""}${suffix}`, "#ffd24a");
 }
 
