@@ -1,5 +1,5 @@
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
-import { KATANA_ARTS, KATANA_MAX_XP, KATANA_PICK_LEVELS, KATANA_THRESHOLDS, katanaIaiCap, katanaLevel } from "../data/katanaGrowth";
+import { KATANA_ARTS, KATANA_MAX_XP, KATANA_PICK_LEVELS, KATANA_THRESHOLDS, katanaIaiCap, katanaLevel, secondaryRoundSettled } from "../data/katanaGrowth";
 import { isShadowPrimary, isKatanaRun, isShadowArt, SHADOW_RETURN, type KatanaArt } from "../data/katanaRework";
 import { LIGHTNING_FLASH, SPEED_ADVANCED, SPEED_ULTIMATES, SHADOW_OPENING, SHADOW_ADVANCED, SHADOW_ULTIMATES } from "../data/talents/warrior";
 import type { GameCore } from "./GameCore";
@@ -37,10 +37,16 @@ export function devFillKatanaIai(core: GameCore): string {
   return `势已补满 · ${core.warriorIaiStacks} 层`;
 }
 
+/** 调级保留所学和队列，不能将已装配的副槽退回未解锁轮次，导致断点无法保存。 */
+export function canDevSetKatanaLevel(core: GameCore, level: number) {
+  return import.meta.env.DEV && isKatanaRun(core) && !core.tutorialMode &&
+    Number.isInteger(level) && level >= 1 && level <= KATANA_THRESHOLDS.length &&
+    (!core.ultimate.secondaryArt || secondaryRoundSettled(KATANA_THRESHOLDS[level - 1], core.pendingLevels));
+}
+
 /** DEV 调级只定位经验，不补发或清空波末选择。同级可重播刀身特效。 */
 export function devSetKatanaLevel(core: GameCore, level: number) {
-  if (!import.meta.env.DEV || !isKatanaRun(core) || core.tutorialMode ||
-      !Number.isInteger(level) || level < 1 || level > KATANA_THRESHOLDS.length) return;
+  if (!canDevSetKatanaLevel(core, level)) return;
   const previous = katanaLevel(core.katanaXp);
   if (previous !== level) core.katanaXp = KATANA_THRESHOLDS[level - 1];
   if (level < WB.flurry.level) {

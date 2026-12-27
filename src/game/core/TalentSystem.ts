@@ -184,7 +184,7 @@ function applyTalent(this: GameCore, u: Talent) {
   u.f(this.player);
   this.player.upCounts[u.n] = lvBefore + 1;
   this.player.picks.push(u.n);
-  if (isKatanaArt(u.n)) this.ultimate.equip(u.n);
+  if (isKatanaArt(u.n)) this.ultimate.equipLearned(u.n, this.player.picks);
   // S4-C C1/C2/C3-A：学习后同步已迁移卡的权威属性投影（幂等，只取决于 picks
   // 与实例持久来源；persistent 必传，理由同 recompute 处注释）
   // S1：同理必须带上属性来源，否则学一张卡就把属性加点抹掉

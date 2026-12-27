@@ -1,6 +1,6 @@
 import { katanaDraft, katanaSchools } from "../game/data/katanaDraft";
 import { KATANA_BRANCHING_ENABLED, type KatanaRoute, KATANA_TALENT_RENAMES, SHADOW_ADVANCED_NAMES, SHADOW_CORE, SHADOW_ARTS, shadowChoiceNames, SHADOW_ENABLED } from "../game/data/katanaRework";
-import { KATANA_MAX_XP, katanaIaiCap } from "../game/data/katanaGrowth";
+import { KATANA_MAX_XP, katanaIaiCap, secondaryRoundSettled } from "../game/data/katanaGrowth";
 import type { AttributePoint } from "../game/core/AttributeSources";
 import {
   ATTR_DEFS,
@@ -668,7 +668,7 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   const speedArts = Number(has("神速")) + Number(has("千刃"));
   const shadowArts = SHADOW_ARTS.filter(has).length;
   const arts = speedArts + shadowArts;
-  if (arts > 1 || (arts && !currentKatana)) return false;
+  if (speedArts > 1 || shadowArts > 1 || (arts && !currentKatana)) return false;
   if (shadowArts && (!has(SHADOW_CORE) || !SHADOW_ADVANCED_NAMES.every(has))) return false;
 
   if (!Array.isArray(value.attributePicks) || !value.attributePicks.every(isValidAttributePoint)) {
@@ -779,14 +779,14 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   }
 
   if (paired) {
-    // 旧单修、已锁单修及其他职业一律不能夹带第二核心。两派只允许主派有终极。
+    // 两派分别校验前置。只有双修且已取得主终极，才允许再持有副终极。
     if (katanaRoute !== "branch") return false;
     const learned = player.picks;
     const { primary, other } = katanaSchools(learned);
     const joined = learned.indexOf(other.core.n);
     if (!primary.advanced.some(card => learned.slice(0, joined).includes(card.n)) ||
         other.advanced.some(card => learned.slice(0, joined).includes(card.n)) ||
-        other.arts.some(card => has(card.n))) return false;
+        (arts === 1 && other.arts.some(card => has(card.n)))) return false;
   }
 
   if (!isPlainObject(weapons.domain)) return false;
@@ -799,6 +799,7 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   const rest = value.rest;
   if (rest.bpMode !== null && !hasKey(VALID_PANELS, rest.bpMode)) return false;
   if (!isIntInRange(rest.pendingLevels, 0)) return false;
+  if (arts === 2 && !secondaryRoundSettled(savedKatanaXp, rest.pendingLevels)) return false;
   if (!isIntInRange(rest.attributePoints, 0)) return false;
   if (!isIntInRange(rest.attrPicks, 0)) return false;
   if (!isIntInRange(rest.attrQualityBoosts, 0, CHEST_BLESSING_CAP)) return false;
@@ -819,9 +820,11 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   if (katanaRoute) {
     if (rest.bpMode === "level") {
       if (!rest.pendingLevels || allowElementSlot) return false;
-      const { cards } = katanaDraft(savedKatanaXp, rest.pendingLevels, player.picks, katanaRoute);
-      if (rest.slots.length !== cards.length || rest.slots.some((slot, i) =>
-        !isPlainObject(slot) || slot.name !== cards[i].n || slot.used)) return false;
+      const { kind, cards } = katanaDraft(savedKatanaXp, rest.pendingLevels, player.picks, katanaRoute);
+      // v300 停在 Lv.13 空白页的旧档仍有一次待选，恢复时由 GameCore 重建候选。
+      const legacyBlank = readLegacy && kind === "secondaryUltimate" && !rest.slots.length;
+      if (!legacyBlank && (rest.slots.length !== cards.length || rest.slots.some((slot, i) =>
+        !isPlainObject(slot) || slot.name !== cards[i].n || slot.used))) return false;
     } else if (rest.slots.length) return false;
   } else if (rest.slots.some(slot => isPlainObject(slot) && slot.name === SHADOW_CORE)) {
     return false;

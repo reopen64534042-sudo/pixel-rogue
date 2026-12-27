@@ -2192,11 +2192,11 @@ export class GameCore {
       if (this.warriorStyle === "katana") {
         this.katanaXp = warrior.katanaXp ?? 0;
         if (KATANA_BRANCHING_ENABLED) this.katanaRoute = warrior.katanaRoute;
-        const art = this.player.picks.find(isKatanaArt);
-        if (art) {
-          this.ultimate.equip(art);
-          this.ultimate.charge.energy = warrior.ultimateEnergy ?? 0;
+        // 两槽按真实核心归属重建。最后恢复断点余额，避免首次解锁的满能覆盖存量。
+        for (const name of this.player.picks) {
+          if (isKatanaArt(name)) this.ultimate.equipLearned(name, this.player.picks);
         }
+        this.ultimate.charge.energy = warrior.ultimateEnergy ?? 0;
         if (katanaLevel(this.katanaXp) >= WARRIOR_BALANCE.clarity.level) {
           this.katanaClarityT = warrior.clarityT ?? 0;
           this.katanaClarityCount = this.katanaClarityT > 0 ? 0 : warrior.clarityCount ?? 0;
