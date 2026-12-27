@@ -35,15 +35,15 @@ function incision(p:PixelPainter,x:number,y:number,angle:number,half:number,age:
   }
 }
 /** Domain-local depth and information streams; drawn below actors and danger telegraphs. */
-function voidRealm(p:PixelPainter,x:number,y:number,r:number,time:number,id:number,fade:number,age:number) {
+function voidRealm(p:PixelPainter,x:number,y:number,r:number,time:number,id:number,fade:number,age:number,separateAttacks:boolean) {
   const reveal=1-(1-Math.min(1,age/.32))**3;
   r*=reveal;
   if (r<1) return;
   const disk:number[]=[];
   for (let i=0;i<48;i++) {const a=i*Math.PI/24;disk.push(x+Math.cos(a)*r,y+Math.sin(a)*r);}
-  // This interior replaces the ordinary seal: deep black-blue space and one bright horizon.
+  // Keep the void's dark sky and bright horizon. The live seal owns the inner geometry and moving arcs.
   p.polygon(disk,'#050918',.96*fade);
-  for (let layer=0;layer<3;layer++) {
+  if (!separateAttacks) for (let layer=0;layer<3;layer++) {
     const radius=r*(.32+layer*.23),cx=x+r*.12,cy=y-r*.16;
     p.globalAlpha=(.18+layer*.06)*fade;p.strokeStyle=layer===2?'#57e6ff':'#647de0';p.beginPath();
     for (let i=0;i<=40;i++) {
@@ -60,24 +60,27 @@ function voidRealm(p:PixelPainter,x:number,y:number,r:number,time:number,id:numb
     if (i%11===0) {p.globalAlpha=.35*fade;p.fillRect(sx-1,sy,3,1);p.fillRect(sx,sy-1,1,3);}
   }
   p.globalAlpha=.85*fade;p.strokeStyle='#57e6ff';p.beginPath();p.arc(x,y,r,0,Math.PI*2);p.stroke();
-  ring(p,x,y,r*.98,-time*.12,'#e8e8f0',.9*fade);
-  ring(p,x,y,r*.92,time*.1,'#57e6ff',.35*fade);
+  if (!separateAttacks) {
+    ring(p,x,y,r*.98,-time*.12,'#e8e8f0',.9*fade);
+    ring(p,x,y,r*.92,time*.1,'#57e6ff',.35*fade);
+  }
   p.globalAlpha=1;
 }
-export function drawDomainGround(c:GameCore,p:PixelPainter) {
+export function drawDomainGround(c:GameCore,p:PixelPainter, separateAttacks=false) {
   if (!isDomain(c)) return;
   const d=c.domain,t=c.time;
-  if (d.deployment) ring(p,d.deployment.x,d.deployment.y,8+12*d.deployment.age/.25,-t*4,'#e8e8f0',.7);
-  if (d.fields.length>=2) for (let i=0;i<d.fields.length-(d.fields.length===2?1:0);i++) {
+  if (!separateAttacks && d.deployment) ring(p,d.deployment.x,d.deployment.y,8+12*d.deployment.age/.25,-t*4,'#e8e8f0',.7);
+  if (!separateAttacks && d.fields.length>=2) for (let i=0;i<d.fields.length-(d.fields.length===2?1:0);i++) {
     const a=d.fields[i],b=d.fields[(i+1)%d.fields.length];p.beam(a.x,a.y,b.x,b.y,1,'#8a5cff',d.collapse?.7:.25);
   }
   for (const f of d.fields) {
     const r=domainFieldRadius(c,f)*Math.min(1,f.age/.16);
     const fade=Math.min(1,(f.life-f.age)/.3);
     if (domainUpgrade(f.stats,'void')) {
-      voidRealm(p,f.x,f.y,r,t,f.id,fade,f.age);
+      voidRealm(p,f.x,f.y,r,t,f.id,fade,f.age,separateAttacks);
       continue;
     }
+    if (separateAttacks) continue;
     texture(p,'domain-field',f.x,f.y,r,t*.15+f.id,.64*fade);
     ring(p,f.x,f.y,r,-t*.4+f.id,'#8a5cff',.55*fade);
     ring(p,f.x,f.y,r*.78,t*.7+f.id,'#b05cff',.35*fade);
@@ -90,7 +93,8 @@ export function drawDomainGround(c:GameCore,p:PixelPainter) {
   }
   const hole=(h:NonNullable<typeof d.blackHole>|NonNullable<typeof d.remnant>,remnant:boolean)=>{
     const r=h.stats.holeR,fade=Math.min(1,(h.life-h.age)/.15)*(remnant?.38:1);
-    if (!remnant && domainUpgrade(h.stats,'void')) voidRealm(p,h.x,h.y,r,t,h.id,fade*.8,h.age);
+    if (!remnant && domainUpgrade(h.stats,'void')) voidRealm(p,h.x,h.y,r,t,h.id,fade*.8,h.age,separateAttacks);
+    if (separateAttacks && !remnant) return;
     texture(p,'domain-blackhole',h.x,h.y,r,-t*.9,fade);
     ring(p,h.x,h.y,r,-t*1.1,'#b05cff',.6*fade);
     ring(p,h.x,h.y,r*.58,t*1.7,'#e8e8f0',.35*fade);
@@ -107,10 +111,11 @@ export function drawDomainGround(c:GameCore,p:PixelPainter) {
 function showsDomainMarks(e:Enemy) {
   return !e.dead && e.burrowState!=='under';
 }
-export function drawDomainEffects(c:GameCore,p:PixelPainter) {
+export function drawDomainEffects(c:GameCore,p:PixelPainter, separateAttacks=false) {
   if (!isDomain(c)) return;
   for (const e of c.domain.effects) {
     if (e.target?.burrowState==='under') continue;
+    if (separateAttacks && (e.kind==='birth' || e.kind==='slash')) continue;
     const progress=e.age/e.life,fade=1-progress,x=e.target&&!e.target.dead?e.target.x:e.x,y=e.target&&!e.target.dead?e.target.y:e.y;
     if (e.kind==='birth'||e.kind==='terminal') texture(p,'domain-impact',x,y,e.radius*(.5+progress*.55),0,fade);
     else if (e.kind==='voidExpansion') {

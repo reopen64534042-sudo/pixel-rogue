@@ -145,8 +145,9 @@ export class MageVfx {
     return this.shadowAnchors.get(shadow);
   }
 
-  drawImpacts(ctx: PixelPainter): void {
+  drawImpacts(ctx: PixelPainter, separateBody = false): void {
     for (const v of this.impacts) {
+      if (separateBody && v.kind === "body") continue;
       const age = this.time - v.at;
       const scale = Math.max(1, Math.floor(v.radius / MAGE_VFX.circleRadius));
       const strength = v.kind === "shadow" ? 0.6 : 1;

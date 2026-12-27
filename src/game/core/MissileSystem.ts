@@ -91,7 +91,7 @@ function launch(core: GameCore, v: MissileVolley, source: MissileSource, target:
     pathLeft: M.pathRange * v.range + radius, volley: v, source, radius, alive: true,
     trail: [{ x, y, at: core.time }] });
   core.missile.launches.push({ x, y, angle, at: core.time, micro });
-  if (main) core.audio.beep(160, 0.09, "sawtooth", 0.025, 200);
+  core.weaponEvents.push({ kind: "launch", x, y, angle, at: core.time, micro });
 }
 
 function release(core: GameCore, q: PendingMissile) {
@@ -144,6 +144,7 @@ function advance(core: GameCore, p: GuidedMissile, dt: number) {
   const edgeX = dx > 0 ? (WORLD.w - p.x) / dx : dx < 0 ? -p.x / dx : Infinity;
   const edgeY = dy > 0 ? (WORLD.h - p.y) / dy : dy < 0 ? -p.y / dy : Infinity;
   travel = Math.max(0, Math.min(travel, edgeX, edgeY));
+  const igniting = p.age < v.eject && p.age + elapsed >= v.eject;
   p.x += dx * travel; p.y += dy * travel; p.pathLeft -= travel; p.age += elapsed;
   const x2 = p.x + dx * nose, y2 = p.y + dy * nose;
   let target: Enemy | null = null, first = Infinity;
@@ -157,6 +158,7 @@ function advance(core: GameCore, p: GuidedMissile, dt: number) {
     if (pursuit) launch(core, pursuit.volley, "pursuit", pursuit.target, pursuit.x, pursuit.y, 0);
     return;
   }
+  if (igniting) core.weaponEvents.push({ kind: "ignite", x: p.x, y: p.y, angle: p.angle, at: core.time, micro });
   p.trail.push({ x: p.x, y: p.y, at: core.time });
   p.trail = p.trail.filter(point => core.time - point.at < M.trailLife).slice(-12);
   if (p.age + 1e-9 >= M.life || p.pathLeft <= 1e-9 || travel < speed * elapsed - 1e-9 ||

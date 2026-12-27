@@ -163,13 +163,8 @@ export function updateAttacks(this: GameCore, dt: number) {
       if (special && this.specialUpgrades.includes("missile")) {
         launchSpecialMissile.call(this, tgt, shotDmg);
       }
-      this.audio.beep(
-        special ? 880 : 620,
-        special ? 0.08 : 0.05,
-        special ? "triangle" : "square",
-        special ? 0.04 : 0.02,
-        special ? -160 : -250,
-      );
+      // 每轮一次枪口和发射声，齐射、连发各弹体仍按实际轨迹绘制。
+      this.weaponEvents.push({ kind: "shot", at: this.time, x: p.x, y: p.y, angle: base, special });
     } else p.fireCd = 0.06;
   }
 

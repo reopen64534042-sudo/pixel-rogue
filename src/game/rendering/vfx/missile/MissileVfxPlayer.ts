@@ -56,7 +56,7 @@ export function sampleMissileClip(clip: MissileClip, seconds: number): number | 
 }
 
 /** Stateless artwork sampler: does not own movement, targets, impacts, damage or clocks. */
-export function missileVfxCommands(snapshot: MissileVfxSnapshot): MissileVfxCommand[] {
+export function missileVfxCommands(snapshot: MissileVfxSnapshot, includeBlasts = true): MissileVfxCommand[] {
   const commands: MissileVfxCommand[] = [];
   const sprite = (clip: MissileClip, age: number, x: number, y: number, angle = 0, scale = 1, alpha = 1, scaleX = scale) => {
     const frame = sampleMissileClip(clip, age);
@@ -65,6 +65,7 @@ export function missileVfxCommands(snapshot: MissileVfxSnapshot): MissileVfxComm
   };
   // Low-contrast dust stays below projectiles and short bright impact cores.
   for (const impact of snapshot.impacts) {
+    if (!includeBlasts && impact.kind !== "resonance") continue;
     const scale = impact.radius / MISSILE_GEOMETRY.referenceBlastRadius;
     const alpha = impact.kind === "resonance" ? 0.08 : impact.look === "ion" ? 0.14 : 0.3;
     sprite("smoke", impact.age - 0.1, impact.x, impact.y, 0, scale, alpha * Math.max(0, 1 - impact.age / 0.69));
@@ -101,6 +102,10 @@ export function missileVfxCommands(snapshot: MissileVfxSnapshot): MissileVfxComm
     if (charged) ionFlightLook(commands, flight);
   }
   for (const impact of snapshot.impacts) {
+    if (!includeBlasts && impact.kind !== "resonance") {
+      if (impact.look === "ion") ionImpactLook(commands, impact);
+      continue;
+    }
     const micro = impact.look === "micro";
     const scale = impact.radius / (micro ? MISSILE_GEOMETRY.referenceMicroRadius : MISSILE_GEOMETRY.referenceBlastRadius);
     const resonance = impact.kind === "resonance";

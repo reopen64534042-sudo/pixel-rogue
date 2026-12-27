@@ -442,7 +442,6 @@ function triggerChain(
     if (o.dead) continue;
     applyLightningStatus(core, o);
   }
-  if (near.length) core.audio.beep(1200, 0.08, "sawtooth", 0.04, -600);
 }
 
 interface ReactionResult {

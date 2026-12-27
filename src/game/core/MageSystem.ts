@@ -168,7 +168,6 @@ function explodeCircle(
     applyElementalBodyHit(core, e, el, base, { reactionBudget });
   }
   if (hits) {
-    core.audio.beep(520, 0.1, "sine", 0.05, 180);
     core.shake = Math.min(core.shake + 1.5, 5);
   }
   return { hits };

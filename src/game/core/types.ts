@@ -4,6 +4,16 @@ export type Mode = "start" | "play" | "stats" | "pause" | "over";
 export type Panel = "level" | "rest" | "box" | "attr" | null;
 export type GameState = Mode | "levelup" | "report";
 export type WavePhase = "fight" | "collect" | "rest";
+
+/** 单个固定步的表现快照。只记录已经发生的事件，不反查结算或保存实体引用。 */
+export type WeaponEvent = { x: number; y: number; angle: number; at: number } & (
+  | { kind: "shot" | "contact"; special: boolean }
+  | { kind: "launch" | "ignite"; micro: boolean }
+  | { kind: "blast"; radius: number; micro: boolean; ion: boolean }
+  | { kind: "swing"; radius: number; arc: number; heavy: boolean; reverse: boolean;
+      hits: readonly { x: number; y: number }[] }
+);
+
 export type DamageSource =
   | "bullet"
   | "reflect"

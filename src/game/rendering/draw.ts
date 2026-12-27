@@ -6,6 +6,7 @@ import { drawAttachedSilk, drawFlyingSilk } from "./WebVfx";
 import { drawMonsterProjectile } from "./MonsterVfx";
 import { bossSpriteKey, drawBossGround, drawBossHead, drawBossHud, drawFrostRingGuide } from "./BossRenderer";
 import type { WeaponHud } from "./weaponHud/WeaponHud";
+import type { WeaponEffects } from "./weapons/WeaponEffects";
 import { drawLaser } from "./LaserRenderer";
 import { drawMissile, drawMissileGround, drawMissileBeacon } from "./MissileRenderer";
 import { drawDomainGround, drawDomainEffects } from './DomainRenderer';
@@ -184,7 +185,8 @@ function drawFrozenOverlay(
 }
 
 export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => boolean, character?: CharacterDrawing,
-  shooterWeapon?: () => void, shooterEcho?: ShooterEchoDrawing, mageVfx?: MageVfx, domainNumber?: (t: FloatingText) => boolean, monsterDrawing?: (e: Enemy) => boolean, viewY = this.cam.y, weaponHud?: WeaponHud) {
+  shooterWeapon?: () => void, shooterEcho?: ShooterEchoDrawing, mageVfx?: MageVfx, domainNumber?: (t: FloatingText) => boolean, monsterDrawing?: (e: Enemy) => boolean, viewY = this.cam.y, weaponHud?: WeaponHud,
+  weaponEffects?: WeaponEffects) {
   const displayPrefs = getDisplayPreferences();
   const allyFxAlpha = Math.max(0.3, Math.min(1, displayPrefs.allyFxOpacity));
   const highContrast = displayPrefs.highContrastTelegraph;
@@ -231,7 +233,8 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
 
   ctx.alphaScale = allyFxAlpha;
   drawMissileGround(this, ctx);
-  drawDomainGround(this,ctx);
+  drawDomainGround(this, ctx, !!weaponEffects);
+  weaponEffects?.drawGround(this, ctx, viewY);
   // Issue #45：焦土燃烧地带
   for (const z of this.burnZones) {
     ctx.globalAlpha = 0.22 + Math.sin(this.time * 6) * 0.08;
@@ -305,8 +308,8 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   drawBossGround(this, ctx, highContrast);
   drawEnemySkills(this, ctx, highContrast);
   // ---- S3 法师：法阵（施法落点）----
-  // 正常加载素材时由 MageVfx 中心图案表现；缺图才回退旧圆环/中心方块。
-  if (
+  // 正式场景已在地面层绘制三种元素。独立素材预览保留原法阵。
+  if (!weaponEffects &&
     this.prof === "mage" && this.mageWeapon === "arcane" &&
     (this.castPhase === "windup" || this.castPhase === "cast")
   ) {
@@ -529,7 +532,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
     ctx.globalAlpha = 1;
   }
-  mageVfx?.drawImpacts(ctx);
+  mageVfx?.drawImpacts(ctx, !!weaponEffects);
 
   // 大法师：头顶主元素球 + 副元素拍的主球连线/主元素盖章。
   if (
@@ -964,7 +967,8 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   for (const gale of this.katanaGales) drawKatanaGale(ctx, gale);
   for (const thrust of this.katanaThrusts) drawKatanaThrust(ctx, thrust, WB.flurry.trail);
   for (const s of this.slashes) {
-    if (s.weapon === "greatsword" && s.impact) continue;
+    if (s.weapon === "greatsword" &&
+      (s.impact || (weaponEffects && this.warriorStyle === "greatsword" && !s.spin && !s.dashSlash))) continue;
     const k = Math.max(0, s.life / s.max);
     const sx = Math.round(s.x),
       sy = Math.round(s.y);
@@ -1083,8 +1087,8 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   }
 
   drawLaser(this, ctx, laserAnimation, shooterEcho);
-  drawMissile(this, ctx);
-  drawDomainEffects(this,ctx);
+  drawMissile(this, ctx, !!weaponEffects);
+  drawDomainEffects(this, ctx, !!weaponEffects);
 
   // 强化弹激光（短寿命表现层；与电弧同为一次折线批量绘制）
   if (this.lasers.length) {
@@ -1140,6 +1144,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     );
   }
 
+  weaponEffects?.drawForeground(this, ctx, viewY);
   ctx.alphaScale = 1;
 
   drawFrostRingGuide(this, ctx, highContrast);
