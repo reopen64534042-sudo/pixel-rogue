@@ -11,6 +11,8 @@ import type { GameCore } from "./GameCore";
 import type { CombatStatsSnapshot, Enemy, IaiEventRecord, Point } from "./types";
 
 const cfg = WB.shadow;
+// 斜向投影会把正好压线的坐标算成 51.999999… 或 84.000000…，统一处理边界舍入。
+const EDGE_EPSILON = 1e-8;
 const profiles = {
   shadowRush: PA.katanaShadow,
   shadowReturn: PA.katanaShadowReturn,
@@ -24,6 +26,7 @@ export interface ShadowHook {
   readonly point: Point;
   readonly projection: number;
   readonly side: -1 | 1;
+  readonly lockedAt: number;
   readonly placeStep: number;
   cutStep?: number;
   landed?: boolean;
@@ -89,36 +92,39 @@ function eligible(core: GameCore, e: Enemy): boolean {
     !core.ultimate.frozen(e) && !bossInvulnerable(core, e);
 }
 
-/** 先保留两侧各一只，剩余钩位不限侧别。侧距相同优先近端，再沿用敌人的稳定次序。 */
-function lockHooks(core: GameCore, s: KatanaShadow, hooks: ShadowHook[]) {
-  if (s.reach < cfg.sever.minProjection) return;
+/** 只补未发出的钩。已锁定的投影不挪动，已发出的钩（含失效、斩断）也占用本次名额。 */
+function fillHooks(core: GameCore, s: KatanaShadow, hooks: ShadowHook[]) {
+  if (hooks.length >= cfg.sever.maxTargets || s.reach + EDGE_EPSILON < cfg.drawDistance || s.distance >= s.reach) return;
   const candidates: { target: Enemy; side: -1 | 1; gap: number; projection: number }[] = [];
   for (const target of core.enemies) {
-    if (!eligible(core, target)) continue;
+    if (s.hit.has(target) || !eligible(core, target)) continue;
     const x = target.x - s.x, y = target.y - s.y;
     const lateral = s.dx * y - s.dy * x, gap = Math.abs(lateral);
-    if (gap <= cfg.halfWidth + target.r || gap > cfg.sever.range) continue;
-    const projection = s.dx * x + s.dy * y;
-    if (projection < cfg.sever.minProjection || projection > s.reach) continue;
+    if (gap <= cfg.halfWidth + target.r + EDGE_EPSILON || gap > cfg.sever.range + EDGE_EPSILON) continue;
+    const forward = s.dx * x + s.dy * y;
+    // s.distance 仍是上一步的刀锋位置。刚进入本步扫掠区的敌人也能被钩，身后的不补判。
+    if (forward < cfg.drawDistance - EDGE_EPSILON || forward <= s.distance + EDGE_EPSILON || forward > s.reach + EDGE_EPSILON) continue;
+    const projection = Math.min(s.reach, Math.max(cfg.drawDistance, forward));
+    if (hooks.some(h => h.target === target)) continue;
     candidates.push({ target, side: lateral < 0 ? -1 : 1, gap, projection });
   }
+  if (!candidates.length) return;
   candidates.sort((a, b) => a.gap - b.gap || a.projection - b.projection);
   const pick = (side?: -1 | 1) => {
-    const chosen = candidates.find(c => (side === undefined || side === c.side) &&
-      !hooks.some(h => h.target === c.target));
-    if (!chosen) return false;
+    const i = candidates.findIndex(c => side === undefined || side === c.side);
+    if (i < 0) return;
+    const [chosen] = candidates.splice(i, 1);
     const { target, projection } = chosen;
     hooks.push({
       target, projection, side: chosen.side, point: pointAt(s, projection),
-      placeStep: Math.min(chosen.side < 0 ? 20 : 23, stepAt(projection) - 1),
+      lockedAt: s.step,
+      placeStep: Math.max(s.step, Math.min(s.step + (chosen.side < 0 ? 14 : 17), stepAt(projection) - 1)),
     });
-    return true;
   };
-  pick(1);
-  if (hooks.length < cfg.sever.maxTargets) pick(-1);
-  while (hooks.length < cfg.sever.maxTargets) {
-    if (!pick()) break;
-  }
+  // 同一时刻有两侧目标时优先各取一只；只有单侧时也能用满三个名额。
+  if (!hooks.some(h => h.side === 1)) pick(1);
+  if (hooks.length < cfg.sever.maxTargets && !hooks.some(h => h.side === -1)) pick(-1);
+  while (hooks.length < cfg.sever.maxTargets && candidates.length) pick();
 }
 
 /** 真身有独立名单。三条影路只在实际造成损血时占用该敌人的一次机会。 */
@@ -140,14 +146,14 @@ function sweep(core: GameCore, s: KatanaShadow, count: number, from: Readonly<Po
   for (let i = 0; i < count; i++) {
     const e = core.enemies[i];
     if (s.hit.has(e) || !eligible(core, e)) continue;
-    if (pointSegmentDistance(e.x, e.y, from.x, from.y, x, y) <= radius + e.r)
+    if (pointSegmentDistance(e.x, e.y, from.x, from.y, x, y) <= radius + e.r + EDGE_EPSILON)
       strike(core, s, e, source, from);
   }
 }
 
 function advance(core: GameCore, s: KatanaShadow) {
   const step = s.step;
-  if (s.hooks && step === cfg.sever.lockStep) lockHooks(core, s, s.hooks);
+  if (s.hooks && step >= cfg.sever.lockStep) fillHooks(core, s, s.hooks);
   // 分裂产生的新实体不参加同一个固定步的后续路径。
   const count = core.enemies.length;
   const before = s.hit.size;
@@ -155,7 +161,7 @@ function advance(core: GameCore, s: KatanaShadow) {
   if (s.rewind && !s.rewind.start && !core.katanaFootprints.connects(core.player)) s.rewind = undefined;
   const back = s.rewind;
   if (back && step >= cfg.rewind.startStep) {
-    sweepReturn(back, step, core.player, (from, x, y) => sweep(core, s, count, from, x, y, "shadowReturn", cfg.halfWidth));
+    sweepReturn(back, step, core.player, (from, x, y) => sweep(core, s, count, from, x, y, "shadowReturn", cfg.rewind.halfWidth));
     if (step === cfg.endStep) {
       const end = back.target;
       sweep(core, s, count, end, end.x, end.y, "shadowReturn", cfg.rewind.radius);
@@ -175,7 +181,7 @@ function advance(core: GameCore, s: KatanaShadow) {
     }
   }
   if (!before && s.hit.size) core.audio.beep(980, 0.09, "triangle", 0.045, 350);
-  if (core.tutorialMode && step === cfg.endStep) core.tutorialStepReady = true;
+  if (core.tutorialMode && !core.ultimate.art && step === cfg.endStep) core.tutorialStepReady = true;
 }
 
 /** 在本步普攻之前推进。到达后仅保留收鞘、断影和时钟碎裂，不再判伤。 */

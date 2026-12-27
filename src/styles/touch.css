@@ -64,6 +64,25 @@
   -webkit-user-select: none;
 }
 
+#btn-shadow-art {
+  position: absolute;
+  right: 4%;
+  bottom: 43%;
+  height: max(44px, 16%);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 2px solid #87b5fa;
+  border-radius: 50%;
+  font: inherit;
+  font-size: clamp(12px, 2cqw, 18px);
+  color: #e2eeff;
+  background: rgba(8, 21, 53, .83);
+  touch-action: none;
+  pointer-events: auto;
+}
+#btn-shadow-art:disabled { opacity: .48; }
+#btn-shadow-art:active { background-color: #294e96; }
+
 .dash-label {
   /* 按钮窄于四个字宽时不允许折行，否则「冲刺」会竖排 */
   white-space: nowrap;

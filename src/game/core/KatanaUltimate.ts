@@ -1,4 +1,5 @@
-import { isKatanaRun } from "../data/katanaRework";
+import { hasKatanaShadow, isKatanaRun, isShadowArt, SHADOW_ENABLED, type KatanaArt } from "../data/katanaRework";
+import { ShadowUltimate } from "./ShadowUltimate";
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { applyEnemyHpDamage } from "./EnemyDamageApplication";
 import { syncBossPhase } from "./BossSystem";
@@ -7,7 +8,6 @@ import type { GameCore } from "./GameCore";
 import type { DamageSource, Enemy, Point } from "./types";
 
 export type UltimateSlot = "primary" | "secondary";
-type SpeedArt = "神速" | "千刃";
 
 /** 流派占用独立槽位，能量只保留一个余额。收尾完成前槽位仍锁定。 */
 export class UltimateCharge {
@@ -84,7 +84,9 @@ export class TimeCut {
 
 export class KatanaUltimate {
   readonly charge = new UltimateCharge();
-  art: SpeedArt | null = null;
+  art: KatanaArt | null = null;
+  shadow: ShadowUltimate | null = null;
+  get returning() { return this.shadow?.returning ?? false; }
   slot: UltimateSlot = "primary";
   cut: TimeCut | null = null;
   blades: BladeField | null = null;
@@ -94,7 +96,8 @@ export class KatanaUltimate {
   bladeFinish: BladeField | null = null;
   bladeFinishedAt = -Infinity;
 
-  equip(art: SpeedArt, slot: UltimateSlot = "primary") {
+  equip(art: KatanaArt, slot: UltimateSlot = "primary") {
+    this.clearShadow();
     this.art = art;
     this.slot = slot;
     this.charge.unlock(slot);
@@ -102,7 +105,14 @@ export class KatanaUltimate {
 
   frozen(e: Enemy) { return this.cut?.marks.get(e)?.frozenAt !== undefined; }
 
+  clearShadow() {
+    if (!this.shadow) return;
+    this.shadow = null;
+    this.charge.finish(this.slot);
+  }
+
   cancel() {
+    this.clearShadow();
     this.cut = this.blades = null;
     this.charge.finish(this.slot);
     this.releasedAt = this.bladeFinishedAt = -Infinity;
@@ -112,13 +122,19 @@ export class KatanaUltimate {
 
   activate(core: GameCore, slot: UltimateSlot) {
     if (!isKatanaRun(core) || !this.art || slot !== this.slot || core.state !== "play" ||
-        core.wavePhase !== "fight" || core.startTalentPending || core.tutorialMode || core.bpMode) return false;
+        core.wavePhase !== "fight" || core.startTalentPending || core.bpMode) return false;
+    const shadowArt = isShadowArt(this.art);
+    if (shadowArt !== hasKatanaShadow(core) || (core.tutorialMode && !shadowArt)) return false;
+    if (this.shadow?.active) return this.shadow.requestReturn(core);
     if (this.blades) {
       this.blades.requestRecall(core);
       return true;
     }
     if (!this.charge.start(slot)) return false;
-    if (this.art === "神速") this.cut = new TimeCut();
+    if (SHADOW_ENABLED && isShadowArt(this.art)) {
+      this.shadow = new ShadowUltimate(core, this.art);
+      if (core.tutorialMode) core.tutorialStepReady = false;
+    } else if (this.art === "神速") this.cut = new TimeCut();
     else this.blades = new BladeField();
     core.audio.beep(390, 0.18, "triangle", 0.065, 830);
     return true;
@@ -127,6 +143,10 @@ export class KatanaUltimate {
   update(core: GameCore, dt: number) {
     if (!this.charge.cap) return;
     if (core.wavePhase === "fight") this.charge.gain(WB.ultimate.passive * dt);
+    if (this.shadow) {
+      if (this.shadow.step === this.shadow.finish) this.charge.finish(this.slot);
+      if (this.shadow.expired || core.wavePhase !== "fight") this.clearShadow();
+    }
     const cut = this.cut;
     if (cut) {
       const p = core.player;

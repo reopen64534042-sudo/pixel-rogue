@@ -1,4 +1,5 @@
 import type { Player, Profession, WarriorStyle } from "../core/types";
+import { isShadowAdvancePick, katanaPickLevel } from "./katanaGrowth";
 
 /** 非战士也会携带默认的 katana 字段，必须同时核对职业。 */
 export function isKatanaRun(run: { prof: Profession; warriorStyle: WarriorStyle }): boolean {
@@ -11,6 +12,28 @@ export const SHADOW_CORE = "分身突斩";
 export const SHADOW_RETURN = "原路回斩";
 export const SHADOW_SEVER = "斩影";
 export const SHADOW_ADVANCED_NAMES = [SHADOW_RETURN, SHADOW_SEVER] as const;
+export const SHADOW_WEAVE = "影织";
+export const SHADOW_SWAP = "换影";
+export const SHADOW_ARTS = [SHADOW_WEAVE, SHADOW_SWAP] as const;
+export type ShadowArt = typeof SHADOW_ARTS[number];
+export type KatanaArt = "神速" | "千刃" | ShadowArt;
+
+export function isShadowArt(name: string | null): name is ShadowArt {
+  return name === SHADOW_WEAVE || name === SHADOW_SWAP;
+}
+
+export function isKatanaArt(name: string): name is KatanaArt {
+  return name === "神速" || name === "千刃" || (SHADOW_ENABLED && isShadowArt(name));
+}
+
+/** 正常选卡和断点校验按同一轮次、同一顺序检查。老局已跳过的轮次不补发。 */
+export function shadowChoiceNames(xp: number, pending: number, has: (name: string) => boolean): readonly string[] {
+  if (!SHADOW_ENABLED || pending <= 0 || !has(SHADOW_CORE)) return [];
+  const missing = SHADOW_ADVANCED_NAMES.filter(name => !has(name));
+  if (isShadowAdvancePick(xp, pending)) return missing;
+  if (missing.length || katanaPickLevel(xp, pending) < 11 || SHADOW_ARTS.some(has)) return [];
+  return SHADOW_ARTS;
+}
 
 // 断点、待选和图鉴使用同一份改名表。旧冲刺「残心」仍走退役卡补选。
 export const KATANA_TALENT_RENAMES = {

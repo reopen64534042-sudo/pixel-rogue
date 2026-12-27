@@ -75,6 +75,8 @@ export const DMG_NAMES: Record<string, string> = {
   shadowCross: "普攻追斩",
   shadowRush: "分身突斩",
   shadowSever: "斩影",
+  shadowWeave: "影织",
+  shadowSwap: "换影",
   qi: "剑气",
   fissure: "裂地",
   tri: "三段斩",

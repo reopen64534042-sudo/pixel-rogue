@@ -1,6 +1,6 @@
-import { KATANA_CORES, SHADOW_ADVANCED, SPEED_ADVANCED, SPEED_ULTIMATES } from "../data/talents/warrior";
-import { isShadowAdvancePick, katanaPickLevel } from "../data/katanaGrowth";
-import { hasKatanaShadow, isKatanaRun } from "../data/katanaRework";
+import { KATANA_CORES, SHADOW_ADVANCED, SHADOW_ULTIMATES, SPEED_ADVANCED, SPEED_ULTIMATES } from "../data/talents/warrior";
+import { katanaPickLevel } from "../data/katanaGrowth";
+import { hasKatanaShadow, isKatanaRun, isKatanaArt, shadowChoiceNames } from "../data/katanaRework";
 import { TALENT_FALLBACK_POINTS, hash01 } from "../data/constants";
 import { DOMAIN_TALENT_AUDIO } from '../data/domainAudio';
 import { statBase } from "../data/stats";
@@ -130,9 +130,8 @@ export function katanaChoices(core: GameCore): Talent[] {
   if (core.pendingLevels <= 0) return [];
   const owned = core.player.upCounts;
   if (hasKatanaShadow(core)) {
-    // v288 已跳过的轮次不追补，只在尚未结清的 Lv.3 / Lv.5 选择中提供进阶。
-    return isShadowAdvancePick(core.katanaXp, core.pendingLevels)
-      ? SHADOW_ADVANCED.filter(card => !owned[card.n]) : [];
+    const choices = shadowChoiceNames(core.katanaXp, core.pendingLevels, name => !!owned[name]);
+    return [...SHADOW_ADVANCED, ...SHADOW_ULTIMATES].filter(card => choices.includes(card.n));
   }
   // 只有新局允许选残影。旧版核心补选仍只给雷光。
   if (!owned[LIGHTNING_FLASH.n]) return core.startTalentPending ? [...KATANA_CORES] : [LIGHTNING_FLASH];
@@ -174,7 +173,7 @@ function applyTalent(this: GameCore, u: Talent) {
   u.f(this.player);
   this.player.upCounts[u.n] = lvBefore + 1;
   this.player.picks.push(u.n);
-  if (u.n === "神速" || u.n === "千刃") this.ultimate.equip(u.n);
+  if (isKatanaArt(u.n)) this.ultimate.equip(u.n);
   // S4-C C1/C2/C3-A：学习后同步已迁移卡的权威属性投影（幂等，只取决于 picks
   // 与实例持久来源；persistent 必传，理由同 recompute 处注释）
   // S1：同理必须带上属性来源，否则学一张卡就把属性加点抹掉

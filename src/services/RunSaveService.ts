@@ -1,5 +1,5 @@
-import { KATANA_TALENT_RENAMES, SHADOW_ADVANCED_NAMES, SHADOW_CORE, SHADOW_ENABLED } from "../game/data/katanaRework";
-import { isShadowAdvancePick, KATANA_MAX_XP, katanaIaiCap } from "../game/data/katanaGrowth";
+import { KATANA_TALENT_RENAMES, SHADOW_ADVANCED_NAMES, SHADOW_CORE, SHADOW_ARTS, shadowChoiceNames, SHADOW_ENABLED } from "../game/data/katanaRework";
+import { KATANA_MAX_XP, katanaIaiCap } from "../game/data/katanaGrowth";
 import type { AttributePoint } from "../game/core/AttributeSources";
 import {
   ATTR_DEFS,
@@ -364,6 +364,8 @@ const DAMAGE_SOURCE_MAP: Record<DamageSource, true> = {
   shadowRush: true,
   shadowSever: true,
   shadowReturn: true,
+  shadowWeave: true,
+  shadowSwap: true,
   qi: true,
   fissure: true,
   tri: true,
@@ -372,7 +374,7 @@ const DAMAGE_SOURCE_MAP: Record<DamageSource, true> = {
 
 const DAMAGE_SOURCES = Object.keys(DAMAGE_SOURCE_MAP) as DamageSource[];
 const OPTIONAL_DAMAGE_SOURCES: ReadonlySet<DamageSource> = new Set<OptionalDamageSource>([
-  "domain", "blades", "shadow", "shadowCross", "shadowRush", "shadowReturn", "shadowSever",
+  "domain", "blades", "shadow", "shadowCross", "shadowRush", "shadowReturn", "shadowSever", "shadowWeave", "shadowSwap",
 ]);
 const DAMAGE_CAUSE_KEYS = Object.keys(VALID_DAMAGE_CAUSES) as DamageCause[];
 const INCOMING_SKILL_IDS = new Set<string>([
@@ -651,7 +653,7 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   } else if (!isValidUpCounts(player.upCounts)) return false;
   if (currentKatana && !katana) return false;
   if (!isPlainObject(player.upCounts)) return false;
-  for (const name of [SHADOW_CORE, ...SHADOW_ADVANCED_NAMES, "雷光一闪", "居合·折返", "居合·残刃", "神速", "千刃"]) {
+  for (const name of [SHADOW_CORE, ...SHADOW_ADVANCED_NAMES, ...SHADOW_ARTS, "雷光一闪", "居合·折返", "居合·残刃", "神速", "千刃"]) {
     const count = player.picks.filter(pick => pick === name).length;
     if (count > 1 || count !== (player.upCounts[name] ?? 0) || (count && !katana)) return false;
   }
@@ -659,8 +661,11 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   if (SHADOW_ADVANCED_NAMES.some(has) && !has(SHADOW_CORE)) return false;
   if (has(SHADOW_CORE) && (!SHADOW_ENABLED || !currentKatana || has("雷光一闪"))) return false;
   if (!currentKatana && !legacyKatana && (has("居合·折返") || has("居合·残刃"))) return false;
-  const arts = Number(has("神速")) + Number(has("千刃"));
+  const speedArts = Number(has("神速")) + Number(has("千刃"));
+  const shadowArts = SHADOW_ARTS.filter(has).length;
+  const arts = speedArts + shadowArts;
   if (arts > 1 || (arts && !currentKatana)) return false;
+  if (shadowArts && (!has(SHADOW_CORE) || !SHADOW_ADVANCED_NAMES.every(has))) return false;
 
   if (!Array.isArray(value.attributePicks) || !value.attributePicks.every(isValidAttributePoint)) {
     return false;
@@ -743,7 +748,7 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
     const clarity = WARRIOR_BALANCE.clarity;
     if (currentKatana) {
       const advanced = Number(has("居合·折返")) + Number(has("居合·残刃"));
-      if ((advanced && !has("雷光一闪")) || (arts && advanced !== 2)) return false;
+      if ((advanced && !has("雷光一闪")) || (speedArts && advanced !== 2)) return false;
       if (!isNonNegNumber(w.ultimateEnergy) || w.ultimateEnergy > arts * WARRIOR_BALANCE.ultimate.cost) return false;
     }
     if (w.clarityCount !== undefined && !isIntInRange(w.clarityCount, 0, clarity.hits - 1)) return false;
@@ -789,14 +794,14 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
     return false;
   }
 
-  // v288 的空轮没有槽位。新版若有槽位，必须是本轮所有尚未学习的残影进阶。
+  // 老局已跳过的空轮没有槽位；有槽位的局必须与本轮所有合法候选逐张一致。
   if (rest.slots.some(slot => isPlainObject(slot) && slot.name === SHADOW_CORE)) return false;
   if (has(SHADOW_CORE) && rest.slots.length) {
-    if (rest.bpMode !== "level" || !rest.pendingLevels || !isShadowAdvancePick(savedKatanaXp, rest.pendingLevels)) return false;
-    const missing = SHADOW_ADVANCED_NAMES.filter(name => !has(name));
+    if (rest.bpMode !== "level" || !rest.pendingLevels) return false;
+    const missing = shadowChoiceNames(savedKatanaXp, rest.pendingLevels, has);
     if (rest.slots.length !== missing.length || rest.slots.some((slot, i) =>
       !isPlainObject(slot) || slot.name !== missing[i] || slot.used)) return false;
-  } else if (rest.slots.some(slot => isPlainObject(slot) && SHADOW_ADVANCED_NAMES.some(name => name === slot.name))) {
+  } else if (rest.slots.some(slot => isPlainObject(slot) && [...SHADOW_ADVANCED_NAMES, ...SHADOW_ARTS].some(name => name === slot.name))) {
     return false;
   }
 

@@ -118,6 +118,8 @@ const DMG_BAR_COLOR: Readonly<Record<string, string>> = {
   shadowRush: "#c699ff",
   shadowReturn: "#93b8ff",
   shadowSever: "#99f7e2",
+  shadowWeave: "#95e4ec",
+  shadowSwap: "#83aeff",
   qi: "#57e6ff",
   fissure: "#ff8c3a",
   tri: "#ffd24a",
@@ -787,7 +789,7 @@ export class RestAndLevelUI {
     if (title) {
       const katanaTitle = katanaStage === "核心" ? "太刀 · 选择流派核心"
         : katanaStage === "进阶" ? (hasKatanaShadow(this.core) ? "残影流 · 选择进阶" : "极速流 · 居合进阶")
-        : katanaStage === "终极" ? "极速流 · 终极二选一"
+        : katanaStage === "终极" ? (hasKatanaShadow(this.core) ? "残影流 · 终极二选一" : "极速流 · 终极二选一")
         : blank ? `太刀 Lv.${katanaLevel(this.core.katanaXp)} · 天赋选择`
         : undefined;
       title.innerHTML = katanaTitle ? `${renderIcon("dagger", "1.1em")} <span>${katanaTitle}</span>`
@@ -825,7 +827,7 @@ export class RestAndLevelUI {
         hint.classList.remove("hidden");
       } else if (katanaStage === "进阶" && hasKatanaShadow(this.core)) {
         hint.textContent = this.core.slots.length === 1
-          ? "补齐第二项残影进阶。副流派与终极暂未开放。"
+          ? "补齐第二项残影进阶。学齐后太刀 Lv.11 可选影织或换影。"
           : "把敌人引到自己和旧影之间可用回斩。想攻击侧翼可选斩影。太刀 Lv.5 可学另一项。";
         hint.classList.remove("hidden");
       } else if (katanaStage === "进阶") {
@@ -837,7 +839,9 @@ export class RestAndLevelUI {
         hint.textContent = `首次获得时充满能量，战斗中按 [${keyLabel(this.core.keybinds.ultimate)}] 消耗 ${WARRIOR_BALANCE.ultimate.cost} 点释放。两种终极互斥。`;
         hint.classList.remove("hidden");
       } else if (blank && hasKatanaShadow(this.core)) {
-        hint.textContent = "残影流目前开放核心与两项进阶。跳过仅结清这一次选择。";
+        hint.textContent = this.core.ultimate.art
+          ? "本次天赋尚未开放，跳过只结清本轮。"
+          : "学齐原路回斩和斩影，太刀 Lv.11 起可选终极。跳过只结清本轮。";
         hint.classList.remove("hidden");
       } else if (blank) {
         hint.textContent = this.core.ultimate.art

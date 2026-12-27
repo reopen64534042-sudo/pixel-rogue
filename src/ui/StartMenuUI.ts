@@ -191,7 +191,7 @@ export class StartMenuUI {
       katana.setAttribute("aria-label", "太刀流 · " + KATANA_PAUSE_LABEL);
       role.textContent = KATANA_PAUSE_LABEL;
     } else {
-      role.textContent = SHADOW_ENABLED ? "极速流 / 残影流 · 两项进阶" : "极速流 · 神速 / 千刃";
+      role.textContent = SHADOW_ENABLED ? "极速流 / 残影流 · 各两种终极" : "极速流 · 神速 / 千刃";
       katana.onclick = () => this.chooseWarriorStyle("katana");
     }
     element("btn-warrior-greatsword").onclick = () =>
@@ -1033,7 +1033,7 @@ export class StartMenuUI {
 
   private tutorialKeyAvailable(key: string): boolean {
     const kb = this.core.keybinds;
-    return ![kb.up, kb.down, kb.left, kb.right, kb.dash, kb.pause, kb.stats].includes(key);
+    return ![kb.up, kb.down, kb.left, kb.right, kb.dash, kb.pause, kb.stats, kb.ultimate, kb.iai].includes(key);
   }
 
   /** F 推进教程，X 跳过。手动练习结束后回主菜单，开局引导结束后正式开局。 */
@@ -1088,9 +1088,10 @@ export class StartMenuUI {
     const total = tutorialTotalSteps(prof, this.core.mageWeapon);
     const kb = this.core.keybinds;
     const shadow = hasKatanaShadow(this.core);
+    hud.classList.toggle("art-running", shadow && !!this.core.ultimate.shadow);
     const progress = shadow ? this.shadowProgress()
       : this.core.tutorialStepReady ? "" : this.lessonHint(prof, step);
-    const sig = `${shadow}:${this.shadowLesson}:${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady}:${this.manualPractice}:${this.touchPractice}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.iai}:${kb.pause}:${kb.stats}`;
+    const sig = `${shadow}:${this.shadowLesson}:${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady}:${this.manualPractice}:${this.touchPractice}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.iai}:${kb.ultimate}:${kb.pause}:${kb.stats}`;
     // 进度变化只更新标题，保持教程按钮与键盘焦点稳定。
     if (sig === this.tutorialSig && progress === this.lessonProgress) return;
     this.lessonProgress = progress;
@@ -1101,9 +1102,10 @@ export class StartMenuUI {
     hud.classList.remove("hidden");
 
     hud.classList.toggle("shadow-lesson", shadow);
+    hud.classList.toggle("has-art", shadow && !!this.core.ultimate.art);
     const course = isDomain(this.core) ? "领域师教程" : "新手教程";
     element("tutorial-step").textContent =
-      shadow ? "残影练习 · 起手满势" : step >= total
+      shadow ? (this.core.ultimate.art ? "残影练习 · 终极试招" : "残影练习 · 起手满势") : step >= total
         ? course
         : `${course} · ${step + 1} / ${total}${this.core.tutorialStepReady ? " · 已达成" : ""}`;
 
@@ -1132,6 +1134,16 @@ export class StartMenuUI {
 
   private shadowProgress(): string {
     const g = this.core;
+    if (this.shadowLesson === "weave" || this.shadowLesson === "swap") {
+      const art = g.ultimate.shadow;
+      const damage = this.shadowLesson === "weave" ? g.dmgBy.shadowWeave : g.dmgBy.shadowSwap;
+      if (g.tutorialStepReady) return `本次终极 ${damage ?? 0} 伤害`;
+      if (!art) return "准备开招";
+      if (art.waiting) return art.returnBlock(g) || "可回身，也可等影子来";
+      if (art.motion) return art.motion.body ? "真身回冲" : "影子出击";
+      const { rounds, period } = WARRIOR_BALANCE.shadow.weave;
+      return `第 ${Math.min(rounds, Math.floor(art.step / period) + 1)} 轮 · 伤害 ${damage ?? 0}`;
+    }
     const rewind = this.shadowLesson === "return" || this.shadowLesson === "both";
     if (!g.warriorIaiEventSeq) {
       if (!rewind) return "向右出刀";
@@ -1150,11 +1162,14 @@ export class StartMenuUI {
     const key = this.touchPractice ? "冲刺" : keyLabel(this.core.keybinds.iai);
     const right = this.touchPractice ? "向右走" : "按住 " + keyLabel(this.core.keybinds.right);
     const preview = `${right} 跑过前两桩，看到「现在向右出刀」时按 ${key}，再松开方向。`;
+    const ult = this.touchPractice ? "终极键" : keyLabel(this.core.keybinds.ultimate);
     const hints: Record<ShadowLesson, string> = {
       core: `松开方向按 ${key}。真身停下后，紫色分身会继续向前斩中远桩。`,
       return: preview + "回斩从脚下直切旧影。",
       sever: `松开方向按 ${key}。分身钩回三道地影，斩断时三只侧桩受伤。`,
       both: preview + "直切旧影，前方钩三只。",
+      weave: `按 ${ult} 开阵，移动引导双影。每轮起冲时锁定交点，随后可以冲刺离开。`,
+      swap: `按 ${ult} 留刀，${right}。3 秒内再按回身环斩，不按则影子冲到你身边环斩。`,
     };
     return { title: SHADOW_LESSONS[this.shadowLesson], body: hints[this.shadowLesson] };
   }

@@ -1,7 +1,7 @@
 import type { KatanaShadow } from "./KatanaShadow";
 import { KatanaFootprints } from "./KatanaReturn";
 import { KatanaUltimate } from "./KatanaUltimate";
-import { isKatanaRun, KATANA_ENTRY_PAUSED } from "../data/katanaRework";
+import { isKatanaRun, isKatanaArt, KATANA_ENTRY_PAUSED } from "../data/katanaRework";
 import { clearBossTransient } from "./BossSystem";
 import { createLaserState, type LaserUpgradeId } from "../data/laser";
 import { createMissileState } from "../data/missile";
@@ -452,6 +452,7 @@ export class GameCore {
   clearKatanaShadows() {
     this.katanaShadows.length = 0;
     this.katanaFootprints.clear();
+    this.ultimate.clearShadow();
   }
   readonly iaiAfterblades: IaiAfterblade[] = [];
   // 突进在玩家移动阶段结算，仍需保护同一固定步内稍后的敌方判定。
@@ -460,8 +461,12 @@ export class GameCore {
   get inIaiStep(): boolean {
     return this.warriorIaiRush !== null || this.warriorIaiLanded;
   }
+  /** 换影回身与居合都独占位移，仅居合触发自身的派生和积势规则。 */
+  get inKatanaMotion(): boolean {
+    return this.inIaiStep || this.ultimate.returning;
+  }
   get dashProtected(): boolean {
-    return this.player.dashT > 0 || this.inIaiStep;
+    return this.player.dashT > 0 || this.inKatanaMotion;
   }
   // 触屏按住冲刺已释放居合时，松手前不能再追加普通冲刺。
   warriorIaiDashConsumed = false;
@@ -1629,6 +1634,11 @@ export class GameCore {
     this.warriorBloodDebtStacks = 0;
     this.warriorBloodDebtT = 0;
     this.recompute();
+    // 清空天赋后，终极候选已不满足前置，按剩余次数重建当前太刀选卡页。
+    if (isKatanaRun(this) && this.bpMode === "level") {
+      this.slots = this.rollPicks().map(u => ({ u, used: false }));
+      this.view.level();
+    }
     this.addText(p.x, p.y - 26, "已清空天赋", "#ffd24a", true);
   }
 
@@ -2168,8 +2178,8 @@ export class GameCore {
     if (this.prof === "warrior" && warrior) {
       if (this.warriorStyle === "katana") {
         this.katanaXp = warrior.katanaXp ?? 0;
-        const art = this.player.picks.find(name => name === "神速" || name === "千刃");
-        if (art === "神速" || art === "千刃") {
+        const art = this.player.picks.find(isKatanaArt);
+        if (art) {
           this.ultimate.equip(art);
           this.ultimate.charge.energy = warrior.ultimateEnergy ?? 0;
         }

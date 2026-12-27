@@ -1,7 +1,7 @@
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { KATANA_ARTS, KATANA_MAX_XP, KATANA_PICK_LEVELS, KATANA_THRESHOLDS, katanaLevel } from "../data/katanaGrowth";
-import { hasKatanaShadow, isKatanaRun } from "../data/katanaRework";
-import { LIGHTNING_FLASH, SPEED_ADVANCED, SPEED_ULTIMATES } from "../data/talents/warrior";
+import { hasKatanaShadow, isKatanaRun, isShadowArt, type KatanaArt } from "../data/katanaRework";
+import { LIGHTNING_FLASH, SPEED_ADVANCED, SPEED_ULTIMATES, SHADOW_ADVANCED, SHADOW_ULTIMATES } from "../data/talents/warrior";
 import type { GameCore } from "./GameCore";
 import { showReward } from "./ProgressNotices";
 
@@ -51,23 +51,27 @@ export function devSetKatanaLevel(core: GameCore, level: number) {
   core.katanaLevelUpAt = level >= previous ? core.time : -Infinity;
 }
 
-/** 只给 DEV 的当前局配装。不改等级、待选次数、其他天赋或进行中的技能。 */
-export function devEquipSpeedArt(core: GameCore, art: "神速" | "千刃" | "充满"): string {
-  if (!import.meta.env.DEV || !isKatanaRun(core) || core.tutorialMode || core.state !== "play")
-    return "请进入太刀对局";
-  if (hasKatanaShadow(core)) return "残影流暂未开放终极";
+/** F2 给当前流派补齐前置并切换终极，不占用正常排队的选卡。 */
+export function devEquipKatanaArt(core: GameCore, art: KatanaArt | "充满"): string {
+  if (!import.meta.env.DEV || !isKatanaRun(core) || core.tutorialMode ||
+      (core.state !== "play" && core.state !== "pause" && core.state !== "stats")) return "请进入太刀对局";
+  const shadow = hasKatanaShadow(core);
+  if (art !== "充满" && shadow !== isShadowArt(art)) return "请选择本流派的终极";
   if (core.startTalentPending || (core.bpMode && core.bpMode !== "rest") || core.wavePhase === "collect")
     return "请先完成当前选择或收球";
-  if (core.ultimate.charge.active || core.inIaiStep || core.iaiStar || core.iaiAfterblades.length)
+  if (core.ultimate.charge.active || core.inKatanaMotion || core.iaiStar || core.iaiAfterblades.length)
     return "请等终极和居合连招结束";
   if (art !== "充满") {
     const { picks, upCounts } = core.player;
-    for (const card of SPEED_ULTIMATES) {
+    const group = shadow ? SHADOW_ULTIMATES : SPEED_ULTIMATES;
+    if (!group.some(card => card.n === art)) return "未开放该终极";
+    for (const card of group) {
       const index = picks.indexOf(card.n);
       if (index >= 0) picks.splice(index, 1);
       delete upCounts[card.n];
     }
-    for (const name of [LIGHTNING_FLASH.n, ...SPEED_ADVANCED.map(card => card.n), art]) {
+    const before = shadow ? SHADOW_ADVANCED : [LIGHTNING_FLASH, ...SPEED_ADVANCED];
+    for (const name of [...before.map(card => card.n), art]) {
       if (!picks.includes(name)) picks.push(name);
       upCounts[name] = 1;
     }

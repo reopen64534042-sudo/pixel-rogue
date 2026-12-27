@@ -10,8 +10,10 @@
  *
  * 每个系数标注来源，未经平衡批准不得修改。
  */
-/** 残影 R2：同次居合三条影路共用首段原始伤害的 130%，每敌一次。 */
-export const SHADOW_DAMAGE_RATIO = 1.3;
+/** 同次居合三条影路共享首段原始伤害，每敌限一次，真身独立。 */
+export const SHADOW_DAMAGE_RATIO = 1.5;
+/** 终极单独使用开招攻击力。回身、留守使用相同的路径和环斩倍率。 */
+export const SHADOW_ART_DAMAGE = { weave: 1.85, path: 15, ring: 7 } as const;
 
 export const BLADE_DAMAGE = {
   place: 0.15, early: 0.2, late: 0.1, burst: 1, splash: 0.5,
