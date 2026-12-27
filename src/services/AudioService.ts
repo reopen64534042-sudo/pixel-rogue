@@ -6,6 +6,7 @@ import {
   type SfxEventId,
 } from "../game/data/audioCatalog";
 import { DOMAIN_AUDIO, type DomainSoundId } from "../game/data/domainAudio";
+import { DOMAIN_ATTACKS, WeaponAudio } from "./WeaponAudio";
 import {
   AudioSettings,
   DEFAULT_AUDIO_SETTINGS,
@@ -53,6 +54,15 @@ export class AudioService {
   private buffers = new Map<DomainSoundId, Promise<AudioBuffer>>();
   private bgmBuffers = new Map<string, Promise<AudioBuffer>>();
   private sfxBuffers = new Map<string, Promise<AudioBuffer>>();
+
+  readonly weapon = new WeaponAudio(
+    () => ({
+      ...this.ensureBuses(),
+      buffer: this.fetchAndDecode(`${import.meta.env.BASE_URL}assets/audio/weapons/attacks-v1.wav`),
+    }),
+    () => typeof window !== "undefined" && this.audible,
+    error => this.report(error),
+  );
 
   // Domain voice tracking
   private samples = new Set<AudioBufferSourceNode>();
@@ -144,6 +154,7 @@ export class AudioService {
         : AUDIO_MIX_DEFAULTS.focusMuteRampSec,
     );
     if (!focused && this.preferences.muteOnBlur) {
+      this.weapon.stop();
       this.cancelCues();
     }
   }
@@ -178,6 +189,7 @@ export class AudioService {
 
   private applySettings(): void {
     this.applyBusVolumes();
+    if (!this.audible) this.weapon.stop();
     if (this.muted || this.masterVolume === 0 || this.sfxVolume === 0) {
       this.cancelCues();
       this.stopDomainAudio();
@@ -452,7 +464,7 @@ export class AudioService {
       const { ac } = this.ensureBuses();
       void ac.resume().catch((error) => this.report(error));
       for (const id of Object.keys(DOMAIN_AUDIO) as DomainSoundId[]) {
-        void this.domainBuffer(id).catch((error) => this.report(error));
+        if (!(id in DOMAIN_ATTACKS)) void this.domainBuffer(id).catch((error) => this.report(error));
       }
     } catch (error) {
       this.report(error);
@@ -475,6 +487,11 @@ export class AudioService {
 
   domainSound(id: DomainSoundId) {
     if (!this.audible || !this.domainActive || typeof window === "undefined") return;
+    if (id in DOMAIN_ATTACKS) {
+      const cue = DOMAIN_ATTACKS[id];
+      if (cue) this.weapon.play(cue);
+      return;
+    }
     const epoch = this.audioEpoch;
     const requested = Date.now();
     void this.domainBuffer(id)
@@ -717,6 +734,7 @@ export class AudioService {
   }
 
   dispose() {
+    this.weapon.dispose();
     this.stopAllBgm();
     this.stopDomainAudio();
     for (const voices of this.sfxVoices.values()) {

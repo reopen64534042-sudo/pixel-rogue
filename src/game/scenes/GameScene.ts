@@ -1,4 +1,5 @@
 import { WeaponHud } from "../rendering/weaponHud/WeaponHud";
+import { WeaponEffects } from "../rendering/weapons/WeaponEffects";
 import { preloadBattlefields } from "../rendering/Battlefield";
 import { preloadBossArt, registerBossPortrait } from "../rendering/BossArt";
 import { MonsterAnimation, preloadMonsterAnimation } from "../rendering/MonsterAnimation";
@@ -72,6 +73,7 @@ export class GameScene extends Phaser.Scene {
   readonly core = new GameCore();
   private painter!: PixelPainter;
   private weaponHud!: WeaponHud;
+  private weaponEffects!: WeaponEffects;
   private ui!: GameUI;
   /** Issue #95：触控操作层，非触屏设备下内部不启用（所有方法为空操作） */
   private touch?: TouchControls;
@@ -144,6 +146,7 @@ export class GameScene extends Phaser.Scene {
     registerBossPortrait(this);
     this.painter = new PixelPainter(this);
     this.weaponHud = new WeaponHud(this.textures);
+    this.weaponEffects = new WeaponEffects(this.textures);
     // Phaser 在 POST_STEP 才清空键盘队列，同一帧后续事件可能再次分发前一个对象。
     const handled = new WeakSet<KeyboardEvent>();
     const heldKeys = new Map<string, string>();
@@ -330,6 +333,7 @@ export class GameScene extends Phaser.Scene {
     this.core.audio.setWindowFocused(!document.hidden && document.hasFocus());
     this.events.once("shutdown", () => {
       this.weaponHud.dispose();
+      this.weaponEffects.dispose();
       this.input.keyboard?.off("keydown", down).off("keyup", up);
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("focus", onFocus);
@@ -687,7 +691,7 @@ export class GameScene extends Phaser.Scene {
   private captureLaserAnimation() {
     const packet = this.laserBridge.capture(this.core);
     if (packet.reset) this.laserPlayer.reset();
-    this.laserCommands = this.laserPlayer.update(packet.frame, packet.releases);
+    this.laserCommands = this.laserPlayer.update(packet.frame, packet.releases, false);
   }
 
   private async loadKatanaCharacter() {
@@ -845,6 +849,7 @@ export class GameScene extends Phaser.Scene {
     if (this.core.state === "play")
       this.clock.advance(delta / 1000, (dt) => {
         this.core.step(dt);
+        this.weaponEffects.capture(this.core);
         // 每次短按只保留至下一步，冷却中按下不会等到充能后补发。
         if (this.unsampledKeys.size) {
           for (const [key, held] of this.unsampledKeys)
@@ -868,9 +873,10 @@ export class GameScene extends Phaser.Scene {
     this.katanaCharacter.capture(this.core);
     this.greatswordCharacter.capture(this.core);
     this.domainCharacter.capture(this.core);
+    this.weaponEffects.capture(this.core);
     const d=this.core.domain;
     this.core.audio.syncDomainAudio(this.core.state==='play' && !this.core.audio.muted,
-      this.core.prof==='mage' && this.core.mageWeapon==='domain' ? d.blackHole?'blackhole-loop':d.remnant?'remnant-loop':null : null);
+      this.core.prof==='mage' && this.core.mageWeapon==='domain' && !d.blackHole && d.remnant ? 'remnant-loop' : null);
     const bgmScene = resolveBgmScene({
       state: this.core.state,
       wavePhase: this.core.wavePhase,
@@ -934,7 +940,7 @@ export class GameScene extends Phaser.Scene {
           Math.round(this.core.cam.x + (shake ? (Math.random() - 0.5) * shake : 0)),
           Math.round(viewY + (shake ? (Math.random() - 0.5) * shake : 0)),
         );
-        draw.call(this.core, this.painter, this.drawLaserAnimation, this.drawCharacter, this.drawShooterWeapon, this.drawShooterEcho, this.mageVfx, this.drawDomainNumber, this.drawMonster, viewY, this.weaponHud);
+        draw.call(this.core, this.painter, this.drawLaserAnimation, this.drawCharacter, this.drawShooterWeapon, this.drawShooterEcho, this.mageVfx, this.drawDomainNumber, this.drawMonster, viewY, this.weaponHud, this.weaponEffects);
         if (this.core.state === "play") this.hasRenderedPlayFrame = true;
       }
     }

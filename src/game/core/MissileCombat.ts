@@ -101,6 +101,7 @@ export function detonateMissile(core: GameCore, p: GuidedMissile, direct: Enemy)
   let killedBeacon = false, killedAny = false, effective = false;
   const bursts: { x: number; y: number }[] = [];
   impact(core, p.x, p.y, p.radius, ion, micro);
+  core.weaponEvents.push({ kind: "blast", x: p.x, y: p.y, at: core.time, angle: p.angle, radius: p.radius, ion, micro });
   for (const e of hits) {
     if (e.dead) continue;
     const distance = Math.hypot(e.x - p.x, e.y - p.y);

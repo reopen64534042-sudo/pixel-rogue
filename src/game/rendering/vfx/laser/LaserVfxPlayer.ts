@@ -209,7 +209,7 @@ export class LaserVfxPlayer {
 
   reset() { this.releases.clear(); this.lastTime = -Infinity; }
 
-  update(frame: LaserVfxFrame, events: readonly LaserVfxRelease[] = []): LaserVfxCommand[] {
+  update(frame: LaserVfxFrame, events: readonly LaserVfxRelease[] = [], includeFocus = true): LaserVfxCommand[] {
     if (frame.time < this.lastTime) this.reset();
     this.lastTime = frame.time;
     for (const event of events) if (!this.releases.has(event.id)) {
@@ -225,7 +225,7 @@ export class LaserVfxPlayer {
     }
     if (frame.phase === "channel") {
       for (const line of frame.lanes) drawChannel(commands, frame, line);
-      drawFocus(commands, frame);
+      if (includeFocus) drawFocus(commands, frame);
     }
     return commands;
   }

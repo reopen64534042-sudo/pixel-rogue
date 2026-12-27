@@ -68,6 +68,14 @@ import {
 const TRUE_DAMAGE_COLOR = "#eaf7ff";
 export const TRUE_DAMAGE_OUTLINE = "#38bdf8";
 
+// These attacks already have a per-action cue. A piercing shot or an explosion
+// must not stack a second, unbounded layer of per-enemy hit tones.
+const GROUPED_ATTACK_SOUNDS: ReadonlySet<string> = new Set([
+  PA.bullet, PA.chargedBullet, PA.fission, PA.mageBody, PA.mageChain, PA.greatswordSwing,
+  PA.laserMain, PA.laserAux, PA.laserPulse, PA.laserScatter,
+  PA.missileMain, PA.missileSwarm, PA.missileArc, PA.missileDecode, PA.missileResonance, PA.missileBurn,
+].map(profile => profile.skillId));
+
 /** WP-07：当前波次与难度阶层下的有效治疗/吸血效率（1.0 → 0.70，高难最低 0.50）。 */
 export function currentHealingEfficiency(core: GameCore): number {
   return resolveHealingEfficiency(core.waveN, core.difficultyTier);
@@ -444,7 +452,13 @@ export function hurtEnemy(
   if ((kx || ky) && !e.noKnock && !e.boss && !isFrostLocked(e)) {
     moveOnGround(e, kx, ky);
   }
-  if (!opts.silent && !opts.silentSound) this.audio.beep(200 + Math.random() * 80, 0.04, "square", 0.025, -80);
+  if (!opts.silent && !opts.silentSound) {
+    // 保持已有随机数消费顺序。新武器音按一次攻击聚合，避免贯穿与群攻逐只叠响。
+    const frequency = 200 + Math.random() * 80;
+    const counter = opts.skillId === PA.counterShot.skillId && this.prof === "shooter" && this.shooterWeapon === "charged";
+    if (!counter && (!opts.skillId || !GROUPED_ATTACK_SOUNDS.has(opts.skillId)))
+      this.audio.beep(frequency, 0.04, "square", 0.025, -80);
+  }
   if (e.hp <= 0) {
     // 「裂变」：强化弹击杀时向附近敌人发射碎片；碎片是普通弹，不再触发裂变。
     if (opts.specialHit && this.specialUpgrades.includes("fission")) {

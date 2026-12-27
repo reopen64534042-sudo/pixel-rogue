@@ -7,9 +7,9 @@ import { missileVfxCommands } from "./vfx/missile/MissileVfxPlayer";
 import { drawMissileVfxPainter } from "./vfx/missile/MissileVfxPainter";
 
 const active = (core: GameCore) => core.prof === "shooter" && core.shooterWeapon === "missile";
-export function drawMissile(core: GameCore, ctx: PixelPainter) {
+export function drawMissile(core: GameCore, ctx: PixelPainter, separateAttacks = false) {
   if (!active(core)) return;
-  drawMissileVfxPainter(ctx, missileVfxCommands(captureMissileVfx(core)));
+  drawMissileVfxPainter(ctx, missileVfxCommands(captureMissileVfx(core), !separateAttacks));
   const alpha = ctx.globalAlpha;
   for (const e of core.missile.escapes) {
     const u = (core.time - e.at) / 0.25;
@@ -34,14 +34,13 @@ export function drawMissileGround(core: GameCore, ctx: PixelPainter) {
   ctx.globalAlpha = alpha;
 }
 
-/** 信标与破译层数仍跟随被标记的敌人，装填和存弹移入 WeaponHud。 */
+/** 破译层数在头顶。脚下信标由 TargetMarks 独立绘制。 */
 export function drawMissileBeacon(core: GameCore, ctx: PixelPainter) {
   if (!active(core)) return;
   const s=core.missile, alpha=ctx.globalAlpha;
   ctx.globalAlpha=1;
-  if (s.beacon && !s.beacon.dead) {
-    const e = s.beacon; ctx.strokeStyle = C.gold;
-    ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 3, -Math.PI / 2, Math.PI * 1.5); ctx.stroke();
+  if (s.beacon && !s.beacon.dead && s.beacon.burrowState !== "under" && s.beaconUntil > core.time) {
+    const e = s.beacon;
     for (let i = 0; i < s.decode; i++) { ctx.fillStyle = C.bone; ctx.fillRect(Math.round(e.x - 3 + i * 4), Math.round(e.y - e.r - 6), 2, 1); }
   }
   ctx.globalAlpha = alpha;

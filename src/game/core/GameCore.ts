@@ -139,6 +139,7 @@ import type {
   Enemy,
   EnemyBullet,
   EnemyVisualEvent,
+  WeaponEvent,
   EliteAffix,
   FloatingText,
   GameState,
@@ -189,6 +190,7 @@ export class GameCore {
   player!: Player;
   enemies: Enemy[] = [];
   enemyVisualEvents: EnemyVisualEvent[] = [];
+  weaponEvents: WeaponEvent[] = [];
   bossState: BossState | null = null;
   bossHazards: BossHazard[] = [];
   /** Boss/minion shared hostile ground. Legacy name remains an alias for previews. */
@@ -1162,6 +1164,7 @@ export class GameCore {
     this.magePrism = null;
     this.magePrismBeams = [];
     this.mageVisualEvents = [];
+    this.weaponEvents = [];
     this.mageDelayedBlasts = [];
     this.mageGroundZones = [];
     this.mageBridgeFx = null;
@@ -1419,6 +1422,7 @@ export class GameCore {
   step(dt: number) {
     // 每个固定步换新数组，渲染层按引用去重，不会重播上一帧事件。
     this.mageVisualEvents = [];
+    this.weaponEvents = [];
     // #136：开局天赋未选定时冻结整个模拟——选完天赋才开始游戏。
     // 局中升级/报告面板的「非暂停」语义不变（v14 设计）。
     if (

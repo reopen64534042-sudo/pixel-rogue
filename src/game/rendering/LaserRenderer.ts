@@ -1,5 +1,4 @@
 import type { GameCore } from "../core/GameCore";
-import type { Enemy } from "../core/types";
 import type { LaserLane, LaserLine } from "../data/laser";
 import { LASER, LASER_XP, getLaserAim } from "../data/laser";
 import { PALETTE_HEX as C } from "../data/palette";
@@ -174,25 +173,6 @@ function drawContacts(core: GameCore, ctx: PixelPainter, main: LaserLine) {
         C.iceCyan, strength * (1 - phase));
     }
   });
-  const markers = new Map<Enemy, number>();
-  for (const line of l.lines) {
-    const aim = getLaserAim(l, line.lane);
-    const e = aim.target;
-    if (!e || e.dead || aim.focus <= 0 || !l.contacts.some(contact =>
-      contact.target && (contact.lane ?? 0) === (line.lane ?? 0))) continue;
-    markers.set(e, Math.max(markers.get(e) ?? 0, aim.focus));
-  }
-  // 四角锁相刻度向内收紧；不再绘制旋转圆环与绕目标公转的粒子。
-  for (const [e, focus] of markers) {
-    const radius = Math.round(e.r + 3 + (1 - focus) * 2);
-    const arm = focus >= 1 ? 3 : 2;
-    const color = focus >= 1 ? C.gold : C.iceCyan;
-    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-      const x = Math.round(e.x) + sx * radius, y = Math.round(e.y) + sy * radius;
-      ctx.beam(x, y, x - sx * arm, y, 1, color, 0.55 + focus * 0.35);
-      ctx.beam(x, y, x, y - sy * arm, 1, color, 0.55 + focus * 0.35);
-    }
-  }
 }
 
 function drawEmitter(core: GameCore, ctx: PixelPainter) {
@@ -228,7 +208,7 @@ export function drawLaser(core: GameCore, ctx: PixelPainter, animation?: () => b
       Math.hypot(line.x2 - current.x2, line.y2 - current.y2) < 2) continue;
     drawResidual(ctx, line, echoCharacter);
   }
-  // The PNG player owns the main beams, focus rings and release transitions.
+  // The atlas draws beams and releases. Both paths share the scene’s target marks.
   // Keep the existing afterglow/echo/scatter mechanics visible in either path.
   if (animation?.()) {
     drawScatter(ctx, l.aux.filter(line => line.pulse === "scatter"));

@@ -211,7 +211,6 @@ function firePulse(core: GameCore) {
   const l = core.laser;
   const collapse = upgraded(core, "collapse");
   const melted: LaserAim[] = [];
-  let fired = false;
   const retention = laserPierceRetention(upgraded(core, "pierce"), has(core, "偏振穿透"));
   const damage = new Map<Enemy, number>();
   for (const beam of mainLines(core)) {
@@ -219,7 +218,6 @@ function firePulse(core: GameCore) {
     const meltdown = has(core, "熔断") && aim.focus >= 1;
     if (!meltdown && !collapse) continue;
     if (meltdown) melted.push(aim);
-    fired = true;
     const line: LaserLine = { ...beam, kind: "pulse", t: 0.12, max: 0.12, dps: 0,
       pulse: meltdown ? "meltdown" : "collapse" };
     const base = laserLaneDamage(laserPulseDamage(core.player, meltdown, collapse), line.lane ?? 0);
@@ -234,8 +232,6 @@ function firePulse(core: GameCore) {
       noOnHit: true, noChain: true, noLifesteal: true, fromExplode: true });
   }
   for (const aim of melted) aim.focus = 0;
-  if (!fired) return;
-  core.audio.beep(180, 0.1, "sawtooth", 0.04, -100);
 }
 
 function emergencyScatter(core: GameCore) {
@@ -308,7 +304,6 @@ export function updateLaser(this: GameCore, dt: number) {
     l.afterglowT = 0;
     l.stats = getPlayerCombatStats(p);
     l.dps = laserDps(p, this.laserLevel);
-    this.audio.beep(880, 0.07, "sine", 0.025, 60);
   }
   if (l.phase === "channel") {
     const active = Math.min(dt, l.remaining);

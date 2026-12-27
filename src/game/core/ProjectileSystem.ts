@@ -108,7 +108,8 @@ export function updateProjectiles(this: GameCore, dt: number, enemyDt = dt) {
           special && this.specialUpgrades.includes("partialTrue");
         // 完全真实伤害：无视防御，但直伤只结算 80%；分裂/穿透衰减仍作用在 b.dmg 上。
         // 强化普通弹继承真伤时同样吃 80%，但仍不是 special（不叠标记/裂变/强化弹经验）。
-        this.hurtEnemy(e, hitDmg, kx, ky, {
+        const x = e.x, y = e.y;
+        const hit = this.hurtEnemy(e, hitDmg, kx, ky, {
           src: "bullet",
           ...withDamageType(b.attackProfile ?? (special ? PA.chargedBullet : PA.bullet),
             isTrue ? "true" : b.attackProfile?.type ?? "physical"),
@@ -119,6 +120,9 @@ export function updateProjectiles(this: GameCore, dt: number, enemyDt = dt) {
             : {}),
           ...(partialTrue ? { trueFraction: PARTIAL_TRUE_FRACTION } : {}),
         });
+        if (hit && hit.effectiveHpLoss > 0 && this.prof === "shooter" && this.shooterWeapon === "charged") {
+          this.weaponEvents.push({ kind: "contact", at: this.time, x, y, angle: Math.atan2(b.vy, b.vx), special });
+        }
         if (special) {
           if (this.tutorialMode) this.tutorialSpecialHits += 1;
           else this.gainSpecialXp(1);
