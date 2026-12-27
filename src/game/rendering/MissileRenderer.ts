@@ -1,6 +1,6 @@
 import type { GameCore } from "../core/GameCore";
 import type { PixelPainter } from "./PixelPainter";
-import { MISSILE as M, MISSILE_XP } from "../data/missile";
+import { MISSILE as M } from "../data/missile";
 import { PALETTE_HEX as C } from "../data/palette";
 import { captureMissileVfx } from "./vfx/missile/MissileVfxBridge";
 import { missileVfxCommands } from "./vfx/missile/MissileVfxPlayer";
@@ -34,23 +34,11 @@ export function drawMissileGround(core: GameCore, ctx: PixelPainter) {
   ctx.globalAlpha = alpha;
 }
 
-export function drawMissileResources(core: GameCore, ctx: PixelPainter) {
+/** 信标与破译层数仍跟随被标记的敌人，装填和存弹移入 WeaponHud。 */
+export function drawMissileBeacon(core: GameCore, ctx: PixelPainter) {
   if (!active(core)) return;
-  // Dash cells occupy rounded player Y + 12..13; keep two clear rows before missile HUD.
-  const s = core.missile, p = core.player, x = Math.round(p.x - 10), y = Math.round(p.y) + 16, alpha = ctx.globalAlpha;
-  ctx.globalAlpha = 1; ctx.fillStyle = C.ink1; ctx.fillRect(x, y, 20, 3);
-  const loaded = s.reloadTotal > 0 ? 1 - s.reload / s.reloadTotal : 1;
-  ctx.fillStyle = core.time < s.armorUntil && s.reload > 0 ? C.iceCyan : C.pGold;
-  ctx.fillRect(x, y, Math.max(0, Math.min(20, Math.round(20 * loaded))), 2);
-  for (let i = 0; i < M.cycle; i++) {
-    const flash = s.rounds > 0 && s.rounds % M.cycle === 0 && loaded < 0.15;
-    ctx.fillStyle = flash && s.lastVolley?.ion ? C.iceCyan : flash || i < s.rounds % M.cycle ? C.gold : C.steelDark;
-    ctx.fillRect(x + 4 + i * 5, y + 4, 3, 1);
-  }
-  const need = MISSILE_XP[s.level - 1];
-  ctx.fillStyle = C.ink1; ctx.fillRect(x, y + 7, 20, 2);
-  ctx.fillStyle = C.gold; ctx.fillRect(x, y + 7, Math.round(20 * (need === null ? 1 : Math.min(1, s.xp / need))), 1);
-  for (let i = 0; i < s.ammo; i++) { ctx.fillStyle = C.bone; ctx.fillRect(x + 3 + i * 6, y + 10, 2, 2); }
+  const s=core.missile, alpha=ctx.globalAlpha;
+  ctx.globalAlpha=1;
   if (s.beacon && !s.beacon.dead) {
     const e = s.beacon; ctx.strokeStyle = C.gold;
     ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 3, -Math.PI / 2, Math.PI * 1.5); ctx.stroke();

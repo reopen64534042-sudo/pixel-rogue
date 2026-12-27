@@ -185,11 +185,13 @@ export function enemyCodexKey(type: string, elite: boolean): string {
   return elite && !ETYPES[type]?.eliteOnly ? `${type}_elite` : type;
 }
 
-/** 织网蛛的蛛网：落点预警后生效，玩家在网内移速 ×0.6；同屏最多 12 张。 */
-export const WEB_ZONE = {
-  radius: 40,
-  arm: 0.45,
-  duration: 2.8,
+/** 锁定出手时的位置。接触只降低步行速度，不造成伤害或重复续时。 */
+export const WEB_SHOT = {
+  radius: 2,
+  windup: 0.1,
+  travel: 0.35,
+  scatter: 0.19,
+  duration: 0.8,
   cooldown: 2.8,
   range: 220,
   slow: 0.6,

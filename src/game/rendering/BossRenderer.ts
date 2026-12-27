@@ -18,8 +18,8 @@ function ring(ctx: PixelPainter, x: number, y: number, r: number, color: string,
 }
 
 /** 正式 Boss 世界层与离线素材预览共用同一套绘制函数。 */
-export function drawBossGround(core: GameCore, ctx: PixelPainter): void {
-  drawBossWorld(core, ctx);
+export function drawBossGround(core: GameCore, ctx: PixelPainter, highContrast = false): void {
+  drawBossWorld(core, ctx, highContrast);
 }
 
 const RING_AXES = [[1, 0], [0, 1], [-1, 0], [0, -1]] as const;
@@ -33,17 +33,14 @@ export function drawFrostRingGuide(core: GameCore, ctx: PixelPainter, highContra
   const center = strike ?? s.enemy;
   const x = Math.round(center.x), y = Math.round(center.y);
   const r = strike?.innerR ?? BOSS.nova.innerRadius;
-  ring(ctx, x, y, r + 1, P.ink0, 0.95);
-  ring(ctx, x, y, r, P.iceCyan, highContrast ? 1 : 0.8);
-  if (highContrast) ring(ctx, x, y, r - 1, P.white, 0.85);
-  // 箭头留在伤害一侧，尖端朝内。角色穿过标记时只保留圈线，避免盖住人物。
+  // 冰牙已经标出真实内缘。箭头只压在伤害一侧，避让经过的角色。
   for (const [dx, dy] of RING_AXES) {
     const tipX = x + dx * (r + 3), tipY = y + dy * (r + 3);
     if (Math.hypot(tipX - core.player.x, tipY - core.player.y) < 12) continue;
     for (const side of [-1, 1]) {
       const endX = tipX + (dx - dy * side) * 4, endY = tipY + (dy + dx * side) * 4;
       ctx.beam(tipX, tipY, endX, endY, 4, P.ink0, 0.95);
-      ctx.beam(tipX, tipY, endX, endY, 2, P.white, 1);
+      ctx.beam(tipX, tipY, endX, endY, 2, highContrast ? P.white : P.iceCyan, 1);
     }
   }
 }

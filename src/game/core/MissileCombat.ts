@@ -5,6 +5,7 @@ import { missileArcDamage, missileBlastDamage, missileBurnDps, missileDecodeDama
   missileDotAmount, missileGroundPower, missileHealing, missileResonanceDamage } from "./DamageMath";
 import { currentHealingEfficiency } from "./CombatSystem";
 import type { GameCore } from "./GameCore";
+import { showReward } from "./ProgressNotices";
 import type { AttackProfile, CombatStatsSnapshot, DamageSource, Enemy, Point } from "./types";
 import { PLAYER_ATTACK_PROFILES as PA, withDamageType } from "../data/attackProfiles";
 
@@ -32,8 +33,8 @@ function gainXp(core: GameCore, volley: MissileVolley) {
     if (!pool.length) throw new Error(`Missile upgrade pool empty at level ${s.level}`);
     const upgrade = pool[Math.floor(Math.random() * pool.length)];
     s.upgrades.push(upgrade.id);
-    core.addText(core.player.x, core.player.y - 28, upgrade.name, "#ffd24a", true);
-  } else core.addText(core.player.x, core.player.y - 24, `导弹 Lv.${s.level}`, "#ffd24a");
+    showReward(core, upgrade.name);
+  } else showReward(core, "导弹升级");
   if (s.level === MISSILE_XP.length) s.xp = 0;
 }
 

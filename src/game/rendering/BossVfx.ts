@@ -6,8 +6,10 @@ import { bossChainRelay, bossChargeLane, bossSummonPoint, pendingBossSummon } fr
 import type { GameCore } from "../core/GameCore";
 import type { BossImpact, BossState, Point } from "../core/types";
 import type { PixelPainter } from "./PixelPainter";
-import { BOSS_ATLAS, bossPose } from "./BossAnimation";
+import { BOSS_ATLAS, bossFrame, bossPose } from "./BossAnimation";
 import { generatedBossHeadPosition } from "./BossGeneratedAssets";
+import { drawImpactFloor } from "./ImpactFloor";
+import { dangerTicks } from "./MonsterFxRecipes";
 import { drawGeneratedBreath, drawGeneratedImpact } from "./BossGeneratedVfx";
 
 export type BossView = Pick<GameCore, "bossState" | "bossHazards" | "bossStrikes" | "bossImpacts" | "time" | "state" | "player" | "enemies">
@@ -81,36 +83,95 @@ function bolt(ctx: PixelPainter, from: Point, to: Point, time: number, alpha: nu
   }
 }
 
-function lane(ctx: PixelPainter, origin: Point, angle: number, length: number, width: number, alpha: number, kind: "charge" | "chain"): void {
-  const chain = kind === "chain";
+function lane(ctx: PixelPainter, origin: Point, angle: number, length: number, width: number,
+  progress: number, chain: boolean, highContrast: boolean): void {
   const c = Math.cos(angle), s = Math.sin(angle);
-  const x = origin.x + c * length, y = origin.y + s * length;
-  ctx.polygon([origin.x - s * width / 2, origin.y + c * width / 2, x - s * width / 2, y + c * width / 2,
-    x + s * width / 2, y - c * width / 2, origin.x + s * width / 2, origin.y - c * width / 2], chain ? P.iceDeep : P.danger, alpha * 0.08);
-  for (const side of [-1, 1]) ctx.beam(origin.x + s * width / 2 * side, origin.y - c * width / 2 * side,
-    x + s * width / 2 * side, y - c * width / 2 * side, 1, chain ? P.iceCyan : P.danger, alpha);
-  if (chain) {
-    ctx.beam(origin.x, origin.y, x, y, 1, P.iceCyan, alpha);
-    return;
+  const point = (d: number, v: number): [number, number] =>
+    [origin.x + c*d - s*v, origin.y + s*d + c*v];
+  const color = chain ? P.iceCyan : P.fireOrange;
+  // Boss lines are flat-ended. Break the edges into short marks so the ground stays visible.
+  for (const side of [-width/2, width/2]) {
+    for (let d = length; d > 0; d -= highContrast ? 24 : 44) {
+      const from = point(Math.max(0, d - 7), side), to = point(d, side);
+      if (highContrast) ctx.beam(...from, ...to, 3, P.ink0, 0.92);
+      ctx.beam(...from, ...to, 1, highContrast ? P.white : color, 0.68 + progress*0.32);
+    }
   }
-  for (let d = 22; d < length; d += 28) {
-    const px = origin.x + c * d, py = origin.y + s * d;
-    ctx.beam(px - c * 7 - s * 4, py - s * 7 + c * 4, px, py, 1, P.fireOrange, alpha);
-    ctx.beam(px - c * 7 + s * 4, py - s * 7 - c * 4, px, py, 1, P.fireOrange, alpha);
+  if (chain) {
+    for (let d = 28; d < length; d += 67) {
+      const from = point(d, 0), to = point(Math.min(d + 18, length), 0);
+      bolt(ctx, { x: from[0], y: from[1] }, { x: to[0], y: to[1] }, progress, 0.65 + 0.35*progress);
+    }
+  } else {
+    for (let d = 57 + progress * 18; d < length; d += 48) {
+      for (const side of [-4, 4]) {
+        ctx.beam(...point(d - 7, side), ...point(d, 0), 3, P.ink0, 0.8);
+        ctx.beam(...point(d - 7, side), ...point(d, 0), 1, P.sand, 0.9);
+      }
+    }
   }
 }
 
-function cone(ctx: PixelPainter, origin: Point, angle: number, alpha: number): void {
-  const a = angle - BOSS.breath.arc / 2, b = angle + BOSS.breath.arc / 2;
-  const points = [origin.x, origin.y];
-  for (let i = 0; i <= 16; i++) {
-    const v = a + (b - a) * i / 16;
-    points.push(origin.x + Math.cos(v) * BOSS.breath.radius, origin.y + Math.sin(v) * BOSS.breath.radius);
+function fireEdges(ctx: PixelPainter, origin: Point, angle: number, highContrast: boolean): void {
+  const { radius, arc } = BOSS.breath;
+  for (const i of [-3, -2, -1, 0, 1, 2, 3]) {
+    const a = angle + i * arc / 6, dx = Math.cos(a), dy = Math.sin(a);
+    const d = radius - 6;
+    const fromX = origin.x + d*dx, fromY = origin.y + d*dy;
+    const toX = origin.x + radius*dx, toY = origin.y + radius*dy;
+    ctx.beam(fromX, fromY, toX, toY, 3, P.ink0, 0.92);
+    ctx.beam(fromX, fromY, toX, toY, 1, highContrast ? P.white : P.fireOrange, 0.98);
+    if (Math.abs(i) === 3) {
+      for (let j=36; j<d; j+=22) ctx.beam(origin.x+j*dx, origin.y+j*dy,
+        origin.x+(j+8)*dx, origin.y+(j+8)*dy, 2, P.fireYellow, 0.92);
+    }
   }
-  ctx.polygon(points, P.fireDeep, alpha * 0.1);
-  ctx.strokeStyle = P.fireOrange; ctx.globalAlpha = alpha;
-  ctx.beginPath(); ctx.moveTo(origin.x, origin.y); ctx.lineTo(points[2], points[3]);
-  ctx.arc(origin.x, origin.y, BOSS.breath.radius, a, b); ctx.lineTo(origin.x, origin.y); ctx.stroke(); ctx.globalAlpha = 1;
+}
+
+/** 真实落点常被角色遮住。电弧从判定边缘向内分叉，最后一拍才接通雷芯。 */
+function stormBranches(ctx: PixelPainter, at: Point, r: number, progress: number,
+  time: number, highContrast: boolean, age = -1): void {
+  const hit = age >= 0;
+  const opacity = hit ? 1 - sat(age / 0.29) : 0.38 + 0.48 * progress;
+  if (opacity <= 0) return;
+  // 先勾出边界，蓄力后段才把折线接到雷击中心。描边和亮芯共用折点。
+  const radii = [r - 5, r - 9, 15, 0];
+  const offsets = [-3, 2, 0, 0];
+  const segments = hit || progress > 0.78 ? 4 : 2;
+  const edge = hit ? P.fireDeep : P.ink0;
+  const core = hit || highContrast ? P.white : P.gold;
+  for (let i = 0; i < 7; i++) {
+    const angle = (i + 0.13) * TAU / 7;
+    const c = Math.cos(angle), s = Math.sin(angle);
+    offsets[2] = (noise(i + Math.floor(time * 12) + at.x) - 0.5) * 12;
+    for (const width of [3, 1]) {
+      const color = width === 3 ? edge : core;
+      let x = at.x + c * r, y = at.y + s * r;
+      for (let j = 0; j < segments; j++) {
+        const d = radii[j], dy = offsets[j];
+        const nx = at.x + d * c - dy * s, ny = at.y + d * s + dy * c;
+        ctx.beam(x, y, nx, ny, width, color, opacity);
+        x = nx;
+        y = ny;
+      }
+    }
+  }
+}
+
+function lightningSeal(ctx: PixelPainter, at: Point, r: number, progress: number, highContrast: boolean) {
+  const x = Math.round(at.x), y = Math.round(at.y);
+  const points = [x+2, y-8, x-4, y+1, x+2, y, x-2, y+8];
+  for (const width of [4, 2]) {
+    for (let i = 0; i < 6; i += 2) {
+      ctx.beam(points[i], points[i+1], points[i+2], points[i+3], width,
+        width === 4 ? P.ink0 : highContrast ? P.white : P.gold, 0.82 + 0.18*progress);
+    }
+  }
+  if (progress > 0.64) {
+    ctx.beam(x, y-16, x, y-12, 1, P.fireYellow, 0.9);
+    ctx.beam(x, y-10, x, y-9, 2, P.white, 1);
+  }
+  if (highContrast) dangerTicks(ctx, x, y, r, P.gold, P, true);
 }
 
 function fireStream(ctx: PixelPainter, origin: Point, angle: number, time: number, alpha: number): void {
@@ -137,6 +198,12 @@ function fireStream(ctx: PixelPainter, origin: Point, angle: number, time: numbe
 }
 
 function impactGround(ctx: PixelPainter, v: BossImpact, time: number): void {
+  const elapsed = v.max - v.t;
+  if (v.attack === "nova" && drawImpactFloor(ctx,
+    v.innerR === BOSS.nova.secondInnerRadius ? "echo" : "frost", v, v.r, "release", elapsed)) return;
+  if ((v.attack === "stomp" || v.attack === "spikes") &&
+      drawImpactFloor(ctx, v.attack, v, v.r, "release", elapsed)) return;
+  if (v.attack === "marks") stormBranches(ctx, v, v.r, 1, time, false, elapsed);
   if (drawGeneratedImpact(ctx, v)) return;
   const k = 1 - sat(v.t / v.max), fade = sat(v.t / (v.max * 0.65));
   if (v.attack === "stomp" || v.attack === "charge") {
@@ -179,17 +246,23 @@ function impactGround(ctx: PixelPainter, v: BossImpact, time: number): void {
     const end = { x: v.x + Math.cos(v.angle) * v.r, y: v.y + Math.sin(v.angle) * v.r };
     bolt(ctx, v, end, time, fade);
     if (v.points.length === 2) bolt(ctx, v.points[0], v.points[1], time, fade, 7);
-  } else if (v.attack === "breath") fireStream(ctx, v, v.angle, time, fade);
+  }
 }
 
-export function drawBossWorld(core: BossView, ctx: PixelPainter): void {
+export function drawBossWorld(core: BossView, ctx: PixelPainter, highContrast = false): void {
   const s = core.bossState;
   if (!s || s.enemy.dead || core.state === "start" || core.state === "over") return;
   const e = s.enemy, t = core.ultimate?.cut?.marks.get(e)?.frozenAt ?? core.enemyTime ?? core.time;
   for (const h of core.bossHazards) {
     if (h.source && !h.source.boss) continue;
     const fade = sat(h.t / 0.6), fire = h.kind === "fire";
-    ring(ctx, h.x, h.y, h.r, fire ? P.fireDeep : P.iceDeep, fade * 0.45, 2);
+    // Persistent terrain has its own fragmented rim, separate from an imminent hit.
+    if (highContrast) dangerTicks(ctx, h.x, h.y, h.r, fire ? P.fireOrange : P.iceCyan, P, true, 8);
+    for (let i = 0; i < 17; i++) {
+      const a = i * TAU / 17, b = a + 0.22;
+      ctx.beam(h.x + Math.cos(a)*h.r, h.y + Math.sin(a)*h.r,
+        h.x + Math.cos(b)*(h.r-2), h.y + Math.sin(b)*(h.r-2), 1, fire ? P.fireOrange : P.iceCyan, fade*0.76);
+    }
     for (let i = 0; i < 14; i++) {
       const a = i * 2.4, r = Math.sqrt(noise(i + h.x)) * (h.r - 4);
       const x = h.x + Math.cos(a) * r, y = h.y + Math.sin(a) * r;
@@ -201,18 +274,14 @@ export function drawBossWorld(core: BossView, ctx: PixelPainter): void {
     }
   }
   for (const z of core.bossStrikes) {
-    const progress = sat(1 - z.t / z.windup), color = z.type === "lightning" ? P.fireYellow : P.iceCyan;
-    ring(ctx, z.x, z.y, z.r, color, 0.45 + progress * 0.3);
-    if (z.innerR > 0) {
-      ring(ctx, z.x, z.y, z.innerR, P.iceDeep, 0.75);
-      ring(ctx, z.x, z.y, z.innerR + (z.r - z.innerR) * progress, color, 0.3);
+    const progress = sat(1 - z.t / z.windup);
+    if (z.attack === "marks") {
+      stormBranches(ctx, z, z.r, progress, t, highContrast);
+      lightningSeal(ctx, z, z.r, progress, highContrast);
     } else {
-      ring(ctx, z.x, z.y, Math.max(2, z.r * (1 - progress)), color, 0.7);
-      for (let i = 0; i < 4; i++) {
-        const a = i * Math.PI / 2;
-        ctx.beam(z.x + Math.cos(a) * (z.r - 6), z.y + Math.sin(a) * (z.r - 6),
-          z.x + Math.cos(a) * (z.r + 3), z.y + Math.sin(a) * (z.r + 3), 1, color, 0.8);
-      }
+      const drawn = drawImpactFloor(ctx, z.attack === "nova" ? "echo" : "spikes", z, z.r, "windup", progress);
+      if (!drawn || highContrast)
+        dangerTicks(ctx, z.x, z.y, z.r, P.iceCyan, P, highContrast, z.innerR > 0 ? 16 : 6);
     }
   }
   if (s.action === "intro" || s.action === "transition") {
@@ -223,40 +292,42 @@ export function drawBossWorld(core: BossView, ctx: PixelPainter): void {
       shard(ctx, e.x + Math.cos(a) * r, e.y + Math.sin(a) * r, 2, 5, a, (1 - k) * 0.4, s.phase === 1);
     }
     forEachSummonWarning(s, core.player.r, (x, y, radius) => {
-      ring(ctx, x, y, radius, P.danger, 0.85);
-      ring(ctx, x, y, radius * (1 - k), P.bone, 0.8);
+      dangerTicks(ctx, x, y, radius, P.danger, P, highContrast);
       // 向下的箭头区别于本体无伤害的扩散光环。
       const tip = y - radius - 2 - (1 - k) * 6;
       for (const side of [-1, 1]) ctx.beam(x + side * 3, tip - 3, x, tip, 2, P.fireYellow, 0.95);
     });
   }
   if (s.action === "windup" && s.attack) {
-    const progress = sat(1 - s.actionT / BOSS_ATTACKS[s.attack].windup), alpha = 0.35 + progress * 0.4;
+    const progress = sat(1 - s.actionT / BOSS_ATTACKS[s.attack].windup);
     if (s.attack === "stomp") {
-      ring(ctx, e.x, e.y, BOSS_STOMP_RADIUS, P.danger, alpha);
-      ring(ctx, e.x, e.y, BOSS_STOMP_RADIUS * progress, P.sand, alpha * 0.45);
+      const drawn = drawImpactFloor(ctx, "stomp", e, BOSS_STOMP_RADIUS, "windup", progress);
+      if (!drawn || highContrast) dangerTicks(ctx, e.x, e.y, BOSS_STOMP_RADIUS, P.fireOrange, P, highContrast, 12);
     } else if (s.attack === "charge") {
       const path = bossChargeLane(s, core.player.r);
-      lane(ctx, path, s.angle, path.length, path.width, alpha, "charge");
-    } else if (s.attack === "breath") cone(ctx, e, s.angle, alpha);
-    else if (s.attack === "nova") {
-      ring(ctx, e.x, e.y, BOSS.nova.innerRadius, P.iceDeep, alpha);
-      ring(ctx, e.x, e.y, BOSS.nova.radius, P.iceCyan, alpha);
-      ring(ctx, e.x, e.y, BOSS.nova.innerRadius + (BOSS.nova.radius - BOSS.nova.innerRadius) * progress, P.iceCyan, alpha * 0.4);
+      lane(ctx, path, s.angle, path.length, path.width, progress, false, highContrast);
+    } else if (s.attack === "breath") {
+      const drawn = drawImpactFloor(ctx, "breath", e, BOSS.breath.radius, "windup", progress, s.angle);
+      if (!drawn || highContrast) fireEdges(ctx, e, s.angle, highContrast);
+    } else if (s.attack === "nova") {
+      const drawn = drawImpactFloor(ctx, "frost", e, BOSS.nova.radius, "windup", progress);
+      if (!drawn || highContrast) dangerTicks(ctx, e.x, e.y, BOSS.nova.radius, P.iceCyan, P, highContrast, 16);
     } else if (s.attack === "chain") {
-      lane(ctx, e, s.angle, BOSS.chain.length, BOSS.chain.width, alpha, "chain");
+      lane(ctx, e, s.angle, BOSS.chain.length, BOSS.chain.width, progress, true, highContrast);
       for (const o of core.enemies) if (bossChainRelay(s, o)) {
-        ring(ctx, o.x, o.y, o.r + 3, P.fireYellow, 0.9);
-        ring(ctx, o.x, o.y, BOSS.chain.jumpRange, P.iceCyan, alpha);
+        lightningSeal(ctx, { x: o.x, y: o.y - o.r - 8 }, o.r, progress, false);
+        if (highContrast || progress > 0.72)
+          dangerTicks(ctx, o.x, o.y, BOSS.chain.jumpRange, P.iceCyan, P, highContrast, 8);
       }
     }
   }
-  for (const v of core.bossImpacts) {
-    if (v.attack !== "breath" || s.action !== "cast") impactGround(ctx, v, t);
-  }
+  // All three pulses share one fan. Residual per-pulse events must not restart the burst.
+  for (const v of core.bossImpacts) if (v.attack !== "breath") impactGround(ctx, v, t);
   if (s.action === "cast" && s.attack === "breath") {
-    fireStream(ctx, e, s.angle, t, Math.min(1, s.actionT / 0.15));
-    if (breathPulsesPending(s)) cone(ctx, e, s.angle, 0.85);
+    const elapsed = BOSS.breath.duration - s.actionT;
+    const drawn = drawImpactFloor(ctx, "breath", e, BOSS.breath.radius, "release", elapsed, s.angle);
+    if (!drawn) fireStream(ctx, e, s.angle, t, Math.min(1, s.actionT / 0.15));
+    if ((!drawn || highContrast) && breathPulsesPending(s)) fireEdges(ctx, e, s.angle, highContrast);
   }
   ctx.globalAlpha = 1;
 }
@@ -268,26 +339,35 @@ export function drawAnimatedBoss(core: BossView, ctx: PixelPainter): boolean {
   if (!s || s.enemy.dead || !ctx.hasTexture(BOSS_ATLAS)) return false;
   const t = core.ultimate?.cut?.marks.get(s.enemy)?.frozenAt ?? core.enemyTime ?? core.time;
   const e = s.enemy, pose = bossPose(s, t);
+  const frame = bossFrame(s.phase, pose);
   // Fixed anchor and integer placement; never resize each pose independently.
   const y = Math.round(e.y + (s.action === "chase" ? Math.sin(t * 14) > 0 ? 1 : 0 : 0));
   ctx.polygon([e.x - 27, e.y + 19, e.x - 19, e.y + 15, e.x + 20, e.y + 15,
     e.x + 29, e.y + 21, e.x + 18, e.y + 25, e.x - 19, e.y + 25], P.ink0, 0.4);
   if (s.action === "dash") for (let i = 3; i >= 1; i--) {
     ctx.globalAlpha = 0.16 - i * 0.035;
-    ctx.spriteFrame(BOSS_ATLAS, pose, { x: Math.round(e.x - Math.cos(s.angle) * i * 14),
+    ctx.spriteFrame(BOSS_ATLAS, frame, { x: Math.round(e.x - Math.cos(s.angle) * i * 14),
       y: Math.round(y - Math.sin(s.angle) * i * 14), angle: 0, scaleX: 1, scaleY: 1, originX: 0.5, originY: 0.5 });
   }
   ctx.globalAlpha = 1;
   const body = { x: Math.round(e.x), y, angle: 0, scaleX: 1, scaleY: 1, originX: 0.5, originY: 0.5 };
-  ctx.spriteFrame(BOSS_ATLAS, pose, body);
+  ctx.spriteFrame(BOSS_ATLAS, frame, body);
   if (e.flash > 0) {
     // 用受击当帧的轮廓，保留三颗头各自的颜色和前景元素。
     ctx.globalAlpha = Math.min(0.38, e.flash * 6);
-    ctx.spriteFrame(BOSS_ATLAS, pose, { ...body, silhouette: BOSS_HIT_LIGHT });
+    ctx.spriteFrame(BOSS_ATLAS, frame, { ...body, silhouette: BOSS_HIT_LIGHT });
     ctx.globalAlpha = 1;
   }
   const head = generatedBossHeadPosition(pose, s.phase - 1);
-  const headX = e.x + head.x, headY = y + head.y;
+  const headX = Math.round(e.x) + head.x, headY = y + head.y;
+  if (s.action === "windup") {
+    const color = [P.fireOrange, P.iceCyan, P.fireYellow][s.phase - 1];
+    for (let i = 0; i < 7; i++) {
+      const r = 5 + (1 - (t * 3.36 + i * 0.13) % 1) * 10;
+      const dx = Math.cos(i * 2.4 - 0.1), dy = Math.sin(i * 2.4 - 0.1);
+      ctx.beam(headX + r*dx, headY + r*dy, headX + (r-2)*dx, headY + (r-2)*dy, 1, color, 0.9);
+    }
+  }
   for (let i = 0; i < 5; i++) {
     const k = (t * 1.8 + i / 5) % 1;
     const a = i * 2.4 + t * 0.7;

@@ -1,11 +1,12 @@
+import { CHARACTER_ART } from "../../data/characterArt";
 import type Phaser from 'phaser';
 import type { GameCore } from '../../core/GameCore';
 import type { PixelPainter } from '../PixelPainter';
 import { isDomain } from '../../core/DomainSystem';
 import { DOMAIN_LIGHT, drawCasterBody } from './CasterLighting';
 
-export const DOMAIN_CHARACTER={texture:'character-domain-warden',image:'assets/characters/domain-warden-64x64.png',
-  seal:'character-domain-seal',sealImage:'assets/characters/domain-seal-8x10.png',runFrameDistance:8} as const;
+export const DOMAIN_CHARACTER={texture:'character-domain-warden',image:CHARACTER_ART.domain,
+  seal:'character-domain-seal',sealImage:CHARACTER_ART.domainSeal,runFrameDistance:8} as const;
 export function registerDomainCharacter(textures:Phaser.Textures.TextureManager,body:HTMLImageElement,seal:HTMLImageElement) {
   if (body.naturalWidth!==256 || body.naturalHeight!==1024 || seal.naturalWidth!==8 || seal.naturalHeight!==10)
     throw new Error('Domain character dimensions must be 256x1024 and 8x10');

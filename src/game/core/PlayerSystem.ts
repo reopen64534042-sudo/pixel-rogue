@@ -1,7 +1,7 @@
 import { BOSS } from "../data/boss";
 import { domainDash } from './DomainSystem';
 import { WORLD, clamp } from "../data/constants";
-import { EYE_SLOW, WEB_ZONE } from "../data/enemies";
+import { EYE_SLOW, WEB_SHOT } from "../data/enemies";
 import { PLAYER_KNOCK_TIME } from "../data/knockback";
 import { MAGE_BALANCE } from "../data/mageBalance";
 import {
@@ -33,14 +33,7 @@ export function playerMoveSpeed(core: GameCore): number {
       : 1;
   const boost = (core.dodgeBoostT > 0 ? 1.2 : 1) * dashBoost * (core.ultimate.cut ? WB.ultimate.speedMul : 1);
   if (core.mirrorActive) return p.speed * boost;
-  const webSlow = core.webZones.some((z) => {
-    if (z.arm > 0) return false;
-    const dx = p.x - z.x;
-    const dy = p.y - z.y;
-    return dx * dx + dy * dy < z.R * z.R;
-  })
-    ? WEB_ZONE.slow
-    : 1;
+  const webSlow = core.webs.slowT > 0 ? WEB_SHOT.slow : 1;
   let bossSlow = core.bossSlowT > 0 ? 1 - BOSS.hazard.slow : 1;
   for (const h of core.bossHazards) {
     if (h.kind === "frost" && h.t > 0 && Math.hypot(p.x - h.x, p.y - h.y) <= h.r)

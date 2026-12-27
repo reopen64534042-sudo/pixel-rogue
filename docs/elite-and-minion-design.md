@@ -4,7 +4,7 @@
 > 原设计基线：v150；实际实现基线：上游 v166。工作区 `E:\AllProjects\pixel-rogue-monster-design`，实现分支 `codex/monster-expansion`；原 `feat/monster-design` 分支保留。
 > 上游已经包含三首巨兽，投手与 Boss 使用同一地面池；第 10/20/30… 波保留 Boss 独占，因此三精英组合首次出现在 **W21**。不把 W20 改回普通精英波。
 > 相关文档：`docs/monster-numerics.md`、`docs/boss-three-headed-beast.md`、`docs/combat-numerics-agent-guide.md`、`docs/art-assets.md`。
-> v167静态素材已获用户认可并提交为`dcd7d25`；后续v168全怪物攻击动画/VFX重做见[动态说明](monster-animation-and-vfx.md)，本页机制参数继续适用。
+> v167 静态素材见 `dcd7d25`，v168 后续动画与特效见[动态说明](monster-animation-and-vfx.md)。下表保留当时的地网设计。v290 起织网蛛改为飞网接触减速，当前行为和参数见[怪物数值](monster-numerics.md)。
 
 ## 1. 目标
 

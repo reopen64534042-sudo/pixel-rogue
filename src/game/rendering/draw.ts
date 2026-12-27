@@ -1,12 +1,14 @@
+import { drawBattlefield } from "./Battlefield";
 import { iaiFlashProgress, iaiRushProgress } from "../core/IaiMotion";
-import { bossNotice, breathPulsesPending, drawAnimatedBoss, forEachSummonWarning } from "./BossVfx";
-import { bossChainRelay, bossChargeLane } from "../core/BossSystem";
+import { bossNotice, drawAnimatedBoss, forEachSummonWarning } from "./BossVfx";
 import { drawEnemySkills } from "./EnemySkillRenderer";
+import { drawAttachedSilk, drawFlyingSilk } from "./WebVfx";
 import { drawMonsterProjectile } from "./MonsterVfx";
 import { bossSpriteKey, drawBossGround, drawBossHead, drawBossHud, drawFrostRingGuide } from "./BossRenderer";
-import { drawLaser, drawLaserResources } from "./LaserRenderer";
-import { drawMissile, drawMissileGround, drawMissileResources } from "./MissileRenderer";
-import { drawDomainGround, drawDomainEffects, drawDomainResources } from './DomainRenderer';
+import type { WeaponHud } from "./weaponHud/WeaponHud";
+import { drawLaser } from "./LaserRenderer";
+import { drawMissile, drawMissileGround, drawMissileBeacon } from "./MissileRenderer";
+import { drawDomainGround, drawDomainEffects } from './DomainRenderer';
 import type { GameCore } from "../core/GameCore";
 import { drawKatanaSlash } from "./vfx/iaiSpinSlash";
 import type { Enemy, FloatingText, Point } from "../core/types";
@@ -18,12 +20,11 @@ import { PALETTE_HEX as P } from "../data/palette";
 import { keyLabel } from "../data/keybindings";
 import { isBrittle, isFrostLocked, isFrozen, isParalyzed, isShocked } from "../core/ElementMath";
 import { mageCircleRadius, mageWindup } from "../core/MageSystem";
-import { mageCurrentElement, mageElementForBeat, mageBeatKind, mageIsGrandmaster } from "../core/MageProgressionSystem";
-import { ELEMENTAL_MAGE, MAGE_CASTS_PER_ELEMENT, MAGE_ELEMENTS, STAFF_LEVELS } from "../data/elementalMage";
+import { mageCurrentElement, mageBeatKind, mageIsGrandmaster } from "../core/MageProgressionSystem";
+import { ELEMENTAL_MAGE, MAGE_ELEMENTS } from "../data/elementalMage";
 import type { MageReactionId } from "../data/elementalMage";
 import { drawKatanaShadows } from "./vfx/katanaShadow";
 import { drawClockFace, drawOldShadow } from "./vfx/katanaReturn";
-import { drawKatanaLevelHud } from "./katanaLevelHud";
 import { drawDashPips } from "./dashPips";
 import { iaiOwned, warriorIaiStep } from "../core/WarriorSystem";
 import { MAGE_BALANCE as MB } from "../data/mageBalance";
@@ -31,12 +32,10 @@ import {
   WARRIOR_BALANCE as WB,
   shieldRebuildSeconds,
   dashRechargeSeconds,
-  warriorTriDashCd,
 } from "../data/warriorBalance";
-import { getSpecialLevelStats } from "../data/specialShot";
 import { TRUE_DAMAGE_OUTLINE } from "../core/CombatSystem";
-import { ELITE_AFFIX_INFO, ELITE_NOVA, MONSTER_SKILLS } from "../data/enemies";
-import { BOSS, BOSS_STOMP_RADIUS, isBossWave } from "../data/boss";
+import { ELITE_AFFIX_INFO } from "../data/enemies";
+import { isBossWave } from "../data/boss";
 import { getDisplayPreferences, type DamageNumberMode } from "../../services/DisplaySettings";
 import { drawOffscreenIndicators } from "./OffscreenIndicators";
 import { drawArenaObjects } from "./ArenaObjectRenderer";
@@ -67,18 +66,6 @@ import { drawStoppedClock, timeCutFade } from "./vfx/timeCutArt";
 import { drawKatanaGale, drawKatanaWindShield } from "./vfx/katanaGale";
 import { drawKatanaFocus } from "./vfx/katanaFocusArt";
 import { drawExtremeCut, drawKatanaNotice } from "./vfx/katanaExtreme";
-function hash(x: number, y: number) {
-  let h = x * 374761393 + y * 668265263;
-  h = (h ^ (h >> 13)) * 1274126177;
-  return ((h ^ (h >> 16)) >>> 0) / 4294967295;
-}
-
-/** 四段施法条：4×5px 段 + 3×1px 间隔，共 23px；经验条复用同宽。 */
-const MAGE_BAR_SEG_W = 5;
-const MAGE_BAR_GAP_W = 1;
-const MAGE_BAR_W =
-  MAGE_CASTS_PER_ELEMENT * MAGE_BAR_SEG_W +
-  (MAGE_CASTS_PER_ELEMENT - 1) * MAGE_BAR_GAP_W;
 
 interface FloatingTextSlotState {
   /** 每条伤害飘字绑定固定的 2–4 层文字槽。 */
@@ -197,14 +184,11 @@ function drawFrozenOverlay(
 }
 
 export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => boolean, character?: CharacterDrawing,
-  shooterWeapon?: () => void, shooterEcho?: ShooterEchoDrawing, mageVfx?: MageVfx, domainNumber?: (t: FloatingText) => boolean, monsterDrawing?: (e: Enemy) => boolean, viewY = this.cam.y) {
+  shooterWeapon?: () => void, shooterEcho?: ShooterEchoDrawing, mageVfx?: MageVfx, domainNumber?: (t: FloatingText) => boolean, monsterDrawing?: (e: Enemy) => boolean, viewY = this.cam.y, weaponHud?: WeaponHud) {
   const displayPrefs = getDisplayPreferences();
   const allyFxAlpha = Math.max(0.3, Math.min(1, displayPrefs.allyFxOpacity));
   const highContrast = displayPrefs.highContrastTelegraph;
   const damageMode = displayPrefs.damageNumbers;
-  const TS = 16,
-    tw = WORLD.w / TS,
-    th = WORLD.h / TS;
 
   const cx = this.cam.x,
     cy = viewY;
@@ -215,49 +199,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   ctx.fillStyle = "#07080f";
   ctx.fillRect(cx - 8, cy - 8, VIEW.w + 16, VIEW.h + 16);
 
-  // 地面
-  const t0x = Math.floor(cx / TS),
-    t0y = Math.floor(cy / TS);
-  for (
-    let ty = Math.max(0, t0y);
-    ty <= Math.min(th - 1, t0y + VIEW.h / TS + 1);
-    ty++
-  ) {
-    for (
-      let tx = Math.max(0, t0x);
-      tx <= Math.min(tw - 1, t0x + VIEW.w / TS + 1);
-      tx++
-    ) {
-      const px = tx * TS,
-        py = ty * TS;
-      // 边界墙 (最外圈是砖墙)
-      if (tx < 1 || ty < 1 || tx >= tw - 1 || ty >= th - 1) {
-        ctx.fillStyle = "#232842";
-        ctx.fillRect(px, py, TS, TS);
-        ctx.fillStyle = "#181c30";
-        ctx.fillRect(px, py + 7, TS, 2);
-        ctx.fillRect(px + (ty % 2 === 0 ? 7 : 11), py, 2, 7);
-        ctx.fillRect(px + (ty % 2 === 0 ? 11 : 7), py + 9, 2, 7);
-        ctx.fillStyle = "#343b58";
-        ctx.fillRect(px, py, TS, 1);
-        continue;
-      }
-      ctx.fillStyle = (tx + ty) % 2 === 0 ? "#1a1c2c" : "#1d2033";
-      ctx.fillRect(px, py, TS, TS);
-      const h = hash(tx, ty);
-      if (h < 0.05) {
-        ctx.fillStyle = "#2a3a52";
-        ctx.fillRect(px + 5, py + 11, 1, 3);
-        ctx.fillRect(px + 8, py + 10, 1, 4);
-        ctx.fillRect(px + 11, py + 12, 1, 2);
-      } else if (h > 0.985) {
-        ctx.fillStyle = "#343b58";
-        ctx.fillRect(px + 6, py + 7, 4, 3);
-        ctx.fillStyle = "#3f4768";
-        ctx.fillRect(px + 7, py + 7, 2, 1);
-      }
-    }
-  }
+  drawBattlefield(this, ctx, cy);
 
   // 机关在掉落、敌人和敌方预警下层，不覆盖真实攻击边界。
   ctx.worldFade = 0;
@@ -360,10 +302,8 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   }
   ctx.alphaScale = 1;
 
-  // 织网蛛蛛网：预警时金色圈收缩，生效后画白色网纹；网只减速，不造成伤害。
-  drawBossGround(this, ctx);
+  drawBossGround(this, ctx, highContrast);
   drawEnemySkills(this, ctx, highContrast);
-  if (highContrast) drawHighContrastTelegraphs(this, ctx);
   // ---- S3 法师：法阵（施法落点）----
   // 正常加载素材时由 MageVfx 中心图案表现；缺图才回退旧圆环/中心方块。
   if (
@@ -407,69 +347,6 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
   }
   ctx.alphaScale = 1;
-  // 法师：脚下施法条 = 元素相位条（23×1：4×5px 段 + 3×1px 间隔）。
-  // 已完成段填对应拍的元素色；当前施法段用白线填充。
-  // 大法师四拍：副1/副2/主/主强各有颜色；普通元素使四段同为当前轮盘色。
-  // 顺序：冲刺点 → 元素相位/施法条 → 法杖经验条；不再画三点轮盘。
-  if (
-    this.prof === "mage" && this.mageWeapon === "arcane" &&
-    this.state === "play" &&
-    this.wavePhase === "fight"
-  ) {
-    const casting = this.castPhase === "windup" || this.castPhase === "cast";
-    let prog = 0;
-    if (casting) {
-      const total = Math.max(0.001, mageWindup(this));
-      const castPart = total * (1 - MB.castWindupInterruptible / MB.castWindup);
-      const remain =
-        this.castPhase === "windup" ? this.castT + castPart : this.castT;
-      prog = Math.max(0, Math.min(1, 1 - remain / total));
-    }
-    const total = MAGE_CASTS_PER_ELEMENT;
-    const beatColors = Array.from({ length: total }, (_, i) => {
-      const beatEl = mageElementForBeat(this, i);
-      return beatEl ? MAGE_ELEMENTS[beatEl].color : "#57e6ff";
-    });
-    const completed = Math.max(0, Math.min(total, this.mageCastsInPhase));
-    const bw = MAGE_BAR_W;
-    const bx = Math.round(this.player.x) - Math.floor(bw / 2);
-    const by = Math.round(this.player.y) + 16;
-    // 先画底槽；段间 1px 底槽就是分隔，不再覆盖式画线改变可见宽度。
-    ctx.fillStyle = "#1d2440";
-    ctx.fillRect(bx, by, bw, 1);
-    for (let i = 0; i < completed; i++) {
-      ctx.fillStyle = beatColors[i];
-      ctx.fillRect(
-        bx + i * (MAGE_BAR_SEG_W + MAGE_BAR_GAP_W),
-        by,
-        MAGE_BAR_SEG_W,
-        1,
-      );
-    }
-    if (casting && prog > 0 && completed < total) {
-      const width = Math.max(
-        1,
-        Math.min(MAGE_BAR_SEG_W, Math.round(MAGE_BAR_SEG_W * prog)),
-      );
-      ctx.fillStyle = "#f4fbff";
-      ctx.fillRect(
-        bx + completed * (MAGE_BAR_SEG_W + MAGE_BAR_GAP_W),
-        by,
-        width,
-        1,
-      );
-    }
-    if (mageIsGrandmaster(this)) {
-      const gx = bx + 3 * (MAGE_BAR_SEG_W + MAGE_BAR_GAP_W);
-      const pulse = 0.35 + Math.sin(this.time * 9) * 0.25;
-      ctx.globalAlpha = this.mageCastsInPhase === 3 ? 0.65 + pulse : 0.35;
-      ctx.fillStyle = "#ffd24a";
-      ctx.fillRect(gx, by - 1, MAGE_BAR_SEG_W, 1);
-      if (this.mageCastsInPhase === 3)
-        ctx.fillRect(gx, by + 1, MAGE_BAR_SEG_W, 1);
-      ctx.globalAlpha = 1;
-    }
-  }
   // ---- 法师：镜像/踏影假人（吸引仇恨的诱饵）----
   // 优先复用本体角色绘制（魔女图集/当前帧/脚底锚点）；缺图回退旧 player 或紫色方块。
   ctx.alphaScale = allyFxAlpha;
@@ -975,6 +852,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   if (playerAlpha > 0.02)
     drawPlayerSprite(ctx, character, this.player.x, this.player.y - leapPose.height);
   ctx.globalAlpha = 1;
+  if (playerAlpha > 0.02) drawAttachedSilk(this, ctx, leapPose.height, highContrast);
   // 护盾层数 + 充能环：每层一段圆弧，亮青=可用、暗蓝=空层。
   // 下一层按恢复进度从段首填亮，恢复中的一段用更浅的青色。
   if (this.player.shieldMax > 0) {
@@ -1047,68 +925,13 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     drawKatanaWindShield(ctx, this.player.x, this.player.y, this.katanaWindShieldT,
       this.katanaWindShield, this.player.maxhp);
   }
-  // 普通冲刺以短刃逐格回充。大剑三段斩各自冷却，保留独立的下一段指示。
-  if (this.player.dashLv > 0) {
-    const py = Math.round(this.player.y) + 12;
-    if ((this.player.upCounts["三段斩"] || 0) > 0) {
-      // v128 三段斩专属：3 格 = 3 个独立冲刺槽，每格单独记录充能进度。
-      // 亮金=可用，暗金=充能中；白色 2px 亮点标出当前段/下一个被消费的槽。
-      const total = 3;
-      const cw = 6;
-      const chh = 3;
-      const gap = 3;
-      const pw = total * cw + (total - 1) * gap;
-      const px = Math.round(this.player.x) - Math.floor(pw / 2);
-      const stage = this.warriorTriDashStage;
-      const leapOwned = (this.player.upCounts["跃击"] || 0) > 0;
-      const triCd = warriorTriDashCd(this.player.dashMax, this.player.lvl);
-      for (let i = 0; i < total; i++) {
-        const x = px + i * (cw + gap);
-        ctx.fillStyle = "#1d2440";
-        ctx.fillRect(x, py, cw, chh);
-        const left = this.warriorTriSlotRe[i];
-        const progress =
-          left <= 0
-            ? 1
-            : Math.max(0, 1 - left / triCd);
-        if (progress <= 0) continue;
-        ctx.fillStyle = left <= 0 ? "#ffd24a" : "#7a5a20";
-        ctx.fillRect(x, py, Math.max(1, Math.round(cw * progress)), chh);
-      }
-      // 下一段标记：2×1，紧贴当前段格子上方。
-      const tickX = px + stage * (cw + gap) + Math.floor((cw - 2) / 2);
-      ctx.fillStyle = stage === 2 && leapOwned ? "#fff3b0" : "#ffffff";
-      ctx.fillRect(tickX, py - 2, 2, 1);
-    } else {
-      const dchMax = 1 + this.player.dashChargeLv;
-      const recharge =
-        this.player.dashCharges < dchMax && this.player.dashRe > 0
-          ? Math.min(
-              1,
-              Math.max(0, 1 - this.player.dashRe / dashRechargeSeconds(this.player)),
-            )
-          : 0;
-      drawDashPips(ctx, this.player.x, py, dchMax, this.player.dashCharges, recharge);
-    }
-  }
-  // 法师：法杖经验条（角色脚下 23×1，与 4 段施法条等长）。
-  // 位于常驻施法条下方；成功本体施法 +1，满级或满经验整条金色。
-  if (
-    this.prof === "mage" && this.mageWeapon === "arcane" &&
-    this.state === "play" &&
-    this.wavePhase === "fight"
-  ) {
-    const need = STAFF_LEVELS[this.mageStaffLevel - 1]?.xpToNext ?? null;
-    const ratio = need
-      ? Math.min(1, this.mageStaffXp / need)
-      : 1;
-    const sw = MAGE_BAR_W;
-    const sx = Math.round(this.player.x) - Math.floor(sw / 2);
-    const sy = Math.round(this.player.y) + 20;
-    ctx.fillStyle = "#1d2440";
-    ctx.fillRect(sx, sy, sw, 1);
-    ctx.fillStyle = "#ffd24a";
-    ctx.fillRect(sx, sy, Math.round(sw * ratio), 1);
+  // 太刀沿用独立短刃和连续积势槽，其他武器由同一张状态快照更新上下两处。
+  weaponHud?.drawFeet(this, ctx, viewY);
+  const nearBottom = this.player.y - viewY + 25 > H;
+  if (iaiOwned(this) && this.player.dashLv > 0) {
+    const p = this.player, slots = 1 + p.dashChargeLv;
+    const recharge = p.dashCharges < slots && p.dashRe > 0 ? clamp(1 - p.dashRe / dashRechargeSeconds(p), 0, 1) : 0;
+    drawDashPips(ctx, p.x, Math.round(p.y) + (nearBottom ? -32 : 12), slots, p.dashCharges, recharge);
   }
   // 太刀「势」：角色脚下一条连续主槽，8 层满后仍由同一槽面逐层覆上暖亮。
   if (this.prof === "warrior") {
@@ -1129,29 +952,12 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       // 就绪提示只占脚下原势槽。暂停时模拟时钟不推进，冲刺或连招中不提示再出刀。
       const canSignal = this.wavePhase === "fight" && this.bpMode === null &&
         !this.inIaiStep && !this.warriorLeapState && this.player.dashT <= 0;
-      drawKatanaFocus(ctx, cx, py + 16, value, this.time - this.katanaIaiOverchargeAt,
+      drawKatanaFocus(ctx, cx, py + (nearBottom ? -28 : 16), value, this.time - this.katanaIaiOverchargeAt,
         this.katanaClarityT, canSignal ? this.time : null);
     }
   }
 
-  drawLaserResources(this, ctx);
-  drawMissileResources(this, ctx);
-  drawDomainResources(this,ctx);
-  // 强化弹经验条（角色脚下；满级或满经验时整条金色）
-  // 强化弹是射手专属系统；法师不显示，否则空条会压在充能点（y+17）上。
-  if (this.prof === "shooter" && this.shooterWeapon === "charged") {
-    const stats = getSpecialLevelStats(this.specialLevel);
-    const ratio = stats.xpToNext
-      ? Math.min(1, this.specialXp / stats.xpToNext)
-      : 1;
-    const sw = 18;
-    const sx = Math.round(this.player.x - sw / 2);
-    const sy = Math.round(this.player.y + 16);
-    ctx.fillStyle = "#1d2440";
-    ctx.fillRect(sx, sy, sw, 2);
-    ctx.fillStyle = "#ffd24a";
-    ctx.fillRect(sx, sy, Math.round(sw * ratio), 2);
-  }
+  drawMissileBeacon(this, ctx);
 
   // 近战刀光：太刀冰蓝月牙、大剑金白宽刃。素材不可用时回退同心弧。
   ctx.alphaScale = allyFxAlpha;
@@ -1572,6 +1378,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     for (const text of arena) drawWorldNotice(this, ctx, text, occupied, viewY);
   }
   ctx.globalAlpha = 1;
+  drawFlyingSilk(this, ctx, highContrast);
   // 保证敌弹弹芯与高对比边缘不会被数字、枪管或粒子抹掉。只绘制一次。
   for (const b of this.ebullets) {
     if (b.reflected) continue;
@@ -1588,7 +1395,9 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     for (const label of progress) drawNotice(ctx, label.text, label.x, label.y);
     drawOffscreenIndicators(this, ctx, Boolean(boss));
     drawTopHud(this, ctx, levelNotice);
-    if (iaiOwned(this) && !this.tutorialMode) drawKatanaHud(this, ctx);
+    const showUltimate = iaiOwned(this) && !this.tutorialMode && this.wavePhase !== "rest" && !this.startTalentPending;
+    const hudOffset = weaponHud?.drawPlate(this, ctx, viewY, showUltimate) ?? 0;
+    if (showUltimate) drawUltimateHud(this, ctx, HUD_EDGE_PAD + hudOffset, H - 41, measureHudText);
     drawBossHud(this, ctx);
   }
   ctx.globalAlpha = 1;
@@ -1872,153 +1681,6 @@ function drawProjectileRim(ctx: PixelPainter, x: number, y: number, r: number, h
   ctx.globalAlpha = 1;
 }
 
-function drawContrastRing(
-  ctx: PixelPainter,
-  x: number,
-  y: number,
-  r: number,
-  color: string,
-  innerRim = true,
-): void {
-  const rx = Math.round(x);
-  const ry = Math.round(y);
-  const rr = Math.max(2, Math.round(r));
-  ctx.globalAlpha = 0.9;
-  ctx.strokeStyle = "#07080f";
-  ctx.beginPath();
-  ctx.arc(rx, ry, rr + 1, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.globalAlpha = 0.98;
-  ctx.strokeStyle = color;
-  ctx.beginPath();
-  ctx.arc(rx, ry, rr, 0, Math.PI * 2);
-  ctx.stroke();
-  if (innerRim && rr > 4) {
-    ctx.globalAlpha = 0.7;
-    ctx.strokeStyle = "#ffffff";
-    ctx.beginPath();
-    ctx.arc(rx, ry, rr - 1, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-}
-
-function drawContrastLane(
-  ctx: PixelPainter,
-  ox: number,
-  oy: number,
-  angle: number,
-  length: number,
-  width: number,
-  color: string,
-): void {
-  const c = Math.cos(angle);
-  const s = Math.sin(angle);
-  const x2 = ox + c * length;
-  const y2 = oy + s * length;
-  const half = width / 2;
-  const nx = -s;
-  const ny = c;
-  for (const side of [-1, 1]) {
-    const bx = nx * (half + 1) * side;
-    const by = ny * (half + 1) * side;
-    const px = nx * half * side;
-    const py = ny * half * side;
-    ctx.beam(ox + bx, oy + by, x2 + bx, y2 + by, 1, "#07080f", 0.9);
-    ctx.beam(ox + px, oy + py, x2 + px, y2 + py, 1, color, 0.98);
-  }
-  ctx.beam(
-    x2 + nx * half,
-    y2 + ny * half,
-    x2 - nx * half,
-    y2 - ny * half,
-    1,
-    "#ffffff",
-    0.85,
-  );
-}
-
-/** 高对比敌方预警叠层：复用数据层真实几何，不改变布局或碰撞判定。 */
-function drawHighContrastTelegraphs(core: GameCore, ctx: PixelPainter): void {
-  const camX = core.cam.x;
-  const camY = core.cam.y;
-  const onScreen = (x: number, y: number, r: number) =>
-    x + r >= camX - 24 && y + r >= camY - 24 && x - r <= camX + VIEW.w + 24 && y - r <= camY + VIEW.h + 24;
-
-  // Boss 地面危险区与打击圈
-  for (const h of core.bossHazards) {
-    if (!onScreen(h.x, h.y, h.r)) continue;
-    const color = h.kind === "fire" ? "#ff8c3a" : h.kind === "frost" ? "#57e6ff" : "#ffd24a";
-    drawContrastRing(ctx, h.x, h.y, h.r, color, false);
-  }
-  for (const z of core.bossStrikes) {
-    if (!onScreen(z.x, z.y, z.r)) continue;
-    const color = z.type === "lightning" ? "#ffd24a" : "#57e6ff";
-    drawContrastRing(ctx, z.x, z.y, z.r, color, true);
-    if (z.innerR > 0 && z.attack !== "nova") drawContrastRing(ctx, z.x, z.y, z.innerR, "#57e6ff", false);
-  }
-
-  // 首领起手、吐息后续脉冲与转阶段召唤。
-  const s = core.bossState;
-  if (s && !s.enemy.dead && s.action === "transition") {
-    forEachSummonWarning(s, core.player.r, (x, y, r) => drawContrastRing(ctx, x, y, r, "#ff4d6d"));
-  }
-  if (s && !s.enemy.dead && (s.action === "windup" || breathPulsesPending(s))) {
-    const e = s.enemy;
-    if (s.attack === "stomp") {
-      drawContrastRing(ctx, e.x, e.y, BOSS_STOMP_RADIUS, "#ff4d6d", true);
-    } else if (s.attack === "charge") {
-      const path = bossChargeLane(s, core.player.r);
-      drawContrastLane(ctx, path.x, path.y, s.angle, path.length, path.width, "#ff4d6d");
-    } else if (s.attack === "breath") {
-      const a0 = s.angle - BOSS.breath.arc / 2;
-      const a1 = s.angle + BOSS.breath.arc / 2;
-      ctx.globalAlpha = 0.98;
-      ctx.strokeStyle = "#ffd24a";
-      ctx.beginPath();
-      ctx.moveTo(Math.round(e.x), Math.round(e.y));
-      ctx.lineTo(
-        Math.round(e.x + Math.cos(a0) * BOSS.breath.radius),
-        Math.round(e.y + Math.sin(a0) * BOSS.breath.radius),
-      );
-      ctx.arc(Math.round(e.x), Math.round(e.y), BOSS.breath.radius, a0, a1);
-      ctx.lineTo(Math.round(e.x), Math.round(e.y));
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-    } else if (s.attack === "nova") {
-      drawContrastRing(ctx, e.x, e.y, BOSS.nova.radius, "#57e6ff", true);
-    } else if (s.attack === "chain") {
-      drawContrastLane(ctx, e.x, e.y, s.angle, BOSS.chain.length, BOSS.chain.width, "#57e6ff");
-      for (const o of core.enemies) {
-        if (bossChainRelay(s, o)) drawContrastRing(ctx, o.x, o.y, BOSS.chain.jumpRange, "#ffd24a", false);
-      }
-    }
-  }
-
-  // 蛛网预警为金色，实际减速期间保留白色边线。
-  for (const z of core.webZones) {
-    if (!onScreen(z.x, z.y, z.R)) continue;
-    drawContrastRing(ctx, z.x, z.y, z.R, z.arm > 0 ? "#ffd24a" : "#e8e8f0", false);
-  }
-
-  // 普通/精英的圆头通道由 monsterWarningLane 统一描边。首领直线仍是平端矩形。
-  for (const e of core.enemies) {
-    if (e.dead || e.boss) continue;
-    const a = e.action;
-    if (!onScreen(e.x, e.y, 240) && !(a && onScreen(a.x, a.y, 240))) continue;
-    if (e.fuse > 0) drawContrastRing(ctx, e.x, e.y, 38 + core.player.r, "#ff4d6d", true);
-    if (e.burrowState === "surface") drawContrastRing(ctx, e.x, e.y, e.r + core.player.r, "#ffd24a", true);
-    if ((e.novaT ?? 0) > 0) drawContrastRing(ctx, e.x, e.y, ELITE_NOVA.radius, "#57e6ff", true);
-    if (!a) continue;
-    if (a.kind === "sonic" && a.phase === "active" && !a.hit) {
-      drawContrastRing(ctx, a.x, a.y, MONSTER_SKILLS.sonic.radius * (1 - a.t / a.max), "#ff5b5b");
-    } else if (a.phase === "windup" &&
-        (a.kind === "lob" || a.kind === "stomp" || a.kind === "collapse" || a.kind === "sonic")) {
-      drawContrastRing(ctx, a.x, a.y, MONSTER_SKILLS[a.kind].radius, "#ff5b5b", true);
-    }
-  }
-}
-
 /**
  * 顶部 HUD 色板与暗夜表面色（严格对齐 src/game/data/palette.ts 与 src/styles/tokens.css；
  * 为遵守 ctx.screen() 之前只读边界，不新增顶部 import）。
@@ -2253,13 +1915,6 @@ function drawHudKeycap(
   ctx.fillStyle = HUD_COLORS.white;
   ctx.fillRect(x + 2, y + 2, w - 4, 1);
   ctx.globalAlpha = 1;
-}
-
-/** 刀刃和终极槽共用左右端点。刀背预留等级、明镜和通明的位置。 */
-function drawKatanaHud(core: GameCore, ctx: PixelPainter) {
-  const y = H - 15;
-  drawKatanaLevelHud(core, ctx, HUD_EDGE_PAD, y);
-  drawUltimateHud(core, ctx, HUD_EDGE_PAD, y - 16, measureHudText);
 }
 
 function drawTopHud(core: GameCore, ctx: PixelPainter, levelNotice?: string) {

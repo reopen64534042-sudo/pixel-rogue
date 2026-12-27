@@ -644,7 +644,7 @@ export class DevPanel {
     c.meteors = [];
     c.burnZones = [];
     c.trailZones = [];
-    c.webZones = [];
+    c.webs.clear();
     c.mageDecoys = [];
     // 上游 v74 新增：导弹/激光是瞬态对象，跳波时必须清掉，
     // 否则旧目标/旧弹道会带进新波；specialLevel/Upgrades 属于构筑，保留。

@@ -863,7 +863,7 @@ export function damagePlayer(
   if (triggered) {
     this.katanaMirrorUsed = true;
     this.katanaMirror = { x: p.x, y: p.y, until: this.time + mirror.duration };
-    this.enemySlowT = this.bossSlowT = 0;
+    this.enemySlowT = this.bossSlowT = this.webs.slowT = 0;
     this.playerKnockT = this.playerKnockVx = this.playerKnockVy = 0;
     this.warriorIaiStacks = WARRIOR_BALANCE.iai.overflowCap;
     this.warriorIaiDist = 0;

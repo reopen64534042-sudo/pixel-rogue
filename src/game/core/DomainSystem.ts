@@ -10,6 +10,7 @@ import { bossInvulnerable } from './BossSystem';
 import { domainBlackHoleMultiplier, domainCurrentHpDamage, domainDamage, domainTickDamage, domainFieldDamage, domainFieldPower, domainWeaponMultiplier, domainAttackPower,
   domainHealingCap, domainOverlapDamage, domainPrimaryHealing, domainSiphonHealing } from './DamageMath';
 import type { GameCore } from './GameCore';
+import { showReward } from './ProgressNotices';
 import type { Enemy, Point } from './types';
 
 export const isDomain=(c:GameCore)=>c.prof==='mage' && c.mageWeapon==='domain';
@@ -93,7 +94,7 @@ function levelUp(c:GameCore) {
   if (!pool.length) return;
   const u=milestone??pool[Math.floor(Math.random()*pool.length)];
   c.domain.upgrades.push(u.id);
-  c.addText(c.player.x,c.player.y-24,u.name,'#b05cff',true);
+  showReward(c,u.name,'#c07bff');
   domainSound(c,DOMAIN_UPGRADE_AUDIO[u.name]);
 }
 export function devSetDomainLevel(this:GameCore,level:number) {

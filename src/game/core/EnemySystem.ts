@@ -5,7 +5,7 @@ import {
   DRUMMER_AURA,
   ELITE_AFFIXES,
   ELITE_NOVA,
-  WEB_ZONE,
+  WEB_SHOT,
   enemyWeight,
   ordinaryEnemyPool,
   ETYPES,
@@ -205,13 +205,6 @@ export function nearestEnemy(
 
 export function updateEnemies(this: GameCore, dt: number) {
   const p = this.player;
-  // 蛛网先走计时；即使场上没有织网蛛，已有网也按剩余时间自然消失。
-  for (let i = this.webZones.length - 1; i >= 0; i--) {
-    const z = this.webZones[i];
-    z.t -= dt;
-    if (z.arm > 0) z.arm = Math.max(0, z.arm - dt);
-    if (z.t <= 0) this.webZones.splice(i, 1);
-  }
   const drummers = this.enemies.filter(
     (d) =>
       (d.type === "drummer" || d.type === "drummer_elite") &&
@@ -556,24 +549,17 @@ export function updateEnemies(this: GameCore, dt: number) {
         }
       }
     } else if (e.type === "spinner") {
-      // 织网蛛：保持中距离，向当前目标脚下吐网；先预警，后生效。
+      // 织网蛛：保持中距离，出手后只沿锁定方向飞行。
       if (e.webCd === undefined) e.webCd = 1.4 + Math.random() * 1.2;
       e.webCd = Math.max(0, e.webCd - dt);
       const d = Math.hypot(targetX - e.x, targetY - e.y);
       keepDistance(e, a, d, spd * dt, 100, 170, Math.sin(this.enemyTime * 1.6 + e.seed) * 0.5);
       if (
         e.webCd <= 0 &&
-        d < WEB_ZONE.range &&
-        this.webZones.length < WEB_ZONE.max
+        d < WEB_SHOT.range &&
+        this.webs.launch(e, target)
       ) {
-        this.webZones.push({
-          x: targetX,
-          y: targetY,
-          R: WEB_ZONE.radius,
-          t: WEB_ZONE.arm + WEB_ZONE.duration,
-          arm: WEB_ZONE.arm,
-        });
-        e.webCd = WEB_ZONE.cooldown * paraActionMul(e);
+        e.webCd = WEB_SHOT.cooldown * paraActionMul(e);
         emitEnemyVisual(this, e, "web", e, 12, a);
         this.audio.beep(260, 0.08, "triangle", 0.03, -30);
       }

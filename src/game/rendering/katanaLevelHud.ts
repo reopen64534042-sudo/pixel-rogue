@@ -51,7 +51,7 @@ const DIGITS = [
 ];
 
 /** y 为刀身根部的上沿。等级、明镜和通明靠刃背排列，刀身仅显示本级经验。 */
-export function drawKatanaLevelHud(core: GameCore, ctx: PixelPainter, x: number, y: number) {
+export function drawKatanaLevelHud(core: GameCore, ctx: PixelPainter | CanvasRenderingContext2D, x: number, y: number) {
   const { bladeX, bladeWidth } = KATANA_HUD;
   const { level, ratio, need } = katanaProgress(core.katanaXp);
   const age = core.time - core.katanaLevelUpAt;

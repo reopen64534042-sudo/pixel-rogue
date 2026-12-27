@@ -45,7 +45,7 @@ export const KATANA_CRESTS = {
 } as const;
 
 export function drawHudBitmap(
-  ctx: PixelPainter,
+  ctx: PixelPainter | CanvasRenderingContext2D,
   rows: readonly string[],
   x: number,
   y: number,

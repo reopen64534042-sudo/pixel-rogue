@@ -1,6 +1,6 @@
 # 三首巨兽 · Boss 机制、阶段与实现交接
 
-> 状态：**v154 已接入运行时代码，完整玩法验收待集中进行**。已参照合并的 C 方案太刀人物，用生图重绘 72×56 八姿态 Boss 及 6 套技能序列图；强度依用户反馈加强，保留程序化素材回退。
+> **v290 视觉更新**。三阶段共用乙稿的分色鳞甲与三头轮廓。每帧 72×56，每行 8 个姿态，3 行按当前阶段取帧。图鉴与正式待机同源。预警、范围与攻击读取 `BossSystem` 的真实阶段和事件。以下旧版素材说明按时间保留。
 > 代码基线：v150（P1 怪物图鉴/文档修正已合并）。
 > 相关文档：`docs/monster-numerics.md`（怪物基线）、`docs/combat-numerics-agent-guide.md`（伤害管线）、`docs/art-assets.md`（贴图产线）。
 > 读者：Codex（实现）、素材生成、平衡与试玩。
@@ -513,6 +513,12 @@ node scripts/pixelize.mjs output/boss-three-source.png --key boss_three \
 - [ ] 暂停/属性/图鉴冻结 Boss 与危险区；重开/返回开始清理干净。
 - [ ] `npm run typecheck`、`npm run build` 通过；受控 e2e 与自然试玩分别记录。
 - [ ] 素材命名/尺寸/透明底/阶段变体一致；manifest 与 `plan.json` 同步。
+
+## v290 美术接线与预览
+
+`node scripts/build-expedition-art.mjs` 输出 `expedition/beast.png`、`sprites/boss_three-plated.png` 及五张地面序列。`BossAnimation` 选择姿态，`BossVfx` 使用当前嘴部位置与地面事件。`ImpactFloor` 按 `data/bossFloors.ts` 染出吐息、两次冰霜冲击、踏地与冰刺，前摇不能提前进入命中帧。落雷用分叉标出落点，电链等继续使用原技能图集。首领的伤害、时间、阶段门槛与实际范围没有变化。
+
+`node scripts/build-boss-preview.mjs --out output/boss-review` 可另存 HTML、PNG 和 240 帧动图。预览只做离线编排，不运行伤害结算。历史 `public/boss-preview/` 不会随新图集自动更新。
 
 ## 14. 实现与重绘落点（开发标签 v151，交付 v154）
 

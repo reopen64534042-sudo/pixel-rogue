@@ -1,3 +1,8 @@
+import { weaponGrowth } from "../game/rendering/weaponHud/growth";
+import { paintGrowth } from "../game/rendering/weaponHud/paint";
+import { ResourceSampler, weaponIndex } from "../game/rendering/weaponHud/resources";
+import { bindTalentTerms, explainableDescription, formatTalentDesc } from "./talentText";
+import { CHARACTER_ART as PORTRAIT_ASSETS } from "../game/data/characterArt";
 import { ATTRIBUTE_CAPS } from "../game/data/attributeBalance";
 import { FIXED_STEP } from "../game/core/FixedClock";
 import { SHADOW_DAMAGE_RATIO } from "../game/data/combatBalance";
@@ -86,9 +91,7 @@ import {
 import { statBase } from "../game/data/stats";
 import {
   CAT_COLOR,
-  CAT_ICO,
   physMitPct,
-  TIERS,
   UPGRADES,
   talentChain,
   talentRequirement,
@@ -167,13 +170,9 @@ function laserReadout(core: GameCore, healing: number) {
   const hasLock = !!p.upCounts["锁相"];
   const count = laserBeamCount(core);
   const maxed = core.laserLevel >= LASER_XP.length;
+  const state = channel ? `照射剩 ${l.remaining.toFixed(2)} 秒` :
+    recharge ? `回充剩 ${l.remaining.toFixed(2)} 秒` : "已就绪";
   const rows: [string, string][] = [
-    [lbl("laser", "当前状态"), channel ? `照射剩 ${l.remaining.toFixed(2)} 秒` :
-      recharge ? `回充剩 ${l.remaining.toFixed(2)} 秒` : "已就绪"],
-    [lbl("sprout", l.phase === "idle" || core.tutorialMode || maxed ? "武器经验" : "本轮经验"),
-      core.tutorialMode ? "练习不计" : maxed ? "已满级" : l.phase === "idle"
-        ? `命中 1 秒 +${LASER.xpPerSecond}`
-        : `${displayProgress(l.cycleXp, LASER.xpPerCycle)}/${LASER.xpPerCycle}`],
     [lbl("clock", channel ? "本轮照射" : "每轮照射"), seconds(channel ? l.total : laserDuration(core))],
     [lbl("battery", "常规回充"), seconds(laserRecharge(core))],
   ];
@@ -196,6 +195,10 @@ function laserReadout(core: GameCore, healing: number) {
       rows.push([lbl("target", count === 3 ? `第 ${i + 1} 束焦点` : "当前焦点"), value]);
     });
   }
+
+  rows.push([lbl("diamond", "武器等级"), `${core.laserLevel}/${LASER_XP.length}`]);
+  if (l.phase !== "idle" && !core.tutorialMode && !maxed)
+    rows.push([lbl("sprout", "本轮经验"), `${displayProgress(l.cycleXp, LASER.xpPerCycle)}/${LASER.xpPerCycle}`]);
 
   const rules: [string, string][] = [
     ["武器经验", `主光束照到敌人，每秒 +${LASER.xpPerSecond}，每轮最多 +${LASER.xpPerCycle}。同时照到多个敌人或多束集火都只计一份时间。余辉、残像和脉冲不计。`],
@@ -224,7 +227,7 @@ function laserReadout(core: GameCore, healing: number) {
     ["暴击与命中", `同一敌人每 ${LASER.procInterval} 秒最多判定一次暴击、触发一次命中特效。多束共用这次判定。`],
     ["吸血", lifestealRule("主光束", LASER_DAMAGE.lifesteal, LASER.lifeStealHpPerSecond, healing, "每秒")],
   );
-  return { rows, rules };
+  return { rows, rules, state };
 }
 
 const DIMMABLE_ZERO_LABELS = new Set([
@@ -270,16 +273,6 @@ interface PortraitSpec {
   profName: string;
   weaponName: string;
 }
-
-const PORTRAIT_ASSETS = {
-  katana: "assets/characters/katana-ronin-64x64.png",
-  greatsword: "assets/characters/greatsword-mercenary-96x96.png",
-  shooterBody: "assets/characters/shooter-scout-body-64x64.png",
-  shooterWeapons: "assets/characters/shooter-scout-weapons-32x24.png",
-  mage: "assets/characters/mage-witch-64x64.png",
-  domain: "assets/characters/domain-warden-64x64.png",
-  domainSeal: "assets/characters/domain-seal-8x10.png",
-} as const;
 
 const PORTRAIT_SIZE = 48;
 const PORTRAIT_INNER = 44;
@@ -457,7 +450,9 @@ export class StatsPanelUI {
       keyBadge.className = "stats-key-badge";
       this.keyBadgeEl = keyBadge;
       overlay.insertBefore(topbar, titleEl);
-      topbar.append(titleEl, keyBadge);
+      const currentWave = document.createElement("div");
+      currentWave.className = "stats-wave";
+      topbar.append(titleEl, currentWave, keyBadge);
     }
 
     if (containerEl) {
@@ -775,7 +770,7 @@ export class StatsPanelUI {
 
   private drawPortraitCrop(
     ctx: CanvasRenderingContext2D,
-    img: HTMLImageElement,
+    img: HTMLImageElement | HTMLCanvasElement,
     sx: number,
     sy: number,
     sw: number,
@@ -803,24 +798,24 @@ export class StatsPanelUI {
 
     if (id === "katana") {
       const img = this.loadPortraitImg(PORTRAIT_ASSETS.katana, redraw);
-      if (img) this.drawPortraitCrop(ctx, img, 25, 35, 20, 24);
+      if (img) this.drawPortraitCrop(ctx, img, 14, 30, 41, 30);
       return;
     }
     if (id === "greatsword") {
       const img = this.loadPortraitImg(PORTRAIT_ASSETS.greatsword, redraw);
-      if (img) this.drawPortraitCrop(ctx, img, 32, 49, 30, 34);
+      if (img) this.drawPortraitCrop(ctx, img, 25, 51, 34, 33);
       return;
     }
     if (id === "mage") {
       const img = this.loadPortraitImg(PORTRAIT_ASSETS.mage, redraw);
-      if (img) this.drawPortraitCrop(ctx, img, 20, 24, 30, 35);
+      if (img) this.drawPortraitCrop(ctx, img, 16, 28, 31, 32);
       return;
     }
     if (id === "domain") {
       const body = this.loadPortraitImg(PORTRAIT_ASSETS.domain, redraw);
       const seal = this.loadPortraitImg(PORTRAIT_ASSETS.domainSeal, redraw);
       if (seal) ctx.drawImage(seal, 3, 19, 8, 10);
-      if (body) this.drawPortraitCrop(ctx, body, 25, 35, 15, 24);
+      if (body) this.drawPortraitCrop(ctx, body, 20, 33, 21, 27);
       if (seal) ctx.drawImage(seal, 37, 13, 8, 10);
       return;
     }
@@ -841,12 +836,7 @@ export class StatsPanelUI {
     octx.imageSmoothingEnabled = false;
     octx.drawImage(body, 0, 0, 64, 64, 0, 0, 64, 64);
     if (weapons) octx.drawImage(weapons, 0, row * 24, 32, 24, 15, 39, 32, 24);
-    const scale = Math.min(PORTRAIT_INNER / 18, PORTRAIT_INNER / 28);
-    const dw = Math.round(18 * scale);
-    const dh = Math.round(28 * scale);
-    const dx = Math.round((PORTRAIT_SIZE - dw) / 2);
-    const dy = Math.round((PORTRAIT_SIZE - dh) / 2);
-    ctx.drawImage(off, 23, 32, 18, 28, dx, dy, dw, dh);
+    this.drawPortraitCrop(ctx, off, 14, 31, 34, 29);
   }
 
   private renderHeroBanner(domain: boolean, wave: ReturnType<typeof waveInfo>): void {
@@ -969,6 +959,11 @@ export class StatsPanelUI {
         `<span class="hero-effects">${wave.effects.map(effect => `<span>${esc(effect)}</span>`).join(" ")}</span></span>`
       : "";
 
+    const currentWave = document.querySelector(".stats-topbar .stats-wave");
+    if (currentWave) {
+      currentWave.innerHTML = tierPill + taxPill + endlessPill +
+        `<span class="hero-pill${isBoss ? " is-boss" : " is-wave"}">${renderIcon(isBoss ? "warning" : "sprout", "1em")} ${esc(waveLabel)}</span>`;
+    }
     banner.innerHTML = `
       <div class="stats-hero-id">
         <div class="stats-portrait px-card" aria-hidden="true">
@@ -977,13 +972,11 @@ export class StatsPanelUI {
         </div>
         <div class="stats-hero-meta">
           <div class="stats-hero-name-row">
-            <span class="stats-hero-name">${esc(portrait.profName)} · ${esc(portrait.weaponName)}</span>
-            <span class="hero-pill is-lv">${isWarrior && this.core.warriorStyle === "katana" ? "角色 " : ""}Lv.${p.lvl}</span>
+            <strong class="stats-hero-name">${esc(portrait.profName)}</strong>
+            <span class="stats-player-level" aria-label="角色等级 ${p.lvl}">Lv.${p.lvl}</span>
           </div>
-          <div class="stats-hero-chips">
-            <span class="hero-pill${isBoss ? " is-boss" : " is-wave"}">${isBoss ? renderIcon("warning", "1em") + " " : ""}${esc(waveLabel)}</span>
-            ${tierPill}${taxPill}${endlessPill}${effectPill}
-          </div>
+          <span class="stats-weapon-name">${esc(portrait.weaponName)}</span>
+          ${effectPill}
         </div>
       </div>
       <div class="stats-hero-prog">${progressHtml}</div>
@@ -1010,6 +1003,17 @@ export class StatsPanelUI {
         </div>
       </div>
     `;
+    const canvas = banner.querySelector<HTMLCanvasElement>(".hero-growth");
+    const context = canvas?.getContext("2d");
+    if (canvas && context) {
+      // 属性页冻结模拟，只投影一次当前级别、配色与武器状态。
+      const sampler = new ResourceSampler();
+      const weapon = weaponIndex(this.core);
+      sampler.capture(this.core, weapon);
+      const snapshot = sampler.signal(this.core, weapon, false);
+      paintGrowth(context, 4, 20, weaponGrowth(this.core, snapshot, Infinity));
+      canvas.hidden = false;
+    }
     const growth = banner.querySelector<HTMLDetailsElement>(".katana-growth");
     if (growth) bindKatanaGrowth(growth);
     const portraitCanvas = banner.querySelector<HTMLCanvasElement>(
@@ -1030,7 +1034,9 @@ export class StatsPanelUI {
     return (
       `<div class="hero-prog">` +
       `<div class="hero-prog-top"><strong class="hero-prog-lv">${esc(labelText)}</strong><span class="hero-prog-txt">${esc(xpText)}</span></div>` +
-      `<div class="hero-prog-track" role="progressbar" aria-label="武器升级进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent.toFixed(1)}" aria-valuetext="${esc(xpText)}"><div class="hero-prog-fill is-${tone}" style="width:${percent.toFixed(1)}%"></div></div>` +
+      `<div class="hero-meter" role="progressbar" aria-label="武器升级进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent.toFixed(1)}" aria-valuetext="${esc(xpText)}">` +
+      `<canvas hidden aria-hidden="true" class="hero-growth" width="144" height="40"></canvas>` +
+      `<div class="hero-prog-track"><div class="hero-prog-fill is-${tone}" style="width:${percent.toFixed(1)}%"></div></div></div>` +
       `</div>`
     );
   }
@@ -1092,7 +1098,7 @@ export class StatsPanelUI {
     if (talentHelp) {
       talentHelp.hidden = false;
       talentHelp.textContent = element("stage").classList.contains("touch-mode")
-        ? "轻触天赋查看详情" : "悬停或选中查看详情";
+        ? "轻触查看详情" : "悬停预览　点选固定";
     }
     const domainStatusTitle = document.getElementById(
       "stat-special-status-title",
@@ -1683,7 +1689,13 @@ export class StatsPanelUI {
     if (specialEl) {
       specialEl.style.display = isShooter || isMage ? "" : "none";
       if (isShooter && isLaser) {
-        const { rows, rules } = laserReadout(this.core, healing);
+        const { rows, rules, state } = laserReadout(this.core, healing);
+        if (specialTitle) {
+          const pill = document.createElement("span");
+          pill.className = "hero-pill is-wave";
+          pill.textContent = state;
+          specialTitle.append(pill);
+        }
         specialEl.innerHTML = renderRows(rows);
         if (rulesList) rulesList.innerHTML = renderRows(rules);
         const upgrades = LASER_UPGRADES.filter((u) =>
@@ -2105,50 +2117,19 @@ export class StatsPanelUI {
     }
 
     const tl = element("talent-list");
-    const learned = Object.entries(p.upCounts).filter(([, lv]) => lv > 0);
+    const learned = UPGRADES.filter((talent) => p.upCounts[talent.n] > 0);
     const talentTitle = document.getElementById("stat-talents-title");
-    if (talentTitle)
-      talentTitle.textContent = `已学天赋 · ${learned.length} 项`;
-    if (!learned.length) {
-      tl.innerHTML = '<div class="talent-empty">暂未习得任何天赋</div>';
-    } else {
-      const KNOWN_CATS = ["攻击", "增幅", "技能", "防御"];
-      const usedCats = [
-        ...new Set(
-          learned
-            .map(([n]) => UPGRADES.find((item) => item.n === n)?.cat)
-            .filter((c): c is string => !!c),
-        ),
-      ];
-      const CAT_ORDER = [
-        ...KNOWN_CATS.filter((c) => usedCats.includes(c)),
-        ...usedCats.filter((c) => !KNOWN_CATS.includes(c)),
-      ];
-      let html = "";
-      for (const cat of CAT_ORDER) {
-        const inCat = learned.filter(([n]) => {
-          const u = UPGRADES.find((item) => item.n === n);
-          return u && u.cat === cat;
-        });
-        const tierOf = (n: string) => {
-          const u = UPGRADES.find((item) => item.n === n);
-          return u ? displayTalentTier(u, UPGRADES) : 0;
-        };
-        inCat.sort((x, y) => tierOf(x[0]) - tierOf(y[0]) || y[1] - x[1]);
-        if (!inCat.length) continue;
-        const catIco = CAT_ICO[cat] ? renderTalentIcon(CAT_ICO[cat], "1.05em") : "";
-        const catColor = CAT_COLOR[cat] || "#e8fbff";
-        html += `<div class="talent-cat-group">`;
-        html += `<div class="talent-cat-header" style="color:${catColor}">${catIco ? `${catIco} ` : ""}${esc(cat)} <span class="talent-cat-count">${inCat.length}</span></div>`;
-        html += `<div class="talent-badge-grid">`;
-        for (const [n, lv] of inCat) {
-          const u = UPGRADES.find((item) => item.n === n)!;
-          html += renderTalentBadge(u, lv);
-        }
-        html += `</div></div>`;
-      }
-      tl.innerHTML = html;
-    }
+    if (talentTitle) talentTitle.textContent = `已学天赋 · ${learned.length} 项`;
+    // 同类天赋相邻。少量时直接显示名称，多时靠图标与详情识别，分类不单独占行。
+    const categories = [...new Set(["攻击", "增幅", "技能", "防御", ...learned.map((u) => u.cat)])];
+    learned.sort((a, b) =>
+      categories.indexOf(a.cat) - categories.indexOf(b.cat) ||
+      displayTalentTier(a, UPGRADES) - displayTalentTier(b, UPGRADES) ||
+      p.upCounts[b.n] - p.upCounts[a.n],
+    );
+    tl.innerHTML = learned.length
+      ? learned.map((u) => renderTalentBadge(u, p.upCounts[u.n])).join("")
+      : '<div class="talent-empty">暂未习得任何天赋</div>';
 
     this.renderHeroBanner(false, wave);
     this.syncDimBadges();
@@ -2186,25 +2167,26 @@ export class StatsPanelUI {
         <div class="td-title-wrap">
           <div class="td-name t${displayTier}">${esc(u.n)}</div>
           <div class="td-sub">
-            <span class="td-tier t${displayTier}">${esc(TIERS[displayTier])}</span>
-            <span class="td-cat" style="color:${catColor}">[${esc(u.cat)}${chain ? `·L${chain.current}/${chain.max}` : ""}]</span>
+            <span class="td-cat" style="color:${catColor}">${esc(u.cat)}${chain ? ` · L${chain.current}/${chain.max}` : ""}</span>
             ${requirement ? `<span class="td-lvl">${esc(requirement)}</span>` : ""}
             ${showLevel ? `<span class="td-lvl">Lv.${lv}/${u.max}</span>` : ""}
           </div>
         </div>
       </div>
-      <div class="td-desc">${replaceEmojisWithIcons(compactSep(desc))}</div>
+      <div class="td-desc">${explainableDescription(compactSep(desc))}</div>
+      <div id="td-note" class="td-note" hidden></div>
       ${
         showLevel
-          ? `<div class="td-box is-cur"><span class="td-box-k">当前 Lv.${lv}</span><span class="td-box-v">${replaceEmojisWithIcons(compactSep(curDesc))}</span></div>`
+          ? `<div class="td-box is-cur"><span class="td-box-k">当前 Lv.${lv}</span><span class="td-box-v">${formatTalentDesc(compactSep(curDesc))}</span></div>`
           : ""
       }
       ${
         lv < u.max
-          ? `<div class="td-box is-next"><span class="td-box-k">下级</span><span class="td-box-v">${replaceEmojisWithIcons(compactSep(u.pv(p)))}</span></div>`
+          ? `<div class="td-box is-next"><span class="td-box-k">下级</span><span class="td-box-v">${formatTalentDesc(compactSep(u.pv(p)))}</span></div>`
           : ""
       }
     `;
+    bindTalentTerms(slot);
   }
 
   private bindTalentGrid(): void {
@@ -2212,9 +2194,14 @@ export class StatsPanelUI {
     const slot = this.detailSlotEl;
     if (!tl || !slot) return;
 
+    // 两条路径（领域与常规）均先重建标题文案，再在这里挂同款像素图标。
+    element("stat-talents-title").insertAdjacentHTML("afterbegin", renderIcon("book", 16));
+    const weaponTitle = document.getElementById("stat-special-title");
+    weaponTitle?.insertAdjacentHTML("afterbegin", renderIcon(this.resolvePortrait().weaponIcon, 16));
     const badges = Array.from(tl.querySelectorAll<HTMLElement>("span[data-n]"));
     // 同名天赋在重新打开面板后等级和实际收益可能已经变化。
     delete slot.dataset.talent;
+    tl.classList.toggle("is-packed", badges.length > 4);
     slot.hidden = badges.length === 0;
     element("stat-talents-help").hidden = badges.length === 0;
     const tagOf = (target: EventTarget | null) =>
@@ -2223,7 +2210,10 @@ export class StatsPanelUI {
         : null;
 
     const setActiveBadge = (target: HTMLElement | null) => {
-      for (const b of badges) b.classList.remove("is-active", "active");
+      for (const b of badges) {
+        b.classList.remove("is-active", "active");
+        b.setAttribute("aria-pressed", String(b.dataset.n === this.selectedTalent));
+      }
       if (target) {
         target.classList.add("is-active", "active");
       }

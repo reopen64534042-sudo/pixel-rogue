@@ -1,5 +1,5 @@
 import { UPGRADES, displayTalentTier, talentChain, talentRequirement } from "../data/talents";
-import { ETYPES, MONSTER_SKILLS as MS, BULWARK_GUARD, CHARGER_CHARGE, DRUMMER_AURA, ELITE_DRUMMER_AURA, EYE_SLOW, WEB_ZONE } from "../data/enemies";
+import { ETYPES, MONSTER_SKILLS as MS, BULWARK_GUARD, CHARGER_CHARGE, DRUMMER_AURA, ELITE_DRUMMER_AURA, EYE_SLOW, WEB_SHOT } from "../data/enemies";
 import { KATANA_TALENT_RENAMES } from "../data/katanaRework";
 import { BOSS } from "../data/boss";
 import { BOSS_DAMAGE, DOMAIN_DAMAGE } from "../data/combatBalance";
@@ -257,7 +257,7 @@ export const ENEMY_ENTRIES: readonly CodexEntry[] = [
     id: enemyId("spinner"),
     cat: "enemy",
     name: "织网蛛",
-    desc: `向脚下吐网，落点预警 ${WEB_ZONE.arm} 秒后形成减速 ${Math.round((1 - WEB_ZONE.slow) * 100)}% 的蛛网，持续 ${WEB_ZONE.duration} 秒。提前绕开落点。`,
+    desc: `锁定出手时的位置吐出飞网，侧移可躲。命中后减速 ${Math.round((1 - WEB_SHOT.slow) * 100)}%，持续 ${WEB_SHOT.duration} 秒。重复命中不叠加、不续时，落空不留网。`,
     spr: "spinner",
     link: "spinner",
     status: "live",

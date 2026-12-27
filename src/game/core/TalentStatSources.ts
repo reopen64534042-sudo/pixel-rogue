@@ -296,6 +296,7 @@ export function applyTalentStatProjection(
   p.tough = resolved.tough ?? 0;
   p.dodge = resolved.dodge ?? base.dodge;
   p.crit = resolved.critChance ?? base.crit;
+  p.critMul = resolved.critMultiplier ?? base.critMul;
   p.maxhp = resolved.maxHp ?? base.maxhp + persistent.potionMaxHpGrow;
   // C3-B：shieldMax 解析结果写回既有字段（每级 flat +1，整数精确）；shield/
   // shieldCd 不在此写回（RuntimeState，见函数说明与 RuntimeStateProtection）
