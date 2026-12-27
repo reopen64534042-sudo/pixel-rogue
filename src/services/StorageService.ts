@@ -10,6 +10,7 @@ import {
   type SyncSaveStore,
 } from "./SaveBackend";
 import { isShardClaim, type ShardClaim } from "../game/meta/techTree";
+import { isRunDetails, type RunDetails } from "../game/meta/runDetails";
 import { STANDARD_VICTORY_WAVE } from "../game/data/difficulty";
 
 export const RUN_RECORD_VERSION = 2 as const;
@@ -52,8 +53,10 @@ export interface RunRecord {
   totalDamage?: number;
   eliteKills?: number;
   bossKills?: number;
+  /** v301 起的结算详情，缺失表示当时没有记录。 */
+  details?: RunDetails;
 }
-/** 已阵亡但仍有残片或通关战绩待补记。残片到账与战绩恢复可能先后发生。 */
+/** 已阵亡但仍有残片或战绩待补记。残片到账与战绩恢复可能先后发生。 */
 export type PendingDefeat = RunRecord & {
   runId: string;
   settled: true;
@@ -79,6 +82,10 @@ const VALID_WEAPONS: Record<RunRecordWeapon, true> = {
   katana: true,
   greatsword: true,
 };
+
+function isWeapon(value: unknown): value is RunRecordWeapon {
+  return typeof value === "string" && Object.hasOwn(VALID_WEAPONS, value);
+}
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -117,11 +124,7 @@ function isRecord(value: unknown): value is RunRecord {
     (typeof v.prof !== "string" || !Object.hasOwn(VALID_PROFESSIONS, v.prof))
   )
     return false;
-  if (
-    v.weapon !== undefined &&
-    (typeof v.weapon !== "string" || !Object.hasOwn(VALID_WEAPONS, v.weapon))
-  )
-    return false;
+  if (v.weapon !== undefined && !isWeapon(v.weapon)) return false;
   if (v.difficulty !== undefined && !isNonNegativeNumber(v.difficulty))
     return false;
   if (v.victory !== undefined && typeof v.victory !== "boolean") return false;
@@ -141,6 +144,11 @@ function isRecord(value: unknown): value is RunRecord {
     return false;
   if (v.bossKills !== undefined && !isNonNegativeNumber(v.bossKills))
     return false;
+  if (v.details !== undefined) {
+    if (v.v !== RUN_RECORD_VERSION || !isWeapon(v.weapon) || !isRunDetails(v.details, v.weapon) ||
+        typeof v.victory !== "boolean" || (v.details.endless && !v.victory) ||
+        (v.pendingShards !== undefined && v.pendingShards.fateTax !== v.details.fateTax)) return false;
+  }
   return true;
 }
 
@@ -189,6 +197,7 @@ export class StorageService {
 
   private write(records: readonly RunRecord[], original = this.readRaw): boolean {
     try {
+      if (!records.every(isRecord)) throw new Error("待保存的战绩校验未通过");
       const storage = this.storage;
       const raw = JSON.stringify(records.slice(-50));
       // 结算补记和收回凭据共用临写核对，避免把可见的其他窗口战绩写回旧版。
@@ -239,8 +248,12 @@ export class StorageService {
       return null;
     }
     let matches = previous.filter((item) => item.runId === record.runId);
-    const sameBuild = (item: RunRecord) =>
-      item.prof === record.prof && item.weapon === record.weapon && item.difficulty === record.difficulty;
+    const sameBuild = (item: RunRecord) => {
+      const priorTax = item.details?.fateTax ?? item.pendingShards?.fateTax;
+      const nextTax = record.details?.fateTax ?? record.pendingShards?.fateTax;
+      return item.prof === record.prof && item.weapon === record.weapon && item.difficulty === record.difficulty &&
+        (priorTax === undefined || nextTax === undefined || priorTax === nextTax);
+    };
     // 只有旧断点明确引用的通关战绩才可按时间匹配，不按碰巧相同的日期改写别局。
     if (!matches.length && record.runId === `legacy-r${record.d}`) {
       matches = previous.filter((item) =>

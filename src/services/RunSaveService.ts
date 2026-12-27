@@ -1069,7 +1069,7 @@ export class RunSaveService {
     return slot && "kind" in slot ? slot.record : null;
   }
 
-  /** 残片与战绩均失败，或无尽阵亡但通关战绩尚未登记时，保留同局终局而非可游玩的旧进度。 */
+  /** 阵亡战绩写入失败时，保留同局终局和待发凭据，防止误续旧进度。 */
   savePendingDefeat(record: PendingDefeat): boolean {
     this.lastError = null;
     try {
