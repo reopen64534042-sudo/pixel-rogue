@@ -1,6 +1,6 @@
 # 怪物数值与刷新规律
 
-> 快照：v169（2026-11-01）。当前敌人图鉴 18 条：13 种普通/特殊怪 + 1 种子体 + 3 种精英 + 三首巨兽 Boss。
+> 初版快照 v169（2026-11-01）。2026-12-27 按 v294 复核第 4、5 节与第 7 节的移动规则。当前敌人图鉴 18 条：13 种普通/特殊怪 + 1 种子体 + 3 种精英 + 三首巨兽 Boss。
 > 所有数值取自源码，改动后请同步本表。
 > 权威来源：`src/game/data/enemies.ts`（基础配置、主题权重、行为常量）、`src/game/core/EnemyStatSources.ts`（生成期成长）、
 > `src/game/core/WaveSystem.ts`（配额与节奏）、`src/game/core/EnemySystem.ts`（AI 与生成）、`src/game/core/EnemyMovement.ts`（地面移动与分离）、`src/game/core/CombatSystem.ts`（击杀、分裂与掉落）。
@@ -101,7 +101,9 @@
 
 ## 4. 波次主题与权重
 
-先按 `w0` 过滤未解锁类型，再在剩余类型上按主题权重归一化抽取；主题内未列出的类型权重为 0。`signature` 是该主题首次出现时保证刷出的怪（该波第一次普通生成时生效）。
+`ordinaryEnemyPool` 排除精英专属类型和未达到 `w0` 的怪，按所在主题的正权重归一化抽取。权重只表示相对概率，每波实际数量会浮动。有 `signature` 的每个非首领波都把首个普通槽位留给该物种。例如 W5 和 W6 都保底一只角兽，后续仍可能抽到角兽。
+
+W1–2 只有史莱姆，W3 起可出蝙蝠。W4 的岩石巨兽走精英槽，普通蛮牛从 W5 入池。自爆虫、熔岩投手、晶甲虫和缚电水母分别从 W8、W15、W16、W19 入池，即使主题表更早列出权重也要等到解锁。首领波跳过主题抽取。
 
 | 起始波 | 主题 | signature | 权重 |
 |---|---|---|---|
@@ -111,9 +113,9 @@
 | 7 | 鼓阵 | drummer | slime 16、bat 14、brute 8、shooter 18、bomber 8、drummer 14、charger 8 |
 | 9 | 巢穴 | splitter | slime 18、bat 12、brute 10、shooter 8、bomber 8、splitter 18、drummer 6、charger 6 |
 | 11 | 蛛巢 | spinner | slime 18、bat 24、brute 8、shooter 8、bomber 8、splitter 8、spinner 16、charger 6、drummer 4 |
-| 13 | 伏击 | burrower | slime 14、bat 12、brute 6、shooter 8、bomber 6、splitter 6、drummer 6、charger 6、spinner 6、burrower 8 |
-| 17 | 混合 | — | slime 12、bat 12、brute 6、shooter 6、bomber 8、splitter 6、drummer 4、charger 6、spinner 6、burrower 8 |
-| 21 | 狂潮 | — | slime 10、bat 10、brute 6、shooter 6、bomber 6、splitter 6、drummer 4、charger 6、spinner 6、burrower 6 |
+| 13 | 伏击 | burrower | slime 14、bat 12、brute 6、shooter 8、bomber 6、splitter 6、drummer 6、charger 6、spinner 6、burrower 8、lobber 6、bulwark 6 |
+| 17 | 混合 | — | slime 12、bat 12、brute 6、shooter 6、bomber 8、splitter 6、drummer 4、charger 6、spinner 6、burrower 8、lobber 8、bulwark 8、tether 8 |
+| 21 | 狂潮 | — | slime 10、bat 10、brute 6、shooter 6、bomber 6、splitter 6、drummer 4、charger 6、spinner 6、burrower 6、lobber 6、bulwark 6、tether 8 |
 
 ## 5. 波次配额与精英规则
 
@@ -123,17 +125,16 @@
 
 ### 5.2 生成节奏
 
-- 波次开始 `spawnCd = 1.2s`；每次生成后重置为 `max(0.32, 1.2 - wave × 0.07)`。
-- 间隔：第 1 波 1.13s，第 5 波 0.85s，第 10 波 0.5s，第 12 波 0.36s，第 13 波起触底 0.32s。
-- 第 5 波起，每次普通生成事件同时生成 2 只；精英单独生成。
-- 同屏敌人上限 160；达到上限时计时继续递减，一旦有空位立即生成。
+- 非首领波开场 `spawnCd = 1.2s`，每次生成后重置为 `max(0.32, 1.2 - wave × 0.07)`。W1、W5、W12 的配置间隔分别为 1.13、0.85、0.36 秒，W13 起为 0.32 秒。固定步每次扣 1/60 秒，后期两次投放实际相隔 20 步。首领在开波时生成，另走入场动作。
+- W1–4 每次 1 只，W5 起每次普通生成 2 只，尾数不足时只补齐配额。精英排在最前，每次单独生成 1 只。当前按固定间隔连续投放，分批出怪仅是[讨论稿](steam-release-plan.md#普通波分批刷怪讨论稿)。
+- `WaveSystem.updateWave` 每次投放前检查全场敌人数组长度是否小于 160，等待时计时继续递减。这个条件不限制画面内数量，也不保证投放后总数最多 160。例如场上已有 159 只且还有两个普通槽位时，双刷可达到 161。召唤和分裂另走各自的生成规则。
 - 生成位置以玩家为圆心、半径 300 的圆上取随机角度，夹到世界边界内 30 像素；最多尝试 5 次，要求与玩家距离 > 150。v281 起若第 5 次仍太近，将这一抽被墙截短的分量反向，保持其余分量，不额外抽取。召唤、分裂和首领仍使用各自指定的落点。
 
 ### 5.3 精英数量与词缀
 
 | 波次 | 每波精英数量 |
 |---|---|
-| 1–3 | 0 |
+| 1–3、5–7、9、11 | 0 |
 | 4、8（4 的倍数且 < 12） | 1 |
 | 12–19 | 2 |
 | 21+非Boss波 | 3 |
@@ -141,9 +142,9 @@
 
 - 非Boss波按固定槽位依次生成 `brute` / `shooter_elite` / `drummer_elite`。4/8波仅槽1，12–19波槽1/2，21波起非Boss波三个槽；20/30等波为Boss独占。不计入普通怪的2只批量规则。
 - 精英生命 ×5、攻击 ×1.6、移速 ×0.8、半径 ×1.8；经验 `25 + (wave-1) × 4`（再乘难度 xpMul）。
-- 第 8 波起随机携带一条词缀，使用生成 seed 确定性抽取，不额外推进随机序列：
+- [难度配置](../src/game/data/difficulty.ts)决定首次携带词缀的波次。T0 标准、T1 进阶从 W8 起，T2 苦难至 T5 绝境从 W4 起。每只精英按生成 seed 抽取一条，不额外推进随机序列。
   - **分裂**：死亡裂成2只非精英基础物种（蛮牛/射手/鼓手），生命为精英的25%、攻击45%、移速×1.1，不继承词缀、精英配置或掉落。
-  - **召唤**：每 5 秒检查，若场上蝙蝠 < 12 则召唤 2 只；召唤蝙蝠生命 ×0.7、无经验/掉落。
+  - **召唤**：首次计时 3.2 秒，此后基础间隔 5 秒，麻痹可延长间隔。存活蝙蝠少于 12 只时尝试召唤 2 只，每只生成前都要满足全场敌人数组长度小于 160。召唤蝙蝠生命 ×0.7，无经验或掉落。
   - **冰霜新星**：玩家进入 140px 后预警 0.55 秒，在 95px 内造成 1.2 倍攻击的冰霜伤害；冷却 4.5 秒。预警圈按真实命中半径 95px 绘制。
 - 同波按seed起点循环寻找未分配的词缀；本波记录在精英死亡后仍保留，不额外调用随机数。
 
