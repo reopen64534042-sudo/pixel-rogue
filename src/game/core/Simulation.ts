@@ -1,4 +1,5 @@
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
+import { FIXED_STEP } from "./FixedClock";
 import { updateBosses } from "./BossSystem";
 import { updateHostileHazards } from "./HostileHazards";
 import { updateDomain } from './DomainSystem';
@@ -19,10 +20,16 @@ import { updateWave } from "./WaveSystem";
 
 /** 居合时让角色在镜头内穿梭，避免镜头跟着每次折返急转。重建玩家时直接对齐。 */
 export function syncPlayerCamera(core: GameCore, dt = 0): void {
-  const x = clamp(core.player.x - VIEW.w / 2, 0, WORLD.w - VIEW.w);
-  const y = clamp(core.player.y - VIEW.h / 2, 0, WORLD.h - VIEW.h);
+  // 终极练习让起点、靶阵和落点同时入镜，玩家靠近边缘时才跟随。
+  const practice = import.meta.env.DEV && core.tutorialMode && !!core.ultimate.art;
+  const cx = practice ? clamp(core.tutorialStartX + 65, core.player.x - 166, core.player.x + 166) : core.player.x;
+  const cy = practice ? clamp(core.tutorialStartY, core.player.y - 62, core.player.y + 62) : core.player.y;
+  const x = clamp(cx - VIEW.w / 2, 0, WORLD.w - VIEW.w);
+  const y = clamp(cy - VIEW.h / 2, 0, WORLD.h - VIEW.h);
   const release = core.warriorIaiTrailRelease;
-  const elapsed = core.inIaiStep ? 0 : release ? core.time - release.endT : Infinity;
+  const shadow = core.ultimate.shadow;
+  const sinceReturn = shadow?.motion?.body ? (shadow.step - shadow.finish) * FIXED_STEP : Infinity;
+  const elapsed = core.inKatanaMotion ? 0 : Math.min(sinceReturn, release ? core.time - release.endT : Infinity);
   const settleSeconds = 0.25;
   if (dt > 0 && elapsed >= 0 && elapsed < settleSeconds) {
     const dx = x - core.cam.x, dy = y - core.cam.y;
@@ -51,6 +58,7 @@ export function update(this: GameCore, dt: number) {
   // 以移动后的真实位置判定机关，传送等位移在相机、出手和敌人行动前完成。
   this.arena.update(this, dt);
   if (this.katanaShadows.length) updateKatanaShadows(this);
+  this.ultimate.shadow?.resolve(this);
   syncPlayerCamera(this, dt);
   updateAttacks.call(this, dt);
   // S3 法师：施法状态机（射手路径直接返回）与元素印记推进。

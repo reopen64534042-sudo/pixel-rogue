@@ -98,6 +98,19 @@ export class KatanaCharacter {
     // M3 居合专属动作：rush 进行中按 t 选拔刀→突进→最前三段；结束后 0.12s 内
     // 播收刀帧（纯表现，不延长无敌、不追加伤害）。方向取本次锁定的冲刺方向。
     const rush = core.warriorIaiRush;
+    const swap = core.ultimate.shadow;
+    if (swap?.motion?.body && !rush) {
+      const age = swap.step - swap.motion.start;
+      const travel = WB.shadow.swap.travel;
+      if (age <= travel || (age < travel + 15 && !moved && !slash && p.dashT <= 0)) {
+        this.direction = Math.cos(swap.motion.angle) < 0 ? "left" : "right";
+        const pose = age < 3 ? 14 : age < 10 ? 10 : age <= travel ? 13 : age < travel + 6 ? 10 : 11;
+        this.frame = (this.direction === "left" ? 16 : 0) + pose;
+        this.action = "attack";
+        this.time = core.time; this.x = p.x; this.y = p.y;
+        return;
+      }
+    }
     const sheathing =
       !rush && this.action === "iaidash" &&
       this.iaiLastSeenT >= 0 && core.time - this.iaiLastSeenT < IAI_SHEATH_SECONDS;

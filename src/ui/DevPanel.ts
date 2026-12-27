@@ -1,9 +1,9 @@
-import { devEquipSpeedArt, devSetKatanaLevel } from "../game/core/KatanaProgression";
+import { devEquipKatanaArt, devSetKatanaLevel } from "../game/core/KatanaProgression";
 import { canDevEquipShadow, devLearnShadowAdvance } from "../game/core/TalentSystem";
 import { SHADOW_ADVANCED } from "../game/data/talents/warrior";
 import { keyLabel } from "../game/data/keybindings";
 import { KATANA_THRESHOLDS, katanaIaiCap, katanaLevel } from "../game/data/katanaGrowth";
-import { hasKatanaShadow, isKatanaRun, SHADOW_CORE } from "../game/data/katanaRework";
+import { SHADOW_ARTS, hasKatanaShadow, isKatanaRun, SHADOW_CORE } from "../game/data/katanaRework";
 import { createLaserState } from "../game/data/laser";
 import { isDomain } from '../game/core/DomainSystem';
 import { DOMAIN_UNLOCK_LEVELS } from '../game/data/domain';
@@ -311,22 +311,24 @@ export class DevPanel {
         const ready = el("button", specialGo.style.cssText, "补满势 · " + SHADOW_CORE);
         ready.onclick = () => {
           ready.blur();
-          if (!hasKatanaShadow(this.core) || this.core.inIaiStep || this.core.wavePhase !== "fight") return;
+          if (!hasKatanaShadow(this.core) || this.core.inKatanaMotion || this.core.wavePhase !== "fight") return;
           this.core.warriorIaiStacks = katanaIaiCap(this.core.katanaXp);
           this.core.warriorIaiDist = 0;
           this.core.katanaIaiOverchargeAt = this.core.time;
         };
         root.appendChild(ready);
-      } else if (katana && !hasKatanaShadow(this.core)) {
+      }
+      if (katana) {
         const row = el("div", "display:flex;gap:4px;align-items:center");
         row.appendChild(el("span", "color:#9fe1ff", `终极 [${keyLabel(this.core.keybinds.ultimate)}]`));
         const feedback = el("div", "color:#c8a06a;margin:3px 0 6px", "配装补齐两项进阶，保留等级与待选次数");
         feedback.setAttribute("role", "status");
-        for (const action of ["神速", "千刃", "充满"] as const) {
+        const arts = this.showingShadowControls ? SHADOW_ARTS : ["神速", "千刃"] as const;
+        for (const action of [...arts, "充满"] as const) {
           const button = el("button", specialGo.style.cssText + ";flex:1", action);
-          button.title = action === "充满" ? "充满当前终极能量" : `补齐极速流前置，换装${action}并充满能量`;
+          button.title = action === "充满" ? "充满当前终极能量" : `补齐本流派前置，换装${action}并充满能量`;
           button.addEventListener("click", () => {
-            feedback.textContent = devEquipSpeedArt(this.core, action);
+            feedback.textContent = devEquipKatanaArt(this.core, action);
             button.blur();
             this.render();
           });

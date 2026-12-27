@@ -10,7 +10,7 @@ import { MAGE_ELEMENTS, MAGE_REACTIONS, MAGE_STAFF_UPGRADES, STAFF_LEVELS, MAGE_
 import { MAGE_BALANCE } from "../data/mageBalance";
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { SHADOW_ENABLED } from "../data/katanaRework";
-import { SHADOW_ADVANCED, SHADOW_OPENING } from "../data/talents/warrior";
+import { SHADOW_ADVANCED, SHADOW_ULTIMATES, SHADOW_OPENING } from "../data/talents/warrior";
 import { BLADE_DAMAGE } from "../data/combatBalance";
 import { DEFAULT_KEYBINDS, keyLabel } from "../data/keybindings";
 
@@ -76,7 +76,9 @@ export const OTHER_WEAPON_ENTRIES: readonly CodexEntry[] = [
   ...(SHADOW_ENABLED ? [reference("katana", "shadow", "残影流 · " + SHADOW_OPENING.n,
     `${SHADOW_OPENING.d} 真身落空也能派影。前进 ${WB.shadow.drawDistance} px 开刃，靠墙时最迟走到短程的一半就开刃。物理近战，不暴击、不吸血、不回势。`),
     reference("katana", "shadow-arts", "残影流 · 进阶",
-      `Lv.3 选一项，Lv.5 可补另一项。${SHADOW_ADVANCED.map(card => card.n + " · " + card.d).join(" ")} 没有旧影时不触发回斩。斩影瞄准前方 ${WB.shadow.sever.minProjection}–${WB.shadow.reach} px，两侧先各钩一只，空位再选离刀路最近的敌影。`),
+      `Lv.3 选一项，Lv.5 可补另一项。${SHADOW_ADVANCED.map(card => card.n + " · " + card.d).join(" ")} 没有旧影时不触发回斩。斩影只钩刀路外的敌影，两侧优先各一只，同侧也可钩满。空位只补前方目标，不回钩身后。`),
+    reference("katana", "shadow-ultimate", "残影流 · 终极二选一",
+      `两项进阶齐备后，太刀 Lv.11 起选其一。首次获得即充满，开招消耗 100 点，二按不另扣。两种终极按开招时攻击力计算，不乘居合影伤倍率。影织每轮起冲时定点。换影二按距离为 ${WB.shadow.swap.min}–${WB.shadow.swap.max} px，冲刺或居合期间不可回身。只有主动回身位移时免伤。\n${SHADOW_ULTIMATES.map(card => card.n + " · " + card.d).join(" ")}`),
   ] : []),
   reference("katana", "speed", "极速流 · 天赋路线",
     `开局选雷光一闪。太刀 Lv.3 可选居合·残刃或居合·折返，Lv.5 可补齐另一项。折返发动时优先锁定 ${WB.iai.flash.radius}px 内的首领，其次精英。同级优先最大生命值高的，再选较近者。无强敌时以自身为中心。阵心固定，角色原地收刀。两项齐备后，Lv.11 可选神速或千刃，本局只能学一种。首次获得时能量充满。按主终极键（默认 ${keyLabel(DEFAULT_KEYBINDS.ultimate)}）消耗 ${WB.ultimate.cost} 点能量释放。战斗中每秒恢复 ${WB.ultimate.passive} 点，普攻命中加 ${WB.ultimate.swing} 点，主动居合首段命中加 ${WB.ultimate.iai} 点。每刀只计一次，派生攻击不回能。终极生效期间暂停恢复，换波保留余额。`),

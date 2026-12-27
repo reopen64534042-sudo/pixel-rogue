@@ -2042,6 +2042,8 @@ const EMOJI_MAP: Readonly<Record<string, IconId>> = {
   "🌙✦": "shadowCut",
   "🌙返": "shadowReturn",
   "🌙斩": "shadowSever",
+  "🌙织": "shadowWeave",
+  "🌙换": "shadowSwap",
   // UI 控制与徽章
   "⏸": "pause",
   "▶": "play",
@@ -2231,6 +2233,8 @@ export const DMG_SOURCE_ICON: Readonly<Record<string, IconId>> = {
   shadowCross: "shadowCross",
   shadowRush: "shadowCut",
   shadowSever: "shadowSever",
+  shadowWeave: "shadowWeave",
+  shadowSwap: "shadowSwap",
   qi: "dagger",
   fissure: "volcano",
   tri: "tornado",

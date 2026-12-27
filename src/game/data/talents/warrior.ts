@@ -1,7 +1,7 @@
 import type { Player, Talent } from "../../core/types";
-import { SHADOW_CORE, SHADOW_SEVER, SHADOW_ENABLED, SHADOW_RETURN } from "../katanaRework";
+import { SHADOW_CORE, SHADOW_SEVER, SHADOW_ENABLED, SHADOW_RETURN, SHADOW_WEAVE, SHADOW_SWAP } from "../katanaRework";
 import { FIXED_STEP } from "../../core/FixedClock";
-import { CONDITIONAL_DAMAGE, SHADOW_DAMAGE_RATIO } from "../combatBalance";
+import { CONDITIONAL_DAMAGE, SHADOW_DAMAGE_RATIO, SHADOW_ART_DAMAGE } from "../combatBalance";
 import { WARRIOR_BALANCE as WB, dashRechargeSeconds, warriorTriDashCd } from "../warriorBalance";
 
 const tri = WB.triDash;
@@ -87,11 +87,29 @@ function shadowCard(n: string, ico: string, d: string, summary: string): Talent 
 
 export const SHADOW_ADVANCED = SHADOW_ENABLED ? [
   shadowCard(SHADOW_RETURN, "🌙返",
-    `居合锁定 ${rewind.historySteps * FIXED_STEP} 秒前的旧影。回斩从你当前的位置直切旧影，在落点 ${rewind.radius} px 内收刀。共用影伤，真身不回位。`,
+    `居合时，从当前位置直切 ${rewind.historySteps * FIXED_STEP} 秒前的旧影。刀路宽 ${rewind.halfWidth * 2} px，落点半径 ${rewind.radius} px。共用影伤，真身不回位。`,
     "从当前位置直切旧影，截住追兵"),
   shadowCard(SHADOW_SEVER, "🌙斩",
-    `分身从刀路两侧 ${sever.range} px 内最多钩回 ${sever.maxTargets} 个敌人的影子。斩影伤敌，不拉动本体。与分身共用影伤。`,
+    `分身在前方 ${shadow.drawDistance}–${shadow.reach} px、刀路两侧 ${sever.range} px 内钩取地影。前冲时补钩，最多 ${sever.maxTargets} 只。不拉动本体，共用影伤。`,
     `最多钩回 ${sever.maxTargets} 道地影，同侧也能钩满`),
+] : [];
+
+function shadowUltimate(n: string, ico: string, d: string, summary: string): Talent {
+  return {
+    n, ico, d, t: 3, cat: "终极", prof: "warrior", warriorStyle: "katana", max: 1, mech: 1,
+    variant: "残影终极", reqHint: "需分身突斩、原路回斩和斩影",
+    pv: () => summary, cur: () => summary, f: () => {},
+  };
+}
+
+const { weave, swap } = shadow;
+export const SHADOW_ULTIMATES = SHADOW_ENABLED ? [
+  shadowUltimate(SHADOW_WEAVE, "🌙织",
+    `双影每秒交斩一次，共 ${weave.rounds} 轮。每轮起冲时锁定你所在的位置。每刀 ${Math.round(SHADOW_ART_DAMAGE.weave * 100)}%，同一目标全中 ${Math.round(SHADOW_ART_DAMAGE.weave * 2 * weave.rounds * 100)}%。`,
+    "起冲定点 · 双影交斩"),
+  shadowUltimate(SHADOW_SWAP, "🌙换",
+    `留刀 ${swap.wait * FIXED_STEP} 秒。再按回身，到期由影子冲向你。两者沿途 ${SHADOW_ART_DAMAGE.path * 100}%，环斩 ${SHADOW_ART_DAMAGE.ring * 100}%，两段全中 ${(SHADOW_ART_DAMAGE.path + SHADOW_ART_DAMAGE.ring) * 100}%。`,
+    "二按回身 · 留守召影"),
 ] : [];
 
 function speedCard(n: string, ico: string, d: string, summary: string, ultimate = false): Talent {
@@ -113,7 +131,7 @@ export const SPEED_ULTIMATES = [
 ];
 
 export const WARRIOR_TALENTS: Talent[] = [
-  ...KATANA_CORES, ...SPEED_ADVANCED, ...SPEED_ULTIMATES, ...SHADOW_ADVANCED,
+  ...KATANA_CORES, ...SPEED_ADVANCED, ...SPEED_ULTIMATES, ...SHADOW_ADVANCED, ...SHADOW_ULTIMATES,
   // ================= 大剑：重斩链 =================
   // 重斩是大剑基础机制（每第 3 下自动触发），不再占卡位；
   // 破甲/剑气/裂地依次强化它。

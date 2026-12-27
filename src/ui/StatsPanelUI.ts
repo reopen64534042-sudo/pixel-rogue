@@ -5,7 +5,7 @@ import { bindTalentTerms, explainableDescription, formatTalentDesc } from "./tal
 import { CHARACTER_ART as PORTRAIT_ASSETS } from "../game/data/characterArt";
 import { ATTRIBUTE_CAPS } from "../game/data/attributeBalance";
 import { FIXED_STEP } from "../game/core/FixedClock";
-import { SHADOW_DAMAGE_RATIO } from "../game/data/combatBalance";
+import { SHADOW_ART_DAMAGE, SHADOW_DAMAGE_RATIO } from "../game/data/combatBalance";
 import { hasKatanaShadow, isKatanaRun, SHADOW_CORE, SHADOW_SEVER, SHADOW_RETURN } from "../game/data/katanaRework";
 import { iaiDamageRatio } from "../game/core/DamageMath";
 import { chargedFireRate } from "../game/core/AttackSystem";
@@ -1150,9 +1150,16 @@ export class StatsPanelUI {
     const katanaLv =
       isWarrior && this.core.warriorStyle === "katana" ? bladeLevel : 0;
     const gale = WARRIOR_BALANCE.gale;
-    const { art, slot, charge, cut, blades } = this.core.ultimate;
+    const { art, slot, charge, cut, blades, shadow } = this.core.ultimate;
     const ultimateKey = keyLabel(slot === "primary" ? this.core.keybinds.ultimate : this.core.keybinds.secondaryUltimate);
-    const ultimateState = cut
+    const shadowPower = art === "影织"
+      ? ` · 每刀 ${Math.round(SHADOW_ART_DAMAGE.weave * 100)}% × ${WARRIOR_BALANCE.shadow.weave.rounds * 2}`
+      : art === "换影" ? ` · 沿途 ${SHADOW_ART_DAMAGE.path * 100}% ＋ 环斩 ${SHADOW_ART_DAMAGE.ring * 100}%` : "";
+    const ultimateState = shadow?.active
+      ? shadow.waiting ? `${(shadow.remainingSteps * FIXED_STEP).toFixed(1)} 秒 · ${shadow.returnBlock(this.core) || "再按回身"}`
+        : shadow.motion ? (shadow.motion.body ? "真身回冲" : "影子出击")
+        : `双影交斩 · ${(shadow.remainingSteps * FIXED_STEP).toFixed(1)} 秒`
+      : cut
       ? `已标记 ${cut.marks.size} 个目标 · ${cut.remaining.toFixed(1)} 秒`
       : blades
         ? `碎刃 ${blades.pieces.length} 枚 · ${blades.recall ? "正在召回" : blades.requested ? "连招结束后召回" : `${blades.remaining.toFixed(1)} 秒 · 再按召回`}`
@@ -1244,11 +1251,11 @@ export class StatsPanelUI {
                   ...(hasKatanaShadow(this.core) ? [[lbl("shadowCut", SHADOW_CORE),
                     `${WARRIOR_BALANCE.shadow.drawDistance}–${WARRIOR_BALANCE.shadow.reach} px · 影伤 ${Math.round(SHADOW_DAMAGE_RATIO * 100)}% · 每敌共享一次 · 不暴击、不吸血`]] : []),
                   ...(p.upCounts[SHADOW_RETURN] ? [[lbl("shadowReturn", SHADOW_RETURN),
-                    `直切 ${WARRIOR_BALANCE.shadow.rewind.historySteps * FIXED_STEP} 秒前的旧影 · ${WARRIOR_BALANCE.shadow.endStep * FIXED_STEP} 秒抵达 · 落点半径 ${WARRIOR_BALANCE.shadow.rewind.radius} px`]] : []),
+                    `直切 ${WARRIOR_BALANCE.shadow.rewind.historySteps * FIXED_STEP} 秒前的旧影 · ${WARRIOR_BALANCE.shadow.endStep * FIXED_STEP} 秒抵达 · 宽 ${WARRIOR_BALANCE.shadow.rewind.halfWidth * 2} px · 落点半径 ${WARRIOR_BALANCE.shadow.rewind.radius} px`]] : []),
                   ...(p.upCounts[SHADOW_SEVER] ? [[lbl("shadowSever", SHADOW_SEVER),
-                    `前方 ${WARRIOR_BALANCE.shadow.sever.minProjection}–${WARRIOR_BALANCE.shadow.reach} px · 侧距 ${WARRIOR_BALANCE.shadow.sever.range} px · 最多 ${WARRIOR_BALANCE.shadow.sever.maxTargets} 只`]] : []),
+                    `前方 ${WARRIOR_BALANCE.shadow.drawDistance}–${WARRIOR_BALANCE.shadow.reach} px · 侧距 ${WARRIOR_BALANCE.shadow.sever.range} px · 前冲补钩 · 最多 ${WARRIOR_BALANCE.shadow.sever.maxTargets} 只`]] : []),
                   ...(art ? [
-                    [lbl(art === "神速" ? "timeCut" : "bladeField", `${art} [${ultimateKey}]`), ultimateState],
+                    [lbl(art === "神速" ? "timeCut" : art === "千刃" ? "bladeField" : art === "影织" ? "shadowWeave" : "shadowSwap", `${art} [${ultimateKey}]`), ultimateState + shadowPower],
                     [lbl("wave", "终极能量"), `${Math.floor(charge.energy + 1e-8)}/${charge.cap} · ${charge.active
                       ? "暂停恢复"
                       : `每秒 +${WARRIOR_BALANCE.ultimate.passive} · 普攻 +${WARRIOR_BALANCE.ultimate.swing} · 居合 +${WARRIOR_BALANCE.ultimate.iai}`}`],
