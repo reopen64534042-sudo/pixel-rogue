@@ -1,5 +1,5 @@
 import type { Talent } from "../core/types";
-import { katanaPickLevel } from "./katanaGrowth";
+import { KATANA_SECONDARY_LEVEL, katanaPickLevel } from "./katanaGrowth";
 import { isShadowPrimary, type KatanaRoute } from "./katanaRework";
 import {
   LIGHTNING_FLASH, SHADOW_OPENING, SHADOW_ADVANCED, SHADOW_ULTIMATES,
@@ -23,10 +23,10 @@ export function katanaDraft(xp: number, pending: number, picks: readonly string[
   const secondary = other.advanced.filter(card => !learned(card));
   const ready = (school: typeof speed) => learned(school.core) && school.advanced.every(learned);
   const offer = (
-    kind: "core" | "primary" | "join" | "secondary" | "ultimate" | "blank",
+    kind: "core" | "primary" | "join" | "secondary" | "ultimate" | "secondaryUltimate" | "blank",
     cards: Talent[],
     stay?: "defer" | "solo",
-  ) => ({ kind, cards, stay, level, primary, other, paired, secondaryReady: ready(other) });
+  ) => ({ kind, cards, stay, level, primary, other, paired });
 
   if (pending <= 0) return offer("blank", []);
   if (!learned(primary.core)) return offer("core", [LIGHTNING_FLASH]);
@@ -39,6 +39,8 @@ export function katanaDraft(xp: number, pending: number, picks: readonly string[
   if (missing.length && (level === 3 || level === 5 || level === 7)) return offer("primary", missing);
   if (paired && (level === 9 || level === 12) && secondary.length) return offer("secondary", secondary);
   if (level >= 11 && ready(primary) && !primary.arts.some(learned)) return offer("ultimate", primary.arts);
-  // R5-3 才开放副终极。R5-2 即使两派前置齐全，也不能覆盖主派的 Q。
+  // 只在本轮开放。旧局已经跳过的 Lv.13 不挤占后续轮次。
+  if (level === KATANA_SECONDARY_LEVEL && route === "branch" && ready(primary) && primary.arts.some(learned) &&
+      ready(other) && !other.arts.some(learned)) return offer("secondaryUltimate", other.arts);
   return offer("blank", []);
 }

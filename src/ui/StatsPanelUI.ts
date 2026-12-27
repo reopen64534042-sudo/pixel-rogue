@@ -1153,7 +1153,7 @@ export class StatsPanelUI {
     const gale = WARRIOR_BALANCE.gale;
     const schools = import.meta.env.DEV && iaiCap > 0 && this.core.katanaRoute && p.picks.length
       ? katanaSchools(p.picks) : undefined;
-    const { art, slot, charge, cut, blades, shadow } = this.core.ultimate;
+    const { art, secondaryArt, slot, charge, cut, blades, shadow } = this.core.ultimate;
     const ultimateKey = keyLabel(slot === "primary" ? this.core.keybinds.ultimate : this.core.keybinds.secondaryUltimate);
     const shadowPower = art === "影织"
       ? ` · 每刀 ${Math.round(SHADOW_ART_DAMAGE.weave * 100)}% × ${WARRIOR_BALANCE.shadow.weave.rounds * 2}`
@@ -1166,7 +1166,7 @@ export class StatsPanelUI {
       ? `已标记 ${cut.marks.size} 个目标 · ${cut.remaining.toFixed(1)} 秒`
       : blades
         ? `碎刃 ${blades.pieces.length} 枚 · ${blades.recall ? "正在召回" : blades.requested ? "连招结束后召回" : `${blades.remaining.toFixed(1)} 秒 · 再按召回`}`
-        : charge.energy + 1e-8 >= WARRIOR_BALANCE.ultimate.cost ? "可释放" : "充能中";
+        : charge.canPay ? "可释放" : "充能中";
     const flowSpeedBonus =
       katanaLv >= WARRIOR_BALANCE.flow.level
         ? WARRIOR_BALANCE.flow.atkSpeedPerStack * iaiStacks
@@ -1264,6 +1264,7 @@ export class StatsPanelUI {
                     `前方 ${WARRIOR_BALANCE.shadow.drawDistance}–${WARRIOR_BALANCE.shadow.reach} px · 侧距 ${WARRIOR_BALANCE.shadow.sever.range} px · 前冲补钩 · 最多 ${WARRIOR_BALANCE.shadow.sever.maxTargets} 只`]] : []),
                   ...(art ? [
                     [lbl(art === "神速" ? "timeCut" : art === "千刃" ? "bladeField" : art === "影织" ? "shadowWeave" : "shadowSwap", `${art} [${ultimateKey}]`), ultimateState + shadowPower],
+                    ...(import.meta.env.DEV && secondaryArt ? [[lbl("sword", "副修终极"), `${secondaryArt} · 已装配，暂未开放施放`]] : []),
                     [lbl("wave", "终极能量"), `${Math.floor(charge.energy + 1e-8)}/${charge.cap} · ${charge.active
                       ? "暂停恢复"
                       : `每秒 +${WARRIOR_BALANCE.ultimate.passive} · 普攻 +${WARRIOR_BALANCE.ultimate.swing} · 居合 +${WARRIOR_BALANCE.ultimate.iai}`}`],

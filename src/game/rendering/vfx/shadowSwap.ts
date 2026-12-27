@@ -81,7 +81,7 @@ function scabbard(brush: ShadowBrush, g: ShadowUltimate, core: GameCore) {
   const appear = out(ramp(f, 0, 7)), fly = b ? ramp(f, b.start, g.finish) : 0;
   const draw = released ? ramp(f, cfg.wait, cfg.wait + cfg.draw) : 0;
   const sink = b ? smooth(ramp(f, b.start + 6, g.finish)) : 0;
-  const heat = .14 + .08 * Math.sin(t * .14) + .75 * smooth(ramp(f, 148, 185));
+  const heat = .14 + .08 * Math.sin(t * .14) + .75 * smooth(ramp(f, cfg.wait - 32, cfg.wait + 5));
   const opacity = (1 - ramp(f, b ? g.finish : cfg.wait + cfg.draw, b ? g.finish + 2 : cfg.wait + cfg.draw + 10)) * appear;
   if (opacity < .001) return;
   const q = offset(g.origin, 0, 3), glow = opacity * (1 - .6 * draw);

@@ -16,6 +16,7 @@ export class UltimateCharge {
   private running = new Set<UltimateSlot>();
   get cap() { return this.unlocked.size * WB.ultimate.cost; }
   get active() { return this.running.size > 0; }
+  get canPay() { return this.energy + 1e-8 >= WB.ultimate.cost; }
   unlock(slot: UltimateSlot) {
     if (this.unlocked.has(slot)) return;
     this.unlocked.add(slot);
@@ -25,7 +26,7 @@ export class UltimateCharge {
     if (!this.active && this.cap) this.energy = Math.min(this.cap, this.energy + amount);
   }
   start(slot: UltimateSlot) {
-    if (!this.unlocked.has(slot) || this.running.has(slot) || this.energy + 1e-8 < WB.ultimate.cost) return false;
+    if (!this.unlocked.has(slot) || this.running.has(slot) || !this.canPay) return false;
     this.energy = Math.max(0, this.energy - WB.ultimate.cost);
     this.running.add(slot);
     return true;
@@ -84,10 +85,13 @@ export class TimeCut {
 
 export class KatanaUltimate {
   readonly charge = new UltimateCharge();
-  art: KatanaArt | null = null;
+  private readonly arts: Record<UltimateSlot, KatanaArt | null> = { primary: null, secondary: null };
+  get art() { return this.arts.primary; }
+  get secondaryArt() { return this.arts.secondary; }
   shadow: ShadowUltimate | null = null;
   get returning() { return this.shadow?.returning ?? false; }
-  slot: UltimateSlot = "primary";
+  // R5-3A 只开放主槽施放。副槽独立装配，不能截走主槽的二次操作或收尾。
+  readonly slot: UltimateSlot = "primary";
   cut: TimeCut | null = null;
   blades: BladeField | null = null;
   releasedAt = -Infinity;
@@ -96,10 +100,15 @@ export class KatanaUltimate {
   bladeFinish: BladeField | null = null;
   bladeFinishedAt = -Infinity;
 
+  equipLearned(art: KatanaArt, picks: readonly string[]) {
+    // F2 更换主终极时会把它移到已学列表末尾，不能按两张终极的先后分槽。
+    this.equip(art, isShadowArt(art) === isShadowPrimary(picks) ? "primary" : "secondary");
+  }
+
   equip(art: KatanaArt, slot: UltimateSlot = "primary") {
-    this.clearShadow();
-    this.art = art;
-    this.slot = slot;
+    if (this.arts[slot] === art) return;
+    if (slot === "primary") this.clearShadow();
+    this.arts[slot] = art;
     this.charge.unlock(slot);
   }
 

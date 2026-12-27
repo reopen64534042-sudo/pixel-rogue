@@ -491,7 +491,7 @@ function katanaChoiceText(draft: BranchDraft, key: string) {
     return {
       title: title(`副修 · ${other.name}`),
       hint: cards.length === 2 ? `选择副修进阶。Lv.11 先选${primary.name}终极，Lv.12 补另一项。` :
-        `补齐${other.name}进阶，保留${primary.name}终极。`,
+        `补齐${other.name}进阶，Lv.13 可选副修终极。`,
     };
   }
   if (kind === "ultimate") {
@@ -500,12 +500,16 @@ function katanaChoiceText(draft: BranchDraft, key: string) {
       hint: `主修终极二选一。首次获得时充满能量，按 [${key}] 消耗 ${WARRIOR_BALANCE.ultimate.cost} 点释放。`,
     };
   }
+  if (kind === "secondaryUltimate") {
+    return {
+      title: title(`副修 · ${other.name}终极`),
+      hint: `二选一，能量补满至 ${2 * WARRIOR_BALANCE.ultimate.cost} 点。主修仍用 [${key}]，副终极暂只装配。`,
+    };
+  }
   if (kind === "blank") {
-    const hint = paired && level === 13 && draft.secondaryReady
-      ? `${other.name}进阶已齐。副修终极暂未开放，主修终极保留。`
-      : !paired && level === 9
-        ? `已选${primary.name}单修。通用刀术尚未开放，跳过不影响 Lv.11 终极。`
-        : "本轮天赋尚未开放，跳过只结清本次选择。";
+    const hint = !paired && level === 9
+      ? `已选${primary.name}单修。通用刀术尚未开放，跳过不影响 Lv.11 终极。`
+      : "本轮天赋尚未开放，跳过只结清本次选择。";
     return { title: title("天赋选择"), hint };
   }
   return undefined;

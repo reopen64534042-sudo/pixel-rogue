@@ -108,7 +108,7 @@ export const SHADOW_ULTIMATES = SHADOW_ENABLED ? [
     `双影每秒交斩一次，共 ${weave.rounds} 轮。每轮起冲时锁定你所在的位置。每刀 ${Math.round(SHADOW_ART_DAMAGE.weave * 100)}%，同一目标全中 ${Math.round(SHADOW_ART_DAMAGE.weave * 2 * weave.rounds * 100)}%。`,
     "起冲定点 · 双影交斩"),
   shadowUltimate(SHADOW_SWAP, "🌙换",
-    `留刀 ${swap.wait * FIXED_STEP} 秒。再按回身，到期由影子冲向你。两者沿途 ${SHADOW_ART_DAMAGE.path * 100}%，环斩 ${SHADOW_ART_DAMAGE.ring * 100}%，两段全中 ${(SHADOW_ART_DAMAGE.path + SHADOW_ART_DAMAGE.ring) * 100}%。`,
+    `留刀 ${swap.wait * FIXED_STEP} 秒。再按回到刀旁，距离不限。到期由影子冲向你。两者沿途 ${SHADOW_ART_DAMAGE.path * 100}%，环斩 ${SHADOW_ART_DAMAGE.ring * 100}%，两段全中 ${(SHADOW_ART_DAMAGE.path + SHADOW_ART_DAMAGE.ring) * 100}%。`,
     "二按回身 · 留守召影"),
 ] : [];
 

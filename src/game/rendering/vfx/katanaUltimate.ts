@@ -165,7 +165,7 @@ export function drawUltimateHud(core: GameCore, ctx: PixelPainter, x: number, y:
   const theme = art === "神速" ? storm : art === "影织" ? weave : art === "换影" ? swap : shard;
   const effect = core.ultimate.shadow;
   const active = charge.active;
-  const ready = !active && charge.energy + 1e-8 >= cfg.cost;
+  const ready = !active && charge.canPay;
   const block = effect?.waiting ? effect.returnBlock(core) : "";
   const recallable = (!!blades && !blades.requested) || (!!effect?.waiting && !block);
   const canPress = (ready || recallable) && core.wavePhase === "fight" && !core.bpMode && !core.startTalentPending;

@@ -1,4 +1,4 @@
-import { canDevEquipKatana, devEquipKatanaArt, devFillKatanaIai, devSetKatanaLevel, devToggleKatanaDual } from "../game/core/KatanaProgression";
+import { canDevEquipKatana, canDevSetKatanaLevel, devEquipKatanaArt, devFillKatanaIai, devSetKatanaLevel, devToggleKatanaDual } from "../game/core/KatanaProgression";
 import { canDevEquipShadow, devLearnShadowAdvance } from "../game/core/TalentSystem";
 import { SHADOW_ADVANCED } from "../game/data/talents/warrior";
 import { keyLabel } from "../game/data/keybindings";
@@ -323,6 +323,7 @@ export class DevPanel {
         const option = document.createElement("option");
         option.value = String(i);
         option.textContent = `Lv.${i}`;
+        if (katana && !canDevSetKatanaLevel(this.core, i)) option.disabled = true;
         specialSel.appendChild(option);
       }
       specialSel.value = String(katana ? katanaLevel(this.core.katanaXp) : isDomain(this.core)?this.core.domain.level:this.core.shooterWeapon === "laser" ? this.core.laserLevel : this.core.shooterWeapon === "missile" ? this.core.missile.level : this.core.specialLevel);
