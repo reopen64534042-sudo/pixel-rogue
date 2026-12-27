@@ -46,6 +46,8 @@ export function syncPlayerCamera(core: GameCore, dt = 0): void {
 
 /** Original update order is significant (projectiles → waves → AI → pickups). */
 export function update(this: GameCore, dt: number) {
+  // 在敌方时间缩放和真身位移之前采样，保留换影最后一步的回身机会。
+  this.ultimate.consumeInput(this);
   // 只记录本波出刀前的真实坐标。静止也占用时间，暂停不推进。
   if (this.wavePhase === "fight" && hasKatanaTechnique(this, SHADOW_CORE) && hasKatanaTechnique(this, SHADOW_RETURN))
     this.katanaFootprints.record(this.player);

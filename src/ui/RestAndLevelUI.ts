@@ -44,7 +44,7 @@ import {
   ordinaryEnemyPool,
   waveTheme,
 } from "../game/data/enemies";
-import { keyLabel } from "../game/data/keybindings";
+import { keyLabel, type KeyBindings } from "../game/data/keybindings";
 import { SPECIAL_LIFESTEAL_MUL } from "../game/data/specialShot";
 import { statBase } from "../game/data/stats";
 import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
@@ -469,7 +469,7 @@ function choiceHeading(name: string, icon: string): string {
 
 type BranchDraft = NonNullable<ReturnType<typeof activeKatanaDraft>>;
 
-function katanaChoiceText(draft: BranchDraft, key: string) {
+function katanaChoiceText(draft: BranchDraft, keys: KeyBindings) {
   const { level, kind, primary, other, paired, cards } = draft;
   const title = (stage: string) => `太刀 Lv.${level} · ${stage}`;
   if (kind === "join") {
@@ -497,13 +497,13 @@ function katanaChoiceText(draft: BranchDraft, key: string) {
   if (kind === "ultimate") {
     return {
       title: title(`${primary.name}终极`),
-      hint: `主修终极二选一。首次获得时充满能量，按 [${key}] 消耗 ${WARRIOR_BALANCE.ultimate.cost} 点释放。`,
+      hint: `主修终极二选一。首次获得时充满能量，按 [${keyLabel(keys.ultimate)}] 消耗 ${WARRIOR_BALANCE.ultimate.cost} 点释放。`,
     };
   }
   if (kind === "secondaryUltimate") {
     return {
       title: title(`副修 · ${other.name}终极`),
-      hint: `二选一，能量补满至 ${2 * WARRIOR_BALANCE.ultimate.cost} 点。主修仍用 [${key}]，副终极暂只装配。`,
+      hint: `主修 [${keyLabel(keys.ultimate)}]，副修 [${keyLabel(keys.secondaryUltimate)}]。补满 ${2 * WARRIOR_BALANCE.ultimate.cost} 点，每招 ${WARRIOR_BALANCE.ultimate.cost} 点，可同时生效。`,
     };
   }
   if (kind === "blank") {
@@ -863,7 +863,7 @@ export class RestAndLevelUI {
     this.ensureStructure();
     const blank = this.core.blankKatanaChoice;
     const draft = activeKatanaDraft(this.core);
-    const route = draft && katanaChoiceText(draft, keyLabel(this.core.keybinds.ultimate));
+    const route = draft && katanaChoiceText(draft, this.core.keybinds);
     const katanaStage = isKatanaRun(this.core) && mode === "level" ? this.core.slots[0]?.u.cat : undefined;
     element("bp-katana-skip").classList.toggle("hidden", !blank);
     element("bp-boxskip").classList.toggle("hidden", mode !== "box");

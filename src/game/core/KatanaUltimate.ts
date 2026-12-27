@@ -1,4 +1,4 @@
-import { isShadowPrimary, isKatanaRun, isShadowArt, SHADOW_ENABLED, type KatanaArt } from "../data/katanaRework";
+import { isShadowPrimary, isKatanaRun, isShadowArt, KATANA_BRANCHING_ENABLED, SHADOW_ENABLED, type KatanaArt } from "../data/katanaRework";
 import { ShadowUltimate } from "./ShadowUltimate";
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { applyEnemyHpDamage } from "./EnemyDamageApplication";
@@ -9,6 +9,10 @@ import type { DamageSource, Enemy, Point } from "./types";
 
 export type UltimateSlot = "primary" | "secondary";
 
+function slotForArt(art: KatanaArt, picks: readonly string[]): UltimateSlot {
+  return isShadowArt(art) === isShadowPrimary(picks) ? "primary" : "secondary";
+}
+
 /** 流派占用独立槽位，能量只保留一个余额。收尾完成前槽位仍锁定。 */
 export class UltimateCharge {
   energy = 0;
@@ -17,6 +21,8 @@ export class UltimateCharge {
   get cap() { return this.unlocked.size * WB.ultimate.cost; }
   get active() { return this.running.size > 0; }
   get canPay() { return this.energy + 1e-8 >= WB.ultimate.cost; }
+  isRunning(slot: UltimateSlot) { return this.running.has(slot); }
+  canStart(slot: UltimateSlot) { return this.unlocked.has(slot) && !this.isRunning(slot) && this.canPay; }
   unlock(slot: UltimateSlot) {
     if (this.unlocked.has(slot)) return;
     this.unlocked.add(slot);
@@ -26,12 +32,13 @@ export class UltimateCharge {
     if (!this.active && this.cap) this.energy = Math.min(this.cap, this.energy + amount);
   }
   start(slot: UltimateSlot) {
-    if (!this.unlocked.has(slot) || this.running.has(slot) || !this.canPay) return false;
+    if (!this.canStart(slot)) return false;
     this.energy = Math.max(0, this.energy - WB.ultimate.cost);
     this.running.add(slot);
     return true;
   }
   finish(slot: UltimateSlot) { this.running.delete(slot); }
+  cancel() { this.running.clear(); }
 }
 
 interface LedgerEntry {
@@ -41,6 +48,8 @@ interface LedgerEntry {
   frozenAt?: number;
 }
 export class TimeCut {
+  constructor(readonly slot: UltimateSlot) {}
+
   remaining: number = WB.ultimate.speedDuration;
   readonly marks = new Map<Enemy, LedgerEntry>();
   readonly trail: (Point & { born: number; dx: number; dy: number })[] = [];
@@ -86,12 +95,11 @@ export class TimeCut {
 export class KatanaUltimate {
   readonly charge = new UltimateCharge();
   private readonly arts: Record<UltimateSlot, KatanaArt | null> = { primary: null, secondary: null };
+  private readonly pending = new Set<UltimateSlot>();
   get art() { return this.arts.primary; }
   get secondaryArt() { return this.arts.secondary; }
   shadow: ShadowUltimate | null = null;
   get returning() { return this.shadow?.returning ?? false; }
-  // R5-3A 只开放主槽施放。副槽独立装配，不能截走主槽的二次操作或收尾。
-  readonly slot: UltimateSlot = "primary";
   cut: TimeCut | null = null;
   blades: BladeField | null = null;
   releasedAt = -Infinity;
@@ -102,49 +110,87 @@ export class KatanaUltimate {
 
   equipLearned(art: KatanaArt, picks: readonly string[]) {
     // F2 更换主终极时会把它移到已学列表末尾，不能按两张终极的先后分槽。
-    this.equip(art, isShadowArt(art) === isShadowPrimary(picks) ? "primary" : "secondary");
+    this.equip(art, slotForArt(art, picks));
   }
 
   equip(art: KatanaArt, slot: UltimateSlot = "primary") {
-    if (this.arts[slot] === art) return;
-    if (slot === "primary") this.clearShadow();
+    if (this.arts[slot] === art || this.charge.isRunning(slot)) return;
+    if (this.shadow?.slot === slot) this.clearShadow();
     this.arts[slot] = art;
     this.charge.unlock(slot);
+  }
+
+  /** 展示只读取本槽的动作。残影结束后仍会绘制余光，但不能再占用计时或按键。 */
+  slotState(slot: UltimateSlot) {
+    const active = this.charge.isRunning(slot);
+    return {
+      art: this.arts[slot], active, ready: this.charge.canStart(slot),
+      cut: this.cut?.slot === slot ? this.cut : null,
+      blades: this.blades?.slot === slot ? this.blades : null,
+      shadow: active && this.shadow?.slot === slot ? this.shadow : null,
+    };
   }
 
   frozen(e: Enemy) { return this.cut?.marks.get(e)?.frozenAt !== undefined; }
 
   clearShadow() {
     if (!this.shadow) return;
+    this.charge.finish(this.shadow.slot);
     this.shadow = null;
-    this.charge.finish(this.slot);
   }
 
   cancel() {
-    this.clearShadow();
+    this.clearInput();
+    this.shadow = null;
     this.cut = this.blades = null;
-    this.charge.finish(this.slot);
+    this.charge.cancel();
     this.releasedAt = this.bladeFinishedAt = -Infinity;
     this.releaseScars = [];
     this.bladeFinish = null;
   }
 
-  activate(core: GameCore, slot: UltimateSlot) {
-    if (!isKatanaRun(core) || !this.art || slot !== this.slot || core.state !== "play" ||
-        core.wavePhase !== "fight" || core.startTalentPending || core.bpMode) return false;
-    const shadowArt = isShadowArt(this.art);
-    if (shadowArt !== isShadowPrimary(core.player.picks) || (core.tutorialMode && !shadowArt)) return false;
-    if (this.shadow?.active) return this.shadow.requestReturn(core);
-    if (this.blades) {
+  private acceptsInput(core: GameCore) {
+    return isKatanaRun(core) && core.state === "play" && core.wavePhase === "fight" &&
+      !core.startTalentPending && !core.bpMode;
+  }
+
+  /** 双槽按下沿只保留到下一个固定步。单修与专项练习沿用即时操作。 */
+  press(core: GameCore, slot: UltimateSlot) {
+    if (!this.secondaryArt) return this.activate(core, slot);
+    if (!this.acceptsInput(core)) return false;
+    this.pending.add(slot);
+    return true;
+  }
+
+  clearInput() { this.pending.clear(); }
+
+  consumeInput(core: GameCore) {
+    if (!this.pending.size) return;
+    // 同步输入主槽优先。两种二按均不花能量，余额不足也要分别检查。
+    if (this.pending.delete("primary")) this.activate(core, "primary");
+    if (this.pending.delete("secondary")) this.activate(core, "secondary");
+  }
+
+  private activate(core: GameCore, slot: UltimateSlot) {
+    const art = this.arts[slot];
+    if (!art || !this.acceptsInput(core) || slotForArt(art, core.player.picks) !== slot) return false;
+    if (slot === "secondary" && (!KATANA_BRANCHING_ENABLED || !this.art || core.katanaRoute !== "branch" || core.tutorialMode)) return false;
+    const shadowArt = isShadowArt(art);
+    if ((core.tutorialMode && !shadowArt) || (shadowArt && !SHADOW_ENABLED)) return false;
+
+    // 二按只交给本槽，先于能量检查。另一个槽即便正在回身或归鞘也可独立开启。
+    if (this.shadow?.slot === slot && this.shadow.active) return this.shadow.requestReturn(core);
+    if (this.blades?.slot === slot) {
+      if (this.blades.requested) return false;
       this.blades.requestRecall(core);
       return true;
     }
     if (!this.charge.start(slot)) return false;
-    if (SHADOW_ENABLED && isShadowArt(this.art)) {
-      this.shadow = new ShadowUltimate(core, this.art);
+    if (shadowArt) {
+      this.shadow = new ShadowUltimate(core, art, slot);
       if (core.tutorialMode) core.tutorialStepReady = false;
-    } else if (this.art === "神速") this.cut = new TimeCut();
-    else this.blades = new BladeField();
+    } else if (art === "神速") this.cut = new TimeCut(slot);
+    else this.blades = new BladeField(slot);
     core.audio.beep(390, 0.18, "triangle", 0.065, 830);
     return true;
   }
@@ -153,7 +199,7 @@ export class KatanaUltimate {
     if (!this.charge.cap) return;
     if (core.wavePhase === "fight") this.charge.gain(WB.ultimate.passive * dt);
     if (this.shadow) {
-      if (this.shadow.step === this.shadow.finish) this.charge.finish(this.slot);
+      if (this.shadow.step === this.shadow.finish) this.charge.finish(this.shadow.slot);
       if (this.shadow.expired || core.wavePhase !== "fight") this.clearShadow();
     }
     const cut = this.cut;
@@ -172,16 +218,17 @@ export class KatanaUltimate {
         }));
         cut.settle(core);
         this.releasedAt = core.time;
-        this.charge.finish(this.slot);
+        this.charge.finish(cut.slot);
       }
     }
     if (this.releaseScars.length && core.time - this.releasedAt > 0.45) this.releaseScars.length = 0;
     if (this.bladeFinish && core.time - this.bladeFinishedAt > 0.32) this.bladeFinish = null;
-    if (this.blades && this.blades.update(core, dt)) {
-      this.bladeFinish = this.blades;
+    const blades = this.blades;
+    if (blades && blades.update(core, dt)) {
+      this.bladeFinish = blades;
       this.bladeFinishedAt = core.time;
       this.blades = null;
-      this.charge.finish(this.slot);
+      this.charge.finish(blades.slot);
     }
   }
 }

@@ -3,6 +3,7 @@ import { BLADE_DAMAGE as D } from "../data/combatBalance";
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { bladeDamage, pointSegmentDistance } from "./DamageMath";
 import type { GameCore } from "./GameCore";
+import type { UltimateSlot } from "./KatanaUltimate";
 import type { Enemy, Point } from "./types";
 
 const cfg = WB.ultimate;
@@ -29,6 +30,8 @@ function cut(core: GameCore, e: Enemy, origin: Point, kind: Parameters<typeof bl
 
 /** 一次千刃独占的路径、刀痕和溅射预算。收刀坐标与命中集合都不跨次继承。 */
 export class BladeField {
+  constructor(readonly slot: UltimateSlot) {}
+
   remaining: number = cfg.bladeDuration;
   // 首次请求只锁定当时的居合。追击会换冲刺对象，但整套共用一个事件 ID。
   private recallRequest: { iaiId: number | undefined } | null = null;

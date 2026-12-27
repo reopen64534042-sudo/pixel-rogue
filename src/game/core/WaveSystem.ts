@@ -193,6 +193,8 @@ export function updateWave(this: GameCore, dt: number) {
         }
       }
     } else if (this.enemies.length === 0 && !this.warriorLeapState) {
+      // 神速收刀或沿途一击可能在回身中途清场。只等已起步的真身抵达，不等留刀和余光。
+      if (this.ultimate.returning && this.ultimate.shadow?.active) return;
       this.waveBatches = null;
       clearBossTransient(this);
       // 本波怪清空 → 收尾: 先吸经验球、选完升级，再收宝箱，最后休整
