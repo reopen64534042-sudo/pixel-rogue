@@ -5,12 +5,13 @@ import { mageWindup } from "../../core/MageSystem";
 import { warriorIaiStep, warriorIaiCap } from "../../core/WarriorSystem";
 import { SPECIAL_SHOT_EVERY } from "../../data/constants";
 import { DOMAIN } from "../../data/domain";
+import { hasKatanaShadow } from "../../data/katanaRework";
 import { MAGE_CASTS_PER_ELEMENT } from "../../data/elementalMage";
 import { MAGE_BALANCE as MB, type MageElement } from "../../data/mageBalance";
 import { MISSILE } from "../../data/missile";
 import { OVERLOAD_EVERY } from "../../data/specialShot";
 import { dashRechargeSeconds, warriorTriDashCd, WARRIOR_BALANCE as WB } from "../../data/warriorBalance";
-import { clamp } from "./pixels";
+import { clamp, frac, smooth } from "./pixels";
 
 // 固定顺序对应七组像素图案，脚下和左下角总是读取同一帧。
 // 0 强化弹，1 激光，2 导弹，3 元素，4 领域，5 大剑，6 太刀。
@@ -109,14 +110,19 @@ export type Sword = Motion & {
   shine: boolean;
   n: number;
 };
+/** 碎光回流保留给未来流派，暂不分配给现有核心。 */
+export type KatanaLightStyle = "edge" | "mist" | "return";
 export type Iai = Motion & {
   k: 6;
   iai: number;
-  limit: number;
+  style: KatanaLightStyle;
+  phase: number;
+  readyAge: number;
+  overAge: number;
+  coverage: number;
   release: boolean;
   released: number;
   cutAge: number;
-  extreme: boolean;
 };
 export type Signal = Rifle | Beam | Rack | Staff | Deck | Sword | Iai;
 
@@ -173,9 +179,7 @@ export class ResourceSampler {
   private lastSlash?: GameCore["slashes"][number];
   private heavy = false;
   private bonusAt = -Infinity;
-  private cutAt = -Infinity;
-  private released = 0;
-  private extreme = false;
+  private katana?: KatanaLightClock;
 
   capture(c: GameCore, k: WeaponIndex) {
     const start = this.time === -Infinity;
@@ -251,12 +255,7 @@ export class ResourceSampler {
       }
       this.swingCount = c.warriorSwingCount;
     } else if (k === 6) {
-      const rush = c.warriorIaiRush;
-      if (rush && !rush.flash && rush.record.t > this.cutAt) {
-        this.cutAt = rush.record.t;
-        this.released = rush.record.stacks;
-        this.extreme = !!rush.extreme;
-      }
+      (this.katana ??= new KatanaLightClock()).capture(c, this.time);
     }
     this.time = c.time;
   }
@@ -408,19 +407,73 @@ export class ResourceSampler {
         };
       }
       case 6: {
-        const limit = warriorIaiCap(c),
-          cutAge = age(this.cutAt);
-        return {
-          ...motion,
-          k,
-          iai: Math.min(limit, c.warriorIaiStacks + Math.min(0.999, c.warriorIaiDist / warriorIaiStep(c))),
-          limit,
-          release: cutAge < 0.38,
-          released: this.released,
-          cutAge,
-          extreme: this.extreme,
-        };
+        return (this.katana ??= new KatanaLightClock()).frame(c, motion);
       }
     }
+  }
+}
+
+// 颜色仅覆盖已有刃口。溢势从尖端向镡心回染，和由左至右的经验填充错开。
+const OVER_REACH = [0, 0.095, 0.26, 0.52, 1] as const;
+export const KATANA_TINT_TIME = 0.30;
+export const KATANA_RELEASE_TIME = WB.iai.rushDuration + 0.4;
+function focus(c: GameCore) {
+  return Math.min(warriorIaiCap(c), c.warriorIaiStacks + Math.min(0.999, c.warriorIaiDist / warriorIaiStep(c)));
+}
+export function katanaTintReach(value: number) {
+  return OVER_REACH[Math.max(0, Math.floor(value) - WB.iai.cap)] ?? 1;
+}
+
+/** 与 ResourceSampler 一起在换波、换人和重新开局时重建。只积累模拟时间。 */
+class KatanaLightClock {
+  private phase = 0.48;
+  private ready = false;
+  private readyAt = -Infinity;
+  private overAt = -Infinity;
+  private from = 0;
+  private to = 0;
+  private cutAt = -Infinity;
+  private released = 0;
+
+  private coverage(time: number) {
+    return this.from + (this.to - this.from) * smooth((time - this.overAt) / KATANA_TINT_TIME);
+  }
+
+  capture(c: GameCore, previous: number) {
+    const value = focus(c), first = !Number.isFinite(previous);
+    const ready = value >= WB.iai.cap, target = katanaTintReach(value);
+    if (!first) {
+      const period = 1.4 + 1.3 * (1 - clamp(value / WB.iai.cap));
+      this.phase = frac(this.phase + (c.time - previous) / period);
+    }
+    // 续玩直接显示原有层数，不伪造一次刚刚就绪的扫光。
+    if (!ready) this.readyAt = -Infinity;
+    else if (!first && !this.ready) this.readyAt = c.katanaIaiOverchargeAt;
+    this.ready = ready;
+    if (target !== this.to) {
+      const animate = !first && target > this.to && c.katanaIaiOverchargeAt >= previous;
+      this.from = animate ? this.coverage(c.time) : target;
+      this.to = target;
+      this.overAt = animate ? c.time : -Infinity;
+    }
+    const rush = c.warriorIaiRush;
+    if (rush && !rush.flash && rush.record.t > this.cutAt) {
+      this.cutAt = rush.record.t;
+      this.released = rush.record.stacks;
+    }
+  }
+
+  frame(c: GameCore, motion: Motion): Iai {
+    const iai = focus(c), cutAge = c.time - this.cutAt;
+    return {
+      ...motion, k: 6, iai,
+      style: hasKatanaShadow(c) ? "mist" : "edge",
+      phase: motion.fx ? this.phase : 0.43,
+      readyAge: motion.fx ? c.time - this.readyAt : Infinity,
+      overAge: motion.fx ? c.time - this.overAt : Infinity,
+      coverage: motion.fx ? this.coverage(c.time) : katanaTintReach(iai),
+      release: cutAge >= 0 && cutAge < KATANA_RELEASE_TIME,
+      cutAge, released: this.released,
+    };
   }
 }
