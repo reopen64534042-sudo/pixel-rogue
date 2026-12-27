@@ -1,6 +1,7 @@
 import { type Ctx, TAU, clamp, smooth, W, ink, stamp, fill, gloss, place, alpha, glow, hudText } from "./pixels";
 import { smiths } from "./weapons";
 import { weaponSignal } from "./signals";
+import type { KatanaLight } from "./katanaLight";
 import { type Forge, smith, growingBadge } from "./forge";
 import { type Growth, mainTints } from "./growth";
 import { type Sword } from "./resources";
@@ -79,7 +80,7 @@ function temper(v: Forge, foreground: boolean) {
     }
   });
 }
-export function paintGrowth(c: Ctx, x: number, y: number, s: Growth) {
+export function paintGrowth(c: Ctx, x: number, y: number, s: Growth, katana?: KatanaLight) {
   place(c, x, y, false, () => {
     c.beginPath();
     c.rect(-4, -20, 144, 40);
@@ -91,7 +92,7 @@ export function paintGrowth(c: Ctx, x: number, y: number, s: Growth) {
       const near = { ...s, level: s.cap - 1, full: false, tier: 3, ratio: 1, tag: false, open: 1 };
       smiths[s.k](smith(c, near));
     } else smiths[s.k](v);
-    weaponSignal(v, s.link);
+    weaponSignal(v, s.link, katana);
     temper(v, true);
     if (s.tag) {
       if (s.swing) swingBadge(c, 50, -7, s.swing);

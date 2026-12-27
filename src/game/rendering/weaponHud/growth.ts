@@ -13,6 +13,7 @@ const steps = [1, 4, 7, 10, 12];
 const katanaSteps = [1, 5, 9, 12, 15];
 export const idleSpan = 6.4;
 const awakeningSpan = 1.2;
+const shadowMetal = ["#88aff8", "#4677d1", "#214ca6", "#102c66", "#060d25"];
 export const metalTones = [
   ["#fffadd", "#ffe39c", "#ffb435", "#c85823", "#763c34"],
   ["#edffff", "#acfffb", "#38e8ff", "#2685ee", "#293d9b"],
@@ -73,7 +74,8 @@ export function weaponGrowth(core: GameCore, link: Signal, age: number) {
   const tier = sword ? 4 : milestones.reduce((n, step, i) => (step <= level ? i : n), 0);
   const big = milestones.includes(level);
   const element = k === 3 && full && core.mageMainElement ? elementIds.indexOf(core.mageMainElement) : 3;
-  const p = k === 3 ? mainTints[element] : metalTones[k];
+  const p = link.k === 6 && link.style === "mist"
+    ? shadowMetal : k === 3 ? mainTints[element] : metalTones[k];
   const enhanced = (link.k === 1 && link.triple) || (link.k === 2 && link.twin);
   const wake = full && live ? clamp(age / awakeningSpan) : 1;
   const rise = level <= 1 || !live ? 1 : clamp(age / (full ? awakeningSpan : big ? 0.54 : 0.34));

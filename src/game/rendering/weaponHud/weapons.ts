@@ -5,9 +5,9 @@ import { DOMAIN_UNLOCK_LEVELS } from "../../data/domain";
 import { WARRIOR_BALANCE as WB } from "../../data/warriorBalance";
 import { elementIds } from "./resources";
 import { runeTone, runeGrid, obsidian } from "./counters";
-import { drawKatanaLevelHud } from "../katanaLevelHud";
+import { drawKatanaLevelHud, KATANA_BLADE_TOP } from "../katanaLevelHud";
 
-const { round, floor, max, min, PI, sin, cos, abs } = Math;
+const { round, max, min, PI, sin, cos, abs } = Math;
 
 // Each piece is snapped independently while opening. Neither the weapon's footprint
 // nor its level anchor scales with rank. The darker rail always represents unearned XP.
@@ -903,9 +903,11 @@ function greatBlade(v: Forge) {
   band(26, -4, 4, 9, steel);
 }
 
-// 复用太刀原有势、明镜与心境指示；满级展开时只裁切装饰，数字仅绘制一次。
+// 只保留柄缠、刀镡与刀身。积势交给贴刃光层，避免等级装饰覆盖经验。
+const shadowFitting = ["#4674b9", "#264e92", "#16366f", "#081632", "#01030b"];
 function winterKatana(v: Forge) {
-  const { c, s, p, n, q, open, full, w, h, a, b, d, steel, gold, r, l, plate, band, stone, shine, side } = v;
+  const { c, s, p, n, full, a, steel, r, l, band } = v;
+  const dark = s.link.k === 6 && s.link.style === "mist";
   c.save();
   if (!s.tag) {
     c.beginPath();
@@ -915,64 +917,24 @@ function winterKatana(v: Forge) {
     c.rect(117, -6, 18, 16);
     c.clip();
   }
-  drawKatanaLevelHud(s.core, c, 0, -2);
+  drawKatanaLevelHud(s.core, c, 0, KATANA_BLADE_TOP, dark, s.live);
   c.restore();
+  if (dark) {
+    r("#3965aa", 1, -2, 2);
+    r("#24488e", 2, -1, 1, 2);
+  }
   if (n >= 2) {
-    for (let j = 0; j < 3; j++) l(n >= 13 ? gold[1] : n >= 6 ? W : a, 6 + j * 4, -1, 8 + j * 4, 2, 10 + j * 4, -1);
-    if (n >= 6) for (let j = 0; j < 3; j++) r(n >= 13 ? gold[2] : h, 7 + j * 4, 0, 2);
+    for (let j = 0; j < 3; j++) {
+      const x = 6 + j * 4;
+      l(dark ? shadowFitting[1] : a, x, -1, x + 2, 2, x + 4, -1);
+      if (dark) r("#3663ab", x + 1, 0);
+    }
   }
-  if (n >= 3) stone(22, 0, 4, 4, p);
   if (n >= 4) {
-    band(28, -4, 4, 9, n >= 9 ? gold : steel);
-    r(w, 29, -2, 1, 4);
+    band(28, -4, 4, 9, dark ? shadowFitting : steel);
+    r(dark ? shadowFitting[0] : p[0], 29, -2, 1, 4);
   }
-  if (n >= 5)
-    side((dir) => {
-      const len =
-        s.link.k === 6 && s.link.iai < WB.iai.cap
-          ? 6 + floor((3 * s.link.iai) / WB.iai.cap)
-          : round(8 + open * (q + 1));
-      plate(d, 14, dir * 3, 22, dir * len, 28, dir * 5, 25, dir * 4, 20, dir * 6);
-      l(n >= 13 ? gold[1] : h, 15, dir * 4, 22, dir * len, 27, dir * 5);
-      if (n >= 8) {
-        l(a, 8, dir * 4, 15, dir * 7, 20, dir * 7);
-        r(w, 14, dir * 7, 2);
-      }
-      if (n >= 9) {
-        l(b, 12, dir * 3, 5, dir * 5, 0, dir * 5);
-        r(h, 5, dir * 5, 2);
-      }
-      if (n >= 12) {
-        l(n >= 13 ? gold[2] : a, 20, dir * (len + 1), 28, dir * (len - 2), 32, dir * 4);
-        r(w, 24, dir * len, 2);
-      }
-      if (full && s.link.k === 6 && s.link.iai >= WB.iai.cap) {
-        const y = dir * (len + 2);
-        l(a, 3, y, 13, y, 18, y - dir * 3, 22, dir * 8);
-        l(h, 8, y + dir * 2, 15, y + dir, 21, y - dir * 3, 23, dir * 7);
-        r(w, 9, y, 3);
-        if (dir > 0) l(b, 25, 9, 37, 7, 46, 4, 62, 4);
-      }
-    });
-  if (n >= 7) {
-    for (let j = 0; j < (n >= 10 ? 8 : 4); j++) {
-      const x = 34 + j * 10,
-        y = x > 91 ? 2 : 3;
-      l(j % 2 ? d : b, x, y, x + 3, y + 1, x + 7, y - 1);
-      if (n >= 11) r(n >= 14 ? h : a, x + 2, y + 1, 3);
-    }
-  }
-  if (n >= 14) {
-    for (let j = 0; j < 7; j++) {
-      const x = 36 + j * 11;
-      l(h, x, 4, x + 3, 3, x + 5, 4, x + 9, 3);
-    }
-  }
-  if (full) {
-    shine(22, 0, 2, a, 0.35);
-    r(w, 21, -1, 2, 2);
-    if (s.tag) outlined(c, 121, -15, levelSeals[6], { w: p[0], l: p[1], m: p[2], b: p[3] });
-  }
+  if (full && s.tag) outlined(c, 121, -15, levelSeals[6], { w: p[0], l: p[1], m: p[2], b: p[3] });
 }
 
 export const smiths = [brassRifle, prismGun, missileRack, runeStaff, orbitDeck, greatBlade, winterKatana];
