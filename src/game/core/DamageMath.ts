@@ -1,5 +1,5 @@
 import { BOSS } from "../data/boss";
-import { BLADE_DAMAGE, BOSS_DAMAGE, SHADOW_DAMAGE_RATIO } from "../data/combatBalance";
+import { BLADE_DAMAGE, BOSS_DAMAGE, SHADOW_DAMAGE_RATIO, SHADOW_ART_DAMAGE } from "../data/combatBalance";
 import { ELITE_XP_STEP } from "../data/constants";
 import type { DamageTypeId } from "../data/damageTypes";
 import type { LaserLane } from "../data/laser";
@@ -130,6 +130,9 @@ export const isWarriorBladeEdgeOuter = (distance: number, radius: number) =>
   radius > 0 && distance >= radius * WARRIOR_BALANCE.bladeEdge.innerRatio;
 export function shadowDamage(iaiRaw: number): number {
   return iaiRaw * SHADOW_DAMAGE_RATIO;
+}
+export function shadowArtDamage(attack: number, kind: keyof typeof SHADOW_ART_DAMAGE): number {
+  return attack * SHADOW_ART_DAMAGE[kind];
 }
 
 export function iaiDamageRatio(stacks: number, extreme = false) {

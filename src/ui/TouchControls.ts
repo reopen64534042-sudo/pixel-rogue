@@ -23,6 +23,7 @@ export class TouchControls {
   private readonly knob: HTMLElement;
   private readonly dash: HTMLButtonElement;
   private readonly dashCount: HTMLElement;
+  private ultimate?: HTMLButtonElement;
   private readonly settingsOverlay: HTMLElement;
   private readonly modeButtons: Record<JoypadMode, HTMLButtonElement>;
   private readonly modeDesc: HTMLElement;
@@ -265,9 +266,42 @@ export class TouchControls {
     this.core.setDashHeld(performance.now() < this.dashPulseUntil);
   };
 
+  private onUltimateDown = (event: PointerEvent) => {
+    if (event.pointerType === "mouse" || !this.ultimate || this.ultimate.disabled) return;
+    event.preventDefault();
+    this.core.ultimate.activate(this.core, "primary");
+  };
+
+  /** 残影触控复用主终极命令，仅按下沿触发，长按不自动回身。 */
+  private syncShadowButton() {
+    if (!import.meta.env.DEV) return;
+    const core = this.core, { art, shadow, charge } = core.ultimate;
+    const show = (art === "影织" || art === "换影") && core.state === "play" && core.wavePhase === "fight" &&
+      !core.startTalentPending && !core.bpMode && !this.layer.closest(".modal-open");
+    if (!show) {
+      if (this.ultimate) this.ultimate.hidden = true;
+      return;
+    }
+    if (!this.ultimate) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.id = "btn-shadow-art";
+      button.className = "touch-btn";
+      button.onpointerdown = this.onUltimateDown;
+      this.layer.appendChild(button);
+      this.ultimate = button;
+    }
+    const button = this.ultimate;
+    button.hidden = false;
+    const name = shadow?.waiting ? "回身" : art;
+    if (button.textContent !== name) button.textContent = name;
+    button.disabled = shadow?.waiting ? !!shadow.returnBlock(core) : charge.active || charge.energy + 1e-8 < charge.cap;
+  }
+
   /** 每帧同步：状态门控 + 冲刺键显隐/充能显示。必须在模拟推进前调用。 */
   sync() {
     if (!this.enabled) return;
+    this.syncShadowButton();
     if (this.core.state !== "play") {
       if (this.joy.active) this.joy.reset();
       this.dashHold = false;
@@ -357,6 +391,8 @@ export class TouchControls {
     this.dash.removeEventListener("pointerup", this.onDashUp);
     this.dash.removeEventListener("pointercancel", this.onDashUp);
     this.dash.removeEventListener("pointerleave", this.onDashUp);
+    this.ultimate?.remove();
+    this.ultimate = undefined;
     for (const mode of ["float", "fixed"] as const)
       this.modeButtons[mode].onclick = null;
     element("btn-input-close").onclick = null;

@@ -922,7 +922,7 @@ export class GameScene extends Phaser.Scene {
       } else {
         const shakeScale = getDisplayPreferences().shakeStrength;
         // 穿梭期间暂时屏蔽其它来源的随机偏移，不改玩家的全局震屏偏好。
-        const shake = this.core.inIaiStep || this.core.ultimate.cut || this.core.time - this.core.ultimate.releasedAt < 0.2 ? 0 : Math.min(this.core.shake, SHAKE_MAX) * shakeScale;
+        const shake = this.core.inKatanaMotion || this.core.ultimate.cut || this.core.time - this.core.ultimate.releasedAt < 0.2 ? 0 : Math.min(this.core.shake, SHAKE_MAX) * shakeScale;
         // 震屏偏移必须取整：小数滚动会让画布做亚像素采样，整屏的字和精灵一起发糊。
         // 高攻速时多次命中叠加震屏，不取整会糊成「屏幕全花、看不清怪」（用户实机反馈）。
         // 安全选卡与战报让角色站在 HUD 和面板之间。战中沿用原镜头，绝不写回模拟坐标。

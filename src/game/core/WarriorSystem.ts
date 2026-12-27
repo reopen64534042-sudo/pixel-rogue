@@ -224,7 +224,7 @@ export function warriorIaiRelease(this: GameCore): boolean {
     this.wavePhase !== "fight"
   )
     return false;
-  if (this.warriorLeapState || this.inIaiStep) return false;
+  if (this.warriorLeapState || this.inKatanaMotion) return false;
   if (this.player.dashT > 0) return false;
   const threshold = warriorIaiThreshold(this);
   if (threshold <= 0 || this.warriorIaiStacks < threshold) return false;
@@ -1275,7 +1275,7 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
   }
 
   // 路径斩击已结算，落地这一步也不补普通挥砍。
-  if (this.inIaiStep) return;
+  if (this.inKatanaMotion) return;
   // 残影练习只演示一次主动居合及其三条影路，避免普攻抢先击杀或遮住飘字。
   if (this.tutorialMode && hasKatanaShadow(this)) return;
   const leap = this.warriorLeapState;

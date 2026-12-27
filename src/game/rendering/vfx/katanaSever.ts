@@ -1,11 +1,8 @@
 import type { KatanaShadow, ShadowHook } from "../../core/KatanaShadow";
 import type { Enemy, Point } from "../../core/types";
-import { WARRIOR_BALANCE } from "../../data/warriorBalance";
 import { spriteEntry } from "../assetRegistry";
 import type { PixelPainter } from "../PixelPainter";
 import { band, between, cubic, glint, mix, noise, ramp, ray, smooth, sparks, teal, violet } from "./katanaShadowArt";
-
-const lockStep = WARRIOR_BALANCE.shadow.sever.lockStep;
 
 function grip(s: KatanaShadow) {
   const f = s.step, extend = smooth(ramp(f, 3, 7)), pull = smooth(ramp(f, 12.6, 15.9)), release = smooth(ramp(f, 16.5, 20.5));
@@ -85,6 +82,15 @@ function drawHook(ctx: PixelPainter, s: KatanaShadow, h: ShadowHook, wrist: Poin
   if (h.cutStep !== undefined) {
     const k = ramp(f, h.cutStep, h.cutStep + 9);
     if (!h.landed || k >= 1) return;
+    // 刀锋即将抵达时才入场的目标，命中当步保留短促的收钩光迹，伤害不等动画。
+    if (h.cutStep - h.lockedAt < 5 && f < h.cutStep + 4) {
+      const t = (f - h.cutStep) / 4;
+      const foot = { x: e.x, y: e.y + Math.min(20, e.r + 4) };
+      const tip = between(foot, at, t);
+      ray(ctx, wrist, tip, 2, violet[1], .86 * (1 - t));
+      ray(ctx, wrist, tip, .9, violet[4], 1 - t);
+      claw(ctx, tip, Math.atan2(tip.y - wrist.y, tip.x - wrist.x), 1, side, 1 - t);
+    }
     silhouette(ctx, e, at, 1 - k, 1 - (1 - k) ** 2);
     sparks(ctx, at, k, violet, 18);
     glint(ctx, at, 6 * (1 - k), teal, 1 - k, -.45);
@@ -98,8 +104,12 @@ function drawHook(ctx: PixelPainter, s: KatanaShadow, h: ShadowHook, wrist: Poin
   }
   if (e.dead || e.hp <= 0 || e.burrowState !== undefined) return;
   const foot = { x: e.x, y: e.y + Math.min(20, e.r + 4) };
-  // 同侧的钩线错一帧甩出，向外分开。地影仍拉回各自的真实投影点。
-  const cast = lockStep + (side < 0 ? 0 : 1) + lane, land = cast + 6, lock = land + 2;
+  // 每道钩从实际锁定的那一步起算。近处和补钩压短甩出、合爪和回收，保留原有远端节奏。
+  const stagger = (side < 0 ? 0 : 1) + lane;
+  // 剩余一帧内即斩中时，直接使用上方的瞬间收钩，避免负时长的预备动作。
+  if (h.placeStep <= h.lockedAt) return;
+  const scale = Math.min(1, (h.placeStep - h.lockedAt) / (11 + stagger));
+  const cast = h.lockedAt + stagger * scale, land = cast + 6 * scale, lock = land + 2 * scale;
   const out = ramp(f, cast, land), close = smooth(ramp(f, land, lock)), pull = smooth(ramp(f, lock, h.placeStep));
   const tension = Math.sin(Math.PI * pull);
   const loose = between(foot, at, pull);

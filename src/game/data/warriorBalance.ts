@@ -271,8 +271,13 @@ export const WARRIOR_BALANCE = {
   shadow: {
     reach: 202, drawDistance: 52, halfWidth: 18,
     startSeconds: 0.11, rushSeconds: 0.48, endStep: 36, fadeSteps: 26,
-    rewind: { historySteps: 120, startStep: 19, radius: 26, breakDistance: 36 },
-    sever: { lockStep: 6, minProjection: 105, range: 84, maxTargets: 3 },
+    rewind: { historySteps: 120, startStep: 19, halfWidth: 22, radius: 26, breakDistance: 36 },
+    // 从 drawDistance 起选取刀路两侧的地影，lockStep 后还有空位则沿前方补钩。
+    sever: { lockStep: 6, range: 84, maxTargets: 3 },
+    // 60 Hz。两影同一步出发并取交点；远距离仍交会，只裁交点之后的延伸。
+    weave: { rear: 48, flank: 64, rounds: 6, period: 60, rush: 24, cut: 48, stop: 56, reach: 224, past: 44, width: 12 },
+    swap: { wait: 180, open: 15, min: 16, max: 210, draw: 12, travel: 12, width: 16, ring: 60 },
+    artFade: 34,
   },
   iai: {
     /** 核心居合：8 层可释放，流·初后额外积势。 */

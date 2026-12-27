@@ -66,6 +66,7 @@ export function updatePlayer(this: GameCore, dt: number) {
   // M1：居合真实冲刺推进（与跃击互斥的独立运行态，位移归它独占）。
   this.warriorIaiLanded = false;
   updateWarriorIaiRush.call(this, dt);
+  this.ultimate.shadow?.beginStep(this);
   // 三段斩使用 3 个独立冲刺槽：各自倒计时，当前段对应的槽才可消费。
   const triOwned =
     this.prof === "warrior" &&
@@ -103,7 +104,7 @@ export function updatePlayer(this: GameCore, dt: number) {
   }
   if (this.tutorialMode && (mx || my)) this.tutorialMoved = true;
   // M1：居合冲刺期间锁定朝向——移动输入不得中途改写方向。
-  if (!this.inIaiStep && (mx || my)) {
+  if (!this.inKatanaMotion && (mx || my)) {
     p.dx = mx;
     p.dy = my;
   }
@@ -159,8 +160,8 @@ export function updatePlayer(this: GameCore, dt: number) {
   if (iaiKatana) {
     const held = this.keys[kb.dash] || this.dashHeld;
     if (!held) this.warriorIaiDashConsumed = false;
-    if (held && this.inIaiStep) this.warriorIaiDashConsumed = true;
-    if (held && !this.warriorIaiDashHeld && !this.inIaiStep) {
+    if (held && this.inKatanaMotion) this.warriorIaiDashConsumed = true;
+    if (held && !this.warriorIaiDashHeld && !this.inKatanaMotion) {
       const cap = warriorIaiThreshold(this);
       if (cap > 0 && this.warriorIaiStacks >= cap) this.warriorIaiDashConsumed = this.releaseIai();
     }
@@ -169,7 +170,7 @@ export function updatePlayer(this: GameCore, dt: number) {
   if (
     p.dashLv &&
     !this.warriorLeapState &&
-    !this.inIaiStep &&
+    !this.inKatanaMotion &&
     !this.warriorIaiDashConsumed &&
     (this.keys[kb.dash] || this.dashHeld) &&
     hasCharge &&
@@ -231,7 +232,7 @@ export function updatePlayer(this: GameCore, dt: number) {
   }
   // Dedicated leap motion owns position until its landing hit settles.
   // M1：居合冲刺同样独占位置，普通/冲刺移动在此期间全部跳过。
-  if (!this.warriorLeapState && !this.inIaiStep && p.dashT > 0) {
+  if (!this.warriorLeapState && !this.inKatanaMotion && p.dashT > 0) {
     // 普通冲刺使用职业基础倍率，与居合距离独立。
     const triMul = this.warriorTriDashActive
       ? this.warriorTriDashStage === 0
@@ -272,7 +273,7 @@ export function updatePlayer(this: GameCore, dt: number) {
           ? WB.styles[this.warriorStyle].trail
           : "#57e6ff",
     });
-  } else if (!this.warriorLeapState && !this.inIaiStep) {
+  } else if (!this.warriorLeapState && !this.inKatanaMotion) {
     // S2「滞空」：闪避成功后 0.5 秒的移速加成
     // 机动链基础层：冲刺后 dashBoostWindow 秒内线性衰减的移速爆发
     const moveSpeed = playerMoveSpeed(this);

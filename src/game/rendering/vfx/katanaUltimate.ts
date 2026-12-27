@@ -1,4 +1,6 @@
 import type { GameCore } from "../../core/GameCore";
+import { FIXED_STEP } from "../../core/FixedClock";
+import { drawShadowUltimate } from "./shadowUltimateArt";
 import { drawBlades, drawBladeFinish } from "./bladeFieldArt";
 import { drawTimeCut } from "./timeCutArt";
 import { keyLabel } from "../../data/keybindings";
@@ -14,6 +16,7 @@ export function drawKatanaUltimate(core: GameCore, ctx: PixelPainter, character?
   drawTimeCut(core, ctx, character);
   if (blades) drawBlades(core, ctx, blades);
   if (bladeFinish) drawBladeFinish(core, ctx, bladeFinish);
+  if (import.meta.env.DEV && core.ultimate.shadow) drawShadowUltimate(core, ctx, core.ultimate.shadow);
 }
 
 const ink = "#080d1c", pearl = "#f4fcff";
@@ -25,7 +28,15 @@ const shard = {
   light: "#acffdf", mid: "#45efbb", shade: "#109992", base: "#113f43", glow: 0x20e4bf,
   crest: { W: "#fcfff3", C: "#69ffcf", c: "#19b6a2", l: "#9dffaf", G: "#ffe5ac", g: "#b98e63" },
 };
-type Theme = typeof storm | typeof shard;
+const weave = {
+  light: "#c7b5ff", mid: "#5feada", shade: "#7444be", base: "#221945", glow: 0x7f55c4,
+  crest: { W: "#faffff", C: "#79ffef", c: "#19a6ac", P: "#d397ff", V: "#8a42d8" },
+};
+const swap = {
+  light: "#a6ceff", mid: "#518ee7", shade: "#194496", base: "#060e25", glow: 0x1b4ba1,
+  crest: { W: "#d8edff", C: "#97c3ff", c: "#335ca8", U: "#5593f7", u: "#143986" },
+};
+type Theme = typeof storm | typeof shard | typeof weave | typeof swap;
 
 function rect(ctx: PixelPainter, x: number, y: number, w: number, h: number, color: string) {
   ctx.fillStyle = color;
@@ -57,8 +68,9 @@ function crest(ctx: PixelPainter, x: number, y: number, theme: Theme, lit: boole
     rect(ctx, mid - 1, y - 1, 2, 2, lit ? theme.light : rim);
   }
   if (lit) ctx.glow(x, y, 13, 11, theme.glow, 0.5 + 0.15 * Math.sin(time * 4));
-  drawHudBitmap(ctx, theme === storm ? KATANA_CRESTS.timeCut : KATANA_CRESTS.bladeField,
-    x - 8, y - 8, theme.crest);
+  const shape = theme === storm ? KATANA_CRESTS.timeCut : theme === weave ? KATANA_CRESTS.shadowWeave
+    : theme === swap ? KATANA_CRESTS.shadowSwap : KATANA_CRESTS.bladeField;
+  drawHudBitmap(ctx, shape, x - 8, y - 8, theme.crest);
 }
 
 /** 一整段可释放一次。启动后改为按秒退去的白色刻度，归鞘时收至刀镡。 */
@@ -150,14 +162,18 @@ const bladeIn = bladeOut.map(row => row.split("").reverse().join(""));
 export function drawUltimateHud(core: GameCore, ctx: PixelPainter, x: number, y: number, measure: Measure) {
   const { art, charge, slot, blades, cut } = core.ultimate;
   if (!art || !charge.cap) return;
-  const theme = art === "神速" ? storm : shard;
-  const active = !!blades || !!cut;
+  const theme = art === "神速" ? storm : art === "影织" ? weave : art === "换影" ? swap : shard;
+  const effect = core.ultimate.shadow;
+  const active = charge.active;
   const ready = !active && charge.energy + 1e-8 >= cfg.cost;
-  const recallable = !!blades && !blades.requested;
+  const block = effect?.waiting ? effect.returnBlock(core) : "";
+  const recallable = (!!blades && !blades.requested) || (!!effect?.waiting && !block);
   const canPress = (ready || recallable) && core.wavePhase === "fight" && !core.bpMode && !core.startTalentPending;
   const energy = Math.min(charge.cap, Math.floor(charge.energy + 1e-8));
-  const duration = cut ? cfg.speedDuration : cfg.bladeDuration;
-  const remaining = Math.max(0, cut?.remaining ?? blades?.remaining ?? 0);
+  const duration = effect ? (effect.waiting ? WB.shadow.swap.wait : effect.motion
+    ? effect.finish - (effect.motion.body ? effect.motion.start : WB.shadow.swap.wait) : effect.finish) * FIXED_STEP
+    : cut ? cfg.speedDuration : cfg.bladeDuration;
+  const remaining = Math.max(0, effect ? effect.remainingSteps * FIXED_STEP : cut?.remaining ?? blades?.remaining ?? 0);
   const ratio = blades?.recall ? 1 - blades.progress : active ? remaining / duration : charge.energy / charge.cap;
   const seconds = (Math.ceil(remaining * 10 - 1e-8) / 10).toFixed(1) + "s";
   const balance = charge.cap === cfg.cost ? Math.floor(energy * 100 / cfg.cost) + "%" : energy + "/" + charge.cap;
@@ -183,11 +199,13 @@ export function drawUltimateHud(core: GameCore, ctx: PixelPainter, x: number, y:
   const count = blades ? String(blades.pieces.length) : "";
   const countRight = right - (value ? Math.max(28, measure(value, 12) + 4) : 0);
   const gemX = countRight - measure(count, 12) - 9;
+  const title = !active || !effect ? art : effect.waiting ? block || "回身" :
+    effect.motion ? (effect.motion.body ? "归刀" : "影袭") : art;
   const limit = count ? gemX : right - measure(value, 12);
   let titleX = left + 1;
   if (canPress) {
     const key = hotkey(slot === "primary" ? core.keybinds.ultimate : core.keybinds.secondaryUltimate, measure);
-    const inline = titleX + key.width + 4 + measure(art, 12) + 3 <= limit;
+    const inline = titleX + key.width + 4 + measure(title, 12) + 3 <= limit;
     if (inline) {
       keycap(ctx, titleX, y - 22, key, theme, recallable);
       titleX += key.width + 4;
@@ -197,7 +215,7 @@ export function drawUltimateHud(core: GameCore, ctx: PixelPainter, x: number, y:
   }
   ctx.textAlign = "left";
   ctx.fillStyle = ready || active ? theme.light : "#c7d9ee";
-  ctx.fillText(art, titleX, y - 10);
+  ctx.fillText(title, titleX, y - 10);
   ctx.textAlign = "right";
   if (blades) {
     drawHudBitmap(ctx, blades.requested ? bladeIn : bladeOut, gemX, y - 19, shard.crest);

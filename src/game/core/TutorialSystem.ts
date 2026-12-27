@@ -1,4 +1,5 @@
-import { KATANA_ENTRY_PAUSED, SHADOW_CORE, SHADOW_SEVER, SHADOW_RETURN, SHADOW_ENABLED, hasKatanaShadow, isKatanaRun } from "../data/katanaRework";
+import { KATANA_ENTRY_PAUSED, SHADOW_CORE, SHADOW_SEVER, SHADOW_RETURN, SHADOW_ENABLED, SHADOW_WEAVE, SHADOW_SWAP, hasKatanaShadow, isKatanaRun } from "../data/katanaRework";
+import { KATANA_THRESHOLDS } from "../data/katanaGrowth";
 import type { MageWeapon, Profession, ShooterWeapon, WarriorStyle } from "./types";
 import type { GameCore } from "./GameCore";
 import { WORLD, clamp } from "../data/constants";
@@ -160,6 +161,8 @@ export const SHADOW_LESSONS = {
   return: SHADOW_RETURN,
   sever: SHADOW_SEVER,
   both: "两项齐备",
+  weave: SHADOW_WEAVE,
+  swap: SHADOW_SWAP,
 } as const;
 export type ShadowLesson = keyof typeof SHADOW_LESSONS;
 
@@ -169,13 +172,28 @@ export function startShadowPractice(core: GameCore, lesson: ShadowLesson = "core
   core.startTutorial("warrior", "katana");
   const p = core.player;
   p.picks.push(SHADOW_CORE);
-  if (lesson === "return" || lesson === "both") p.picks.push(SHADOW_RETURN);
-  if (lesson === "sever" || lesson === "both") p.picks.push(SHADOW_SEVER);
+  const ultimate = lesson === "weave" || lesson === "swap" ? SHADOW_LESSONS[lesson] : null;
+  if (ultimate || lesson === "return" || lesson === "both") p.picks.push(SHADOW_RETURN);
+  if (ultimate || lesson === "sever" || lesson === "both") p.picks.push(SHADOW_SEVER);
+  if (ultimate) {
+    p.picks.push(ultimate);
+    core.katanaXp = KATANA_THRESHOLDS[10];
+    core.ultimate.equip(ultimate);
+  }
   for (const name of p.picks) p.upCounts[name] = 1;
   // 练习从固定面板出发，保证同一组木桩的飘字能直接比较。
   p.crit = 0;
   p.dx = 1;
   p.dy = 0;
+  if (ultimate) {
+    // 终极课只观测 Q。初始不满势，允许先走位、冲刺、再按键。
+    core.warriorIaiStacks = 0;
+    const positions = lesson === "weave"
+      ? [[-36,-51],[-24,32],[20,-8],[50,19],[86,-33],[110,42],[142,0]]
+      : [[-28,-28],[-6,42],[36,-4],[74,11],[109,-7],[151,18],[176,-19],[195,6]];
+    for (const [x,y] of positions) spawnDummy.call(core, p.x + x, p.y + y);
+    return;
+  }
   core.warriorIaiStacks = WARRIOR_BALANCE.iai.cap;
   const back = !!p.upCounts[SHADOW_RETURN];
   if (back) {
@@ -188,7 +206,8 @@ export function startShadowPractice(core: GameCore, lesson: ShadowLesson = "core
   // 前方近桩可分别受到真身和直线回斩。第三只侧桩放在扩大的索敌区内。
   spawnDummy.call(core, p.x + (back ? 111 : 25), p.y);
   spawnDummy.call(core, p.x + (back ? 222 : 157), p.y);
-  spawnDummy.call(core, p.x + (back ? 214 : 141), p.y - 43);
+  // 斩影单项课留一个近侧桩，直观展示开刃到旧 105 px 门槛之间的牵影。
+  spawnDummy.call(core, p.x + (back ? 214 : lesson === "sever" ? 72 : 141), p.y - 43);
   spawnDummy.call(core, p.x + (back ? 229 : 170), p.y + 41);
   spawnDummy.call(core, p.x + (back ? 213 : 114), p.y + WARRIOR_BALANCE.shadow.sever.range - 4);
 }

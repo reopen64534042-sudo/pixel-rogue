@@ -693,6 +693,9 @@
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px 10px;
 }
+/* 终极演出时让出战场，保留重来、退出键和下方选课按钮。 */
+#tutorial-hud.has-art.art-running { visibility: hidden; }
+#tutorial-hud.has-art.art-running .tutorial-hud-actions { visibility: visible; }
 .shadow-lesson-picker { display: none; }
 #stage:not(.modal-open) #tutorial-hud.shadow-lesson:not(.hidden) + .shadow-lesson-picker {
   display: flex;
@@ -707,6 +710,19 @@
 .shadow-lesson-picker .btn {
   padding: clamp(5px, 1cqh, 10px) clamp(6px, 1.6cqw, 16px);
   font-size: clamp(12px, 1.7cqw, 17px);
+}
+#stage:not(.modal-open) #tutorial-hud.shadow-lesson.has-art:not(.hidden) + .shadow-lesson-picker {
+  left: 63%;
+  width: 66%;
+  justify-content: center;
+  gap: clamp(2px, .55cqw, 6px);
+}
+.shadow-lesson.has-art + .shadow-lesson-picker .btn {
+  padding-inline: clamp(4px, .95cqw, 12px);
+}
+@container (max-width: 600px) {
+  .shadow-lesson-picker { flex-wrap: wrap; max-width: 94%; width: max-content; justify-content: center; }
+  .shadow-lesson.has-art + .shadow-lesson-picker { flex-wrap: wrap; }
 }
 .shadow-lesson-picker .btn[aria-pressed="true"] {
   color: #f6eaff;

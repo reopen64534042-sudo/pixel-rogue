@@ -136,7 +136,8 @@ export function hurtEnemy(
 ): DamageResult | undefined {
   if (e.dead || this.ultimate.frozen(e) || this.state !== "play" || bossInvulnerable(this, e)) return undefined;
   const p = this.player;
-  const shadowHit = opts.src === "shadowRush" || opts.src === "shadowReturn" || opts.src === "shadowSever";
+  const shadowHit = opts.src === "shadowRush" || opts.src === "shadowReturn" || opts.src === "shadowSever" ||
+    opts.src === "shadowWeave" || opts.src === "shadowSwap";
   if (this.tutorialMode) this.tutorialHit = true;
   // §3.4 步骤 3：暴击判定留在编排层，掷骰条件与次数与旧路径一致。
   // PR #4 评审 P2：暴击率与倍率同源——弹丸命中优先读发射时快照的 critChance，
@@ -170,7 +171,7 @@ export function hurtEnemy(
   if (!opts.noCrit && (opts.critical ?? (Math.random() < critChance))) {
     crit = true;
   }
-  // 残影使用居合起手快照，不重复读取之后的血偿或触发旧裂甲。
+  // 居合残影与残影终极各用自身起手快照，不重复读取血偿或触发旧裂甲。
   if (
     !shadowHit &&
     this.prof === "warrior" &&
@@ -311,6 +312,7 @@ export function hurtEnemy(
       e.y - e.r - 2,
       mainDamageLabel,
       // 居合/三段斩优先用专属主色（配对应四层描边，见 draw.ts）
+      opts.src === "shadowWeave" ? "#b5fffa" : opts.src === "shadowSwap" ? "#9ebfff" :
       opts.src === "shadowReturn" ? "#93b8ff"
         : opts.src === "shadowSever" ? "#99f7e2" : opts.src === "shadowRush" ? "#dcb3ff" : opts.triHit
         ? "#fff1c4"
@@ -743,9 +745,8 @@ export function damagePlayer(
   if (this.warriorLeapInvulnT > 0 || this.warriorLeapState?.triStage3) {
     return blockedHit(dmg, { dodged: true, shieldUsed: "none" });
   }
-  // M2：居合真实冲刺期间完全免伤（完整 0.16s），覆盖接触、弹幕、自爆、新星；
-  // 包括移动结束后、同一固定步后半段发生的命中。
-  if (this.inIaiStep) {
+  // 居合和换影回身独占移动的固定步均免伤，含抵达那一步。留守影子不保护玩家。
+  if (this.inKatanaMotion) {
     return blockedHit(dmg, { dodged: true, shieldUsed: "none" });
   }
   // 闪避本能: 完全无效化

@@ -63,6 +63,7 @@ import {
 import { drawHudBitmap } from "./hudBitmap";
 import { drawKatanaThrust } from "./vfx/katanaFlurry";
 import { drawKatanaUltimate, drawUltimateHud } from "./vfx/katanaUltimate";
+import { drawShadowUltimate } from "./vfx/shadowUltimateArt";
 import { drawStoppedClock, timeCutFade } from "./vfx/timeCutArt";
 import { drawKatanaGale, drawKatanaWindShield } from "./vfx/katanaGale";
 import { drawKatanaFocus } from "./vfx/katanaFocusArt";
@@ -658,6 +659,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   // 先铺回斩钟面，敌人和预警仍然可见。刻度、切口和刀锋在怪物上层绘制。
   ctx.alphaScale = allyFxAlpha;
   for (const s of this.katanaShadows) if (s.rewind) drawClockFace(ctx, s.rewind, s.step);
+  if (import.meta.env.DEV && this.ultimate.shadow) drawShadowUltimate(this, ctx, this.ultimate.shadow, false);
   ctx.alphaScale = 1;
 
   // 敌人。保留彩色危险区和高对比提示，人物与攻击特效位于褪色层上方。
@@ -954,7 +956,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       }
       // 就绪提示只占脚下原势槽。暂停时模拟时钟不推进，冲刺或连招中不提示再出刀。
       const canSignal = this.wavePhase === "fight" && this.bpMode === null &&
-        !this.inIaiStep && !this.warriorLeapState && this.player.dashT <= 0;
+        !this.inKatanaMotion && !this.warriorLeapState && this.player.dashT <= 0;
       drawKatanaFocus(ctx, cx, py + (nearBottom ? -28 : 16), value, this.time - this.katanaIaiOverchargeAt,
         this.katanaClarityT, canSignal ? this.time : null);
     }
@@ -1400,7 +1402,8 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     for (const label of progress) drawNotice(ctx, label.text, label.x, label.y);
     drawOffscreenIndicators(this, ctx, Boolean(boss));
     drawTopHud(this, ctx, levelNotice);
-    const showUltimate = iaiOwned(this) && !this.tutorialMode && this.wavePhase !== "rest" && !this.startTalentPending;
+    const showUltimate = iaiOwned(this) && (!this.tutorialMode || !!this.ultimate.art) &&
+      this.wavePhase !== "rest" && !this.startTalentPending;
     const hudOffset = weaponHud?.drawPlate(this, ctx, viewY, showUltimate) ?? 0;
     if (showUltimate) drawUltimateHud(this, ctx, HUD_EDGE_PAD + hudOffset, H - 41, measureHudText);
     drawBossHud(this, ctx);

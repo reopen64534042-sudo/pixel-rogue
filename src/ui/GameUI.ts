@@ -214,7 +214,8 @@ export class GameUI {
       const lesson = new URLSearchParams(location.search).get("shadowPractice");
       if (lesson !== null)
         this.startMenu.openShadowPractice(lesson === "ink" || lesson === "return" ? "return"
-          : lesson === "cross" || lesson === "sever" ? "sever" : lesson === "both" ? "both" : "core");
+          : lesson === "cross" || lesson === "sever" ? "sever"
+          : lesson === "both" || lesson === "weave" || lesson === "swap" ? lesson : "core");
     }
   }
 
