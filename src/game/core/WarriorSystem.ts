@@ -7,7 +7,7 @@ import {
   warriorTriDashCd,
 } from "../data/warriorBalance";
 import { leaveKatanaShadow } from "./KatanaShadow";
-import { isKatanaRun, hasKatanaShadow } from "../data/katanaRework";
+import { isKatanaRun, hasKatanaShadow, hasKatanaTechnique, SHADOW_CORE } from "../data/katanaRework";
 import { WORLD, clamp } from "../data/constants";
 import { KNOCK, KNOCK_DAMP } from "../data/knockback";
 import { bossInvulnerable } from "./BossSystem";
@@ -273,7 +273,7 @@ export function warriorIaiRelease(this: GameCore): boolean {
     refund: 0,
     followUps: 0,
   };
-  if (hasKatanaShadow(this)) leaveKatanaShadow(this, record, dmg);
+  if (hasKatanaTechnique(this, SHADOW_CORE)) leaveKatanaShadow(this, record, dmg);
   // 生效后独占位移，清除先前受击留下的推力，避免与锁定路径叠加。
   this.playerKnockT = this.playerKnockVx = this.playerKnockVy = 0;
   this.warriorIaiRush = {
@@ -284,7 +284,7 @@ export function warriorIaiRelease(this: GameCore): boolean {
     angle,
     fromX: p.x,
     fromY: p.y,
-    bladePath: p.upCounts["居合·残刃"] ? [] : undefined,
+    bladePath: hasKatanaTechnique(this, "居合·残刃") ? [] : undefined,
     traveled: 0,
     t: 0,
     dmg,
@@ -490,6 +490,8 @@ function advanceFlash(core: GameCore, rush: WarriorIaiRushState, dt: number): vo
   const t = iaiFlashProgress(rush.t, rush.record.followUps);
   p.x = result.endX = rush.fromX + (flash.toX - rush.fromX) * t;
   p.y = result.endY = rush.fromY + (flash.toY - rush.fromY) * t;
+  // 一闪和连闪可以单步跨过断线距离。仅认可此处算出的终点，随后机关造成的传送仍会断线。
+  if (core.katanaFootprints.size) core.katanaFootprints.expectPosition(p);
   traceBladeStep(rush, x, y, p.x, p.y);
   rush.traveled += Math.hypot(p.x - x, p.y - y);
   // 逐固定步扫掠真实位移。斩中锁定目标后，穿身尾段也可继续命中其它敌人。
@@ -612,7 +614,7 @@ function beginStar(core: GameCore, rush: WarriorIaiRushState) {
   core.iaiStar = {
     center: { x, y }, held,
     vertices, age: 0, damage: warriorStarDamage(rush.dmg),
-    afterblade: !!core.player.upCounts["居合·残刃"], hits: new Map(), edgeHits: new Set(), landed: false,
+    afterblade: hasKatanaTechnique(core, "居合·残刃"), hits: new Map(), edgeHits: new Set(), landed: false,
   };
 }
 
@@ -686,15 +688,15 @@ function advanceStar(core: GameCore, dt: number): boolean {
 }
 
 function flashRaw(core: GameCore, rush: WarriorIaiRushState) {
-  return warriorFlashDamage(rush.dmg, rush.record.followUps > 1 && !!core.player.upCounts["雷光一闪"]);
+  return warriorFlashDamage(rush.dmg, rush.record.followUps > 1 && hasKatanaTechnique(core, "雷光一闪"));
 }
 
 function shouldFlash(core: GameCore, rush: WarriorIaiRushState): boolean {
   const { record } = rush;
-  const owned = core.player.upCounts;
-  if (!rush.flash) return !!owned["雷光一闪"] && record.hits.some(h => h.hpLost > 0);
+  if (!hasKatanaTechnique(core, "雷光一闪")) return false;
+  if (!rush.flash) return record.hits.some(h => h.hpLost > 0);
   const cfg = WB.iai.chain;
-  if (!owned["雷光一闪"] || record.followUps >= 1 + cfg.maxExtra) return false;
+  if (record.followUps >= 1 + cfg.maxExtra) return false;
   const last = record.flashes[record.followUps - 1];
   // 整段只判定一次，穿透多杀不叠加追击次数。
   if (!last.hits.some(h => h.hpLost > 0)) return false;
@@ -733,7 +735,7 @@ function settleWarriorIaiRush(core: GameCore, rush: WarriorIaiRushState) {
   const landedHit = record.hits.some(h => h.hpLost > 0);
   if (shouldFlash(core, rush) && beginFlash(core, rush)) return;
   // 首段清场时没有追击目标，仍在居合落点画星。追击存在时等整套结束。
-  if (p.upCounts["居合·折返"] && landedHit) {
+  if (hasKatanaTechnique(core, "居合·折返") && landedHit) {
     beginStar(core, rush);
     return;
   }

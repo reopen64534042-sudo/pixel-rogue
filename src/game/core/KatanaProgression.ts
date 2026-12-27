@@ -1,7 +1,7 @@
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
-import { KATANA_ARTS, KATANA_MAX_XP, KATANA_PICK_LEVELS, KATANA_THRESHOLDS, katanaLevel } from "../data/katanaGrowth";
-import { hasKatanaShadow, isKatanaRun, isShadowArt, type KatanaArt } from "../data/katanaRework";
-import { LIGHTNING_FLASH, SPEED_ADVANCED, SPEED_ULTIMATES, SHADOW_ADVANCED, SHADOW_ULTIMATES } from "../data/talents/warrior";
+import { KATANA_ARTS, KATANA_MAX_XP, KATANA_PICK_LEVELS, KATANA_THRESHOLDS, katanaIaiCap, katanaLevel } from "../data/katanaGrowth";
+import { hasKatanaShadow, isKatanaRun, isShadowArt, SHADOW_RETURN, type KatanaArt } from "../data/katanaRework";
+import { LIGHTNING_FLASH, SPEED_ADVANCED, SPEED_ULTIMATES, SHADOW_OPENING, SHADOW_ADVANCED, SHADOW_ULTIMATES } from "../data/talents/warrior";
 import type { GameCore } from "./GameCore";
 import { showReward } from "./ProgressNotices";
 
@@ -20,6 +20,21 @@ export function grantKatanaXp(core: GameCore, amount: number) {
     .filter(art => before < art.level && level >= art.level)
     .map(art => art.name).join("、");
   showReward(core, `太刀 Lv.${level}${unlocked ? " · " + unlocked : ""}${suffix}`, "#ffd24a");
+}
+
+export function canDevEquipKatana(core: GameCore): boolean {
+  return import.meta.env.DEV && isKatanaRun(core) && !core.tutorialMode &&
+    (core.state === "play" || core.state === "pause" || core.state === "stats");
+}
+
+export function devFillKatanaIai(core: GameCore): string {
+  if (!canDevEquipKatana(core) || core.startTalentPending || core.wavePhase !== "fight" || core.bpMode)
+    return "请在太刀战斗中补势";
+  if (core.inKatanaMotion) return "请等连招结束";
+  core.warriorIaiStacks = katanaIaiCap(core.katanaXp);
+  core.warriorIaiDist = 0;
+  core.katanaIaiOverchargeAt = core.time;
+  return `势已补满 · ${core.warriorIaiStacks} 层`;
 }
 
 /** DEV 调级只定位经验，不补发或清空波末选择。同级可重播刀身特效。 */
@@ -51,10 +66,28 @@ export function devSetKatanaLevel(core: GameCore, level: number) {
   core.katanaLevelUpAt = level >= previous ? core.time : -Infinity;
 }
 
+/** F2 试装不学习天赋，不改等级、势、波末候选或存档。跨波保留，撤下后回到本局实际所学。 */
+export function devToggleKatanaDual(core: GameCore): string {
+  if (!canDevEquipKatana(core)) return "请进入太刀对局";
+  if (core.startTalentPending) return "先选雷光一闪或分身突斩";
+  if ((core.bpMode && core.bpMode !== "rest") || core.wavePhase === "collect")
+    return "请先完成当前选择或收球";
+  if (core.ultimate.charge.active || core.inKatanaMotion || core.iaiStar ||
+      core.iaiAfterblades.length || core.katanaShadows.some(s => s.step < WB.shadow.endStep))
+    return "请等终极和居合连招结束";
+
+  if (core.devKatanaDual) {
+    core.devKatanaDual = undefined;
+    if (!core.player.upCounts[SHADOW_RETURN]) core.katanaFootprints.clear();
+    return "已撤下试装，保留实际所学";
+  }
+  core.devKatanaDual = new Set([LIGHTNING_FLASH, ...SPEED_ADVANCED, SHADOW_OPENING, ...SHADOW_ADVANCED].map(card => card.n));
+  return "双修六卡已生效，等级和选卡不变";
+}
+
 /** F2 给当前流派补齐前置并切换终极，不占用正常排队的选卡。 */
 export function devEquipKatanaArt(core: GameCore, art: KatanaArt | "充满"): string {
-  if (!import.meta.env.DEV || !isKatanaRun(core) || core.tutorialMode ||
-      (core.state !== "play" && core.state !== "pause" && core.state !== "stats")) return "请进入太刀对局";
+  if (!canDevEquipKatana(core)) return "请进入太刀对局";
   const shadow = hasKatanaShadow(core);
   if (art !== "充满" && shadow !== isShadowArt(art)) return "请选择本流派的终极";
   if (core.startTalentPending || (core.bpMode && core.bpMode !== "rest") || core.wavePhase === "collect")

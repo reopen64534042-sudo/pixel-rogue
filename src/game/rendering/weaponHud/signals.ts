@@ -7,15 +7,14 @@ import {
   type Staff,
   type Deck,
   type Sword,
-  type Iai,
   elementIds,
 } from "./resources";
-import { type Forge, coal, gild, gunmetal } from "./forge";
+import { type Forge, coal, gunmetal } from "./forge";
 import { eventHorizon, sigilCard } from "./weapons";
 import { rune, runeTone } from "./counters";
 import { mainTints } from "./growth";
 import { MISSILE } from "../../data/missile";
-import { WARRIOR_BALANCE as WB } from "../../data/warriorBalance";
+import { KatanaLight } from "./katanaLight";
 
 const { round, floor, max, min, PI, sin, cos, abs } = Math;
 
@@ -28,18 +27,21 @@ const guardedTracks: ([number, number, number, number] | null)[] = [
   [34, -2, 61, 5],
   [34, -1, 65, 4],
   null,
-  [32, -3, 101, 6],
 ];
 const fluxIce = ["#ffffff", "#cafaff", "#46efff", "#1c9aec", "#174281"];
 const fluxViolet = ["#ffffff", "#f2dcff", "#ba88ff", "#6655e8", "#3b2c96"];
-export function weaponSignal(v: Forge, s: Signal) {
+export function weaponSignal(v: Forge, s: Signal, katana?: KatanaLight) {
   const { c, full } = v;
+  // 太刀逐列限制在原有刃口上。矩形裁切会切断刀尖，留下悬空的第二条线。
+  if (s.k === 6) {
+    (katana ?? new KatanaLight()).paint(c, s, v.s.flare);
+    return;
+  }
   c.save();
   c.beginPath();
   c.rect(-4, -20, 144, 40);
   const track = guardedTracks[s.k];
   if (!full && track) c.rect(...track);
-  if (s.k === 6) c.rect(32, -18, 103, 14);
   c.clip("evenodd");
   switch (s.k) {
     case 0:
@@ -59,9 +61,6 @@ export function weaponSignal(v: Forge, s: Signal) {
       break;
     case 5:
       swordSignal(v, s);
-      break;
-    case 6:
-      iaiSignal(v, s);
       break;
   }
   c.restore();
@@ -656,62 +655,5 @@ function swordSignal(v: Forge, s: Sword) {
     l(pal[1], pos - 17, 7, pos + 1, 5, pos + 8, -7);
     r(w, pos, -6, 2, 12);
     shine(pos, 0, 4, pal[2], 0.55);
-  });
-}
-function iaiSignal(v: Forge, s: Iai) {
-  const { c, r, l, a, w, h, b, stone, side, shine, full } = v;
-  const base = WB.iai.cap,
-    ready = s.iai >= base,
-    extra = max(0, floor(s.iai) - base),
-    z = round((s.iai / base) * 7);
-  // No draw is inferred from readiness. Four gold teeth mark whole additional stacks.
-  const steel = extra ? gild : fluxIce;
-  if (!ready) {
-    const span = 6 + z;
-    side((j) => {
-      l(b, 21, j * 4, 18, j * span, 11, j * span);
-      r(a, 13, j * span, max(1, z));
-      r(w, 11 + z, j * span, 2);
-    });
-    if (s.iai > 0) stone(22, 0, 2 + floor(z * 0.42), 2 + floor(z * 0.42));
-  } else {
-    side((j) => {
-      l(steel[2], 0, j * 14, 14, j * 14, 24, j * 8, 27, j * 3);
-      l(steel[1], 5, j * 11, 13, j * 12, 22, j * 8, 26, j * 4);
-      r(steel[0], 8, j * 11, 5);
-    });
-    stone(22, 0, 5, 6, steel);
-    shine(22, 0, 3, steel[1], 0.47);
-    l(h, 29, 5, 78, 5, 101, 4, 119, 2, 134, -3);
-    r(w, 130, -3, 4);
-    for (let j = 0; j < extra; j++) {
-      const x = 38 + 18 * j;
-      v.plate(gild[3], x, 5, x + 13, 5, x + 7, 11, x + 4, 11);
-      l(gild[1], x, 5, x + 6, 10, x + 12, 5);
-      r(gild[0], x + 4, 7, 4);
-    }
-    if (extra === 4 && s.extreme) {
-      l(gild[2], 109, 5, 125, 3, 134, -2);
-      r(gild[0], 124, 3, 4);
-      shine(132, -2, 3, gild[1], 0.37);
-    }
-  }
-  if (!s.release) return;
-  const tone = s.extreme && s.released === s.limit ? gild : fluxIce;
-  if (!s.fx) {
-    stone(22, 0, 5, 6, tone);
-    r(tone[1], 34, 5, 72);
-    return;
-  }
-  const u = s.cutAge / 0.38,
-    xx = round(18 + 128 * smooth(u * 1.6)),
-    yy = xx < 96 ? 5 : xx < 120 ? 3 : 0;
-  alpha(c, clamp(1.6 - u * 1.6), () => {
-    l(tone[2], xx - 53, yy + 9, xx - 14, yy + 3, xx + 5, yy);
-    l(tone[1], xx - 51, yy + 8, xx - 1, yy + 1, xx + 8, yy - 1);
-    l(w, xx - 33, yy + 5, xx + 5, yy);
-    shine(xx, yy, 4, tone[1], 0.6);
-    if (full) r(w, xx - 14, yy - 2, 15);
-    for (let j = 0; j < 8; j++) r(j % 2 ? tone[2] : w, xx - 6 * j, yy + 3 + round(sin(j * 4 + u) * 5), 2);
   });
 }

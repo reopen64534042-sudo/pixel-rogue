@@ -163,7 +163,7 @@ export class GameScene extends Phaser.Scene {
       this.clock.reset();
     };
     this.ui = new GameUI(this.core, clearInput);
-    if (import.meta.env.DEV) this.dev = new DevPanel(this.core);
+    if (import.meta.env.DEV) this.dev = new DevPanel(this.core, () => this.ui.buildStats());
     this.touch = new TouchControls(this.core, this.game.canvas);
     // 与触控层共用判定结果：桌面拖窄窗口不该弹横屏提示
     this.orient = new OrientationGate(this.core, this.touch.active, () => this.ui.cancelResumeCountdown());

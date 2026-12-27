@@ -1,6 +1,6 @@
 import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
 import { WORLD } from "../data/constants";
-import { SHADOW_CORE, SHADOW_RETURN, SHADOW_SEVER } from "../data/katanaRework";
+import { hasKatanaTechnique, SHADOW_CORE, SHADOW_RETURN, SHADOW_SEVER } from "../data/katanaRework";
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { bossInvulnerable } from "./BossSystem";
 import { getPlayerCombatStats } from "./CombatStats";
@@ -80,8 +80,8 @@ export function leaveKatanaShadow(core: GameCore, record: IaiEventRecord, raw: n
     eventId, born, x, y, dx, dy, reach, drawDistance,
     drawStep: stepAt(drawDistance), stopStep: stepAt(reach),
     raw: shadowDamage(raw), stats: getPlayerCombatStats(core.player),
-    rewind: core.player.upCounts[SHADOW_RETURN] ? core.katanaFootprints.snapshot(record) : undefined,
-    hooks: core.player.upCounts[SHADOW_SEVER] ? [] : undefined,
+    rewind: hasKatanaTechnique(core, SHADOW_RETURN) ? core.katanaFootprints.snapshot(record) : undefined,
+    hooks: hasKatanaTechnique(core, SHADOW_SEVER) ? [] : undefined,
     hit: new Set(), impacts: [], step: 0, distance: 0,
   });
   record.styles.push(SHADOW_CORE);
@@ -158,7 +158,7 @@ function advance(core: GameCore, s: KatanaShadow) {
   const count = core.enemies.length;
   const before = s.hit.size;
   // 等待回斩时若真身被传送，不能从另一处跨图连线。
-  if (s.rewind && !s.rewind.start && !core.katanaFootprints.connects(core.player)) s.rewind = undefined;
+  if (s.rewind && !s.rewind.start && !core.katanaFootprints.connects(core.player, s.rewind)) s.rewind = undefined;
   const back = s.rewind;
   if (back && step >= cfg.rewind.startStep) {
     sweepReturn(back, step, core.player, (from, x, y) => sweep(core, s, count, from, x, y, "shadowReturn", cfg.rewind.halfWidth));

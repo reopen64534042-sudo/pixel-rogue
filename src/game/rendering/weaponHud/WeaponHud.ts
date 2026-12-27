@@ -5,6 +5,7 @@ import type { PixelPainter } from "../PixelPainter";
 import { ammoCounter, capacitor, dashCells, domainCounter, magazine, spellCounter } from "./counters";
 import { weaponGrowth, weaponRank } from "./growth";
 import { paintGrowth } from "./paint";
+import { KatanaLight } from "./katanaLight";
 import { place } from "./pixels";
 import { ResourceSampler, weaponIndex, type Signal, type WeaponIndex } from "./resources";
 
@@ -19,6 +20,7 @@ export class WeaponHud {
   private readonly feet: Phaser.Textures.CanvasTexture;
   private readonly reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   private sampler = new ResourceSampler();
+  private katanaLight?: KatanaLight;
   private player?: GameCore["player"];
   private weapon?: WeaponIndex;
   private wave = -1;
@@ -75,7 +77,8 @@ export class WeaponHud {
     if (!c.tutorialMode) {
       const plate = this.plate.getContext();
       plate.clearRect(0, 0, plateWidth, 40);
-      paintGrowth(plate, 4, 20, weaponGrowth(c, signal, c.time - this.levelAt));
+      if (signal.k === 6) this.katanaLight ??= new KatanaLight();
+      paintGrowth(plate, 4, 20, weaponGrowth(c, signal, c.time - this.levelAt), this.katanaLight);
       this.plate.refresh();
     }
     this.drawCells(signal);
