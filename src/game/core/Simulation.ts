@@ -4,7 +4,7 @@ import { updateBosses } from "./BossSystem";
 import { updateHostileHazards } from "./HostileHazards";
 import { updateDomain } from './DomainSystem';
 import { VIEW, WORLD, clamp } from "../data/constants";
-import { SHADOW_RETURN, hasKatanaShadow } from "../data/katanaRework";
+import { SHADOW_PRACTICE_ENABLED, SHADOW_RETURN, hasKatanaShadow } from "../data/katanaRework";
 import { updateKatanaShadows } from "./KatanaShadow";
 import { updateAttacks } from "./AttackSystem";
 import { updateEffects } from "./EffectsSystem";
@@ -21,7 +21,7 @@ import { updateWave } from "./WaveSystem";
 /** 居合时让角色在镜头内穿梭，避免镜头跟着每次折返急转。重建玩家时直接对齐。 */
 export function syncPlayerCamera(core: GameCore, dt = 0): void {
   // 终极练习让起点、靶阵和落点同时入镜，玩家靠近边缘时才跟随。
-  const practice = import.meta.env.DEV && core.tutorialMode && !!core.ultimate.art;
+  const practice = SHADOW_PRACTICE_ENABLED && core.tutorialMode && !!core.ultimate.art;
   const cx = practice ? clamp(core.tutorialStartX + 65, core.player.x - 166, core.player.x + 166) : core.player.x;
   const cy = practice ? clamp(core.tutorialStartY, core.player.y - 62, core.player.y + 62) : core.player.y;
   const x = clamp(cx - VIEW.w / 2, 0, WORLD.w - VIEW.w);

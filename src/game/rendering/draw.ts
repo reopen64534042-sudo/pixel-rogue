@@ -659,7 +659,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   // 先铺回斩钟面，敌人和预警仍然可见。刻度、切口和刀锋在怪物上层绘制。
   ctx.alphaScale = allyFxAlpha;
   for (const s of this.katanaShadows) if (s.rewind) drawClockFace(ctx, s.rewind, s.step);
-  if (import.meta.env.DEV && this.ultimate.shadow) drawShadowUltimate(this, ctx, this.ultimate.shadow, false);
+  if (this.ultimate.shadow) drawShadowUltimate(this, ctx, this.ultimate.shadow, false);
   ctx.alphaScale = 1;
 
   // 敌人。保留彩色危险区和高对比提示，人物与攻击特效位于褪色层上方。
