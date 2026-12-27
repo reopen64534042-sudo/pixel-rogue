@@ -66,7 +66,7 @@
 - node scripts/build-laser-vfx-preview.mjs：导出正式激光动画的自包含预览；python scripts/export-laser-vfx-preview.py 可导出 GIF（已有 Python/Pillow，不代表实机验收）。
 - node scripts/build-missile-vfx-assets.mjs：从导弹源表导出透明条带、图集、锚点／帧时长与素材检查记录。
 - node scripts/build-missile-vfx-preview.mjs：导出导弹完整周期的自包含 HTML 与原速／慢放 GIF；预览为独立素材编排，正式游戏使用相同图集与采样器，见 docs/missile-vfx-assets.md。
-- node scripts/build-expedition-art.mjs 从 scripts/expedition/ 重建 v290 人物、三首巨兽、地面特效、图鉴头像与三章场地。data/characterArt 管理人物图集引用。`node scripts/build-boss-preview.mjs --out <独立输出目录>` 导出离线首领预览。以下旧人物导出命令只供历史素材复现。
+- node scripts/build-expedition-art.mjs 从 scripts/expedition/ 重建人物、三首巨兽、地面特效、图鉴头像与三章场地。data/characterArt 管理人物图集引用。太刀基础表与挥刀表共用 scripts/expedition/katana.mjs 和 rendering/characters/KatanaSwing.ts，见 docs/character-art-upgrade.md。`node scripts/build-boss-preview.mjs --out <独立输出目录>` 导出离线首领预览。以下旧人物导出命令只供历史素材复现。
 - node scripts/build-katana-character-assets.mjs：重建太刀人物 32 帧精灵表与来源 / 锚点检查记录；python scripts/export-katana-character-preview.py 导出离线 GIF（不代表实机验收），见 docs/character-art-upgrade.md。
 - node scripts/build-greatsword-character-assets.mjs：重建大剑人物 64 帧精灵表；python scripts/export-greatsword-character-preview.py 导出动作 / 跃击离线 GIF（不代表实机验收），见 docs/greatsword-character-art.md。
 - node scripts/build-domain-character-assets.mjs：重建领域师B的64帧身体与独立牌；node scripts/publish-domain-assets.mjs发布领域纹理/字形/56个OGG（通过环境变量 FFMPEG_PATH 指定 ffmpeg，默认 PATH 中的 ffmpeg，源 WAV 保留在 assets/audio/domain/）；人物GIF为离线预览。武器Lv.4固定斩击、Lv.5固定无量，其余九项在Lv.2–3/6–12获得；DOMAIN_UNLOCK_LEVELS拥有解锁等级。经验仅由黑洞形成爆发实际命中发放，每次黑洞最多1点，普通场和后续伤害不提供；本次黑洞保留结算前快照。
