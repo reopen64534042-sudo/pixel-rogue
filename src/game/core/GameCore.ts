@@ -948,7 +948,10 @@ export class GameCore {
     public storage = new StorageService(),
     codexStore?: CodexStorage,
     public runSave = new RunSaveService(),
-    private readonly techStore = new TechStore(),
+    private readonly techStore = new TechStore(undefined, () => {
+      const checkpointId = runSave.getRecoverySlot()?.runId;
+      return runSave.lastError ? null : storage.pendingShardRunIds(checkpointId);
+    }),
   ) {
     this.codex = new CodexSystem(new CodexStore(codexStore));
     this.codex.load();
@@ -1729,8 +1732,7 @@ export class GameCore {
   }
 
   /** 战绩和残片独立恢复。即使残片先到账，也要留住未登记的终局。 */
-  private retryPendingDefeat(): { checkpoint: boolean; recordPending: boolean } {
-    const record = this.runSave.getPendingDefeat();
+  private retryPendingDefeat(record = this.runSave.getPendingDefeat()): { checkpoint: boolean; recordPending: boolean } {
     if (!record) return {
       checkpoint: !this.runSave.hasHeldShards, recordPending: this.runSave.hasHeldDefeat,
     };
@@ -1750,10 +1752,22 @@ export class GameCore {
   /** 主菜单只重放已校验的凭据，不从战绩波数、死亡或旧档推测已达阶段。 */
   recoverShardClaims(summary: ActiveRunSummary | null) {
     if (this.state !== "start") return { history: false, checkpoint: false, recordPending: false };
+    const slot = summary ? null : this.runSave.getRecoverySlot();
+    const checkpointId = summary?.runId ?? slot?.runId;
+    const unknownSlot = !checkpointId && !!this.runSave.lastError;
     const recovery = summary
       ? { checkpoint: this.creditSavedShards(summary), recordPending: false }
-      : this.retryPendingDefeat();
-    const history = this.storage.retryShardClaims((id, claim) => this.techStore.claim(id, claim));
+      : this.retryPendingDefeat(slot?.defeat ?? null);
+    let credited = false;
+    const history = this.storage.retryShardClaims((id, claim, retain) => {
+      const paid = this.techStore.claim(id, claim, unknownSlot ? null : retain);
+      if (paid) credited = true;
+      return paid;
+    }, checkpointId);
+    // 63 局积压时，第 64 局阵亡战绩可能因归档已满而暂存。腾出位置后在本次菜单内补齐。
+    if (history && credited && recovery.recordPending && recovery.checkpoint) {
+      return { history, ...this.retryPendingDefeat() };
+    }
     return { history, ...recovery };
   }
 

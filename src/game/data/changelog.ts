@@ -8,6 +8,14 @@ export interface ChangelogEntry {
 /** 更新日志（最新在前）。约定：功能 PR 合并时递增版本号，且每条按【加强】【削弱】【调整】【新增】【清理】【修复】【说明】分类开头。 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v303",
+    date: "2026-12-27",
+    title: "残片补发",
+    items: [
+      "【修复】星渊残片到账后，如果战绩或断点未能更新，连续重开多局再回主菜单也不会重复领取。存储恢复后，积压的残片和上一局战绩可以一起补齐。",
+    ],
+  },
+  {
     version: "v302",
     date: "2026-12-27",
     title: "生涯累计",

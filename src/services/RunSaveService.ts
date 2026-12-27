@@ -1065,8 +1065,16 @@ export class RunSaveService {
   }
 
   getPendingDefeat(): PendingDefeat | null {
+    return this.getRecoverySlot()?.defeat ?? null;
+  }
+
+  /** 清档被拒时，不可续玩的旧断点也必须参与残片去重。读取失败由 lastError 区分。 */
+  getRecoverySlot(): { runId: string; defeat?: PendingDefeat } | null {
     const slot = this.loadSlot();
-    return slot && "kind" in slot ? slot.record : null;
+    if (!slot) return null;
+    return "kind" in slot
+      ? { runId: slot.record.runId, defeat: slot.record }
+      : { runId: checkpointRunId(slot) };
   }
 
   /** 阵亡战绩写入失败时，保留同局终局和待发凭据，防止误续旧进度。 */

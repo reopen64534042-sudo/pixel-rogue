@@ -164,6 +164,16 @@ interface HistorySource {
   archive: CareerArchive;
 }
 
+/** 已到账但尚未撤下的凭据也会再次重放，不能先淘汰同局的领取记录。 */
+function pendingShardIds({ archive, records }: HistorySource, checkpointId?: string): Set<string> {
+  const ids = new Set(Object.keys(archive.pending));
+  if (checkpointId) ids.add(checkpointId);
+  for (const record of records) {
+    if (record.pendingShards && record.runId) ids.add(record.runId);
+  }
+  return ids;
+}
+
 // 仍须给单槽断点和最近的每一局留出去重空间。达到上限前不丢弃任何未到账凭据。
 const ARCHIVED_CLAIM_LIMIT = SHARD_CREDIT_LIMIT - HISTORY_LIMIT - 1;
 
@@ -313,27 +323,38 @@ export class StorageService {
     }
   }
 
-  /** 只在主菜单处理。科技档到账后才撤下凭据，回写失败可按同局同波安全重试。 */
-  retryShardClaims(credit: (runId: string, claim: ShardClaim) => boolean): boolean {
+  /** 仅在新局首次到账且科技档的领取记录已满时，才需要单独查一次。 */
+  pendingShardRunIds(checkpointId?: string): ReadonlySet<string> | null {
+    const source = this.load();
+    return source ? pendingShardIds(source, checkpointId) : null;
+  }
+
+  /** 只在主菜单处理。整批回写成功前，所有待发局及当前断点都要保留领取记录。 */
+  retryShardClaims(
+    credit: (runId: string, claim: ShardClaim, retain: ReadonlySet<string>) => boolean,
+    checkpointId?: string,
+  ): boolean {
     const source = this.load();
     if (!source) return false;
     const { records, archive } = source;
     // 非标准的超长旧数组也不能在回写前挤掉科技档内的首笔去重凭据。
-    if (Object.keys(archive.pending).length + records.filter(r => r.pendingShards).length >= SHARD_CREDIT_LIMIT) {
+    const retain = pendingShardIds(source);
+    if (retain.size >= SHARD_CREDIT_LIMIT) {
       this.lastError = "待发残片超过可核对的局数，保留原记录";
       return false;
     }
+    if (checkpointId) retain.add(checkpointId);
     let changed = false;
     let pending = false;
     for (const [id, claim] of Object.entries(archive.pending)) {
-      if (credit(id, claim)) {
+      if (credit(id, claim, retain)) {
         delete archive.pending[id];
         changed = true;
       } else pending = true;
     }
     for (const record of records) {
       if (!record.pendingShards || !record.runId) continue;
-      if (credit(record.runId, record.pendingShards)) {
+      if (credit(record.runId, record.pendingShards, retain)) {
         delete record.pendingShards;
         changed = true;
       } else pending = true;

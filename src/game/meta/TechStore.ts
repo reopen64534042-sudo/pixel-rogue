@@ -1,5 +1,5 @@
 import { getSaveBackend, saveErrorMessage, type SyncSaveStore } from "../../services/SaveBackend";
-import { isRunId } from "../../services/StorageService";
+import { isRunId, StorageService } from "../../services/StorageService";
 import {
   SHARD_CREDIT_LIMIT,
   TECH_NODES,
@@ -59,7 +59,10 @@ function parseProfile(raw: string | null): TechProfile {
 export class TechStore {
   lastError: string | null = null;
 
-  constructor(private readonly store?: SyncSaveStore) {}
+  constructor(
+    private readonly store?: SyncSaveStore,
+    private readonly retainedIds = () => new StorageService(store).pendingShardRunIds(),
+  ) {}
 
   private get storage(): SyncSaveStore {
     return this.store ?? getSaveBackend();
@@ -124,20 +127,28 @@ export class TechStore {
     });
   }
 
-  /** 只接受实际清完的阶段，不接受调用方指定的货币数量。重放相同凭据时不再写入。 */
-  claim(runId: string, claim: ShardClaim): boolean {
+  /** 只接受实际清完的阶段。批量补发传入需保留的局，断点不可读时传 null 禁止淘汰。 */
+  claim(runId: string, claim: ShardClaim, retain?: ReadonlySet<string> | null): boolean {
     return this.change((profile) => {
       if (!isRunId(runId) || !isShardClaim(claim)) throw new Error("残片结算凭据无效");
       const prior = profile.credits.find((item) => item.runId === runId);
       if (prior && prior.fateTax !== claim.fateTax) throw new Error("本局命运税记录不一致");
       const missing = claim.waves.filter((wave) => !prior?.waves.includes(wave));
       if (!missing.length) return false;
+      if (prior) {
+        profile.credits = profile.credits.filter((item) => item !== prior);
+      } else if (profile.credits.length === SHARD_CREDIT_LIMIT) {
+        // 连续重开可以长期不回菜单。旧凭据可能跨过 64 局，不能仅按先后顺序截断。
+        const protectedIds = retain === undefined ? this.retainedIds() : retain;
+        if (!protectedIds) throw new Error("无法核对待发残片，已保留原领取记录");
+        const index = profile.credits.findIndex(item => !protectedIds.has(item.runId));
+        if (index < 0) throw new Error("残片领取记录已满，请先重试补发");
+        profile.credits.splice(index, 1);
+      }
       profile.shards += shardTotal(missing, claim.fateTax);
-      profile.credits = profile.credits.filter((item) => item !== prior);
       profile.credits.push({
         runId, fateTax: claim.fateTax, waves: [...(prior?.waves ?? []), ...missing],
       });
-      profile.credits = profile.credits.slice(-SHARD_CREDIT_LIMIT);
       return true;
     }) !== null;
   }
