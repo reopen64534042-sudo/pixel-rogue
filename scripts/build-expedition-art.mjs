@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { encodePng } from "./lib/png.mjs";
 import { REPO_ROOT } from "./lib/palette.mjs";
 import { surface } from "./expedition/ink.mjs";
-import { actor, device, seal } from "./expedition/actors.mjs";
+import { actor, device, katanaCut, seal } from "./expedition/actors.mjs";
+import { CUT_SHEET } from "../src/game/rendering/characters/KatanaSwing.ts";
 import { battlefield } from "./expedition/battlefields.mjs";
 import { beast } from "./expedition/beast.mjs";
 import { paintFloor } from "./expedition/boss-floors.mjs";
@@ -39,6 +40,8 @@ for (const [name, rows] of Object.entries({ shooter: 10, mage: 12, domain: 16, g
   const size = name === "greatsword" ? 96 : 64;
   sheet("expedition/" + name, size, size, 4, rows, (c, i) => actor(c, name, i));
 }
+sheet("expedition/" + CUT_SHEET.key, CUT_SHEET.size, CUT_SHEET.size, CUT_SHEET.columns,
+  CUT_SHEET.count / CUT_SHEET.columns, katanaCut);
 sheet("expedition/firearms", 32, 24, 4, 3, device);
 sheet("expedition/seal", 8, 10, 1, 1, seal);
 sheet("expedition/beast", 72, 56, 8, 3, beast);

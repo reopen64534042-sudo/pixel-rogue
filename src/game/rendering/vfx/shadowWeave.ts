@@ -111,12 +111,13 @@ export function drawWeave(core: GameCore, brush: ShadowBrush, art: ShadowUltimat
     if (active) brush.ellipse(offset(here, 0, 5), 10, 2.35, pal[0], fade * .65);
     if (l >= cfg.rush && l < 50)
       brush.tails(offset(place, -sign * 3, -7), angle, f, pal, 7 + 9 * speed, fade * .8, sign);
-    brush.spirit(place, pose, angle, pal, fade, active ? 1.125 : 1, Math.min(rise, 1 - ramp(l, 55, 61)));
+    const edge = active ? fade * ramp(l, 32, 37) * (1 - smooth(ramp(l, 49, 54))) : 0;
+    brush.spirit(place, pose, angle, pal, fade, active ? 1.125 : 1, Math.min(rise, 1 - ramp(l, 55, 61)), edge > 0);
     if (l > 12 && l < 27) {
       const k = ramp(l, 13, 22) * (1 - ramp(l, 22, 27));
       brush.shine(offset(place, sign * 5, -4), 1.8 + k * 3.6, pal, k, angle);
     }
-    if (active) rushingCut(brush, place, angle, pal, i, ramp(l, 33, 52), fade * ramp(l, 32, 37) * (1 - smooth(ramp(l, 49, 54))));
+    if (edge > 0) rushingCut(brush, place, angle, pal, i, ramp(l, 33, 52), edge);
     if (art.round && l >= cfg.cut && l <= cfg.stop)
       brush.spray(hand(art.round.mark), (l - cfg.cut) / 9, pal, i + 16 + n, 8, 15, angle, 1.8, 3);
   }

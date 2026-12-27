@@ -1,5 +1,6 @@
 import type { Point } from "../../core/types";
 import { KATANA_CHARACTER as sheet } from "../characters/KatanaCharacter";
+import { KATANA_EYES } from "../characters/KatanaSwing";
 import type { PixelPainter } from "../PixelPainter";
 
 export const violet = ["#402062", "#8343cf", "#cb8cff", "#f2cfff", "#fffbff"] as const;
@@ -77,7 +78,7 @@ export function sparks(ctx: PixelPainter, p: Point, age: number, palette: readon
   }
 }
 
-/** 浪人保持原生尺寸，只有分身拔刀时裁掉原帧画死的刀尖。 */
+/** 分身另画影刃时选同姿态的空柄，保留完整手腕、刀镡和衣袖。 */
 export function shade(ctx: PixelPainter, p: Point, pose: number, left: boolean, alpha: number,
   kind: "rush" | "past" | "wake") {
   if (alpha <= 0) return;
@@ -87,16 +88,15 @@ export function shade(ctx: PixelPainter, p: Point, pose: number, left: boolean, 
     ctx.polygon([x - 6, y + 4, x - 4, y - 11, x, y - 15, x + 6, y + 4], past ? ink[2] : violet[1], alpha);
     return;
   }
-  const frame = String(pose + (left ? 16 : 0));
-  const crop = !past && (pose === 9 || pose === 10)
-    ? { x: left ? 24 : 0, y: 0, width: 40, height: sheet.frameSize } : undefined;
+  const hiltOnly = !past && (pose === 9 || pose === 10);
+  const frame = String(pose + (left ? 16 : 0) + (hiltOnly ? sheet.hiltOffset : 0));
   const before = ctx.globalAlpha;
   function stamp(dx: number, dy: number, tint: number | undefined, weight: number) {
     ctx.globalAlpha = alpha * weight;
     ctx.spriteFrame(sheet.texture, frame, {
       x: x + dx, y: y + sheet.footOffsetY + dy,
       originX: sheet.anchorX / sheet.frameSize, originY: sheet.anchorY / sheet.frameSize,
-      angle: 0, scaleX: 1, scaleY: 1, crop, silhouette: tint,
+      angle: 0, scaleX: 1, scaleY: 1, silhouette: tint,
     });
   }
   if (kind === "wake") {
@@ -108,9 +108,9 @@ export function shade(ctx: PixelPainter, p: Point, pose: number, left: boolean, 
     stamp(-sign, -1, past ? 0x2957b5 : 0xcb8cff, 0.86);
     stamp(0, 0, past ? 0x01030a : 0x28143f, 1);
     if (!past) stamp(0, 0, undefined, 0.25);
-    const low = pose >= 12;
-    const eyeX = x + (low ? 7 : 2) * sign, eyeY = y - (low ? 5 : 9);
-    ctx.beam(eyeX - 1, eyeY, eyeX + 2, eyeY, 1, past ? "#719dec" : "#fffaff", alpha);
+    const [eyeX, eyeY] = KATANA_EYES[pose];
+    ctx.beam(x + sign * (eyeX - 1), y + eyeY + 0.5, x + sign * (eyeX + 2), y + eyeY + 0.5,
+      1, past ? "#719dec" : "#fffaff", alpha);
     ctx.beam(x - 5, y + 5, x + 5, y + 5, 1, past ? "#204aa0" : "#cb8cff", alpha);
   }
   ctx.globalAlpha = before;

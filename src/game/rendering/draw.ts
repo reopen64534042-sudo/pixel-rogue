@@ -106,7 +106,7 @@ function spriteRect(key: string, cx: number, cy: number, scale = 1) {
   };
 }
 
-type CharacterDrawing = (x: number, y: number) => boolean;
+type CharacterDrawing = (x: number, y: number, deferWeapon?: boolean) => boolean;
 
 const SLOW_TINT = Number.parseInt(P.iceCyan.slice(1), 16);
 const BURN_TINT = Number.parseInt(P.fireOrange.slice(1), 16);
@@ -125,8 +125,8 @@ const REACTION_TEXT: Record<
   frostbind: { outer: "#c07bff", accent: "#e8f7ff", top: "#57e6ff" },
 };
 
-function drawPlayerSprite(ctx: PixelPainter, character: CharacterDrawing | undefined, x: number, y: number) {
-  if (character?.(x, y)) return;
+function drawPlayerSprite(ctx: PixelPainter, character: CharacterDrawing | undefined, x: number, y: number, deferWeapon: boolean) {
+  if (character?.(x, y, deferWeapon)) return;
   const rect = spriteRect("player", x, y);
   if (rect) ctx.sprite(rect.tex, rect.x, rect.y, rect.w, rect.h);
 }
@@ -186,7 +186,7 @@ function drawFrozenOverlay(
 }
 
 export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => boolean, character?: CharacterDrawing,
-  shooterWeapon?: () => void, shooterEcho?: ShooterEchoDrawing, mageVfx?: MageVfx, domainNumber?: (t: FloatingText) => boolean, monsterDrawing?: (e: Enemy) => boolean, viewY = this.cam.y, weaponHud?: WeaponHud,
+  heldWeapon?: (playerAlpha: number, fxAlpha: number) => void, shooterEcho?: ShooterEchoDrawing, mageVfx?: MageVfx, domainNumber?: (t: FloatingText) => boolean, monsterDrawing?: (e: Enemy) => boolean, viewY = this.cam.y, weaponHud?: WeaponHud,
   weaponEffects?: WeaponEffects) {
   const displayPrefs = getDisplayPreferences();
   const allyFxAlpha = Math.max(0.3, Math.min(1, displayPrefs.allyFxOpacity));
@@ -855,7 +855,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     playerAlpha = Math.min(playerAlpha, 0.5);
   ctx.globalAlpha = playerAlpha;
   if (playerAlpha > 0.02)
-    drawPlayerSprite(ctx, character, this.player.x, this.player.y - leapPose.height);
+    drawPlayerSprite(ctx, character, this.player.x, this.player.y - leapPose.height, !!heldWeapon);
   ctx.globalAlpha = 1;
   if (playerAlpha > 0.02) drawAttachedSilk(this, ctx, leapPose.height, highContrast);
   // 护盾层数 + 充能环：每层一段圆弧，亮青=可用、暗蓝=空层。
@@ -1164,7 +1164,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   ctx.globalAlpha = 1;
   ctx.alphaScale = 1;
 
-  shooterWeapon?.();
+  heldWeapon?.(playerAlpha, allyFxAlpha);
   // 飘字：每条文字在生命周期内绑定固定 label 槽位，只更新坐标/透明度，
   // 避免文字过期后槽位整体前移导致的每帧纹理重建。
   ctx.textAlign = "center";

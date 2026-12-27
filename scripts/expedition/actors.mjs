@@ -27,6 +27,8 @@ import {
   poly,
   place,
 } from "./ink.mjs";
+import { roninBase, scabbard, sword, swingBody } from "./katana.mjs";
+import { bladeIndex, BLADE_ANGLES, BLADE_START, REST_ANGLE, STROKE_STEPS } from "../../src/game/rendering/characters/KatanaSwing.ts";
 const { round, sin, PI } = Math;
 const scoutHair = [
   ".......###.....#..",
@@ -76,12 +78,12 @@ const guns = [
     ".####.############",
   ],
 ];
-function boots(c, pose, step, kind = 0) {
+function boots(c, pose, step, kind = 0, plant = 0) {
   const run = pose === 1,
     dash = pose === 3;
   const a = [-4, -3, -2, -1, 2, 1, 0, -2][step],
     b = [2, 1, 0, -2, -4, -3, -2, -1][step];
-  const stride = run ? [a, b] : dash ? [-7, 4] : pose === 2 ? [-4, 2] : [-3, 1];
+  const stride = run ? [a, b] : dash ? [-7, 4] : pose === 2 ? [-4, 2] : [-3, 1 + plant];
   for (let i = 0; i < 2; i++) {
     const dx = stride[i],
       dy = run ? [-1, -2, -2, -1, 0, 0, 0, 0][(step + i * 4) % 8] : dash && i === 0 ? -2 : 0;
@@ -408,53 +410,31 @@ function warrior(c, kind, action, n, fragmented) {
       }
     } else {
       scarf(c, pose, n * 2, U, V, C);
-      stamp(c, -12, -23, [
-        "..#####...##........",
-        ".#zuvvx###vx###.....",
-        "#vvxxxxxuvvuuvx#....",
-        "#vxx####xuvvvuv#....",
-        "#xx#...#gxxxvvxx#...",
-        "#v#...#vxvvxxuxx#...",
-        "#x#...#xuxvxvxvx#...",
-        ".#...#xvxvxhxhxh#...",
-        ".....#xxvssshshs#...",
-        ".....#xxhsswbkss#...",
-        "......#xhaashss#....",
-        ".....##ovuuaahh#....",
-        "....#gavuuggggu#....",
-        "...#aavvuxvusaav#...",
-        "...#humvxvxugvvu#...",
-        "...#uubxvxvuhalm#...",
-        "...#ullmvvvuaald#...",
-        "....#dmxohghooh#....",
-        "....#xvuxgagxvx#....",
-        "...#vlvuvxxvvuul#...",
-        "...#vuvuvuvvxuvv#...",
-        "..#xvuxvvuxuvvvx#...",
-        "...###vv##vvvx##....",
-        "......##..####......",
-      ]);
-      vec(c, I, -12, 4, 7, -6, 3);
-      vec(c, H, -12, 4, 7, -6);
-      vec(c, A, 3, -6, 7, -8, 2);
-      if (!fragmented) {
-        const [mx, my, tx, ty] = hit
-          ? [
-              [13, -4, 22, -6],
-              [13, -13, 20, -23],
-              [16, -11, 26, -20],
-              [15, -7, 25, -11],
-            ][i]
-          : pose === 3
-            ? [15, -5, 23, -8]
-            : [12, 0, 21, 4];
-        chain(c, I, [4, -6, mx, my, tx, ty], 3);
-        chain(c, hit ? B : L, [4, -6, mx, my, tx, ty], 2);
-        chain(c, hit ? C : B, [4, -7, mx, my - 1, tx, ty]);
-      }
-      vec(c, G, 4, -8, 2, -4, 2);
+      roninBase(c, pose * 4 + i, lean, top);
+      scabbard(c, 0, pose === 3 ? -2 : 0);
+      // Kept in the original 64 cells for portraits, dash, draw and shadow poses.
+      const [x, y, aim] = hit
+        ? [[3, -9, -0.94], [3, -9, -0.51], [2, -7, -0.08], [1, -5, REST_ANGLE]][i]
+        : pose === 3 ? [1, -6, -0.12] : [3, -6, REST_ANGLE];
+      place(c, x, y, false, () => sword(c, bladeIndex(aim), fragmented));
     }
   });
+}
+
+// 后脚稳住，前脚先踏实。衣摆晚于肩胯展开，起止轮廓与待机一致。
+export function katanaCut(c, frame) {
+  if (frame < BLADE_START) {
+    const step = frame % STROKE_STEPS;
+    place(c, 32, 54, false, () => {
+      const plant = step >= 5 && step <= 14 ? 2 : step >= 3 && step <= 16 ? 1 : 0;
+      boots(c, 0, 0, 6, plant);
+      scarf(c, step >= 8 && step <= 13 ? 1 : 0, step >= 9 && step <= 14 ? -1 : 0, U, V, C);
+      swingBody(c, frame);
+    });
+  } else {
+    const index = frame - BLADE_START;
+    place(c, 32, 32, false, () => sword(c, index % BLADE_ANGLES, index >= BLADE_ANGLES));
+  }
 }
 
 const rows = {

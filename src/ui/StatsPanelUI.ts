@@ -798,7 +798,7 @@ export class StatsPanelUI {
 
     if (id === "katana") {
       const img = this.loadPortraitImg(PORTRAIT_ASSETS.katana, redraw);
-      if (img) this.drawPortraitCrop(ctx, img, 14, 30, 41, 30);
+      if (img) this.drawPortraitCrop(ctx, img, 15, 30, 47, 30);
       return;
     }
     if (id === "greatsword") {

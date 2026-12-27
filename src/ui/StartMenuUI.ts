@@ -637,10 +637,11 @@ export class StartMenuUI {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.imageSmoothingEnabled = false;
 
-    // 统一脚底地面阴影（像素整数矩形，与各职业锚点对齐）
+    // 低束发和刀尖共占 46 px，脚底偏左才能完整放入 48 px 画布。
+    const footX = key === "warrior-katana" ? 18 : PREVIEW_FOOT_X;
     ctx.fillStyle = "rgba(7, 8, 15, 0.6)";
-    ctx.fillRect(PREVIEW_FOOT_X - 8, PREVIEW_FOOT_Y - 1, 16, 3);
-    ctx.fillRect(PREVIEW_FOOT_X - 6, PREVIEW_FOOT_Y - 2, 12, 1);
+    ctx.fillRect(footX - 8, PREVIEW_FOOT_Y - 1, 16, 3);
+    ctx.fillRect(footX - 6, PREVIEW_FOOT_Y - 2, 12, 1);
 
     if (key === "warrior-katana") {
       const img = this.sprites.katana;
@@ -651,7 +652,7 @@ export class StartMenuUI {
         0,
         64,
         64,
-        PREVIEW_FOOT_X - 32,
+        footX - 32,
         PREVIEW_FOOT_Y - 59,
         64,
         64,
