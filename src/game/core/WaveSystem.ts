@@ -4,7 +4,9 @@ import { isBossWave } from "../data/boss";
 import { clearBossTransient, spawnBoss } from "./BossSystem";
 import { clearMissileTransient } from "./MissileSystem";
 import { clearDomainTransient } from './DomainSystem';
-import { eliteSpeciesForSlot, waveTheme } from "../data/enemies";
+import { waveTheme } from "../data/enemies";
+import { eliteBatches } from "../data/waveBatches";
+import { WaveBatches } from "./WaveBatches";
 import { shieldRebuildSeconds } from "../data/warriorBalance";
 import { STANDARD_VICTORY_WAVE } from "../data/difficulty";
 import { attrPicksPerWave } from "./AttributeSystem";
@@ -18,9 +20,9 @@ export function waveQuota(this: GameCore, n: number) {
   return isBossWave(n) ? 1 : standardQuota(n);
 }
 
-/** 每波精英数量：4/8/12… 至少 1；12 波起 2、20 波起 3。 */
+/** 精英数量按本波的实际精英批次计算，首领波没有精英。 */
 export function eliteQuotaForWave(n: number): number {
-  return isBossWave(n) ? 0 : n >= 20 ? 3 : n >= 12 ? 2 : n % 4 === 0 ? 1 : 0;
+  return eliteBatches(n).length;
 }
 
 /** 标准局和无尽沿用同一节奏，候选耗尽的补偿由 TalentSystem 发放。 */
@@ -78,6 +80,7 @@ export function startNextWave(this: GameCore) {
   this.beginWaveReport();
   this.quota = this.waveQuota(this.waveN);
   this.spawnedThisWave = 0;
+  this.waveBatches = null;
   this.webs.clear();
   this.waveEliteAffixes = [];
   this.potionGrow = 0; // 血包转化计数每波重置，已获得的生命上限永久保留
@@ -158,12 +161,13 @@ export function enterRest(this: GameCore) {
   this.advanceRestChoices();
 }
 
-function spawnQuotaEnemy(core: GameCore, type?: string, elite = false) {
+function spawnQuotaEnemy(core: GameCore, type: string, elite: boolean) {
   const enemy = core.spawnEnemy(type, elite);
   if (isKatanaRun(core)) {
     enemy.katanaReward = enemy.elite ? KATANA_KILL_XP.elite : KATANA_KILL_XP.normal;
   }
   core.spawnedThisWave++;
+  return enemy;
 }
 
 function spawnQuotaBoss(core: GameCore) {
@@ -181,25 +185,15 @@ export function updateWave(this: GameCore, dt: number) {
       spawnQuotaBoss(this);
       this.spawnedThisWave = 1;
     } else if (this.spawnedThisWave < this.quota) {
-      this.spawnCd -= dt;
-      if (this.spawnCd <= 0 && this.enemies.length < 160) {
-        this.spawnCd = Math.max(0.32, 1.2 - this.waveN * 0.07);
-        // Issue #48：12 波起每波 2 只 BOSS，20 波起 3 只（此前每 4 波 1 只）
-        const eliteQuota = eliteQuotaForWave(this.waveN);
-        const isElite = this.spawnedThisWave < eliteQuota;
-        if (isElite) {
-          spawnQuotaEnemy(this, eliteSpeciesForSlot(this.spawnedThisWave), true);
-        } else {
-          const batch = this.waveN >= 5 ? 2 : 1;
-          for (let i = 0; i < batch && this.spawnedThisWave < this.quota; i++) {
-            // 每个有主题保底的波次，首个普通槽位固定，其余才按权重抽取。
-            const forced = this.themeGuarantee;
-            spawnQuotaEnemy(this, forced ?? undefined);
-            this.themeGuarantee = null;
-          }
+      this.spawnCd = Math.max(0, this.spawnCd - dt);
+      if (this.spawnCd === 0 && this.enemies.length < 160) {
+        this.waveBatches ??= new WaveBatches(this.waveN);
+        if (this.waveBatches.deploy(this, spawnQuotaEnemy)) {
+          this.spawnCd = Math.max(0.32, 1.2 - this.waveN * 0.07);
         }
       }
     } else if (this.enemies.length === 0 && !this.warriorLeapState) {
+      this.waveBatches = null;
       clearBossTransient(this);
       // 本波怪清空 → 收尾: 先吸经验球、选完升级，再收宝箱，最后休整
       this.arena.clearOnRest(this);

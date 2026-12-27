@@ -44,7 +44,7 @@
 | 敌方伤害应用 | core/EnemyDamageApplication.ts：resolveEnemyHitDamage / applyEnemyDotDamage / applyEnemyHpDamage | 公共最终承伤与 HP 写入；DoT 包含 Boss 门禁/同步与记账，死亡仍由调用侧处理 |
 | 元素状态与反应 | core/ElementSystem.ts / ElementMath.ts；data/elementalMage.ts | 配对元素增伤、冻结/麻痹/DoT；状态不由伤害 type 自动触发 |
 | 怪物基础与生成 | data/enemies.ts：ETYPES；core/EnemyStatSources.ts / EnemySystem.spawnEnemy | HP/攻击/速度、防御和攻击增伤三类解析；波次与难度；保留 RNG 顺序 |
-| 怪物刷新与精英 | data/enemies.ts：WAVE_THEMES / enemyWeight / ELITE_SPECIES；core/WaveSystem.ts | w0、主题权重、signature、精英槽位、词缀、Boss 波次替代 |
+| 怪物刷新与精英 | data/enemies.ts、data/waveBatches.ts、core/WaveBatches.ts、core/WaveSystem.ts | w0、主题权重、signature、固定阵容、接批条件、精英批次、词缀、Boss 波次替代 |
 | 怪物行为与危险区 | core/EnemyBehaviors.ts / EnemySystem.ts / HostileHazards.ts | behavior、发弹、接触、自爆、行动门禁、危险区所有者与快照；仅配置 dmg 不会创造技能 |
 | 难度与 Boss | data/difficulty.ts / boss.ts；core/BossSystem.ts | 射手最终承伤倍率；Boss 转阶段无敌/硬直易伤；独立生命曲线 |
 | 统计与存储 | core/types.ts：DamageSource / DamageTotals；GameCore.dmgBy / resetGame / 报告 | 全局与本波、武器分项口径；保留旧战绩读取兼容，不改历史数据 |
@@ -80,7 +80,7 @@
 
 1. ETYPES 明确 hp / dmg / speed / r / xp / spr / w0 / wt，以及护甲、三元素抗性/弱点、tough。缺省可保持中性，但契约中应写明“未配置=0”而不是遗漏设计。
 2. 通过 resolveEnemySpawnStats / resolveEnemyDefense / resolveEnemyAttackBonuses 生成实体；映射要复制。基础 dmg 不等于技能最终伤害；每个技能仍需形成 rawAmount。
-3. 普通怪加入 WAVE_THEMES.weights 并检查 w0 / signature；wt 只用于初始权重说明。专属子体/精英不进入普通随机池；精英物种与词缀是两回事。
+3. 普通怪加入 WAVE_THEMES 的 weights，检查 w0 / signature。主题权重用于随机批次和图鉴的入池说明，旧字段 wt 不参与抽取。固定阵容另查 data/waveBatches.ts 的 ROSTERS，核对每批普通数、精英、主题保底和整波配额。专属子体和精英不进入普通随机池。分裂与召唤计入全场剩敌，不计入接批用的配额击杀。
 4. 行为按 EnemySystem 既有类型分支、EnemyBehaviors 的 behavior 或独立系统接入；明确接触、发弹、爆炸、地面 tick 各自的 type / form / cause / 快照。
 5. 对应行动在 attackProfiles 显式声明 type / form / skillId；技能、发弹、接触和地面帮助函数都消费该目录，能表达“雷电近战”等组合。新增弹丸/地面携带 attackProfile，防止派生身份丢失；旧手工构造的兼容缺省仍保留。
 6. 核对受击门禁、方向格挡 origin、控制免疫/递减、死亡分裂/召唤、XP/掉落/配额、图鉴/击杀键与素材。

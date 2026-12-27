@@ -6,6 +6,7 @@ import { BOSS_DAMAGE, DOMAIN_DAMAGE } from "../data/combatBalance";
 import { domainWeaponMultiplier } from "../core/DamageMath";
 import { DOMAIN_LEVEL_GROWTH } from "../data/levelGrowth";
 import { difficultyTierConfig } from "../data/difficulty";
+import { eliteBatches } from "../data/waveBatches";
 import type { Talent } from "../core/types";
 import { CODEX_WEAPONS, OTHER_WEAPON_ENTRIES, type CodexWeaponId, type WeaponReferenceKind } from "./weaponCodex";
 import { DOMAIN, DOMAIN_UPGRADES, DOMAIN_UNLOCK_LEVELS, DOMAIN_XP } from '../data/domain';
@@ -163,10 +164,10 @@ export const ENEMY_ENTRIES: readonly CodexEntry[] = [
     desc: `第${ETYPES.bulwark.w0}波解锁。正面${Math.round(BULWARK_GUARD.arc*180/Math.PI)}°方向护盾减伤${Math.round((1-BULWARK_GUARD.mul)*100)}%，真实伤害与持续伤害忽略方向护盾；忽略方向护盾不等于忽略护甲。短距突进预警${MS.thrust.windup}秒，冲出${MS.thrust.distance}px，结束后护盾关闭${MS.thrust.guardDown}秒。绕侧或抓住破绽输出。` },
   { id: enemyId("tether"), cat: "enemy", name: "缚电水母", spr: "tether", link: "tether", status: "live",
     desc: `第${ETYPES.tether.w0}波解锁。直线预警${MS.tether.windup}秒后，沿锁定方向持续放电${MS.tether.duration}秒；光束长${MS.tether.length}px、宽${MS.tether.width}px，每${MS.tether.tick}秒检查一次。横移出线可躲避，直接受击或硬控制可打断蓄力与持续放电。` },
-  { id: enemyId("shooter_elite"), cat: "enemy", name: "飞行眼魔", spr: "shooter_elite", link: "shooter_elite", elite: true, spawnWave: 12, spawnHint: "非Boss波的第二精英槽；不由普通刷新池抽取", status: "live",
-    desc: `第12波起占第二精英槽，Boss波不出现。凝视射线预警${MS.gaze.windup}秒，长${MS.gaze.length}px、宽${MS.gaze.width}px；重力塌缩预警${MS.collapse.windup}秒、半径${MS.collapse.radius}px，两者造成雷电伤害，实际受伤后减速${Math.round(EYE_SLOW.factor*100)}%持续${EYE_SLOW.duration}秒。近身时预警${MS.blink.windup}秒后向外闪烁${MS.blink.distance}px。分裂词缀产生普通射手。` },
-  { id: enemyId("drummer_elite"), cat: "enemy", name: "战鼓祭司", spr: "drummer_elite", link: "drummer_elite", elite: true, spawnWave: 21, spawnHint: "非Boss波的第三精英槽；第20波为Boss，首次在第21波出现", status: "live",
-    desc: `第21波起占第三精英槽，Boss波不出现。${ELITE_DRUMMER_AURA.radius}px内友军移速+${Math.round((ELITE_DRUMMER_AURA.speedMul-1)*100)}%、伤害+${Math.round((ELITE_DRUMMER_AURA.dmgMul-1)*100)}%，光环同项取最高、不叠加。预警${MS.sonic.windup}秒后释放半径${MS.sonic.radius}px的物理音爆环，经过的友军获得${MS.sonic.rally}秒移速强化。分裂词缀产生普通战鼓手。` },
+  { id: enemyId("shooter_elite"), cat: "enemy", name: "飞行眼魔", spr: "shooter_elite", link: "shooter_elite", elite: true, spawnWave: 12, spawnHint: `第 12 波起在普通波第 ${eliteBatches(12)[1]} 批出场`, status: "live",
+    desc: `凝视射线预警${MS.gaze.windup}秒，长${MS.gaze.length}px、宽${MS.gaze.width}px；重力塌缩预警${MS.collapse.windup}秒、半径${MS.collapse.radius}px，两者造成雷电伤害，实际受伤后减速${Math.round(EYE_SLOW.factor*100)}%持续${EYE_SLOW.duration}秒。近身时预警${MS.blink.windup}秒后向外闪烁${MS.blink.distance}px。分裂词缀产生普通射手。` },
+  { id: enemyId("drummer_elite"), cat: "enemy", name: "战鼓祭司", spr: "drummer_elite", link: "drummer_elite", elite: true, spawnWave: 21, spawnHint: `第 21 波起在普通波第 ${eliteBatches(21)[2]} 批出场`, status: "live",
+    desc: `${ELITE_DRUMMER_AURA.radius}px内友军移速+${Math.round((ELITE_DRUMMER_AURA.speedMul-1)*100)}%、伤害+${Math.round((ELITE_DRUMMER_AURA.dmgMul-1)*100)}%，光环同项取最高、不叠加。预警${MS.sonic.windup}秒后释放半径${MS.sonic.radius}px的物理音爆环，经过的友军获得${MS.sonic.rally}秒移速强化。分裂词缀产生普通战鼓手。` },
   {
     id: enemyId("boss_three"), cat: "enemy", name: "三首巨兽", spr: "boss_three", link: "boss_three", boss: true,
     desc: `每 10 波出现。生命降至 ${BOSS.thresholds.map((ratio) => Math.round(ratio * 100) + "%").join(" / ")} 时转阶段，免伤 ${BOSS.transition} 秒并召唤随从。免疫硬控与击退，减速效果减半。冲锋结束硬直 ${BOSS.charge.stagger} 秒，承伤 +${Math.round((BOSS_DAMAGE.vulnerability - 1) * 100)}%。贴近可躲霜环，雷罚逐轮重新锁定位置，贯雷会经随从跳电。随从无经验与掉落，清完才能过波。首领必掉 ${BOSS.reward.chests} 普通宝箱、${BOSS.reward.potions} 血包及 ${BOSS.reward.xpMul} 倍精英经验。`,
@@ -280,7 +281,7 @@ export const ENEMY_ENTRIES: readonly CodexEntry[] = [
     link: "brute",
     elite: true,
     spawnWave: 4,
-    spawnHint: "第一精英槽：第4、8波及第12波起的非Boss波",
+    spawnHint: `第 4 波第 ${eliteBatches(4)[0]} 批，第 8 波第 ${eliteBatches(8)[0]} 批，第 12 波起在普通波第 ${eliteBatches(12)[0]} 批出场`,
     status: "live",
   },
 ];

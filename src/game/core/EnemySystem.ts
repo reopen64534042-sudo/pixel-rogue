@@ -5,9 +5,9 @@ import {
   DRUMMER_AURA,
   ELITE_AFFIXES,
   ELITE_NOVA,
+  ELITE_SUMMON,
   WEB_SHOT,
-  enemyWeight,
-  ordinaryEnemyPool,
+  rollOrdinaryEnemy,
   ETYPES,
   BULWARK_GUARD,
   ELITE_DRUMMER_AURA,
@@ -61,22 +61,7 @@ export function spawnEnemy(
   forceType?: string | null,
   elite = false,
 ) {
-  let type = forceType;
-  if (!type) {
-    // 按波次解锁 + 权重抽取
-    const unlocked = ordinaryEnemyPool(this.waveN);
-    let total = 0;
-    for (const k of unlocked) total += enemyWeight(k, this.waveN);
-    let roll = Math.random() * total;
-    for (const k of unlocked) {
-      roll -= enemyWeight(k, this.waveN);
-      if (roll <= 0) {
-        type = k;
-        break;
-      }
-    }
-    if (!type) type = "slime";
-  }
+  const type = forceType || rollOrdinaryEnemy(this.waveN);
   const T = ETYPES[type];
   elite ||= T.eliteOnly === true;
   const difficulty = resolveDifficulty(this.waveN, this.qualityScore, {
@@ -297,7 +282,7 @@ export function updateEnemies(this: GameCore, dt: number) {
             (o) => !o.dead && o.type === "bat",
           ).length;
           if (livingBats < 12) {
-            for (let i = 0; i < 2 && this.enemies.length < 160; i++) {
+            for (let i = 0; i < ELITE_SUMMON.count && this.enemies.length < 160; i++) {
               this.spawnEnemy("bat");
               const bat = this.enemies[this.enemies.length - 1];
               bat.x = clamp(e.x + (i === 0 ? -12 : 12), 24, WORLD.w - 24);
@@ -311,7 +296,7 @@ export function updateEnemies(this: GameCore, dt: number) {
             emitEnemyVisual(this, e, "summon", e, 26);
             this.audio.beep(520, 0.12, "triangle", 0.05, 120);
           }
-          e.affixT = 5 * paraActionMul(e);
+          e.affixT = ELITE_SUMMON.interval * paraActionMul(e);
         }
       } else if (e.affix === "nova") {
         if ((e.novaT ?? 0) > 0) {

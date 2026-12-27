@@ -169,6 +169,7 @@ import type {
   MageWeapon,
 } from "./types";
 import { silentView } from "./types";
+import type { WaveBatches } from "./WaveBatches";
 import { enterRest, startNextWave, waveQuota } from "./WaveSystem";
 function emptyMageDamage() {
   return {
@@ -787,6 +788,8 @@ export class GameCore {
   waveN = 1;
   quota = 20;
   spawnedThisWave = 0;
+  /** 普通波临时调度。休整断点只保存整波结果。 */
+  waveBatches: WaveBatches | null = null;
   /** 本波首个普通槽位的主题保底怪；消费一次后清空。 */
   themeGuarantee: string | null = null;
   /** 本波已由满血血包转化的最大生命点数（换波清零，加成本身永久保留） */
@@ -1243,6 +1246,7 @@ export class GameCore {
     this.waveN = 1;
     this.quota = this.waveQuota(1);
     this.spawnedThisWave = 0;
+    this.waveBatches = null;
     this.themeGuarantee = null;
     this.potionGrow = 0;
     this.potionMaxHpGrow = 0; // C3-A：新游戏重置累计永久成长（D-C3-01/契约 §6 生命⑤）
@@ -2300,6 +2304,7 @@ export class GameCore {
   }
 
   gameOver() {
+    this.waveBatches = null;
     this.ultimate.cancel();
     this.katanaThrusts.length = 0;
     this.iaiStar = null;
