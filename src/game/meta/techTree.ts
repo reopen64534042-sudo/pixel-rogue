@@ -45,6 +45,9 @@ export interface ShardClaim {
   waves: ShardWave[];
 }
 
+/** 断点、最近战绩和已经移出明细的待发凭据共用这段去重窗口。 */
+export const SHARD_CREDIT_LIMIT = 64;
+
 export function isShardClaim(value: unknown): value is ShardClaim {
   return typeof value === "object" && value !== null &&
     "fateTax" in value && typeof value.fateTax === "boolean" &&

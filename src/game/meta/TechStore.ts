@@ -1,6 +1,7 @@
 import { getSaveBackend, saveErrorMessage, type SyncSaveStore } from "../../services/SaveBackend";
 import { isRunId } from "../../services/StorageService";
 import {
+  SHARD_CREDIT_LIMIT,
   TECH_NODES,
   isShardClaim,
   isTechNodeId,
@@ -12,8 +13,6 @@ import {
 } from "./techTree";
 
 export const TECH_KEY = "pixelrogue_tech_v1";
-// 单个活动断点及最近 50 条战绩都可携带待发凭据。留出额外空间给重试。
-const CLAIM_LIMIT = 64;
 
 interface Credit extends ShardClaim {
   runId: string;
@@ -45,7 +44,7 @@ function isProfile(value: unknown): value is TechProfile {
   if (!isTechNodeList(unlocked) || !isTechNodeList(p.enabled) ||
       !p.enabled.every((id) => unlocked.includes(id))) return false;
   const credits = p.credits;
-  return Array.isArray(credits) && credits.length <= CLAIM_LIMIT && credits.every(isCredit) &&
+  return Array.isArray(credits) && credits.length <= SHARD_CREDIT_LIMIT && credits.every(isCredit) &&
     new Set(credits.map(({ runId }) => runId)).size === credits.length;
 }
 
@@ -138,7 +137,7 @@ export class TechStore {
       profile.credits.push({
         runId, fateTax: claim.fateTax, waves: [...(prior?.waves ?? []), ...missing],
       });
-      profile.credits = profile.credits.slice(-CLAIM_LIMIT);
+      profile.credits = profile.credits.slice(-SHARD_CREDIT_LIMIT);
       return true;
     }) !== null;
   }
