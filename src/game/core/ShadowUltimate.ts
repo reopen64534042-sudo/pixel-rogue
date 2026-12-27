@@ -6,6 +6,7 @@ import { bossInvulnerable } from "./BossSystem";
 import { getPlayerCombatStats } from "./CombatStats";
 import { pointSegmentDistance, shadowArtDamage } from "./DamageMath";
 import type { GameCore } from "./GameCore";
+import type { UltimateSlot } from "./KatanaUltimate";
 import type { CombatStatsSnapshot, Enemy, Point } from "./types";
 
 const { weave, swap, artFade } = WB.shadow;
@@ -60,7 +61,7 @@ export class ShadowUltimate {
   round: { readonly mark: Point; readonly runs: WeaveRun[] } | null = null;
   motion: SwapRun | null = null;
 
-  constructor(core: GameCore, readonly art: ShadowArt) {
+  constructor(core: GameCore, readonly art: ShadowArt, readonly slot: UltimateSlot) {
     const p = core.player;
     this.origin = position(p);
     this.dir = Math.atan2(p.dy, p.dx);

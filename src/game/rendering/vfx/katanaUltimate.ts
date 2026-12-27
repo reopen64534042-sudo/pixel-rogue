@@ -160,12 +160,15 @@ const bladeOut = ["......W", ".....WC", "....WCC", "...WCCc", "..WCCc.", ".WCCcc
 const bladeIn = bladeOut.map(row => row.split("").reverse().join(""));
 
 export function drawUltimateHud(core: GameCore, ctx: PixelPainter, x: number, y: number, measure: Measure) {
-  const { art, charge, slot, blades, cut } = core.ultimate;
-  if (!art || !charge.cap) return;
+  const ultimate = core.ultimate, { charge } = ultimate;
+  if (!ultimate.art || !charge.cap) return;
+  // 单行仪表优先显示可二按的动作，再展示正在生效的技能。两招并行时可在属性面板分别查看。
+  const slot = ultimate.shadow?.waiting ? ultimate.shadow.slot
+    : ultimate.blades && !ultimate.blades.requested ? ultimate.blades.slot
+    : charge.isRunning("secondary") && !charge.isRunning("primary") ? "secondary" : "primary";
+  const { art, blades, cut, shadow: effect, active, ready } = ultimate.slotState(slot);
+  if (!art) return;
   const theme = art === "神速" ? storm : art === "影织" ? weave : art === "换影" ? swap : shard;
-  const effect = core.ultimate.shadow;
-  const active = charge.active;
-  const ready = !active && charge.canPay;
   const block = effect?.waiting ? effect.returnBlock(core) : "";
   const recallable = (!!blades && !blades.requested) || (!!effect?.waiting && !block);
   const canPress = (ready || recallable) && core.wavePhase === "fight" && !core.bpMode && !core.startTalentPending;
