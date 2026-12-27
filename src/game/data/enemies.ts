@@ -139,10 +139,14 @@ export const ETYPES: Record<string, EnemyConfig> = {
   }, // 特殊: 钻地突进，地面预警后钻出
 };
 
-/** 普通怪地面移动。让行阈值是两者中心距离与半径之和的比值。 */
+/** 普通怪地面移动。让行与软分离的间距独立于受击、接触和技能判定半径。 */
 export const ENEMY_WALK = {
   margin: 20,
   stopDistance: 1,
+  personalSpace: 3,
+  paddedRadiusLimit: 8,
+  approachRange: 10,
+  spacingCorrectionLimit: 2,
   yieldStart: 0.9,
   yieldStop: 0.65,
   separation: 0.3,

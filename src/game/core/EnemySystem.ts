@@ -13,7 +13,7 @@ import {
   ELITE_DRUMMER_AURA,
 } from "../data/enemies";
 import { interruptEnemyAction, updateEnemyBehavior } from "./EnemyBehaviors";
-import { chase, distanceToWall, keepDistance, moveOnGround, separateEnemies } from "./EnemyMovement";
+import { chase, distanceToWall, keepDistance, moveOnGround, pursuitTarget, separateEnemies } from "./EnemyMovement";
 import { emitEnemyVisual } from "./EnemyVisualEvents";
 import { ELEMENTAL_MAGE } from "../data/elementalMage";
 import { resolveDifficulty } from "../data/difficulty";
@@ -27,7 +27,7 @@ import type { GameCore } from "./GameCore";
 import { HOSTILE_ATTACK_PROFILES as HA, PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
 import { applyKnockback } from "./MeleeSystem";
 import { constrainDomainWalking } from './DomainSystem';
-import type { Enemy, MageDecoy } from "./types";
+import type { Enemy } from "./types";
 
 /**
  * 战鼓手光环：每帧按位置动态计算，不写回敌人字段（避免旧怪种对象形状变化）。
@@ -279,22 +279,10 @@ export function updateEnemies(this: GameCore, dt: number) {
       }
       delete e.stunT;
     }
-    // S3 法师「镜像」残影：存在残影时敌人改攻残影（吸引仇恨）。
     if ((e.domainStunUntil??0)>this.time) continue;
     // 明镜锁定最后可见位置。法师残影仍只改变原本受嘲讽的攻击。
     const visible = this.hostileTarget;
-    let decoy: MageDecoy | null = null;
-    if (this.mageDecoys.length) {
-      let bestD = Infinity;
-      for (const d of this.mageDecoys) {
-        const dist = Math.hypot(d.x - e.x, d.y - e.y);
-        if (dist < bestD) {
-          bestD = dist;
-          decoy = d;
-        }
-      }
-    }
-    const target = decoy ?? visible;
+    const target = pursuitTarget(this, e, visible);
     const { x: targetX, y: targetY } = target;
     let a = Math.atan2(targetY - e.y, targetX - e.x);
     if (e.type === "bat") a += Math.sin(this.enemyTime * 6 + e.seed) * 0.5;
