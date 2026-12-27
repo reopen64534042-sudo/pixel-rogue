@@ -16,7 +16,7 @@ export function drawKatanaUltimate(core: GameCore, ctx: PixelPainter, character?
   drawTimeCut(core, ctx, character);
   if (blades) drawBlades(core, ctx, blades);
   if (bladeFinish) drawBladeFinish(core, ctx, bladeFinish);
-  if (import.meta.env.DEV && core.ultimate.shadow) drawShadowUltimate(core, ctx, core.ultimate.shadow);
+  if (core.ultimate.shadow) drawShadowUltimate(core, ctx, core.ultimate.shadow);
 }
 
 const ink = "#080d1c", pearl = "#f4fcff";

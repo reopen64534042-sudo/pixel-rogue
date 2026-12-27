@@ -33,7 +33,7 @@ import {
   tutorialSeen,
 } from "../game/data/tutorialState";
 import { SHADOW_LESSONS, startShadowPractice, type ShadowLesson } from "../game/core/TutorialSystem";
-import { hasKatanaShadow, isKatanaRun, KATANA_ENTRY_PAUSED, KATANA_PAUSE_LABEL, SHADOW_ENABLED } from "../game/data/katanaRework";
+import { hasKatanaShadow, isKatanaRun, KATANA_ENTRY_PAUSED, KATANA_PAUSE_LABEL, SHADOW_ENABLED, SHADOW_PRACTICE_ENABLED } from "../game/data/katanaRework";
 import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
 import {
   formatRunBuildLabel,
@@ -209,7 +209,7 @@ export class StartMenuUI {
     element("btn-tutorial-pick-back").onclick = () => this.closeTutorialPick();
     element("btn-tutorial-skip").onclick = () => this.skipTutorial();
     element("btn-tutorial-next").onclick = () => this.nextLesson();
-    if (SHADOW_ENABLED) {
+    if (SHADOW_PRACTICE_ENABLED) {
       const practice = document.createElement("button");
       practice.className = "btn pick-back-btn";
       practice.id = "btn-shadow-practice";
@@ -263,7 +263,7 @@ export class StartMenuUI {
 
   dispose(): void {
     this.techTree.dispose();
-    if (SHADOW_ENABLED) {
+    if (SHADOW_PRACTICE_ENABLED) {
       this.shadowPicker?.remove();
       document.getElementById("btn-shadow-practice")?.remove();
     }
@@ -1003,7 +1003,7 @@ export class StartMenuUI {
   }
 
   openShadowPractice(lesson: ShadowLesson = this.shadowLesson): void {
-    if (!SHADOW_ENABLED) return;
+    if (!SHADOW_PRACTICE_ENABLED) return;
     this.shadowLesson = lesson;
     startShadowPractice(this.core, lesson);
     this.shadowPicker?.querySelectorAll("button").forEach(button => {

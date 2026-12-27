@@ -6,8 +6,9 @@ export function isKatanaRun(run: { prof: Profession; warriorStyle: WarriorStyle 
   return run.prof === "warrior" && run.warriorStyle === "katana";
 }
 
-// 残影目前仅供开发试玩，老断点的核心补选仍走原极速路线。
-export const SHADOW_ENABLED = import.meta.env.DEV;
+// 新局和有效断点共用正式开放规则，专项练习仍只在开发版提供。
+export const SHADOW_ENABLED = true;
+export const SHADOW_PRACTICE_ENABLED = SHADOW_ENABLED && import.meta.env.DEV;
 export const SHADOW_CORE = "分身突斩";
 export const SHADOW_RETURN = "原路回斩";
 export const SHADOW_SEVER = "斩影";

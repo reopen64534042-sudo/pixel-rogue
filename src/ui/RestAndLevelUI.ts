@@ -832,7 +832,7 @@ export class RestAndLevelUI {
         hint.classList.remove("hidden");
       } else if (katanaStage === "进阶") {
         hint.textContent = this.core.slots.length === 1
-          ? "继续专精极速流，学齐两项进阶后，太刀 Lv.11 可选终极。其余流派开发中。"
+          ? "补齐第二项极速进阶。学齐后太刀 Lv.11 可选神速或千刃。"
           : "先选一项，下一次可学另一项。两项都学会后，太刀 Lv.11 可选终极。";
         hint.classList.remove("hidden");
       } else if (katanaStage === "终极") {
