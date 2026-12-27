@@ -12,7 +12,7 @@
 - src/game/rendering/weaponHud/ 从固定步采样现有资源，按相同快照显示脚下计数与左下成长仪表。大剑没有武器经验，太刀沿用专属积势。仪表不得反写计数、触发攻击或更改玩家攻击特效。
 - src/game/rendering/weapons/ 在每个固定步只读 weaponEvents、mageVisualEvents 和武器状态，分层绘制六把武器的攻击、锁相与猎杀信标。太刀沿用专属表现。src/services/WeaponAudio.ts 通过 AudioService 的 SFX 总线播放攻击音，音频与索引由 `node scripts/build-weapon-sfx.mjs` 同时重建。不要用表现时钟触发伤害、改变战斗随机序列或将瞬时事件写进存档。
 - src/game/rendering/characters/：职业人物表现。KatanaCharacter / GreatswordCharacter / ShooterCharacter / MageCharacter 由 Scene 只读模拟状态取帧，射手身体与独立瞄准的武器分层、折光剪影复用同套素材，法师接入魔女人物本体。MageVfx 绘制状态、棱镜、分影与反应爆发，元素使的施法和主体落点交给 WeaponEffects。
-- data/katanaRework 统一控制太刀入口、旧卡别名和流派占位。正式版与开发版均开放极速流，开发版另开放分身突斩、原路回斩、斩影、影织、换影、六档练习和残影断点。data/katanaGrowth 定义等级、积势上限与选卡。core/KatanaProgression 按击杀给经验，WarriorSystem 负责居合，KatanaShadow 管理前冲、牵影及三路共享命中，KatanaReturn 用两秒历史确定旧影，发动时从真身当前位置直线回斩。rendering/vfx/katanaShadow、katanaSever、katanaReturn 和 katanaShadowArt 只读模拟状态。KatanaUltimate 管理终极能量和施放，ShadowUltimate 负责影织与换影，rendering/vfx/shadowUltimateArt 负责表现。
+- data/katanaRework 统一控制太刀入口、旧卡别名和流派占位。正式版与开发版均开放极速流、残影流及对应断点。SHADOW_PRACTICE_ENABLED 仅在开发版开放残影六档专项练习。data/katanaGrowth 定义等级、积势上限与选卡。core/KatanaProgression 按击杀给经验，WarriorSystem 负责居合，KatanaShadow 管理前冲、牵影及三路共享命中，KatanaReturn 用两秒历史确定旧影，发动时从真身当前位置直线回斩。rendering/vfx/katanaShadow、katanaSever、katanaReturn 和 katanaShadowArt 只读模拟状态。KatanaUltimate 管理终极能量和施放，ShadowUltimate 负责影织与换影，rendering/vfx/shadowUltimateArt 负责表现。
 - DomainSystem / data/domain 管理法师独立坍缩领域武器；Simulation 调度，DamageMath 形成分量，CombatSystem 同次应用主爆发/真伤/生命压缩。DomainRenderer / DomainCharacter 只读实际状态；AudioService 缓存领域 OGG（兼容 WAV）并在暂停/清理时停播，见 docs/domain-weapon-design.md 与 docs/domain-character-art.md。
 - 领域保留三场合成，收拢中心锁定并跟随目标（范围内可攻击Boss→捕获目标→最近敌人），仅失效重选、无目标保留最后位置；捕获名单仍独立快照。W/M独立增强场/洞伤害，全域连斩去重，无量真实过载，形成后黑洞按实际位置向怪群巡游。V2四次强化已撤回。
 - codex/weaponCodex提供七武器归属与只读资料；升级/元素/反应从现有配置派生。CodexUI职业页合并武器资料和天赋、按武器分组；资料数量独立于v1天赋/敌人收藏进度。
@@ -66,7 +66,7 @@
 - node scripts/build-laser-vfx-preview.mjs：导出正式激光动画的自包含预览；python scripts/export-laser-vfx-preview.py 可导出 GIF（已有 Python/Pillow，不代表实机验收）。
 - node scripts/build-missile-vfx-assets.mjs：从导弹源表导出透明条带、图集、锚点／帧时长与素材检查记录。
 - node scripts/build-missile-vfx-preview.mjs：导出导弹完整周期的自包含 HTML 与原速／慢放 GIF；预览为独立素材编排，正式游戏使用相同图集与采样器，见 docs/missile-vfx-assets.md。
-- node scripts/build-expedition-art.mjs 从 scripts/expedition/ 重建 v290 人物、三首巨兽、地面特效、图鉴头像与三章场地。data/characterArt 管理人物图集引用。`node scripts/build-boss-preview.mjs --out <独立输出目录>` 导出离线首领预览。以下旧人物导出命令只供历史素材复现。
+- node scripts/build-expedition-art.mjs 从 scripts/expedition/ 重建人物、三首巨兽、地面特效、图鉴头像与三章场地。data/characterArt 管理人物图集引用。太刀基础表与挥刀表共用 scripts/expedition/katana.mjs 和 rendering/characters/KatanaSwing.ts，见 docs/character-art-upgrade.md。`node scripts/build-boss-preview.mjs --out <独立输出目录>` 导出离线首领预览。以下旧人物导出命令只供历史素材复现。
 - node scripts/build-katana-character-assets.mjs：重建太刀人物 32 帧精灵表与来源 / 锚点检查记录；python scripts/export-katana-character-preview.py 导出离线 GIF（不代表实机验收），见 docs/character-art-upgrade.md。
 - node scripts/build-greatsword-character-assets.mjs：重建大剑人物 64 帧精灵表；python scripts/export-greatsword-character-preview.py 导出动作 / 跃击离线 GIF（不代表实机验收），见 docs/greatsword-character-art.md。
 - node scripts/build-domain-character-assets.mjs：重建领域师B的64帧身体与独立牌；node scripts/publish-domain-assets.mjs发布领域纹理/字形/56个OGG（通过环境变量 FFMPEG_PATH 指定 ffmpeg，默认 PATH 中的 ffmpeg，源 WAV 保留在 assets/audio/domain/）；人物GIF为离线预览。武器Lv.4固定斩击、Lv.5固定无量，其余九项在Lv.2–3/6–12获得；DOMAIN_UNLOCK_LEVELS拥有解锁等级。经验仅由黑洞形成爆发实际命中发放，每次黑洞最多1点，普通场和后续伤害不提供；本次黑洞保留结算前快照。

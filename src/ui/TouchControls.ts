@@ -274,7 +274,6 @@ export class TouchControls {
 
   /** 残影触控复用主终极命令，仅按下沿触发，长按不自动回身。 */
   private syncShadowButton() {
-    if (!import.meta.env.DEV) return;
     const core = this.core, { art, shadow, charge } = core.ultimate;
     const show = (art === "影织" || art === "换影") && core.state === "play" && core.wavePhase === "fight" &&
       !core.startTalentPending && !core.bpMode && !this.layer.closest(".modal-open");

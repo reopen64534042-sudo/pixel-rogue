@@ -1,5 +1,6 @@
 import type { Point } from "../../core/types";
 import { KATANA_CHARACTER as sheet } from "../characters/KatanaCharacter";
+import { KATANA_EYES } from "../characters/KatanaSwing";
 import type { PixelPainter } from "../PixelPainter";
 import { mix, ramp } from "./katanaShadowArt";
 
@@ -142,14 +143,13 @@ export class ShadowBrush {
   stamp(pose: number, p: Point, color: string | null, a = 1, mag = 1, clip = 1, gripOnly = false) {
     const ctx = this.ctx;
     if (a < .004 || clip <= 0 || !ctx.hasTexture(sheet.texture)) return;
-    const top = Math.round((1 - clip) * 31) + 29, before = ctx.globalAlpha;
-    const width = gripOnly ? 39 : sheet.frameSize;
+    const top = Math.round((1 - clip) * 36) + 24, before = ctx.globalAlpha;
     ctx.globalAlpha = unit(a);
-    ctx.spriteFrame(sheet.texture, String(pose), {
+    ctx.spriteFrame(sheet.texture, String(pose + (gripOnly ? sheet.hiltOffset : 0)), {
       x: Math.round(p.x), y: Math.round(p.y + sheet.footOffsetY * mag),
       originX: sheet.anchorX / sheet.frameSize, originY: sheet.anchorY / sheet.frameSize,
       angle: 0, scaleX: mag, scaleY: mag,
-      crop: { x: pose >= 16 ? sheet.frameSize - width : 0, y: top, width, height: sheet.frameSize - top },
+      crop: { x: 0, y: top, width: sheet.frameSize, height: sheet.frameSize - top },
       silhouette: color ? rgb(color) : undefined,
     });
     ctx.globalAlpha = before;
@@ -164,7 +164,8 @@ export class ShadowBrush {
     this.stamp(f, p, pal[0], a, mag, clip, gripOnly);
     this.stamp(f, p, null, a * .18, mag, clip, gripOnly);
     if (clip < .8) return;
-    const eye = offset(p, dir * (pose >= 12 ? 6 : 2) * mag, (pose >= 12 ? -5 : -10) * mag);
+    const [eyeX, eyeY] = KATANA_EYES[pose];
+    const eye = offset(p, dir * (eyeX - 1) * mag, (eyeY + 0.5) * mag);
     this.pen(eye, offset(eye, dir * 3, -.25), 1.17, pal[4], a * .95);
     this.aura(eye, 4.5, pal[3], a * .55);
   }

@@ -106,9 +106,12 @@ export class GameScene extends Phaser.Scene {
   private lastBossPhase: BossPhase | null = null;
   private hasRenderedPlayFrame = false;
   private readonly drawMonster = (e: Enemy) => this.monsterAnimation.draw(this.painter, e);
-  private readonly drawCharacter = (x: number, y: number) =>
-    this.domainCharacter.draw(this.painter, x, y) || this.katanaCharacter.draw(this.painter, x, y) || this.greatswordCharacter.draw(this.painter, x, y) || this.shooterCharacter.drawBody(this.painter, x, y) || this.mageCharacter.draw(this.painter, x, y);
-  private readonly drawShooterWeapon = () => this.shooterCharacter.drawWeapon(this.painter);
+  private readonly drawCharacter = (x: number, y: number, deferWeapon = false) =>
+    this.domainCharacter.draw(this.painter, x, y) || this.katanaCharacter.draw(this.painter, x, y, deferWeapon) || this.greatswordCharacter.draw(this.painter, x, y) || this.shooterCharacter.drawBody(this.painter, x, y) || this.mageCharacter.draw(this.painter, x, y);
+  private readonly drawHeldWeapon = (playerAlpha: number, fxAlpha: number) => {
+    this.shooterCharacter.drawWeapon(this.painter);
+    this.katanaCharacter.drawWeapon(this.painter, playerAlpha, fxAlpha);
+  };
   private readonly drawShooterEcho = (x: number, y: number, angle: number, alpha: number) =>
     this.shooterCharacter.drawEcho(this.painter, x, y, angle, alpha);
   private laserCommands: readonly LaserVfxCommand[] = [];
@@ -934,7 +937,7 @@ export class GameScene extends Phaser.Scene {
           Math.round(this.core.cam.x + (shake ? (Math.random() - 0.5) * shake : 0)),
           Math.round(viewY + (shake ? (Math.random() - 0.5) * shake : 0)),
         );
-        draw.call(this.core, this.painter, this.drawLaserAnimation, this.drawCharacter, this.drawShooterWeapon, this.drawShooterEcho, this.mageVfx, this.drawDomainNumber, this.drawMonster, viewY, this.weaponHud, this.weaponEffects);
+        draw.call(this.core, this.painter, this.drawLaserAnimation, this.drawCharacter, this.drawHeldWeapon, this.drawShooterEcho, this.mageVfx, this.drawDomainNumber, this.drawMonster, viewY, this.weaponHud, this.weaponEffects);
         if (this.core.state === "play") this.hasRenderedPlayFrame = true;
       }
     }

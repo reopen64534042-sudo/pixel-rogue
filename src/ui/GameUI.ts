@@ -4,6 +4,7 @@ import { ARENA_OBJECTS } from "../game/data/arenaObjects";
 import { isBossWave } from "../game/data/boss";
 import { CURRENT_VERSION } from "../game/data/changelog";
 import { fmtTime } from "../game/data/constants";
+import { SHADOW_PRACTICE_ENABLED } from "../game/data/katanaRework";
 import { keyLabel, loadKeyBindings } from "../game/data/keybindings";
 import { getDisplayPreferences } from "../services/DisplaySettings";
 import { CodexUI } from "./CodexUI";
@@ -210,7 +211,7 @@ export class GameUI {
     // #182：按钮上的键位文案跟随已保存的键位，不再依赖 index.html 的硬编码
     this.syncKeyLabels();
     this.syncModalState();
-    if (import.meta.env.DEV) {
+    if (SHADOW_PRACTICE_ENABLED) {
       const lesson = new URLSearchParams(location.search).get("shadowPractice");
       if (lesson !== null)
         this.startMenu.openShadowPractice(lesson === "ink" || lesson === "return" ? "return"
