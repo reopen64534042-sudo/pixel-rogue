@@ -22,7 +22,6 @@ function place(core: GameCore): Point {
     if (x < margin || y < margin || x > WORLD.w - margin || y > WORLD.h - margin) continue;
     let score = 0;
     for (const h of core.hazards) if (Math.hypot(h.x - x, h.y - y) < h.r + SPEC.radius) score -= 100;
-    for (const z of core.webZones) if (Math.hypot(z.x - x, z.y - y) < z.R + SPEC.radius) score -= 20;
     for (const e of core.enemies) {
       if (!e.dead && Math.hypot(e.x - x, e.y - y) < e.r + SPEC.radius) score -= e.boss ? 50 : 1;
     }

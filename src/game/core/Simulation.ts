@@ -45,7 +45,9 @@ export function update(this: GameCore, dt: number) {
   this.time += dt;
   const enemyDt = this.ultimate.cut ? dt * WB.ultimate.enemyRate : dt;
   this.enemyTime += enemyDt;
+  const fromX = this.player.x, fromY = this.player.y;
   updatePlayer.call(this, dt);
+  this.webs.update(this.player, fromX, fromY, dt, enemyDt, this.mirrorActive);
   // 以移动后的真实位置判定机关，传送等位移在相机、出手和敌人行动前完成。
   this.arena.update(this, dt);
   if (this.katanaShadows.length) updateKatanaShadows(this);

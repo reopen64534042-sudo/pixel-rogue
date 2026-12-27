@@ -1,3 +1,5 @@
+import { WeaponHud } from "../rendering/weaponHud/WeaponHud";
+import { preloadBattlefields } from "../rendering/Battlefield";
 import { preloadBossArt, registerBossPortrait } from "../rendering/BossArt";
 import { MonsterAnimation, preloadMonsterAnimation } from "../rendering/MonsterAnimation";
 import { preloadLaserVfx } from "../rendering/vfx/laser/LaserVfxPhaser";
@@ -69,6 +71,7 @@ function loadImageElement(url: string) {
 export class GameScene extends Phaser.Scene {
   readonly core = new GameCore();
   private painter!: PixelPainter;
+  private weaponHud!: WeaponHud;
   private ui!: GameUI;
   /** Issue #95：触控操作层，非触屏设备下内部不启用（所有方法为空操作） */
   private touch?: TouchControls;
@@ -130,6 +133,7 @@ export class GameScene extends Phaser.Scene {
     preloadMonsterAnimation(this);
     preloadKatanaSlashes(this);
     preloadDomainArt(this);
+    preloadBattlefields(this);
     preloadBossArt(this);
     preloadLaserVfx(this);
     preloadMissileVfx(this);
@@ -139,6 +143,7 @@ export class GameScene extends Phaser.Scene {
       this.textures.addCanvas(key, canvas);
     registerBossPortrait(this);
     this.painter = new PixelPainter(this);
+    this.weaponHud = new WeaponHud(this.textures);
     // Phaser 在 POST_STEP 才清空键盘队列，同一帧后续事件可能再次分发前一个对象。
     const handled = new WeakSet<KeyboardEvent>();
     const heldKeys = new Map<string, string>();
@@ -324,6 +329,7 @@ export class GameScene extends Phaser.Scene {
     document.addEventListener("visibilitychange", hidden);
     this.core.audio.setWindowFocused(!document.hidden && document.hasFocus());
     this.events.once("shutdown", () => {
+      this.weaponHud.dispose();
       this.input.keyboard?.off("keydown", down).off("keyup", up);
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("focus", onFocus);
@@ -416,7 +422,7 @@ export class GameScene extends Phaser.Scene {
       core.boxes = [];
       core.burnZones = [];
       core.trailZones = [];
-      core.webZones = [];
+      core.webs.clear();
       core.missiles = [];
       core.lasers = [];
       clearMissileTransient(core, true);
@@ -520,7 +526,7 @@ export class GameScene extends Phaser.Scene {
     core.startTalentPending = false;
     core.bpMode = null;
     core.slots = [];
-    core.webZones = [];
+    core.webs.clear();
     for (let i = 0; i < 8; i++) this.spawnDemoEnemy(i);
     // 一只带随机词缀的精英，方便直接看第 8 波后的新机制。
     core.waveN = 8;
@@ -848,6 +854,7 @@ export class GameScene extends Phaser.Scene {
         this.katanaCharacter.capture(this.core);
         this.greatswordCharacter.capture(this.core);
         this.domainCharacter.capture(this.core);
+        this.weaponHud.capture(this.core);
         this.shooterCharacter.capture(this.core);
         this.mageCharacter.capture(this.core);
         this.mageVfx.capture(this.core);
@@ -873,6 +880,7 @@ export class GameScene extends Phaser.Scene {
     });
     const bgmDucked = this.core.state === "pause" || this.core.state === "stats";
     this.core.audio.syncBgm(bgmScene, bgmDucked);
+    this.weaponHud.capture(this.core);
     this.shooterCharacter.capture(this.core);
     this.mageCharacter.capture(this.core);
     this.mageVfx.capture(this.core);
@@ -926,7 +934,7 @@ export class GameScene extends Phaser.Scene {
           Math.round(this.core.cam.x + (shake ? (Math.random() - 0.5) * shake : 0)),
           Math.round(viewY + (shake ? (Math.random() - 0.5) * shake : 0)),
         );
-        draw.call(this.core, this.painter, this.drawLaserAnimation, this.drawCharacter, this.drawShooterWeapon, this.drawShooterEcho, this.mageVfx, this.drawDomainNumber, this.drawMonster, viewY);
+        draw.call(this.core, this.painter, this.drawLaserAnimation, this.drawCharacter, this.drawShooterWeapon, this.drawShooterEcho, this.mageVfx, this.drawDomainNumber, this.drawMonster, viewY, this.weaponHud);
         if (this.core.state === "play") this.hasRenderedPlayFrame = true;
       }
     }

@@ -52,92 +52,113 @@ function arcBolt(c: MonsterFxPainter, x: number, y: number, x2: number, y2: numb
   }
 }
 
-export function monsterWarningCircle(c: MonsterFxPainter, x: number, y: number, r: number, progress: number, C: Colors,
-  inner = 0, style?: "frost" | "web" | "lob"): void {
-  const k = sat(progress), web = style === "web";
-  const color = web ? C.steelLight : style === "frost" ? C.iceCyan : C.fireOrange;
-  ring(c, x, y, r, web ? C.gold : C.danger, web || style === "lob" ? 0.85 : 0.64, 36);
-  if (inner > 0) ring(c, x, y, inner, C.iceDeep, 0.8);
-  // 收缩圈与最后一格刻度在 k=1 才收束/点亮，避免预警视觉早于伤害结算结束。
-  if (k < 1 || inner > 0) ring(c, x, y, Math.max(inner + 1, r - (r - inner) * k), color, 0.38, 28);
-  for (let i = 0; i < 8; i++) {
-    const a = i / 8 * TAU, dx = Math.cos(a), dy = Math.sin(a);
-    if (style === "lob" && i % 2 === 0) {
-      // 四枚尖角指向爆心，与收缩圈共用时间，不提前标记落地后的余火。
-      const px = x + dx * (r - 3), py = y + dy * (r - 3);
-      shard(c, px, py, 4 + k * 3, 3, a + Math.PI, C.fireOrange, C.fireYellow, 0.72 + k * 0.25);
-    } else if (!web) {
-      c.beam(x + dx * (r - 3), y + dy * (r - 3), x + dx * (r + 3), y + dy * (r + 3), 1, color, 0.7);
-    }
-    if (i < Math.floor(k * 8)) fleck(c, x + dx * (r + 5), y + dy * (r + 5), color, 0.8, 1);
+/** Leave the middle of an encounter clear. Every tick ends exactly at the real boundary. */
+export function dangerTicks(c: MonsterFxPainter, x: number, y: number, r: number, color: string, C: Colors,
+  highContrast: boolean, count = 4): void {
+  for (let i = 0; i < count; i++) {
+    const a = i * TAU / count, dx = Math.cos(a), dy = Math.sin(a);
+    const u = x + dx * r, v = y + dy * r;
+    if (highContrast) c.beam(u - dx * 5, v - dy * 5, u, v, 3, C.ink0, 0.95);
+    c.beam(u - dx * 4, v - dy * 4, u, v, 1, highContrast ? C.white : color, highContrast ? 1 : 0.84);
+    fleck(c, u, v, color, 0.98, highContrast ? 2 : 1);
   }
 }
 
-/** 眼魔的三处瞳光同步收束。水母的两股折线对准引导时的三个接点。 */
-function drawBeamCue(c: MonsterFxPainter, g: MonsterFxGeometry, length: number, dx: number, dy: number, k: number, C: Colors): void {
-  const alpha = 0.65 + 0.35 * k;
-  for (let i = 1; i <= 3; i++) {
-    const x = g.x + dx * length * i / 4, y = g.y + dy * length * i / 4;
-    if (g.laneCue === "gaze") {
-      const h = Math.min((g.width ?? 20) / 2 - 1, 6 - 3 * k);
-      for (const side of [-1, 1]) {
-        const px = x - dy * h * side, py = y + dx * h * side;
-        c.beam(x - dx * 10, y - dy * 10, px - dx * 3, py - dy * 3, 1, C.psiPurple, alpha);
-        c.beam(px - dx * 3, py - dy * 3, px + dx * 3, py + dy * 3, 1, C.psiPurple, alpha);
-        c.beam(px + dx * 3, py + dy * 3, x + dx * 10, y + dy * 10, 1, C.psiPurple, alpha);
-      }
-      c.beam(x - dy * (h - 1), y + dx * (h - 1), x + dy * (h - 1), y - dx * (h - 1), 3, C.psiLime, alpha);
-      fleck(c, x, y, C.ink0, 1, 1);
+export function monsterWarningCircle(c: MonsterFxPainter, x: number, y: number, r: number, progress: number, C: Colors,
+  inner = 0, style?: "frost" | "web" | "lob" | "sonic" | "collapse" | "emerge", highContrast = false): void {
+  const k = sat(progress);
+  const color = style === "frost" ? C.iceCyan : style === "web" ? C.steelLight :
+    style === "collapse" ? C.psiViolet : style === "sonic" ? C.pGold : C.fireOrange;
+  if (highContrast || k >= 0.72) dangerTicks(c, x, y, r, color, C, highContrast, highContrast && r > 44 ? 8 : 4);
+  if (inner > 0) dangerTicks(c, x, y, inner, C.iceCyan, C, highContrast);
+  // The windup stays at the source or the locked landing point.
+  const n = style === "frost" ? 6 : 4;
+  for (let i = 0; i < n; i++) {
+    const a = (i + 0.125) / n * TAU, dx = Math.cos(a), dy = Math.sin(a);
+    const d = Math.min(r - 2, (style === "lob" || style === "collapse" ? 15 : 19) - k * 7);
+    const u = x + dx * d, v = y + dy * d;
+    const size = 2 + k * 3;
+    if (style === "emerge") {
+      c.beam(u, v, u + dx * 2 - dy * 2, v + dy * 2 + dx * 2, 2, C.pBrown, 0.95);
+      fleck(c, u, v - k * 3, C.sand, 0.95);
+    } else if (style === "frost") {
+      shard(c, u, v, size + 2, 2, a + Math.PI, C.iceDeep, C.bone, 0.9);
     } else {
-      // 蓄力时两股电流分开，真正引导后才交汇。
-      const h = Math.min((g.width ?? 20) / 2 - 3, 5 - 2 * k);
-      for (const side of [-1, 1]) {
-        const px = x - dy * h * side, py = y + dx * h * side;
-        const color = side > 0 ? C.iceCyan : C.psiPurple;
-        const ax = px - dx * 2 + dy * 2, ay = py - dy * 2 - dx * 2;
-        const bx = px + dx * 2 - dy * 2, by = py + dy * 2 + dx * 2;
-        c.beam(px - dx * 14, py - dy * 14, ax, ay, 1, color, alpha);
-        c.beam(ax, ay, bx, by, 1, C.bone, alpha);
-        c.beam(bx, by, px + dx * 14, py + dy * 14, 1, color, alpha);
-      }
+      if (highContrast) c.beam(u, v, u + dx * size, v + dy * size, 4, C.ink0, 0.97);
+      c.beam(u, v, u + dx * size, v + dy * size, 2, color, 0.65 + 0.35 * k);
+      fleck(c, u, v, highContrast ? C.white : C.bone, 0.92, 1);
+    }
+  }
+  if (style === "lob" || style === "collapse") {
+    c.beam(x - 5, y - 1, x + 5, y + 1, 3, C.ink0, 0.94);
+    c.beam(x - 5, y - 1, x + 5, y + 1, 1, color, 1);
+    c.beam(x - 1, y + 3, x + 1, y - 3, 1, C.bone, 1);
+  }
+}
+
+/** 瞳光或双股闪电只在施法者前方收束，命中段沿用实际放电。 */
+function drawBeamCue(c: MonsterFxPainter, g: MonsterFxGeometry, d: number, dx: number, dy: number, k: number, C: Colors): void {
+  const alpha = 0.65 + 0.35 * k;
+  const x = g.x + dx * d, y = g.y + dy * d;
+  if (g.laneCue === "gaze") {
+    const h = Math.min((g.width ?? 20) / 2 - 1, 6 - 3 * k);
+    for (const side of [-1, 1]) {
+      const px = x - dy * h * side, py = y + dx * h * side;
+      c.beam(x - dx * 10, y - dy * 10, px - dx * 3, py - dy * 3, 1, C.psiPurple, alpha);
+      c.beam(px - dx * 3, py - dy * 3, px + dx * 3, py + dy * 3, 1, C.psiPurple, alpha);
+      c.beam(px + dx * 3, py + dy * 3, x + dx * 10, y + dy * 10, 1, C.psiPurple, alpha);
+    }
+    c.beam(x - dy * (h - 1), y + dx * (h - 1), x + dy * (h - 1), y - dx * (h - 1), 3, C.psiLime, alpha);
+    fleck(c, x, y, C.ink0, 1, 1);
+  } else {
+    // 蓄力时两股电流分开，真正引导后才交汇。
+    const h = Math.min((g.width ?? 20) / 2 - 3, 5 - 2 * k);
+    for (const side of [-1, 1]) {
+      const px = x - dy * h * side, py = y + dx * h * side;
+      const color = side > 0 ? C.iceCyan : C.psiPurple;
+      const ax = px - dx * 2 + dy * 2, ay = py - dy * 2 - dx * 2;
+      const bx = px + dx * 2 - dy * 2, by = py + dy * 2 + dx * 2;
+      c.beam(px - dx * 14, py - dy * 14, ax, ay, 1, color, alpha);
+      c.beam(ax, ay, bx, by, 1, C.bone, alpha);
+      c.beam(bx, by, px + dx * 14, py + dy * 14, 1, color, alpha);
     }
   }
 }
 
 export function monsterWarningLane(c: MonsterFxPainter, g: MonsterFxGeometry, progress: number, C: Colors,
   rounded = true, highContrast = false): void {
-  const a = g.angle ?? 0, dx = Math.cos(a), dy = Math.sin(a), length = g.length ?? g.radius, width = g.width ?? 20;
-  const x2 = g.x + dx * length, y2 = g.y + dy * length, nx = -dy * width / 2, ny = dx * width / 2;
-  if (length < 1) {
-    if (highContrast) ring(c, g.x, g.y, width / 2 + 1, C.ink0, 0.95);
-    ring(c, g.x, g.y, width / 2, C.danger, highContrast ? 1 : 0.85);
-    return;
-  }
-  c.polygon([g.x + nx, g.y + ny, x2 + nx, y2 + ny, x2 - nx, y2 - ny, g.x - nx, g.y - ny], C.danger, 0.045);
+  const a = g.angle ?? 0, dx = Math.cos(a), dy = Math.sin(a), length = g.length ?? g.radius;
+  const r = (g.width ?? 20) / 2, k = sat(progress);
+  if (length < 1) return dangerTicks(c, g.x, g.y, r, C.danger, C, highContrast);
 
-  // 普通与高对比共用圆头线段；深色衬线只画在实际边界外侧。
-  const border = (half: number, color: string, alpha: number) => {
-    const x = -dy * half, y = dx * half;
-    c.beam(g.x + x, g.y + y, x2 + x, y2 + y, 1, color, alpha);
-    c.beam(g.x - x, g.y - y, x2 - x, y2 - y, 1, color, alpha);
-    if (rounded) {
-      c.strokeStyle = color; c.globalAlpha = alpha;
-      c.beginPath(); c.arc(g.x, g.y, half, a + Math.PI / 2, a + Math.PI * 1.5); c.stroke();
-      c.beginPath(); c.arc(x2, y2, half, a - Math.PI / 2, a + Math.PI / 2); c.stroke(); c.globalAlpha = 1;
-    } else c.beam(x2 + x, y2 + y, x2 - x, y2 - y, 1, color, alpha);
+  // Full rails belong to an active channel. Windups only show the source cue.
+  const channel = g.laneCue === "channel";
+  const color = g.laneCue === "gaze" ? C.psiViolet : g.laneCue ? C.iceCyan : C.pGold;
+  const at = (u: number, v: number): [number, number] => [g.x + u*dx - v*dy, g.y + u*dy + v*dx];
+  const mark = (d: number, to: number, edge: number) => {
+    if (highContrast) c.beam(...at(d, edge), ...at(to, edge), 3, C.ink0, 0.94);
+    c.beam(...at(d, edge), ...at(to, edge), 1, highContrast ? C.white : color, 0.87);
   };
-  if (highContrast) border(width / 2 + 1, C.ink0, 0.95);
-  border(width / 2, C.danger, highContrast ? 1 : 0.65 + 0.2 * sat(progress));
-  // 持续引导只保留判定边界，束心交给真正的放电效果。冲锋和突刺仍用方向箭头。
-  if (g.laneCue === "channel") return;
+  if (channel || highContrast) {
+    for (const side of [-r, r]) {
+      if (channel) mark(0, length, side);
+      else for (let d = 0; d < length; d += 38) mark(d, Math.min(d + 6, length), side);
+    }
+    const tip = length + (rounded ? r : 0);
+    mark(tip - 3, tip, 0);
+    if (rounded) mark(-r, -r + 3, 0);
+  }
+  if (channel) return;
+  const d = Math.min(length, 16 + k * 8);
   if (g.laneCue) {
-    drawBeamCue(c, g, length, dx, dy, sat(progress), C);
+    drawBeamCue(c, g, d, dx, dy, k, C);
     return;
   }
-  for (let d = 18; d < length; d += 28) {
-    const x = g.x + dx * d, y = g.y + dy * d;
-    c.beam(x - dx * 5 - dy * 3, y - dy * 5 + dx * 3, x, y, 1, C.fireOrange, 0.25 + sat(progress) * 0.45);
-    c.beam(x - dx * 5 + dy * 3, y - dy * 5 - dx * 3, x, y, 1, C.fireOrange, 0.25 + sat(progress) * 0.45);
+  for (const side of [-1, 1]) {
+    const start = at(d - 6, side * 4), end = at(d, 0);
+    c.beam(...start, ...end, 3, C.ink0, 0.9);
+    c.beam(...start, ...end, 1, highContrast ? C.white : C.sand, 1);
+    for (let j = 0; j < 3; j++) fleck(c, ...at(d - 6 - j * 3, side * (r - 2)), color, 0.72);
   }
 }
 

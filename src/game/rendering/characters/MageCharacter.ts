@@ -1,3 +1,4 @@
+import { CHARACTER_ART } from "../../data/characterArt";
 import type Phaser from "phaser";
 import type { GameCore } from "../../core/GameCore";
 import { mageWindup } from "../../core/MageSystem";
@@ -6,7 +7,7 @@ import type { PixelPainter } from "../PixelPainter";
 import { ARCANE_LIGHT, drawCasterBody } from "./CasterLighting";
 
 export const MAGE_CHARACTER = {
-  texture: "character-mage-witch", image: "assets/characters/mage-witch-64x64.png",
+  texture: "character-mage-witch", image: CHARACTER_ART.mage,
   size: 64, columns: 4, rows: 12, directionFrames: 24,
   anchorX: 32, anchorY: 59, footY: 5, stride: 30,
 } as const;

@@ -65,9 +65,9 @@ import {
   renderIcon,
   renderSourceIcon,
   renderTalentIcon,
-  replaceEmojisWithIcons,
   type IconId,
 } from "./icons";
+import { formatTalentDesc } from "./talentText";
 import { DMG_NAMES, hide, obeliskRewardLabel, talentDescription } from "./uiShared";
 
 const ATTR_STAT_ICON: Readonly<Partial<Record<StatId, IconId>>> = {
@@ -133,10 +133,6 @@ const ENEMY_NAME_MAP: ReadonlyMap<string, string> = new Map(
     entry.name,
   ]),
 );
-
-const SVG_SPLIT_RE = /(<svg\b[\s\S]*?<\/svg>)/gi;
-const NUM_HIGHLIGHT_RE =
-  /(?:&[a-zA-Z0-9#]+;)|(?<![A-Za-z_])([+\-−×]?\d+(?:\.\d+)?(?:\s*(?:%|px|秒|次|层|发|把|道|格|段|只|点|倍))?)/g;
 
 interface AttrPreview {
   label: string;
@@ -462,20 +458,6 @@ function nextWaveTax(core: GameCore, qualityDelta: number) {
   };
 }
 
-function formatTalentDesc(text: string): string {
-  const iconHtml = replaceEmojisWithIcons(text, "1.05em");
-  return iconHtml
-    .split(SVG_SPLIT_RE)
-    .map((part, idx) => {
-      if (idx % 2 === 1) return part;
-      return part.replace(NUM_HIGHLIGHT_RE, (full, num: string | undefined) => {
-        if (!num) return full;
-        return `<strong class="num-hi">${num}</strong>`;
-      });
-    })
-    .join("");
-}
-
 /** 两类选卡共用标题、星纹和次数标记。图标单独传入以兼容元素和武器天赋。 */
 function choiceHeading(name: string, icon: string): string {
   return `<span class="choice-name">${esc(name)}</span>` +
@@ -531,7 +513,7 @@ const WAVE_TACTICS: Readonly<Record<string, string>> = {
   drummer: "优先击杀",
   bomber: "避开爆心",
   splitter: "留意分裂",
-  spinner: "绕开蛛网",
+  spinner: "侧移躲飞网",
   burrower: "离开出土圈",
   lobber: "绕开火地",
   bulwark: "绕到侧面",
@@ -682,6 +664,8 @@ export class RestAndLevelUI {
 
   drawCards(hasReplacement = this.core.hasTalentReplacement()): void {
     const box = element("bp-cards");
+    // 局部换卡时只让新候选入场。打开属性再返回也不会重播整排。
+    const previous = Array.from(box.children, (node) => node.getAttribute("data-talent"));
     box.scrollTop = 0;
     box.innerHTML = "";
     const opening = this.core.katanaOpening;
@@ -716,6 +700,8 @@ export class RestAndLevelUI {
       el.className =
         `card px-card px-card-r${displayTier} talent-card` +
         (isNew ? " new" : "");
+      el.dataset.talent = u.n;
+      el.classList.toggle("dealing", previous[i] !== u.n);
       // 让可滚动的正文自身成为选卡按钮，避免浏览器把长说明当成额外的 Tab 停靠点。
       // 标签覆盖整个卡面，换卡是标签外的独立按钮，已用过的换卡键也不会选中天赋。
       const label = document.createElement("label");
@@ -725,6 +711,7 @@ export class RestAndLevelUI {
       const pick = document.createElement("button");
       pick.type = "button";
       pick.className = "talent-pick";
+      if (!isElementPick && desc.length <= 46 && !desc.includes("\n")) pick.classList.add("brief");
       pick.setAttribute(
         "aria-label",
         [`第 ${i + 1} 项：${u.n}`, categoryName, TIERS[displayTier], chain && `第 ${chain.current} 层，共 ${chain.max} 层`, requirement, next && `后续可选 ${next}`, desc].filter(Boolean).join("，"),
@@ -979,6 +966,10 @@ export class RestAndLevelUI {
       const effectiveRarity = preview.blessed ? preview.blessed.rarity : c.rarity;
       const el = document.createElement("div");
       el.className = `card px-card px-card-r${effectiveRarity} attr-card`;
+      el.classList.toggle("dealing", reveal);
+      if (reveal && preview.blessed) {
+        el.style.setProperty("--from-tier", c.rarity === 0 ? "var(--px-rarity-r0-border)" : `var(--px-rarity-r${c.rarity})`);
+      }
       el.tabIndex = 0;
       el.setAttribute("role", "button");
       let taxTag = "";

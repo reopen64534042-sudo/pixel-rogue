@@ -195,7 +195,7 @@
   position: relative;
   isolation: isolate;
   min-width: 0;
-  transition: transform 90ms steps(3, end);
+  transition: transform 120ms steps(3, end);
 }
 .choice-face::after {
   content: "";
@@ -279,10 +279,52 @@
 .px-card-r2 { --tier-color: var(--px-rarity-r2); }
 .px-card-r3 { --tier-color: var(--px-rarity-r3); }
 
+/* 只有新到手的卡片入场。焦点白角、图标星光和升档外框分层，不移动交互区域。 */
+.card.dealing { --deal-delay: 0ms; }
+.card.dealing:nth-child(2) { --deal-delay: 48ms; }
+.card.dealing:nth-child(3) { --deal-delay: 96ms; }
+.card.dealing:nth-child(4) { --deal-delay: 144ms; }
+
+.choice-symbol::after {
+  content: "";
+  position: absolute;
+  left: calc(50% + min(24%, 36px));
+  top: 16%;
+  width: 10px;
+  height: 10px;
+  background:
+    linear-gradient(currentColor 0 0) center / 2px 100% no-repeat,
+    linear-gradient(currentColor 0 0) center / 100% 2px no-repeat;
+  pointer-events: none;
+}
+
 /* 没有动画时最终品质和宝箱徽记仍然可见。 */
 @media (prefers-reduced-motion: no-preference) {
-  .choice-frame:has(+ .choice-reveal) { animation: choice-pulse 380ms ease-out; }
-  .choice-reveal { animation: choice-rise 640ms 300ms ease-in-out backwards; }
+  .dealing .choice-face {
+    animation: choice-deal 240ms var(--deal-delay) steps(6, end) backwards;
+  }
+  .choice-symbol .px-icon { transition: transform 120ms steps(3, end); }
+  :is(.attr-card:focus-visible, .talent-select:has(:focus-visible)) .choice-symbol .px-icon {
+    transform: translateY(-3px);
+  }
+  @media (hover: hover) {
+    :is(.attr-card, .talent-select):hover .choice-symbol .px-icon { transform: translateY(-3px); }
+    :is(.attr-card, .talent-select):hover .choice-symbol::after {
+      animation: choice-spark 900ms steps(5, end) infinite;
+    }
+  }
+  .choice-frame:has(+ .choice-reveal) {
+    animation: choice-pulse 500ms calc(200ms + var(--deal-delay)) steps(8, end) both;
+  }
+  .choice-reveal {
+    animation: choice-rise 680ms calc(530ms + var(--deal-delay)) steps(22, end) backwards;
+  }
+  .choice-reveal ~ .choice-symbol {
+    animation: choice-tint 900ms var(--deal-delay) step-end backwards;
+  }
+  .choice-reveal ~ .attr-blessed {
+    animation: choice-deal 300ms calc(880ms + var(--deal-delay)) steps(5, end) backwards;
+  }
   .choice-glint {
     inset: 3px;
     overflow: hidden;
@@ -295,8 +337,20 @@
     background:
       linear-gradient(transparent 48%, #fff8ce 50%, transparent 52%) center / 100% 30% no-repeat,
       radial-gradient(ellipse 80% 12%, color-mix(in srgb, currentColor 50%, transparent), transparent);
-    animation: choice-sweep 640ms 300ms ease-in-out both;
+    animation: choice-sweep 680ms calc(530ms + var(--deal-delay)) steps(22, end) both;
   }
+}
+@keyframes choice-deal {
+  from { opacity: .3; translate: 0 6px; }
+  to { opacity: 1; translate: 0; }
+}
+@keyframes choice-spark {
+  0%, 100% { scale: .6; }
+  55% { scale: 1.2; color: white; }
+}
+@keyframes choice-tint {
+  from { color: var(--from-tier); }
+  to { color: var(--tier-color); }
 }
 @keyframes choice-pulse {
   0%, 100% { filter: brightness(1); }
@@ -555,6 +609,16 @@
   overflow-wrap: anywhere;
   margin-block: 2px;
 }
+/* 短句居中均分，长段与元素路线仍从左上方阅读。自动边距在溢出时回到零。 */
+.talent-pick.brief .ds {
+  text-align: center;
+  align-self: center;
+  text-wrap: balance;
+  margin-block: auto;
+  max-width: 20em;
+}
+.talent-pick.brief .chain-row { margin-top: 2px; }
+
 /* 三张并排时只卷动效果和路线，读长卡时不遮住同排其他卡的换卡键。 */
 @container stage (width > 450px) {
   .safe-choice #bp-cards {
@@ -784,7 +848,7 @@
     --badge-size: 30px;
     --name-size: 22px;
   }
-  #bp-level.level-panel.safe-choice { --symbol-height: 76px; --talent-height: 300px; }
+  #bp-level.level-panel.safe-choice { --symbol-height: 82px; --talent-height: 322px; }
   #bp-attr.level-panel.safe-choice {
     --symbol-height: 96px;
     --gain-size: 32px;
@@ -795,6 +859,14 @@
 }
 @container stage (height > 500px) and (max-height: 820px) {
   #bp-attr.safe-choice:has(#attr-tax:not(.hidden)) { max-height: max(60%, 360px); }
+}
+@container stage (500px < height <= 650px) {
+  #bp-level.level-panel.safe-choice {
+    --talent-height: 268px;
+    --symbol-height: 64px;
+    --choice-icon: 48px;
+  }
+  .safe-choice .talent-pick.brief .ds { font-size: 14px; line-height: 1.4; }
 }
 @container stage (max-height: 650px) {
   #bp-attr.level-panel, #bp-level.level-panel {
@@ -822,8 +894,8 @@
   #bp-attr:has(#attr-tax:not(.hidden)) { --symbol-height: 34px; --choice-icon: 32px; }
   #bp-attr.level-panel.safe-choice {
     width: min(96%, 816px);
-    max-height: 62%;
-    --symbol-height: 80px;
+    max-height: 65%;
+    --symbol-height: 94px;
     --gain-size: 28px;
     --name-size: 18px;
   }

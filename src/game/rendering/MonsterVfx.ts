@@ -1,5 +1,5 @@
 import { WORLD, VIEW, clamp } from "../data/constants";
-import { BURROWER, CHARGER_CHARGE, DRUMMER_AURA, ELITE_DRUMMER_AURA, ELITE_NOVA, MONSTER_SKILLS as S, WEB_ZONE } from "../data/enemies";
+import { BURROWER, CHARGER_CHARGE, DRUMMER_AURA, ELITE_DRUMMER_AURA, ELITE_NOVA, MONSTER_SKILLS as S } from "../data/enemies";
 import { PALETTE_HEX as C } from "../data/palette";
 import { isFrozen, isFrostLocked } from "../core/ElementMath";
 import { distanceToWall } from "../core/EnemyMovement";
@@ -7,7 +7,8 @@ import { FIXED_STEP } from "../core/FixedClock";
 import type { GameCore } from "../core/GameCore";
 import type { Enemy, EnemyBullet, EnemyVisualKind } from "../core/types";
 import type { PixelPainter } from "./PixelPainter";
-import { drawMonsterEffect, monsterWarningCircle, monsterWarningLane, type MonsterFxKind } from "./MonsterFxRecipes";
+import { drawImpactFloor } from "./ImpactFloor";
+import { dangerTicks, drawMonsterEffect, monsterWarningCircle, monsterWarningLane, type MonsterFxKind } from "./MonsterFxRecipes";
 
 const RELEASE_FX: Readonly<Record<EnemyVisualKind, MonsterFxKind>> = {
   contact: "impact", shot: "muzzle", explosion: "fire", split: "slime", web: "silk", emerge: "emerge",
@@ -47,16 +48,9 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter, highContrast 
   for (const h of core.hazards) {
     // Boss has the same recipes through its own preview-compatible view adapter.
     if (h.source?.boss || !visible(core, h.x, h.y, h.r)) continue;
+    if (highContrast) dangerTicks(ctx, h.x, h.y, h.r, h.kind === "fire" ? C.fireOrange : C.iceCyan, C, true, 8);
     drawMonsterEffect(ctx, h.kind === "fire" ? "lava" : h.kind === "frost" ? "frost-ground" : "lightning",
       1 - Math.min(1, h.t / 0.5), { ...h, radius: h.r, time: core.time, seed: h.x + h.y }, C);
-  }
-  for (const z of core.webZones) {
-    if (!visible(core, z.x, z.y, z.R)) continue;
-    if (z.arm > 0) {
-      const progress = 1 - z.arm / WEB_ZONE.arm;
-      monsterWarningCircle(ctx, z.x, z.y, z.R, progress, C, 0, "web");
-      drawMonsterEffect(ctx, "web-anchor", progress, { ...z, radius: z.R }, C);
-    } else drawMonsterEffect(ctx, "web", (WEB_ZONE.duration - z.t) / 0.2, { ...z, radius: z.R }, C);
   }
   for (const e of core.enemies) {
     if (e.dead || e.boss || (!visible(core, e.x, e.y, 300) &&
@@ -73,16 +67,16 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter, highContrast 
       drawMonsterEffect(ctx, "pulse", (time * 1.4 + seed) % 1, { ...e, radius: 14, seed, time }, C);
     }
     if (e.fuse > 0) {
-      monsterWarningCircle(ctx, e.x, e.y, 38 + core.player.r, 1 - e.fuse / 0.5, C);
+      monsterWarningCircle(ctx, e.x, e.y, 38 + core.player.r, 1 - e.fuse / 0.5, C, 0, undefined, highContrast);
       drawMonsterEffect(ctx, "fire-ground", 0.1, { ...e, radius: 5, time: time * 2, seed }, C);
     }
     if (e.burrowState === "under") drawMonsterEffect(ctx, "burrow", 0, { ...e, radius: 10, seed, time }, C);
     if (e.burrowState === "surface") monsterWarningCircle(ctx, e.x, e.y, e.r + core.player.r,
-      1 - (e.burrowT ?? 0) / BURROWER.surface, C);
+      1 - (e.burrowT ?? 0) / BURROWER.surface, C, 0, "emerge", highContrast);
     if (e.chargeState === "windup" || e.chargeState === "dash") drawChargeLane(core, ctx, e, highContrast);
     if (e.chargeState === "dash") drawMonsterEffect(ctx, "dash", (time * 5 + seed) % 1,
       { ...e, radius: 28, angle: Math.atan2(e.chargeDy ?? 0, e.chargeDx ?? 1), seed, time }, C);
-    if ((e.novaT ?? 0) > 0) monsterWarningCircle(ctx, e.x, e.y, ELITE_NOVA.radius, 1 - (e.novaT ?? 0) / ELITE_NOVA.windup, C, 0, "frost");
+    if ((e.novaT ?? 0) > 0) monsterWarningCircle(ctx, e.x, e.y, ELITE_NOVA.radius, 1 - (e.novaT ?? 0) / ELITE_NOVA.windup, C, 0, "frost", highContrast);
     const a = e.action;
     if (!a) continue;
     const k = clamp(1 - a.t / a.max, 0, 1), geometry = { ...a, radius: 16, seed, time };
@@ -108,21 +102,28 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter, highContrast 
         const x = clamp(a.x + Math.cos(a.angle) * S.blink.distance, 20, WORLD.w - 20);
         const y = clamp(a.y + Math.sin(a.angle) * S.blink.distance, 20, WORLD.h - 20);
         drawMonsterEffect(ctx, "rift", k * 0.7, { x, y, radius: 12, seed, time }, C);
-      } else {
-        const radius = a.kind === "lob" ? S.lob.radius : a.kind === "stomp" ? S.stomp.radius : a.kind === "collapse" ? S.collapse.radius : S.sonic.radius;
-        monsterWarningCircle(ctx, a.x, a.y, radius, k, C, 0, a.kind === "lob" ? "lob" : undefined);
+      } else if (a.kind === "lob" || a.kind === "stomp" || a.kind === "collapse" || a.kind === "sonic") {
+        const radius = S[a.kind].radius;
+        if (a.kind === "stomp" && drawImpactFloor(ctx, "stomp", a, radius, "windup", k)) {
+          if (highContrast) dangerTicks(ctx, a.x, a.y, radius, C.fireOrange, C, true, 8);
+        } else {
+          monsterWarningCircle(ctx, a.x, a.y, radius, k, C, 0, a.kind === "stomp" ? undefined : a.kind, highContrast);
+        }
         if (a.kind === "lob") drawMonsterEffect(ctx, "lob-flight", k, { x: e.x, y: e.y, radius: 4, endX: a.x, endY: a.y }, C);
       }
     } else if (a.kind === "tether") drawMonsterEffect(ctx, "beam", 1 - a.tickT / S.tether.tick,
       { ...geometry, length: S.tether.length, width: S.tether.width }, C);
     else if (a.kind === "thrust") drawMonsterEffect(ctx, "crystal", k, { ...geometry, x: e.x, y: e.y, radius: 20 }, C);
-    else if (a.kind === "sonic") drawMonsterEffect(ctx, "pulse", k,
-      { ...geometry, radius: S.sonic.radius, tint: a.hit ? undefined : C.danger }, C);
+    else if (a.kind === "sonic") {
+      drawMonsterEffect(ctx, "pulse", k, { ...geometry, radius: S.sonic.radius, tint: a.hit ? undefined : C.danger }, C);
+      if (highContrast && !a.hit) dangerTicks(ctx, a.x, a.y, S.sonic.radius * k, C.danger, C, true, 8);
+    }
   }
   for (const v of core.enemyVisualEvents) {
     if (v.kind === "tether" || v.kind === "thrust" || v.kind === "sonic" || !visible(core, v.x, v.y, Math.max(v.radius, 300))) continue;
     const k = (core.time - v.at) / v.duration;
     if (k < 0 || k > 1) continue;
+    if (v.kind === "stomp" && drawImpactFloor(ctx, "stomp", v, v.radius, "release", core.time - v.at)) continue;
     drawMonsterEffect(ctx, RELEASE_FX[v.kind], k, {
       ...v, radius: v.radius, length: v.kind === "gaze" ? S.gaze.length : undefined,
       width: v.kind === "gaze" ? S.gaze.width : undefined, seed: v.source.seed, time: core.time,

@@ -1,5 +1,13 @@
 # 人物美术升级：太刀样板
 
+## v290 运行时与重建
+
+选人、战场和属性页共用 `src/game/data/characterArt.ts`。运行 `node scripts/build-expedition-art.mjs`，从 `scripts/expedition/` 生成 `public/assets/expedition/` 人物、手持装备、首领、场地与地面序列，以及首领图鉴头像。原始人物图集和下方历史导出工具保留。
+
+射手按乙稿分离披肩、身体和三种枪。元素使保留帽檐和施法手，领域师单独绘制牌，大剑保留原来动作的握点和重心。太刀 64×64，每行 4 帧，前 32 帧持刀，后 32 帧在千刃展开时使用，相同姿态不画外露刀身。锚点、角色碰撞、刀光、弹道、命中和技能时序沿用战斗实现。左下成长仪表和脚下计数由 `rendering/weaponHud/` 只读采样。
+
+## 初版样板记录
+
 日期：2026-10-31。分支：`codex/character-art-upgrade`；独立工作树：`E:\AllProjects\pixel-rogue-character-art`。基线：上游 `5e34277`（已合并 PR #219，v150）。
 
 ## 本轮交付

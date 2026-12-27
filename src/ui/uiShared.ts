@@ -17,7 +17,7 @@ export function renderTalentBadge(u: Talent, level: number): string {
   const tier = displayTalentTier(u, UPGRADES);
   const pip = u.max > 1 ? `Lv.${level}` : layer ? `L${layer}` : "";
   const domain = u.mageWeapon === "domain" ? ' data-domain-talent="1"' : "";
-  return `<span class="talent-badge px-card px-card-r${tier} t${tier}" data-n="${esc(u.n)}"${domain} tabindex="0" role="button" aria-label="${esc(u.n)}${pip ? ` ${esc(pip)}` : ""}">` +
+  return `<span class="talent-badge px-card px-card-r${tier} t${tier}" data-n="${esc(u.n)}"${domain} aria-controls="talent-detail-slot" aria-pressed="false" tabindex="0" role="button" aria-label="${esc(u.n)}${pip ? ` ${esc(pip)}` : ""}">` +
     (pip ? `<span class="tb-pip">${esc(pip)}</span>` : "") +
     `<span class="tb-ico" aria-hidden="true">${renderTalentIcon(u.ico, "22px")}</span><span class="tb-name">${esc(u.n)}</span></span>`;
 }

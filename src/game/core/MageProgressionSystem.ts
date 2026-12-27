@@ -22,6 +22,7 @@ import type {
 } from "../data/elementalMage";
 import { mageBurnDamage, mageChainDamage, mageDirectHitDamage, mageElementDamageBase } from "./DamageMath";
 import type { GameCore } from "./GameCore";
+import { showReward } from "./ProgressNotices";
 import type { Slot } from "./types";
 
 /**
@@ -246,14 +247,8 @@ export function chooseMageElement(
     core.mageWheelIndex = 0;
     core.mageCastsInPhase = 0;
     core.mageElementPickPending = core.mageElementPickQueue.shift() ?? null;
-    core.addText(
-      core.player.x,
-      core.player.y - 28,
-      `元素大法师 · 主 ${MAGE_ELEMENTS[el].name} · 副 ${core.mageSubOrder
-        .map((x) => MAGE_ELEMENTS[x].name)
-        .join(" → ")}`,
-      MAGE_ELEMENTS[el].color,
-    );
+    showReward(core, `元素大法师 · 主 ${MAGE_ELEMENTS[el].name} · 副 ${core.mageSubOrder
+      .map((x) => MAGE_ELEMENTS[x].name).join(" → ")}`, MAGE_ELEMENTS[el].color);
     return true;
   }
   if (core.mageElements.includes(el)) return false;
@@ -265,12 +260,7 @@ export function chooseMageElement(
   if (pending === "first") {
     core.mageWheelIndex = 0;
     core.mageCastsInPhase = 0;
-    core.addText(
-      core.player.x,
-      core.player.y - 26,
-      `法杖 · 第一元素 ${MAGE_ELEMENTS[el].name}`,
-      MAGE_ELEMENTS[el].color,
-    );
+    showReward(core, `法杖 · 第一元素 ${MAGE_ELEMENTS[el].name}`, MAGE_ELEMENTS[el].color);
     return true;
   }
 
@@ -282,26 +272,13 @@ export function chooseMageElement(
     if (reaction) {
       core.mageReactionIds.push(reaction);
       core.mageReactionUnlockLevels.push(core.mageStaffLevel);
-      core.addText(
-        core.player.x,
-        core.player.y - 30,
-        `领悟：${reactionLabel(reaction)}`,
-        MAGE_REACTIONS[reaction].color,
-      );
+      showReward(core, `领悟 · ${reactionLabel(reaction)}`, MAGE_REACTIONS[reaction].color);
     }
     core.mageSuit = reaction
       ? MAGE_REACTIONS[reaction].suit
       : suitOfPair(first, el);
     const suit = core.mageSuit ?? "A";
-    core.addText(
-      core.player.x,
-      core.player.y - 44,
-      `元素套装 ${suit}`,
-      suit === "A" ? "#c07bff" : "#ffd24a",
-      false,
-      false,
-      true,
-    );
+    showReward(core, `元素套装 ${suit}`, suit === "A" ? "#c07bff" : "#ffd24a");
     ensureSpecializationCount(core, core.mageStaffLevel);
   } else {
     // 第三元素：补齐该套装剩余两条反应；Lv8/9 专精随后按等级补齐。
@@ -315,12 +292,7 @@ export function chooseMageElement(
     for (const extra of candidates) {
       core.mageReactionIds.push(extra);
       core.mageReactionUnlockLevels.push(core.mageStaffLevel);
-      core.addText(
-        core.player.x,
-        core.player.y - 44,
-        `领悟：${reactionLabel(extra)}`,
-        MAGE_REACTIONS[extra].color,
-      );
+      showReward(core, `领悟 · ${reactionLabel(extra)}`, MAGE_REACTIONS[extra].color);
     }
     ensureSpecializationCount(core, core.mageStaffLevel);
   }
@@ -387,16 +359,11 @@ function requestElementPick(
 
 /** 到达新法杖等级时发放对应奖励。 */
 function applyStaffLevelGrant(core: GameCore, level: number): void {
-  const p = core.player;
+  // 等级在左下角显示，领悟和待选内容复用短时奖励提示，避开角色。
   const add = (id: MageUpgradeId, color = "#ffd24a") => {
     if (core.mageUpgrades.includes(id)) return;
     core.mageUpgrades.push(id);
-    core.addText(
-      p.x,
-      p.y - 30,
-      `法杖 Lv.${level} · 领悟：${mageUpgradeName(id)}`,
-      color,
-    );
+    if (id !== "grandmaster") showReward(core, `法杖 · ${mageUpgradeName(id)}`, color);
   };
   if (level === 2) {
     add("tempo");
@@ -408,7 +375,7 @@ function applyStaffLevelGrant(core: GameCore, level: number): void {
   }
   if (level === 4) {
     requestElementPick(core, "second");
-    core.addText(p.x, p.y - 30, "法杖 Lv.4 · 第二元素待领悟", "#57e6ff");
+    showReward(core, "法杖 · 第二元素待领悟", "#57e6ff");
     return;
   }
   if (level === 5) {
@@ -421,7 +388,7 @@ function applyStaffLevelGrant(core: GameCore, level: number): void {
   }
   if (level === 7) {
     requestElementPick(core, "third");
-    core.addText(p.x, p.y - 30, "法杖 Lv.7 · 第三元素待领悟", "#57e6ff");
+    showReward(core, "法杖 · 第三元素待领悟", "#57e6ff");
     return;
   }
   if (level === 8 || level === 9) {
@@ -439,10 +406,10 @@ function applyStaffLevelGrant(core: GameCore, level: number): void {
   if (level === 12) {
     add("grandmaster", "#ffd24a");
     requestElementPick(core, "grandmaster");
-    core.addText(p.x, p.y - 30, "法杖 Lv.12 · 元素大法师觉醒，选择主元素", "#ffd24a");
+    showReward(core, "元素大法师觉醒 · 选择主元素");
     return;
   }
-  core.addText(p.x, p.y - 30, `法杖 Lv.${level}`, "#9aa3c7", false, false, true);
+  showReward(core, "法杖升级", "#9aa3c7");
 }
 
 /** Lv5/8/9 目标专精数量；元素未选时先发能发的，选元素后再补齐。 */
@@ -470,12 +437,7 @@ function ensureSpecializationCount(core: GameCore, level: number): void {
     const id = specIdForReaction(reaction);
     if (core.mageUpgrades.includes(id)) return;
     core.mageUpgrades.push(id);
-    core.addText(
-      core.player.x,
-      core.player.y - 30,
-      `法杖 Lv.${level} · 领悟：${mageUpgradeName(id)}`,
-      MAGE_REACTIONS[reaction].color,
-    );
+    showReward(core, `法杖 · ${mageUpgradeName(id)}`, MAGE_REACTIONS[reaction].color);
     need--;
   };
   // 第一专精固定给 R1；Lv8/9 的剩余专精随机。

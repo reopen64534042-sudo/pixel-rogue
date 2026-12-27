@@ -2,7 +2,7 @@ import type Phaser from 'phaser';
 import type { GameCore } from '../core/GameCore';
 import type { PixelPainter } from './PixelPainter';
 import { isDomain, domainFieldRadius } from '../core/DomainSystem';
-import { DOMAIN, domainXpNext, domainUpgrade } from '../data/domain';
+import { DOMAIN, domainUpgrade } from '../data/domain';
 import { DOMAIN_GLYPHS, DOMAIN_NUMBER_STYLES } from '../data/domainNumberArt';
 import type { Enemy, FloatingText } from '../core/types';
 
@@ -167,15 +167,6 @@ export function drawDomainEffects(c:GameCore,p:PixelPainter) {
     }
   }
 }
-export function drawDomainResources(c:GameCore,p:PixelPainter) {
-  if (!isDomain(c)) return;
-  // Dash cells use y+12 in draw.ts; keep all three rows on a 5px vertical pitch.
-  const d=c.domain,x=Math.round(c.player.x),y=Math.round(c.player.y)+17;
-  for (let i=0;i<3;i++) {p.fillStyle=d.collapse?'#e8e8f0':i<d.fields.length?'#b05cff':'#32324b';p.fillRect(x-7+i*5,y,4,2);}
-  const need=domainXpNext(d.level);p.fillStyle='#24243e';p.fillRect(x-13,y+5,26,2);
-  p.fillStyle='#8a5cff';p.fillRect(x-13,y+5,Math.round(26*(need?d.xp/need:1)),2);
-}
-
 /** Paint each value once; sprite pool reuses cached two-frame split/settled textures. */
 export class DomainNumbers {
   private cache=new Map<string,string>();

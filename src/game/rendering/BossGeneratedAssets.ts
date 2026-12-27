@@ -14,9 +14,12 @@ export type BossFxClip = keyof typeof BOSS_FX_CLIPS;
 
 /** Head emission positions for the generated, shared-scale body poses. */
 export function generatedBossHeadPosition(pose: BossPixelPose, index: number): { x: number; y: number } {
-  const y: Record<BossPixelPose, number> = {
-    idle: -4, crouch: 5, roar: -13, "walk-left": -4, "walk-right": -4,
-    lunge: 7, impact: 4, stagger: 7,
+  // Match scripts/expedition/beast.mjs. The mouth is nine pixels below the head pivot.
+  const lowered = pose === "crouch" || pose === "impact";
+  const dy = pose === "stagger" ? 6 : lowered ? 3 : pose === "roar" ? -1 : pose === "lunge" ? 1 : 0;
+  const casting = pose === "crouch" || pose === "roar";
+  return {
+    x: (index - 1) * (pose === "roar" ? 20 : 19) - (pose === "lunge" ? 2 : 0),
+    y: (index === 1 ? -12 : 0) + dy + 9 - (casting ? index === 1 ? 1 : 4 : 0),
   };
-  return { x: [-17, -3, 13][index], y: y[pose] + (index === 1 ? -3 : 0) };
 }

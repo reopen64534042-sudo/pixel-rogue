@@ -1,3 +1,4 @@
+import { CHARACTER_ART } from "../../data/characterArt";
 import type Phaser from "phaser";
 import type { GameCore } from "../../core/GameCore";
 import { WARRIOR_BALANCE as WB } from "../../data/warriorBalance";
@@ -5,7 +6,7 @@ import type { PixelPainter } from "../PixelPainter";
 
 export const GREATSWORD_CHARACTER = {
   texture: "character-greatsword-mercenary",
-  image: "assets/characters/greatsword-mercenary-96x96.png",
+  image: CHARACTER_ART.greatsword,
   frameSize: 96,
   columns: 4,
   rows: 16,

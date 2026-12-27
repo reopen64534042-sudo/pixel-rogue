@@ -6,7 +6,10 @@ import ts from "typescript";
 import { decodePng, encodePng } from "./lib/png.mjs";
 import { loadPalette, hexToRgb } from "./lib/palette.mjs";
 
-const root = fileURLToPath(new URL("../", import.meta.url)), out = resolve(root, "assets/boss-three/preview");
+const root = fileURLToPath(new URL("../", import.meta.url));
+const isolated = process.argv[2] === "--out";
+if (isolated && !process.argv[3]) throw Error("Provide an output directory after --out");
+const out = resolve(root, isolated ? process.argv[3] : "assets/boss-three/preview");
 mkdirSync(out, { recursive: true });
 const cache = new Map();
 function moduleUrl(path) {
@@ -20,11 +23,29 @@ function moduleUrl(path) {
 const vfxUrl = moduleUrl("src/game/rendering/BossVfx.ts"), dataUrl = moduleUrl("src/game/data/boss.ts");
 const { drawBossWorld, drawAnimatedBoss } = await import(vfxUrl);
 const { BOSS, BOSS_ATTACKS, BOSS_STOMP_RADIUS } = await import(dataUrl);
-const pngBytes = readFileSync(resolve(root, "public/assets/boss-three/boss.atlas.png"));
-const atlas = decodePng(pngBytes), frameData = JSON.parse(readFileSync(resolve(root, "public/assets/boss-three/boss.atlas.json"), "utf8")).frames;
-const fxBytes = readFileSync(resolve(root, "public/assets/boss-three/boss-fx.atlas.png"));
-const fxAtlas = decodePng(fxBytes), fxFrameData = JSON.parse(readFileSync(resolve(root, "public/assets/boss-three/boss-fx.atlas.json"), "utf8")).frames;
-const textures = { "boss-three-poses": { image: atlas, frames: frameData }, "boss-three-generated-fx": { image: fxAtlas, frames: fxFrameData } };
+const { BOSS_ATLAS, BOSS_FRAME } = await import(moduleUrl("src/game/rendering/BossAnimation.ts"));
+const { BOSS_FLOORS } = await import(moduleUrl("src/game/data/bossFloors.ts"));
+const textures = {}, embedded = {};
+function addSheet(key, path, config) {
+  const bytes = readFileSync(resolve(root, "public/assets/" + path + ".png"));
+  const image = decodePng(bytes);
+  const frames = {};
+  if (typeof config === "string") {
+    Object.assign(frames, JSON.parse(readFileSync(resolve(root, config), "utf8")).frames);
+  } else {
+    const { width: w, height: h } = config;
+    if (image.width % w || image.height % h) throw Error("Invalid sheet: " + path);
+    let index = 0;
+    for (let y = 0; y < image.height; y += h) for (let x = 0; x < image.width; x += w)
+      frames[index++] = { frame: { x, y, w, h } };
+  }
+  textures[key] = { image, frames };
+  embedded[key] = { src: "data:image/png;base64," + bytes.toString("base64"), frames };
+}
+addSheet(BOSS_ATLAS, "expedition/beast", BOSS_FRAME);
+for (const [name, config] of Object.entries(BOSS_FLOORS))
+  addSheet("ground-" + name, "expedition/" + name, config);
+addSheet("boss-three-generated-fx", "boss-three/boss-fx.atlas", "public/assets/boss-three/boss-fx.atlas.json");
 const W = 480, H = 270, BG = [19, 23, 30], GRID = [27, 32, 41];
 
 function visualFrame(id, t) {
@@ -201,10 +222,11 @@ for (const id of selected) for (let i = 0; i < 40; i++) {
 writeFileSync(resolve(out, "boss-redraw.gif"), Buffer.concat([...parts, Buffer.from([0x3b])]));
 const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>三首巨兽 · 重绘素材预览</title>
 <style>body{background:#10141e;color:#d9e2eb;font:16px system-ui;margin:24px}canvas{width:min(960px,100%);image-rendering:pixelated;border:1px solid #394150}button,select,input{margin:8px;padding:8px;background:#252c3d;color:#fff;border:1px solid #52617a}p{max-width:900px;line-height:1.7}</style>
-<h1>三首巨兽 · 动作与特效重绘</h1><p>正式 BossVfx 绘制代码 + 生图 Boss 八姿态和六套技能图集（参照 PR #220 太刀人物）。离线素材编排，可查看动作、预警和爆发；不执行战斗伤害或代表实机难度验收。</p>
-<select id="scene">${cases.map(x => '<option>' + x + '</option>').join('')}</select><button id="pause">暂停</button><select id="speed"><option value="1">原速</option><option value="0.25">0.25 倍速</option></select><input id="seek" type="range" min="0" max="2.5" step="0.01" value="0"><br><canvas id="canvas" width="480" height="270"></canvas>
+<h1>三首巨兽 · 动作与特效重绘</h1><p>使用正式的三首巨兽八姿态、招式特效和地面纹理，按离线时间轴演示。此处不运行战斗判定。</p>
+<select id="scene" aria-label="招式">${cases.map(x => '<option value="' + x + '">' + (x === "intro" ? "登场" : BOSS_ATTACKS[x].name) + '</option>').join('')}</select><button id="pause">暂停</button><select id="speed" aria-label="速度"><option value="1">原速</option><option value="0.25">0.25 倍速</option></select><input id="seek" aria-label="播放进度" type="range" min="0" max="2.5" step="0.01" value="0"><br><canvas id="canvas" width="480" height="270"></canvas>
 <script type="module">import{bossNotice,drawBossWorld,drawAnimatedBoss}from ${JSON.stringify(vfxUrl)};import{BOSS,BOSS_ATTACKS,BOSS_STOMP_RADIUS}from ${JSON.stringify(dataUrl)};
-const visualFrame=${visualFrame.toString()};const frames=${JSON.stringify(frameData)},fxFrames=${JSON.stringify(fxFrameData)};const image=new Image();image.src=${JSON.stringify("data:image/png;base64," + pngBytes.toString("base64"))};const fxImage=new Image();fxImage.src=${JSON.stringify("data:image/png;base64," + fxBytes.toString("base64"))};await Promise.all([image.decode(),fxImage.decode()]);const textures={"boss-three-poses":{image,frames},"boss-three-generated-fx":{image:fxImage,frames:fxFrames}};
+const visualFrame=${visualFrame.toString()};const textures=${JSON.stringify(embedded)};
+await Promise.all(Object.values(textures).map(t=>{t.image=new Image();t.image.src=t.src;return t.image.decode()}));
 const canvas=document.querySelector('canvas'),c=canvas.getContext('2d'),scene=document.querySelector('#scene'),seek=document.querySelector('#seek'),speed=document.querySelector('#speed');let time=0,playing=true,last=0;
 const painter={fillStyle:'#fff',strokeStyle:'#fff',globalAlpha:1,font:'8px monospace',textAlign:'left',fillRect(x,y,w,h){c.fillStyle=this.fillStyle;c.globalAlpha=this.globalAlpha;c.fillRect(x,y,w,h)},beam(x,y,x2,y2,w,color,a){c.globalAlpha=a;c.strokeStyle=color;c.lineWidth=w;c.beginPath();c.moveTo(x,y);c.lineTo(x2,y2);c.stroke()},polygon(p,color,a){c.globalAlpha=a;c.fillStyle=color;c.beginPath();c.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)c.lineTo(p[i],p[i+1]);c.closePath();c.fill()},beginPath(){c.globalAlpha=this.globalAlpha;c.strokeStyle=this.strokeStyle;c.lineWidth=1;c.beginPath()},moveTo(x,y){c.moveTo(x,y)},lineTo(x,y){c.lineTo(x,y)},arc(x,y,r,a,b){c.arc(x,y,r,a,b)},stroke(){c.stroke()},hasTexture(){return true},spriteFrame(key,name,p){const t=textures[key],r=t.frames[name].frame;c.save();c.globalAlpha=this.globalAlpha;c.translate(p.x,p.y);c.rotate(p.angle);c.scale(p.scaleX,p.scaleY);c.drawImage(t.image,r.x,r.y,r.w,r.h,-r.w*p.originX,-r.h*p.originY,r.w,r.h);c.restore()},fillText(s,x,y){c.globalAlpha=this.globalAlpha;c.fillStyle=this.fillStyle;c.font=this.font;c.textAlign=this.textAlign;c.fillText(s,x,y)}};
 const pause=document.querySelector('#pause');
@@ -219,9 +241,11 @@ if(label){
 }
 c.globalAlpha=1;c.fillStyle='#3d6de0';c.fillRect(view.player.x-3,view.player.y-1,6,7);c.fillStyle='#f4a940';c.fillRect(view.player.x-3,view.player.y-5,6,4);requestAnimationFrame(tick)}requestAnimationFrame(tick);</script></html>`;
 writeFileSync(resolve(out, "index.html"), html);
-mkdirSync(resolve(root, "public/boss-preview"), { recursive: true });
-writeFileSync(resolve(root, "public/boss-preview/index.html"), html);
-writeFileSync(resolve(out, "preview-record.json"), JSON.stringify({ renderer: "src/game/rendering/BossVfx.ts", atlas: "public/assets/boss-three/boss.atlas.png",
-  effectAtlas: "public/assets/boss-three/boss-fx.atlas.png", effectFrames: Object.keys(fxFrameData).length,
+if (!isolated) {
+  mkdirSync(resolve(root, "public/boss-preview"), { recursive: true });
+  writeFileSync(resolve(root, "public/boss-preview/index.html"), html);
+}
+writeFileSync(resolve(out, "preview-record.json"), JSON.stringify({ renderer: "src/game/rendering/BossVfx.ts", atlas: "public/assets/expedition/beast.png", floors: Object.keys(BOSS_FLOORS),
+  effectAtlas: "public/assets/boss-three/boss-fx.atlas.png", effectFrames: Object.keys(textures["boss-three-generated-fx"].frames).length,
   fps, gifFrames: 240, cases, scope: "offline visual choreography; not GameCore, browser test or gameplay acceptance" }, null, 2) + "\n");
-console.log(JSON.stringify({ html: "public/boss-preview/index.html", poster: "assets/boss-three/preview/boss-effects.png", gif: "assets/boss-three/preview/boss-redraw.gif", frames: 240 }));
+console.log(JSON.stringify({ html: resolve(out, "index.html"), poster: resolve(out, "boss-effects.png"), gif: resolve(out, "boss-redraw.gif"), frames: 240 }));

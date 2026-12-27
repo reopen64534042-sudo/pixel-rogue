@@ -1,3 +1,4 @@
+import { CHARACTER_ART } from "../../data/characterArt";
 import type Phaser from "phaser";
 import type { GameCore } from "../../core/GameCore";
 import type { PixelPainter } from "../PixelPainter";
@@ -5,10 +6,10 @@ import { WARRIOR_BALANCE as WB } from "../../data/warriorBalance";
 
 export const KATANA_CHARACTER = {
   texture: "character-katana-ronin",
-  image: "assets/characters/katana-ronin-64x64.png",
+  image: CHARACTER_ART.katana,
   frameSize: 64,
   columns: 4,
-  rows: 8,
+  rows: 16,
   anchorX: 32,
   anchorY: 59,
   footOffsetY: 5,
@@ -29,17 +30,13 @@ const IAI_DASH_FRAMES_LEFT = [30, 26, 29, 27] as const;
 /** 居合三段占 0.16s 冲刺的前/中/后；收刀在其后 0.12 秒内完成，不延长无敌。 */
 const IAI_SHEATH_SECONDS = 0.12;
 
-// 太刀与人物画在同一帧。千刃展开时仅裁掉露在身体外的长刀，保留刀柄和衣摆。
-// 正值为右边界，负值为左边界。短促冲刺帧的刀藏在身体后侧，保留原帧。
-const BLADE_EDGE = [
-  39, 39, 39, 39, 40, 0, 41, 0, 40, 41, 44, 40, 0, 0, 0, 0,
-  -24, -24, -24, -24, -23, -23, -23, 0, -23, -24, -23, -23, 0, 0, 0, 0,
-] as const;
+// 千刃展开时取同姿势的无刀帧，刀柄、衣摆和镜像仍完整。
+const FRAGMENTED_OFFSET = 32;
 
 export function registerKatanaCharacter(textures: Phaser.Textures.TextureManager, image: HTMLImageElement): void {
   const { texture, frameSize, columns, rows } = KATANA_CHARACTER;
   if (image.naturalWidth !== frameSize * columns || image.naturalHeight !== frameSize * rows)
-    throw new Error("Katana character sheet must be 256x512 pixels");
+    throw new Error("Katana character sheet must be 256x1024 pixels");
   if (textures.exists(texture)) return;
   if (!textures.addSpriteSheet(texture, image, { frameWidth: frameSize, frameHeight: frameSize }))
     throw new Error("Cannot register katana character sheet");
@@ -159,13 +156,11 @@ export class KatanaCharacter {
   draw(painter: PixelPainter, x: number, y: number): boolean {
     if (this.frame === null || !painter.hasTexture(KATANA_CHARACTER.texture)) return false;
     const { texture, frameSize, anchorX, anchorY, footOffsetY } = KATANA_CHARACTER;
-    const edge = this.fragmented ? BLADE_EDGE[this.frame] : 0;
-    const left = Math.max(0, -edge);
-    painter.spriteFrame(texture, String(this.frame), {
+    const frame = this.frame + (this.fragmented ? FRAGMENTED_OFFSET : 0);
+    painter.spriteFrame(texture, String(frame), {
       x: Math.round(x), y: Math.round(y) + footOffsetY,
       originX: anchorX / frameSize, originY: anchorY / frameSize,
       angle: 0, scaleX: 1, scaleY: 1,
-      ...(edge ? { crop: { x: left, y: 0, width: edge > 0 ? edge : frameSize - left, height: frameSize } } : {}),
     });
     return true;
   }

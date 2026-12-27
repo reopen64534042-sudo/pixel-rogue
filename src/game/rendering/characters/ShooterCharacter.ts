@@ -1,3 +1,4 @@
+import { CHARACTER_ART } from "../../data/characterArt";
 import type Phaser from "phaser";
 import type { GameCore } from "../../core/GameCore";
 import type { ShooterWeapon } from "../../core/types";
@@ -5,8 +6,8 @@ import { PALETTE_HEX as C } from "../../data/palette";
 import type { PixelPainter } from "../PixelPainter";
 
 export const SHOOTER_CHARACTER = {
-  bodyKey: "character-shooter-scout", bodyImage: "assets/characters/shooter-scout-body-64x64.png",
-  weaponKey: "character-shooter-weapons", weaponImage: "assets/characters/shooter-scout-weapons-32x24.png",
+  bodyKey: "character-shooter-scout", bodyImage: CHARACTER_ART.shooterBody,
+  weaponKey: "character-shooter-weapons", weaponImage: CHARACTER_ART.shooterWeapons,
   size: 64, anchorX: 32, anchorY: 59, footY: 5,
   directionFrames: 20, stride: 28,
 } as const;
@@ -19,7 +20,6 @@ const SIDE_LIGHT = Number.parseInt(C.iceDeep.slice(1), 16);
 const BARREL_CROP = { x: 14, y: 0, width: 18, height: 24 } as const;
 type BodyAction = "idle" | "run" | "brace" | "dash";
 const BODY_START: Readonly<Record<BodyAction, number>> = { idle: 0, run: 4, brace: 12, dash: 16 };
-const RUN_LIFT = [0, 0, 1, 1, 0, 0, 1, 1] as const;
 
 export function registerShooterCharacter(textures: Phaser.Textures.TextureManager, body: HTMLImageElement, weapons: HTMLImageElement): void {
   if (body.naturalWidth !== 256 || body.naturalHeight !== 640 || weapons.naturalWidth !== 128 || weapons.naturalHeight !== 72)
@@ -51,7 +51,6 @@ export class ShooterCharacter {
   private rounds = 0;
   private bodyAlpha = 1;
   private runDistance = 0;
-  private runLift = 0;
 
   reset(): void {
     this.player = null;
@@ -63,7 +62,7 @@ export class ShooterCharacter {
     this.counter = this.fireCd = this.rounds = 0;
     this.wasDashing = false;
     this.bodyAlpha = 1;
-    this.runDistance = this.runLift = 0;
+    this.runDistance = 0;
   }
 
   capture(core: GameCore): void {
@@ -143,7 +142,6 @@ export class ShooterCharacter {
     }
     if (action !== this.action) this.elapsed = 0;
     this.action = action;
-    this.runLift = action === "run" ? RUN_LIFT[frame] : 0;
     this.frame = (this.left ? SHOOTER_CHARACTER.directionFrames : 0) + BODY_START[action] + frame;
     this.counter = core.shotCounter; this.fireCd = p.fireCd; this.rounds = core.missile.rounds;
     this.wasDashing = p.dashT > 0;
@@ -178,19 +176,18 @@ export class ShooterCharacter {
   drawBody(painter: PixelPainter, x: number, y: number): boolean {
     if (!this.ready(painter) || this.frame === null) return false;
     this.bodyAlpha = painter.globalAlpha;
-    const bodyY = y - this.runLift;
     if (this.bodyAlpha !== 1 || painter.alphaScale !== 1 || painter.silhouetteOverride !== null) {
-      this.body(painter, this.frame, x, bodyY);
+      this.body(painter, this.frame, x, y);
       return true;
     }
     // One-pixel highlights sit behind the opaque artwork. Keep them below bullets and shield arcs.
     try {
       painter.globalAlpha = 0.32;
-      this.body(painter, this.frame, x, bodyY - 1, TOP_LIGHT);
+      this.body(painter, this.frame, x, y - 1, TOP_LIGHT);
       painter.globalAlpha = 0.34;
-      this.body(painter, this.frame, x - 1, bodyY, SIDE_LIGHT);
+      this.body(painter, this.frame, x - 1, y, SIDE_LIGHT);
       painter.globalAlpha = this.bodyAlpha;
-      this.body(painter, this.frame, x, bodyY);
+      this.body(painter, this.frame, x, y);
       // Blend top and side light as the barrel turns, without flipping at vertical aim.
       this.barrelLight(painter, 0, -1, 0.56 * Math.abs(Math.cos(this.angle)));
       this.barrelLight(painter, -1, 0, 0.58 * Math.abs(Math.sin(this.angle)));

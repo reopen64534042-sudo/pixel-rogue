@@ -26,12 +26,10 @@ import {
   domainUpgrade,
 } from "../game/data/domain";
 import { levelGrowthSteps, levelGrowthSummary } from "../game/data/levelGrowth";
-import { CAT_COLOR, CAT_ICO } from "../game/data/talents";
 import { DOMAIN_TALENTS } from "../game/data/talents/domain";
 import {
   esc,
   renderIcon,
-  renderTalentIcon,
   type IconId,
 } from "./icons";
 
@@ -456,7 +454,7 @@ export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
     ],
     [
       "脚下指示",
-      "自上而下为冲刺充能、领域数量、武器经验。领域与黑洞的详细状态可在本面板查看。",
+      "脚下显示冲刺充能与三个领域槽位。左下角的武器经验条也会随领域收拢变化。",
     ],
   ]);
 
@@ -465,26 +463,8 @@ export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
   if (talentTitle) talentTitle.textContent = `已学领域天赋 · ${learned.length} 项`;
   const talents = document.getElementById("talent-list");
   if (talents) {
-    if (!learned.length) {
-      talents.innerHTML = '<div class="talent-empty">暂未习得领域天赋</div>';
-    } else {
-      const usedCats = [...new Set(learned.map((u) => u.cat))];
-      talents.innerHTML = usedCats
-        .map((cat) => {
-          const items = learned.filter((u) => u.cat === cat);
-          const catIco = CAT_ICO[cat]
-            ? renderTalentIcon(CAT_ICO[cat], "1.05em")
-            : "";
-          const catColor = CAT_COLOR[cat] || "#c8afff";
-          return (
-            `<div class="talent-cat-group">` +
-            `<div class="talent-cat-header" style="color:${catColor}">${catIco ? `${catIco} ` : ""}${esc(cat)} <span class="talent-cat-count">${items.length}</span></div>` +
-            `<div class="talent-badge-grid">` +
-            items.map((u) => renderTalentBadge(u, p.upCounts[u.n] ?? 1)).join("") +
-            `</div></div>`
-          );
-        })
-        .join("");
-    }
+    talents.innerHTML = learned.length
+      ? learned.map((u) => renderTalentBadge(u, p.upCounts[u.n] ?? 1)).join("")
+      : '<div class="talent-empty">暂未习得领域天赋</div>';
   }
 }

@@ -1,3 +1,4 @@
+import { CHARACTER_ART } from "../game/data/characterArt";
 import { isDomain } from "../game/core/DomainSystem";
 import type { GameCore } from "../game/core/GameCore";
 import { shooterLessonProgress, tutorialGemStep, tutorialTotalSteps } from "../game/core/TutorialSystem";
@@ -551,19 +552,19 @@ export class StartMenuUI {
     element("btn-start").focus();
   }
 
-  /** 预加载 7 套正式角色素材（总计约 72 KB），仅用于选人卡像素预览。 */
+  /** 预加载 7 套正式角色素材，仅用于选人卡像素预览。 */
   private preloadPreviewSprites(): void {
     if (this.spritesRequested) return;
     this.spritesRequested = true;
     const base = import.meta.env.BASE_URL;
     const list: readonly [keyof SpriteAssets, string][] = [
-      ["katana", `${base}assets/characters/katana-ronin-64x64.png`],
-      ["greatsword", `${base}assets/characters/greatsword-mercenary-96x96.png`],
-      ["shooterBody", `${base}assets/characters/shooter-scout-body-64x64.png`],
-      ["shooterWeapons", `${base}assets/characters/shooter-scout-weapons-32x24.png`],
-      ["mage", `${base}assets/characters/mage-witch-64x64.png`],
-      ["domainBody", `${base}assets/characters/domain-warden-64x64.png`],
-      ["domainSeal", `${base}assets/characters/domain-seal-8x10.png`],
+      ["katana", base + CHARACTER_ART.katana],
+      ["greatsword", base + CHARACTER_ART.greatsword],
+      ["shooterBody", base + CHARACTER_ART.shooterBody],
+      ["shooterWeapons", base + CHARACTER_ART.shooterWeapons],
+      ["mage", base + CHARACTER_ART.mage],
+      ["domainBody", base + CHARACTER_ART.domain],
+      ["domainSeal", base + CHARACTER_ART.domainSeal],
     ];
     for (const [key, url] of list) {
       const img = new Image();

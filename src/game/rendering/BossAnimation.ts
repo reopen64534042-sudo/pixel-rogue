@@ -6,6 +6,14 @@ export const BOSS_ATLAS = "boss-three-poses";
 export const BOSS_PORTRAIT = "boss-three-portrait";
 export const BOSS_FRAME = { width: 72, height: 56 } as const;
 
+const POSE_COLUMN: Record<BossPixelPose, number> = {
+  idle: 0, crouch: 1, roar: 2, "walk-left": 3, "walk-right": 4, lunge: 5, impact: 6, stagger: 7,
+};
+
+export function bossFrame(phase: BossState["phase"], pose: BossPixelPose): string {
+  return String((phase - 1) * 8 + POSE_COLUMN[pose]);
+}
+
 /** Fixed-step state is the animation clock, including while paused. */
 export function bossPose(s: BossState, time: number): BossPixelPose {
   if (s.action === "intro") return s.actionT > BOSS.intro * 0.55 ? "crouch" : "roar";

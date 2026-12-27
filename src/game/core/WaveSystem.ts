@@ -78,7 +78,7 @@ export function startNextWave(this: GameCore) {
   this.beginWaveReport();
   this.quota = this.waveQuota(this.waveN);
   this.spawnedThisWave = 0;
-  this.webZones = [];
+  this.webs.clear();
   this.waveEliteAffixes = [];
   this.potionGrow = 0; // 血包转化计数每波重置，已获得的生命上限永久保留
   this.boxDropsThisWave = 0; // 宝箱掉落名额每波重置
@@ -207,7 +207,7 @@ export function updateWave(this: GameCore, dt: number) {
       this.wavePhase = "collect";
       // 战斗已结束，敌方在途攻击不应命中正在收球或选卡的玩家。
       this.ebullets = [];
-      this.webZones = [];
+      this.webs.clear();
       if (this.prof==='mage' && this.mageWeapon==='domain') clearDomainTransient(this,true);
       if (this.prof === "shooter" && this.shooterWeapon === "missile") clearMissileTransient(this, false, true);
       this.gems.forEach((g) => (g.auto = true));
