@@ -50,6 +50,15 @@ export function hasKatanaShadow(run: { prof: Profession; warriorStyle: WarriorSt
   return SHADOW_ENABLED && isKatanaRun(run) && run.player.upCounts[SHADOW_CORE] === 1;
 }
 
+/** 战斗、技能说明读取实际生效的基础卡。选卡和终极归属只读正式构筑。 */
+export function hasKatanaTechnique(
+  run: { prof: Profession; warriorStyle: WarriorStyle; player: Player; devKatanaDual?: ReadonlySet<string> },
+  name: string,
+): boolean {
+  if (import.meta.env.DEV && run.devKatanaDual?.has(name)) return true;
+  return name === SHADOW_CORE ? hasKatanaShadow(run) : !!run.player.upCounts[name];
+}
+
 export const KATANA_OPENING_PLACEHOLDERS = [
   ["残影流", SHADOW_CORE], ["反击流", "见切"], ["剑气流", "剑气"], ["猎杀流", "追猎"],
 ] as const;

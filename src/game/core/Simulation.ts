@@ -4,7 +4,7 @@ import { updateBosses } from "./BossSystem";
 import { updateHostileHazards } from "./HostileHazards";
 import { updateDomain } from './DomainSystem';
 import { VIEW, WORLD, clamp } from "../data/constants";
-import { SHADOW_PRACTICE_ENABLED, SHADOW_RETURN, hasKatanaShadow } from "../data/katanaRework";
+import { SHADOW_CORE, SHADOW_PRACTICE_ENABLED, SHADOW_RETURN, hasKatanaTechnique } from "../data/katanaRework";
 import { updateKatanaShadows } from "./KatanaShadow";
 import { updateAttacks } from "./AttackSystem";
 import { updateEffects } from "./EffectsSystem";
@@ -47,7 +47,7 @@ export function syncPlayerCamera(core: GameCore, dt = 0): void {
 /** Original update order is significant (projectiles → waves → AI → pickups). */
 export function update(this: GameCore, dt: number) {
   // 只记录本波出刀前的真实坐标。静止也占用时间，暂停不推进。
-  if (this.wavePhase === "fight" && hasKatanaShadow(this) && this.player.upCounts[SHADOW_RETURN])
+  if (this.wavePhase === "fight" && hasKatanaTechnique(this, SHADOW_CORE) && hasKatanaTechnique(this, SHADOW_RETURN))
     this.katanaFootprints.record(this.player);
   this.time += dt;
   const enemyDt = this.ultimate.cut ? dt * WB.ultimate.enemyRate : dt;
