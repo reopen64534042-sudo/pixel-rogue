@@ -1,9 +1,9 @@
-import { devEquipKatanaArt, devSetKatanaLevel } from "../game/core/KatanaProgression";
+import { canDevEquipKatana, devEquipKatanaArt, devFillKatanaIai, devSetKatanaLevel, devToggleKatanaDual } from "../game/core/KatanaProgression";
 import { canDevEquipShadow, devLearnShadowAdvance } from "../game/core/TalentSystem";
 import { SHADOW_ADVANCED } from "../game/data/talents/warrior";
 import { keyLabel } from "../game/data/keybindings";
-import { KATANA_THRESHOLDS, katanaIaiCap, katanaLevel } from "../game/data/katanaGrowth";
-import { SHADOW_ARTS, hasKatanaShadow, isKatanaRun, SHADOW_CORE } from "../game/data/katanaRework";
+import { KATANA_THRESHOLDS, katanaLevel } from "../game/data/katanaGrowth";
+import { SHADOW_ARTS, isKatanaRun, SHADOW_CORE } from "../game/data/katanaRework";
 import { createLaserState } from "../game/data/laser";
 import { isDomain } from '../game/core/DomainSystem';
 import { DOMAIN_UNLOCK_LEVELS } from '../game/data/domain';
@@ -65,6 +65,7 @@ export class DevPanel {
   private timer: ReturnType<typeof setInterval> | null = null;
   private sig = "";
   private showingShadowControls = false;
+  private currentKatanaLayout = "";
   /** 「起始波次」输入框的保留值（面板重开时还原） */
   private lastWave = 1;
   private readonly onKey = (e: KeyboardEvent) => {
@@ -74,7 +75,7 @@ export class DevPanel {
     }
   };
 
-  constructor(private core: GameCore) {
+  constructor(private core: GameCore, private readonly refreshStats?: () => void) {
     window.addEventListener("keydown", this.onKey);
   }
 
@@ -101,7 +102,53 @@ export class DevPanel {
     else this.build();
   }
 
+  private katanaLayout() {
+    if (!canDevEquipKatana(this.core)) return "";
+    if (this.core.startTalentPending) return "opening";
+    return (canDevEquipShadow(this.core) ? "shadow" : "speed") + (this.core.devKatanaDual ? "-dual" : "");
+  }
+
+  /** 切换试装只改变战斗能力。下面的终极、单派选卡始终沿用实际所学。 */
+  private buildKatanaTrial(root: HTMLElement) {
+    const active = !!this.core.devKatanaDual;
+    const panel = el("div", "border:1px solid " + (active ? "#8b75e6" : "#435780") +
+      ";background:#151c32;border-radius:5px;padding:7px 8px;margin:2px 0 8px");
+    const title = el("div", "display:flex;gap:6px;align-items:center;margin-bottom:5px");
+    title.append(el("strong", "flex:1;color:#e4e6ff", "双修试装 · 极速 × 残影"),
+      el("span", "color:" + (active ? "#67f2ca" : "#a6b6d6"), active ? "六卡生效" : "未试装"));
+    panel.appendChild(title);
+    if (active) {
+      panel.append(el("div", "color:#8eddfb", "雷光一闪　居合·残刃　居合·折返"),
+        el("div", "color:#cfb4ff;margin-bottom:5px", "分身突斩　原路回斩　斩影"));
+    }
+    const row = el("div", "display:flex;gap:6px");
+    const base = "padding:5px 3px;border-radius:3px;cursor:pointer;font:inherit;";
+    const toggle = el("button", base + "flex:1.6;background:#362959;color:#f0e8ff;border:1px solid #8871d2",
+      active ? "撤下试装" : "一键试装六卡");
+    toggle.title = "仅本局战斗生效，换波保留，重开或读档后自动撤下";
+    const refill = el("button", base + "flex:1;background:#17344b;color:#a6f1ff;border:1px solid #4183a0", "补满势");
+    const tip = el("div", "color:#aebddc;margin-top:4px",
+      this.core.startTalentPending ? "请先选任一太刀流派" :
+      active ? "移动几步再出刀 · 选卡仍按原流派" : "本局临时生效 · 不改等级和存档");
+    tip.setAttribute("role", "status");
+    toggle.onclick = () => {
+      toggle.blur();
+      tip.textContent = devToggleKatanaDual(this.core);
+      if (this.core.state === "stats" && active !== !!this.core.devKatanaDual) this.refreshStats?.();
+      this.render();
+    };
+    refill.onclick = () => {
+      refill.blur();
+      tip.textContent = devFillKatanaIai(this.core);
+      if (this.core.state === "stats") this.refreshStats?.();
+    };
+    row.append(toggle, refill);
+    panel.append(row, tip);
+    root.appendChild(panel);
+  }
+
   private build() {
+    this.currentKatanaLayout = this.katanaLayout();
     this.showingShadowControls = canDevEquipShadow(this.core);
     const root = el(
       "div",
@@ -307,17 +354,7 @@ export class DevPanel {
         specialRow.appendChild(max);
       }
       root.appendChild(specialRow);
-      if (katana && this.showingShadowControls) {
-        const ready = el("button", specialGo.style.cssText, "补满势 · " + SHADOW_CORE);
-        ready.onclick = () => {
-          ready.blur();
-          if (!hasKatanaShadow(this.core) || this.core.inKatanaMotion || this.core.wavePhase !== "fight") return;
-          this.core.warriorIaiStacks = katanaIaiCap(this.core.katanaXp);
-          this.core.warriorIaiDist = 0;
-          this.core.katanaIaiOverchargeAt = this.core.time;
-        };
-        root.appendChild(ready);
-      }
+      if (katana && this.currentKatanaLayout) this.buildKatanaTrial(root);
       if (katana) {
         const row = el("div", "display:flex;gap:4px;align-items:center");
         row.appendChild(el("span", "color:#9fe1ff", `终极 [${keyLabel(this.core.keybinds.ultimate)}]`));
@@ -753,7 +790,7 @@ export class DevPanel {
   private render() {
     const body = this.body;
     if (!body) return;
-    if (this.showingShadowControls !== canDevEquipShadow(this.core)) {
+    if (this.currentKatanaLayout !== this.katanaLayout()) {
       this.close();
       this.build();
       return;
@@ -765,7 +802,7 @@ export class DevPanel {
     if (sig === this.sig) return;
     this.sig = sig;
     body.innerHTML = "";
-    if (this.showingShadowControls) {
+    if (this.showingShadowControls && !this.core.devKatanaDual) {
       const row = el("div", "display:flex;gap:4px;margin:5px 0");
       for (const card of SHADOW_ADVANCED) {
         const owned = !!this.core.player.upCounts[card.n];
@@ -820,7 +857,8 @@ export class DevPanel {
         );
         for (const u of section.cards) {
           const lv = this.core.player.upCounts[u.n] || 0;
-          const maxed = lv >= u.max;
+          const trial = !lv && this.core.devKatanaDual?.has(u.n);
+          const maxed = trial || lv >= u.max;
           // 前置未满足：灰显 + 不可点，和正常游玩的链规则一致
           const pre = this.prereq(u);
           const locked = !maxed && !pre.ok;
@@ -853,7 +891,7 @@ export class DevPanel {
               "color:" +
                 (maxed ? "#6d7fb5" : "#9fe1ff") +
                 ";min-width:26px;text-align:right",
-              `${lv}/${u.max}`,
+              trial ? "试装" : `${lv}/${u.max}`,
             ),
           );
           if (!maxed && !locked) row.addEventListener("click", () => this.learn(u));

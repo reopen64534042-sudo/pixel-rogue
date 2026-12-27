@@ -6,7 +6,7 @@ import { CHARACTER_ART as PORTRAIT_ASSETS } from "../game/data/characterArt";
 import { ATTRIBUTE_CAPS } from "../game/data/attributeBalance";
 import { FIXED_STEP } from "../game/core/FixedClock";
 import { SHADOW_ART_DAMAGE, SHADOW_DAMAGE_RATIO } from "../game/data/combatBalance";
-import { hasKatanaShadow, isKatanaRun, SHADOW_CORE, SHADOW_SEVER, SHADOW_RETURN } from "../game/data/katanaRework";
+import { hasKatanaTechnique, isKatanaRun, SHADOW_CORE, SHADOW_SEVER, SHADOW_RETURN } from "../game/data/katanaRework";
 import { iaiDamageRatio } from "../game/core/DamageMath";
 import { chargedFireRate } from "../game/core/AttackSystem";
 import { professionPierce } from "../game/core/AttributeSources";
@@ -1248,11 +1248,13 @@ export class StatsPanelUI {
                     lbl("sword", "居合 · 主动"),
                     `${+(iaiDamageRatio(iaiStacks, katanaLv >= extreme.level) * 100).toFixed(1)}% · ${iaiStacks >= iai.cap ? "可释放" : iai.cap + " 层可用"} [${keyLabel(this.core.keybinds.iai)} / ${keyLabel(this.core.keybinds.dash)}]`,
                   ],
-                  ...(hasKatanaShadow(this.core) ? [[lbl("shadowCut", SHADOW_CORE),
+                  ...(import.meta.env.DEV && this.core.devKatanaDual ? [[lbl("sword", "双修试装"),
+                    "极速 × 残影 · 六张基础卡临时生效，选卡与存档仍按原流派"]] : []),
+                  ...(hasKatanaTechnique(this.core, SHADOW_CORE) ? [[lbl("shadowCut", SHADOW_CORE),
                     `${WARRIOR_BALANCE.shadow.drawDistance}–${WARRIOR_BALANCE.shadow.reach} px · 影伤 ${Math.round(SHADOW_DAMAGE_RATIO * 100)}% · 每敌共享一次 · 不暴击、不吸血`]] : []),
-                  ...(p.upCounts[SHADOW_RETURN] ? [[lbl("shadowReturn", SHADOW_RETURN),
+                  ...(hasKatanaTechnique(this.core, SHADOW_RETURN) ? [[lbl("shadowReturn", SHADOW_RETURN),
                     `直切 ${WARRIOR_BALANCE.shadow.rewind.historySteps * FIXED_STEP} 秒前的旧影 · ${WARRIOR_BALANCE.shadow.endStep * FIXED_STEP} 秒抵达 · 宽 ${WARRIOR_BALANCE.shadow.rewind.halfWidth * 2} px · 落点半径 ${WARRIOR_BALANCE.shadow.rewind.radius} px`]] : []),
-                  ...(p.upCounts[SHADOW_SEVER] ? [[lbl("shadowSever", SHADOW_SEVER),
+                  ...(hasKatanaTechnique(this.core, SHADOW_SEVER) ? [[lbl("shadowSever", SHADOW_SEVER),
                     `前方 ${WARRIOR_BALANCE.shadow.drawDistance}–${WARRIOR_BALANCE.shadow.reach} px · 侧距 ${WARRIOR_BALANCE.shadow.sever.range} px · 前冲补钩 · 最多 ${WARRIOR_BALANCE.shadow.sever.maxTargets} 只`]] : []),
                   ...(art ? [
                     [lbl(art === "神速" ? "timeCut" : art === "千刃" ? "bladeField" : art === "影织" ? "shadowWeave" : "shadowSwap", `${art} [${ultimateKey}]`), ultimateState + shadowPower],

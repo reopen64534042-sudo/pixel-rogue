@@ -447,6 +447,8 @@ export class GameCore {
    */
   warriorIaiRush: WarriorIaiRushState | null = null;
   iaiStar: IaiStar | null = null;
+  /** F2 临时试装仅供本局战斗查询，选卡、主派终极及存档仍认玩家实际所学。 */
+  declare devKatanaDual?: ReadonlySet<string>;
   readonly katanaShadows: KatanaShadow[] = [];
   readonly katanaFootprints = new KatanaFootprints();
   clearKatanaShadows() {
@@ -1029,6 +1031,7 @@ export class GameCore {
   ) {
     // S3：职业必须在重建 Player 之前确定——属性投影以 statBase(prof) 重建，
     // 法师的施法速度/施法距离与战士的武器形态来自职业 base。
+    if (import.meta.env.DEV) this.devKatanaDual = undefined;
     this.prof = prof;
     this.difficultyTier = normalizeDifficultyTier(difficultyTier);
     this.fateTax = fateTax;
@@ -1561,6 +1564,7 @@ export class GameCore {
    * 清掉：picks/upCounts 与依赖天赋的运行态（护盾/充能/陨星/残域/法阵读条）。
    */
   devClearTalents() {
+    if (import.meta.env.DEV) this.devKatanaDual = undefined;
     this.ultimate = new KatanaUltimate();
     clearDomainTransient(this);
     clearMissileTransient(this, true);
@@ -2316,6 +2320,7 @@ export class GameCore {
       this.devReviveRun();
       return;
     }
+    if (import.meta.env.DEV) this.devKatanaDual = undefined;
     this.state = "over";
     this.enemyVisualEvents = [];
     const death = this.runRecentHits.length
