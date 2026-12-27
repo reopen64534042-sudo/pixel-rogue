@@ -391,8 +391,8 @@ function pullEnemies(c:GameCore,dt:number) {
       const dx=chosen.point.x-e.x,dy=chosen.point.y-e.y,distance=Math.hypot(dx,dy);
       if (distance>0) {const step=Math.min(distance,chosen.force*dt),margin=e.boss?30:20;
         e.x=clamp(e.x+dx/distance*step,margin,WORLD.w-margin);e.y=clamp(e.y+dy/distance*step,margin,WORLD.h-margin);}
-      if (chosen.kind==='field' && !e.boss)
-        d.fieldPullCenters.set(e,{x:chosen.point.x,y:chosen.point.y});
+      if (!e.boss)
+        d.fieldPullCenters.set(e,chosen.kind==='field'?{x:chosen.point.x,y:chosen.point.y}:null);
     }
   }
 }

@@ -87,7 +87,7 @@ function enemyStatsHtml(entry: CodexEntry): string {
     [
       "入池权重",
       entry.elite || entry.boss || cfg.w0 >= 999 ? "不进入普通池" : String(enemyWeight(entry.link, cfg.w0)),
-      entry.elite ? "由精英槽位决定物种，不按基础物种权重随机抽取" : entry.boss || cfg.w0 >= 999 ? "特殊生成" : "普通刷新池的相对权重，随主题变化，不含主题保底",
+      entry.elite ? "按指定批次出场，首领波不出现" : entry.boss || cfg.w0 >= 999 ? "特殊生成" : "解锁时的主题权重，仅用于随机抽取。固定阵容和主题保底另计",
     ],
   ];
   if (entry.elite)

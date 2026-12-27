@@ -5,15 +5,15 @@ import {
   DRUMMER_AURA,
   ELITE_AFFIXES,
   ELITE_NOVA,
+  ELITE_SUMMON,
   WEB_SHOT,
-  enemyWeight,
-  ordinaryEnemyPool,
+  rollOrdinaryEnemy,
   ETYPES,
   BULWARK_GUARD,
   ELITE_DRUMMER_AURA,
 } from "../data/enemies";
 import { interruptEnemyAction, updateEnemyBehavior } from "./EnemyBehaviors";
-import { chase, distanceToWall, keepDistance, moveOnGround, separateEnemies } from "./EnemyMovement";
+import { chase, distanceToWall, keepDistance, moveOnGround, pursuitTarget, separateEnemies } from "./EnemyMovement";
 import { emitEnemyVisual } from "./EnemyVisualEvents";
 import { ELEMENTAL_MAGE } from "../data/elementalMage";
 import { resolveDifficulty } from "../data/difficulty";
@@ -27,7 +27,7 @@ import type { GameCore } from "./GameCore";
 import { HOSTILE_ATTACK_PROFILES as HA, PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
 import { applyKnockback } from "./MeleeSystem";
 import { constrainDomainWalking } from './DomainSystem';
-import type { Enemy, MageDecoy } from "./types";
+import type { Enemy } from "./types";
 
 /**
  * 战鼓手光环：每帧按位置动态计算，不写回敌人字段（避免旧怪种对象形状变化）。
@@ -61,22 +61,7 @@ export function spawnEnemy(
   forceType?: string | null,
   elite = false,
 ) {
-  let type = forceType;
-  if (!type) {
-    // 按波次解锁 + 权重抽取
-    const unlocked = ordinaryEnemyPool(this.waveN);
-    let total = 0;
-    for (const k of unlocked) total += enemyWeight(k, this.waveN);
-    let roll = Math.random() * total;
-    for (const k of unlocked) {
-      roll -= enemyWeight(k, this.waveN);
-      if (roll <= 0) {
-        type = k;
-        break;
-      }
-    }
-    if (!type) type = "slime";
-  }
+  const type = forceType || rollOrdinaryEnemy(this.waveN);
   const T = ETYPES[type];
   elite ||= T.eliteOnly === true;
   const difficulty = resolveDifficulty(this.waveN, this.qualityScore, {
@@ -279,22 +264,10 @@ export function updateEnemies(this: GameCore, dt: number) {
       }
       delete e.stunT;
     }
-    // S3 法师「镜像」残影：存在残影时敌人改攻残影（吸引仇恨）。
     if ((e.domainStunUntil??0)>this.time) continue;
     // 明镜锁定最后可见位置。法师残影仍只改变原本受嘲讽的攻击。
     const visible = this.hostileTarget;
-    let decoy: MageDecoy | null = null;
-    if (this.mageDecoys.length) {
-      let bestD = Infinity;
-      for (const d of this.mageDecoys) {
-        const dist = Math.hypot(d.x - e.x, d.y - e.y);
-        if (dist < bestD) {
-          bestD = dist;
-          decoy = d;
-        }
-      }
-    }
-    const target = decoy ?? visible;
+    const target = pursuitTarget(this, e, visible);
     const { x: targetX, y: targetY } = target;
     let a = Math.atan2(targetY - e.y, targetX - e.x);
     if (e.type === "bat") a += Math.sin(this.enemyTime * 6 + e.seed) * 0.5;
@@ -309,7 +282,7 @@ export function updateEnemies(this: GameCore, dt: number) {
             (o) => !o.dead && o.type === "bat",
           ).length;
           if (livingBats < 12) {
-            for (let i = 0; i < 2 && this.enemies.length < 160; i++) {
+            for (let i = 0; i < ELITE_SUMMON.count && this.enemies.length < 160; i++) {
               this.spawnEnemy("bat");
               const bat = this.enemies[this.enemies.length - 1];
               bat.x = clamp(e.x + (i === 0 ? -12 : 12), 24, WORLD.w - 24);
@@ -323,7 +296,7 @@ export function updateEnemies(this: GameCore, dt: number) {
             emitEnemyVisual(this, e, "summon", e, 26);
             this.audio.beep(520, 0.12, "triangle", 0.05, 120);
           }
-          e.affixT = 5 * paraActionMul(e);
+          e.affixT = ELITE_SUMMON.interval * paraActionMul(e);
         }
       } else if (e.affix === "nova") {
         if ((e.novaT ?? 0) > 0) {

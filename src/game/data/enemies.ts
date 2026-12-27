@@ -139,10 +139,14 @@ export const ETYPES: Record<string, EnemyConfig> = {
   }, // 特殊: 钻地突进，地面预警后钻出
 };
 
-/** 普通怪地面移动。让行阈值是两者中心距离与半径之和的比值。 */
+/** 普通怪地面移动。让行与软分离的间距独立于受击、接触和技能判定半径。 */
 export const ENEMY_WALK = {
   margin: 20,
   stopDistance: 1,
+  personalSpace: 3,
+  paddedRadiusLimit: 8,
+  approachRange: 10,
+  spacingCorrectionLimit: 2,
   yieldStart: 0.9,
   yieldStop: 0.65,
   separation: 0.3,
@@ -211,6 +215,7 @@ export const BURROWER = {
 
 /** 历史标准阶层起点。实际开始波次由 difficultyTierConfig.eliteAffixFrom 决定。 */
 export const ELITE_AFFIX_FROM = 8;
+export const ELITE_SUMMON = { interval: 5, count: 2 } as const;
 export const ELITE_AFFIXES: readonly EliteAffix[] = [
   "split",
   "summon",
@@ -383,4 +388,16 @@ export function enemyWeight(type: string, wave: number): number {
 export function ordinaryEnemyPool(wave: number): string[] {
   return Object.keys(ETYPES).filter((key) =>
     !ETYPES[key].eliteOnly && wave >= ETYPES[key].w0 && enemyWeight(key, wave) > 0);
+}
+
+/** 先抽物种，再决定出场顺序。直接生成和随机批次共用同一套解锁与权重。 */
+export function rollOrdinaryEnemy(wave: number, pool = ordinaryEnemyPool(wave)): string {
+  let total = 0;
+  for (const key of pool) total += enemyWeight(key, wave);
+  let roll = Math.random() * total;
+  for (const key of pool) {
+    roll -= enemyWeight(key, wave);
+    if (roll <= 0) return key;
+  }
+  return "slime";
 }

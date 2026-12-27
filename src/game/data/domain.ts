@@ -83,8 +83,8 @@ export interface DomainWeaponState {
   nextId:number;castCd:number;
   deployment:(Point&{age:number})|null;
   fields:GravityField[];
-  /** Current fixed-step walking constraints; external knockback/committed dashes are separate. */
-  fieldPullCenters:Map<Enemy,Point>;
+  /** 本步牵引名单。普通场记录约束行走的中心，其余牵引仅保留聚怪间距。 */
+  fieldPullCenters:Map<Enemy,Point|null>;
   /** Focus is independent of the captured list used for control, shields and mass. */
   collapse:(Point&{age:number;fromAge:number;target:Enemy|null;targets:Enemy[];stats:DomainSnapshot})|null;
   collapseLockedUntil:number;blackHole:DomainHole|null;remnant:DomainResidual|null;vortex:DomainVortex|null;
