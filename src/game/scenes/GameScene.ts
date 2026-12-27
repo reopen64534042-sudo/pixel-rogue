@@ -38,7 +38,7 @@ import { MageVfx, MAGE_VFX, registerMageVfx } from "../rendering/vfx/MageVfx";
 import { KatanaCharacter, KATANA_CHARACTER, registerKatanaCharacter } from "../rendering/characters/KatanaCharacter";
 import { GreatswordCharacter, GREATSWORD_CHARACTER, registerGreatswordCharacter } from "../rendering/characters/GreatswordCharacter";
 import { ShooterCharacter, SHOOTER_CHARACTER, registerShooterCharacter } from "../rendering/characters/ShooterCharacter";
-import { W, H, WORLD, SHAKE_MAX, clamp } from "../data/constants";
+import { BACKDROP_HEIGHT, W, H, WORLD, SHAKE_MAX, clamp } from "../data/constants";
 import { keyForEvent } from "../data/keybindings";
 import { UPGRADES } from "../data/talents";
 import { LEVEL_GROWTH } from "../data/levelGrowth";
@@ -167,7 +167,7 @@ export class GameScene extends Phaser.Scene {
     this.touch = new TouchControls(this.core, this.game.canvas);
     // 与触控层共用判定结果：桌面拖窄窗口不该弹横屏提示
     this.orient = new OrientationGate(this.core, this.touch.active, () => this.ui.cancelResumeCountdown());
-    this.cameras.main.setBounds(0, 0, WORLD.w, WORLD.h).setRoundPixels(true);
+    this.cameras.main.setBounds(0, -BACKDROP_HEIGHT, WORLD.w, WORLD.h + BACKDROP_HEIGHT).setRoundPixels(true);
     const down = (event: KeyboardEvent) => {
       if (handled.has(event) || event.defaultPrevented || event.isComposing) return;
       handled.add(event);
@@ -932,7 +932,7 @@ export class GameScene extends Phaser.Scene {
         // 高攻速时多次命中叠加震屏，不取整会糊成「屏幕全花、看不清怪」（用户实机反馈）。
         const viewY = this.campCamera.viewY(this.core, this.ui.freeStageRatio, delta);
         // 贴墙回正途中提前启用 Phaser 边界会把过渡截成一次瞬移。
-        this.cameras.main.useBounds = viewY >= 0 && viewY <= WORLD.h - H;
+        this.cameras.main.useBounds = viewY >= -BACKDROP_HEIGHT && viewY <= WORLD.h - H;
         this.cameras.main.setScroll(
           Math.round(this.core.cam.x + (shake ? (Math.random() - 0.5) * shake : 0)),
           Math.round(viewY + (shake ? (Math.random() - 0.5) * shake : 0)),

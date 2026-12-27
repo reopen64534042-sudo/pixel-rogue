@@ -3,7 +3,7 @@ import { FIXED_STEP } from "./FixedClock";
 import { updateBosses } from "./BossSystem";
 import { updateHostileHazards } from "./HostileHazards";
 import { updateDomain } from './DomainSystem';
-import { VIEW, WORLD, clamp } from "../data/constants";
+import { BACKDROP_HEIGHT, VIEW, WORLD, clamp } from "../data/constants";
 import { SHADOW_CORE, SHADOW_PRACTICE_ENABLED, SHADOW_RETURN, hasKatanaTechnique } from "../data/katanaRework";
 import { updateKatanaShadows } from "./KatanaShadow";
 import { updateAttacks } from "./AttackSystem";
@@ -25,7 +25,7 @@ export function syncPlayerCamera(core: GameCore, dt = 0): void {
   const cx = practice ? clamp(core.tutorialStartX + 65, core.player.x - 166, core.player.x + 166) : core.player.x;
   const cy = practice ? clamp(core.tutorialStartY, core.player.y - 62, core.player.y + 62) : core.player.y;
   const x = clamp(cx - VIEW.w / 2, 0, WORLD.w - VIEW.w);
-  const y = clamp(cy - VIEW.h / 2, 0, WORLD.h - VIEW.h);
+  const y = clamp(cy - VIEW.h / 2, -BACKDROP_HEIGHT, WORLD.h - VIEW.h);
   const release = core.warriorIaiTrailRelease;
   const shadow = core.ultimate.shadow;
   const sinceReturn = shadow?.motion?.body ? (shadow.step - shadow.finish) * FIXED_STEP : Infinity;

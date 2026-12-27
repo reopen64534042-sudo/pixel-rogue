@@ -1,5 +1,5 @@
 import type { GameCore } from "../core/GameCore";
-import { H, WORLD, clamp } from "../data/constants";
+import { BACKDROP_HEIGHT, H, WORLD, clamp } from "../data/constants";
 
 const HEAD_ROOM = 46; // 顶栏和人物头部
 const FOOT_ROOM = 20; // 人物下沿及脚下标记
@@ -32,7 +32,7 @@ export class CampCamera {
         this.screenLimit = Math.max(HEAD_ROOM, bottom - reserve);
       }
       const anchor = clamp(screenY, HEAD_ROOM, this.screenLimit);
-      target = clamp(player.y - anchor, -36, WORLD.h - visible) - cam.y;
+      target = clamp(player.y - anchor, -BACKDROP_HEIGHT, WORLD.h - visible) - cam.y;
     } else {
       this.screenLimit = H;
     }

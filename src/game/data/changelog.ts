@@ -8,6 +8,14 @@ export interface ChangelogEntry {
 /** 更新日志（最新在前）。约定：功能 PR 合并时递增版本号，且每条按【加强】【削弱】【调整】【新增】【清理】【修复】【说明】分类开头。 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v300",
+    date: "2026-12-27",
+    title: "战场上沿",
+    items: [
+      "【修复】靠近三章战场的上沿时，角色会停在墙前的地砖上，不再走到城门、岩浆或祭坛背景里。场地大小和可走范围保持不变。",
+    ],
+  },
+  {
     version: "v299",
     date: "2026-12-27",
     title: "普通波分批出怪",

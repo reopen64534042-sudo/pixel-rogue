@@ -1,5 +1,5 @@
 import type Phaser from "phaser";
-import { VIEW, WORLD } from "../data/constants";
+import { BACKDROP_HEIGHT, VIEW, WORLD } from "../data/constants";
 import type { GameCore } from "../core/GameCore";
 import type { PixelPainter } from "./PixelPainter";
 
@@ -11,7 +11,7 @@ const CHAPTERS = [
 
 export function preloadBattlefields(scene: Phaser.Scene) {
   CHAPTERS.forEach(({ key }, i) =>
-    scene.load.image(key, import.meta.env.BASE_URL + "assets/expedition/field-" + (i + 1) + ".png"),
+    scene.load.image(key, import.meta.env.BASE_URL + "assets/expedition/field-" + (i + 1) + ".png?sky=" + BACKDROP_HEIGHT),
   );
 }
 
@@ -21,7 +21,7 @@ export function drawBattlefield(core: GameCore, ctx: PixelPainter, cy: number) {
   if (!ctx.hasTexture(chapter.key)) return fallback(ctx, cx, cy);
   ctx.spriteFrame(chapter.key, "__BASE", {
     x: 0,
-    y: 0,
+    y: -BACKDROP_HEIGHT,
     scaleX: 1,
     scaleY: 1,
     originX: 0,
@@ -65,7 +65,7 @@ function fallback(ctx: PixelPainter, cx: number, cy: number) {
   // 地面
   const t0x = Math.floor(cx / TS),
     t0y = Math.floor(cy / TS);
-  for (let ty = Math.max(0, t0y); ty <= Math.min(th - 1, t0y + VIEW.h / TS + 1); ty++) {
+  for (let ty = Math.max(-Math.ceil(BACKDROP_HEIGHT / TS), t0y); ty <= Math.min(th - 1, t0y + VIEW.h / TS + 1); ty++) {
     for (let tx = Math.max(0, t0x); tx <= Math.min(tw - 1, t0x + VIEW.w / TS + 1); tx++) {
       const px = tx * TS,
         py = ty * TS;

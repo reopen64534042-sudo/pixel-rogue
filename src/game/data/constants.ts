@@ -2,6 +2,8 @@ export const W = 480,
   H = 270;
 export const VIEW = { w: W, h: H };
 export const WORLD = { w: 1392, h: 1040 };
+/** 上墙外的远景高度。只供场景贴图和相机取景，不计入世界坐标和移动范围。 */
+export const BACKDROP_HEIGHT = 72;
 /**
  * 全局震屏上限（像素）。怪物受击/死亡、招式、精英等多来源会在同一帧叠加；
  * 后期必须让玩家看清画面，所有来源统一受此上限约束。

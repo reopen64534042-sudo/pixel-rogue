@@ -1,10 +1,10 @@
-// Chapter floors occupy the entire world. Border illustrations are inlaid into the
-// stone at low contrast so enemies can still cross them and only the rim reads as solid.
+// The floor uses world coordinates. The upper panorama extends beyond the walkable rim.
 import { surface, fill, vec, chain, poly, oval, arc, gloss, place, alpha, glow, rim, rnd } from "./ink.mjs";
+import { BACKDROP_HEIGHT, WORLD } from "../../src/game/data/constants.ts";
 const { abs, round, min, max, floor, ceil, PI, cos, sin, sqrt } = Math,
   TAU = PI * 2;
-const W = 1392,
-  H = 1040,
+const W = WORLD.w,
+  H = WORLD.h,
   X = W / 2,
   Y = H / 2;
 const worlds = [
@@ -888,23 +888,29 @@ function astrolabe(c, p, r, center) {
 // Build the trim separately: no seams inside the arena and no camera-relative marks.
 function borders(c, k, p, r) {
   const sw = p.wall;
+  // The last gate step is row 85. Stop the artwork at the same lip as the other walls.
+  const lip = 14;
+  fill(c, p.joint, 0, -BACKDROP_HEIGHT, W, BACKDROP_HEIGHT + lip);
   for (let part = -1; part <= 1; part++) {
     const panel = surface(480, 270, false);
     edge(panel, k, p, r, part === 0);
     const x0 = X - 240 + 480 * part;
-    for (let y = 0; y < 270; y++)
+    for (let y = 0; y < 270; y++) {
+      const upper = y < 135;
+      const yy = upper ? y - BACKDROP_HEIGHT : y + H - 270;
+      if (upper && yy >= lip) continue;
       for (let x = 0; x < 480; x++) {
-        const xx = x + x0,
-          yy = y < 135 ? y : y + H - 270;
+        const xx = x + x0;
         if (xx < 0 || xx >= W) continue;
         const margin = min(xx, W - 1 - xx, yy, H - 1 - yy);
-        const mask = margin < 15 ? 0.96 : yy < 98 ? 0.49 * min(1, (98 - yy) / 25) : max(0, (48 - margin) / 98);
+        const mask = upper ? 0.82 : margin < 15 ? 0.96 : max(0, (48 - margin) / 98);
         const from = (y * 480 + x) * 4,
-          to = (yy * W + xx) * 4;
+          to = ((yy + BACKDROP_HEIGHT) * W + xx) * 4;
         const a = (mask * panel.data[from + 3]) / 255;
         if (!a) continue;
         for (let j = 0; j < 3; j++) c.data[to + j] = round(c.data[to + j] * (1 - a) + a * panel.data[from + j]);
       }
+    }
   }
   for (const flip of [true, false])
     place(c, flip ? W : 0, 0, flip, () => {
@@ -919,7 +925,7 @@ function borders(c, k, p, r) {
         garnet(c, p, 9, y + 8, 4);
       }
     });
-  for (const y of [14, H - 16]) {
+  for (const y of [lip, H - 16]) {
     fill(c, sw[0], 0, y, W, 2);
     for (let x = 0; x < W; x += 24) {
       fill(c, sw[3], x + 1, y, 21);
@@ -929,9 +935,10 @@ function borders(c, k, p, r) {
 }
 
 export function battlefield(k) {
-  const c = surface(W, H, false),
+  const c = surface(W, H + BACKDROP_HEIGHT, false),
     p = worlds[k],
     r = rnd(495 + k);
+  c.translate(0, BACKDROP_HEIGHT);
   if (k === 1) court(c, k, p, r);
   if (k === 2) volcanicFloor(c, p, r);
   if (k === 3) astralFloor(c, p, r);
