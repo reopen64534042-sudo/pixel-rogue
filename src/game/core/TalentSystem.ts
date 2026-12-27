@@ -1,6 +1,7 @@
 import { KATANA_CORES, SHADOW_ADVANCED, SHADOW_ULTIMATES, SPEED_ADVANCED, SPEED_ULTIMATES } from "../data/talents/warrior";
 import { katanaPickLevel } from "../data/katanaGrowth";
-import { hasKatanaShadow, isKatanaRun, isKatanaArt, shadowChoiceNames } from "../data/katanaRework";
+import { katanaDraft } from "../data/katanaDraft";
+import { hasKatanaShadow, isKatanaRun, isKatanaArt, KATANA_BRANCHING_ENABLED, shadowChoiceNames } from "../data/katanaRework";
 import { TALENT_FALLBACK_POINTS, hash01 } from "../data/constants";
 import { DOMAIN_TALENT_AUDIO } from '../data/domainAudio';
 import { statBase } from "../data/stats";
@@ -125,9 +126,18 @@ export function recompute(this: GameCore) {
   this.player.hp = Math.max(1, Math.min(hpBefore, this.player.maxhp));
 }
 
+/** 开局与旧存档保持单派处理。选项一律按队首等级计算，不取当前最终等级。 */
+export function activeKatanaDraft(core: GameCore) {
+  if (!KATANA_BRANCHING_ENABLED || !core.katanaRoute || !isKatanaRun(core) ||
+      core.startTalentPending || core.pendingLevels <= 0 || core.bpMode !== "level") return;
+  return katanaDraft(core.katanaXp, core.pendingLevels, core.player.picks, core.katanaRoute);
+}
+
 /** 按已跨过的等级倒推当前排队位置，避免同波连升让早期选择提前出现终极。 */
 export function katanaChoices(core: GameCore): Talent[] {
   if (core.pendingLevels <= 0) return [];
+  const draft = activeKatanaDraft(core);
+  if (draft) return draft.cards;
   const owned = core.player.upCounts;
   if (hasKatanaShadow(core)) {
     const choices = shadowChoiceNames(core.katanaXp, core.pendingLevels, name => !!owned[name]);
@@ -159,8 +169,9 @@ export function devLearnShadowAdvance(core: GameCore, card: Talent): boolean {
   if (!canDevEquipShadow(core) || !SHADOW_ADVANCED.includes(card)) return false;
   if (!applyTalent.call(core, card)) return false;
   // 已打开的选卡面板不能保留刚学过的选项。空轮仍按原规则由玩家跳过。
-  if (core.bpMode === "level" && core.slots.some(slot => slot.u.n === card.n)) {
-    core.slots = core.slots.filter(slot => slot.u.n !== card.n);
+  if (core.bpMode === "level") {
+    core.slots = katanaChoices(core).map(u => ({ u, used: false }));
+    if (core.wavePhase === "rest") core.saveRunCheckpoint();
     core.view.level();
   }
   return true;
@@ -309,8 +320,13 @@ export function openBoxPanel(this: GameCore) {
 }
 export function chooseSlot(this: GameCore, index: number) {
   this.ensurePlay(); // Issue #34
+  if (this.state !== "play") return false;
+  const draft = activeKatanaDraft(this);
+  // 分流面板的第二项是路线操作，不是天赋或空白卡。只在唯一真实候选仍是副核心时接受。
+  const stay = index === 1 && this.slots.length === 1 && this.slots[0].u === draft?.other.core
+    ? draft.stay : undefined;
   const slot = this.slots[index];
-  if (this.state !== "play" || !slot) return false;
+  if (!slot && !stay) return false;
 
   // ---- 宝箱：强化已学天赋 ----
   if (this.bpMode === "box") {
@@ -339,7 +355,10 @@ export function chooseSlot(this: GameCore, index: number) {
   }
 
   if (this.bpMode !== "level") return false;
-  if (this.mageElementPickPending) {
+  if (stay) {
+    if (stay === "solo") this.katanaRoute = "solo";
+    this.pendingLevels--;
+  } else if (this.mageElementPickPending) {
     // 选元素不消耗天赋次数，可能还有排队的下一次选择。
     if (!chooseMageElement(this, slot.u.n)) return false;
   } else {

@@ -1,4 +1,4 @@
-import { hasKatanaShadow, isKatanaRun, isShadowArt, SHADOW_ENABLED, type KatanaArt } from "../data/katanaRework";
+import { isShadowPrimary, isKatanaRun, isShadowArt, SHADOW_ENABLED, type KatanaArt } from "../data/katanaRework";
 import { ShadowUltimate } from "./ShadowUltimate";
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { applyEnemyHpDamage } from "./EnemyDamageApplication";
@@ -124,7 +124,7 @@ export class KatanaUltimate {
     if (!isKatanaRun(core) || !this.art || slot !== this.slot || core.state !== "play" ||
         core.wavePhase !== "fight" || core.startTalentPending || core.bpMode) return false;
     const shadowArt = isShadowArt(this.art);
-    if (shadowArt !== hasKatanaShadow(core) || (core.tutorialMode && !shadowArt)) return false;
+    if (shadowArt !== isShadowPrimary(core.player.picks) || (core.tutorialMode && !shadowArt)) return false;
     if (this.shadow?.active) return this.shadow.requestReturn(core);
     if (this.blades) {
       this.blades.requestRecall(core);

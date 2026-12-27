@@ -8,6 +8,9 @@ export function isKatanaRun(run: { prof: Profession; warriorStyle: WarriorStyle 
 
 // 新局和有效断点共用正式开放规则，专项练习仍只在开发版提供。
 export const SHADOW_ENABLED = true;
+/** 仅开发版新局启用正常分流。未带路线的旧档始终使用原单修候选。 */
+export const KATANA_BRANCHING_ENABLED = import.meta.env.DEV && SHADOW_ENABLED;
+export type KatanaRoute = "branch" | "solo";
 export const SHADOW_PRACTICE_ENABLED = SHADOW_ENABLED && import.meta.env.DEV;
 export const SHADOW_CORE = "分身突斩";
 export const SHADOW_RETURN = "原路回斩";
@@ -18,6 +21,11 @@ export const SHADOW_SWAP = "换影";
 export const SHADOW_ARTS = [SHADOW_WEAVE, SHADOW_SWAP] as const;
 export type ShadowArt = typeof SHADOW_ARTS[number];
 export type KatanaArt = "神速" | "千刃" | ShadowArt;
+
+/** 以第一张实际选取的核心确定主派，副核心与 F2 临时卡不改变 Q 的归属。 */
+export function isShadowPrimary(picks: readonly string[]): boolean {
+  return picks.find(name => name === SHADOW_CORE || name === "雷光一闪") === SHADOW_CORE;
+}
 
 export function isShadowArt(name: string | null): name is ShadowArt {
   return name === SHADOW_WEAVE || name === SHADOW_SWAP;

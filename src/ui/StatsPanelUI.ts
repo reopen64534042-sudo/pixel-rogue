@@ -6,6 +6,7 @@ import { CHARACTER_ART as PORTRAIT_ASSETS } from "../game/data/characterArt";
 import { ATTRIBUTE_CAPS } from "../game/data/attributeBalance";
 import { FIXED_STEP } from "../game/core/FixedClock";
 import { SHADOW_ART_DAMAGE, SHADOW_DAMAGE_RATIO } from "../game/data/combatBalance";
+import { katanaSchools } from "../game/data/katanaDraft";
 import { hasKatanaTechnique, isKatanaRun, SHADOW_CORE, SHADOW_SEVER, SHADOW_RETURN } from "../game/data/katanaRework";
 import { iaiDamageRatio } from "../game/core/DamageMath";
 import { chargedFireRate } from "../game/core/AttackSystem";
@@ -1150,6 +1151,8 @@ export class StatsPanelUI {
     const katanaLv =
       isWarrior && this.core.warriorStyle === "katana" ? bladeLevel : 0;
     const gale = WARRIOR_BALANCE.gale;
+    const schools = import.meta.env.DEV && iaiCap > 0 && this.core.katanaRoute && p.picks.length
+      ? katanaSchools(p.picks) : undefined;
     const { art, slot, charge, cut, blades, shadow } = this.core.ultimate;
     const ultimateKey = keyLabel(slot === "primary" ? this.core.keybinds.ultimate : this.core.keybinds.secondaryUltimate);
     const shadowPower = art === "影织"
@@ -1248,8 +1251,11 @@ export class StatsPanelUI {
                     lbl("sword", "居合 · 主动"),
                     `${+(iaiDamageRatio(iaiStacks, katanaLv >= extreme.level) * 100).toFixed(1)}% · ${iaiStacks >= iai.cap ? "可释放" : iai.cap + " 层可用"} [${keyLabel(this.core.keybinds.iai)} / ${keyLabel(this.core.keybinds.dash)}]`,
                   ],
+                  ...(schools ? [[lbl("sword", "太刀流派"), schools.paired
+                    ? `主修${schools.primary.name} · 副修${schools.other.name}`
+                    : this.core.katanaRoute === "solo" ? `${schools.primary.name} · 单修` : `主修${schools.primary.name}`]] : []),
                   ...(import.meta.env.DEV && this.core.devKatanaDual ? [[lbl("sword", "双修试装"),
-                    "极速 × 残影 · 六张基础卡临时生效，选卡与存档仍按原流派"]] : []),
+                    "极速 × 残影 · 六张基础卡临时生效，不改变所学与选卡"]] : []),
                   ...(hasKatanaTechnique(this.core, SHADOW_CORE) ? [[lbl("shadowCut", SHADOW_CORE),
                     `${WARRIOR_BALANCE.shadow.drawDistance}–${WARRIOR_BALANCE.shadow.reach} px · 影伤 ${Math.round(SHADOW_DAMAGE_RATIO * 100)}% · 每敌共享一次 · 不暴击、不吸血`]] : []),
                   ...(hasKatanaTechnique(this.core, SHADOW_RETURN) ? [[lbl("shadowReturn", SHADOW_RETURN),
