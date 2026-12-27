@@ -35,6 +35,7 @@ import {
 import { SHADOW_LESSONS, startShadowPractice, type ShadowLesson } from "../game/core/TutorialSystem";
 import { hasKatanaShadow, isKatanaRun, KATANA_ENTRY_PAUSED, KATANA_PAUSE_LABEL, SHADOW_ENABLED, SHADOW_PRACTICE_ENABLED } from "../game/data/katanaRework";
 import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
+import { FIXED_STEP } from "../game/core/FixedClock";
 import {
   formatRunBuildLabel,
   type ActiveRunSummary,
@@ -1170,7 +1171,7 @@ export class StartMenuUI {
       sever: `松开方向按 ${key}。分身钩回三道地影，斩断时三只侧桩受伤。`,
       both: preview + "直切旧影，前方钩三只。",
       weave: `按 ${ult} 开阵，移动引导双影。每轮起冲时锁定交点，随后可以冲刺离开。`,
-      swap: `按 ${ult} 留刀，${right}。3 秒内再按回身环斩，不按则影子冲到你身边环斩。`,
+      swap: `按 ${ult} 留刀，${right}。${WARRIOR_BALANCE.shadow.swap.wait * FIXED_STEP} 秒内再按回身，距离不限。到期未回身，影子会冲到你身边环斩。`,
     };
     return { title: SHADOW_LESSONS[this.shadowLesson], body: hints[this.shadowLesson] };
   }
