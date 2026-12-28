@@ -8,6 +8,7 @@ import { ATTRIBUTE_POINTS_PER_LEVEL, CHEST_BLESSING_CAP, OVERFLOW_REWARD_XP } fr
 import { waveTheme } from "../game/data/enemies";
 import { UPGRADES, chainDisplayLayer, displayTalentTier } from "../game/data/talents";
 import { WARRIOR_BALANCE, dashRechargeSeconds } from "../game/data/warriorBalance";
+import { HEAVY_HIT_TARGET } from "../game/meta/achievements";
 import { element } from "./dom";
 import { esc, renderSourceIcon, renderTalentIcon, type IconId } from "./icons";
 
@@ -30,6 +31,13 @@ export function obeliskRewardLabel(reward: ObeliskReward): string {
 export function displayProgress(value: number, cap: number, digits = 2): number {
   if (value >= cap) return cap;
   return Number(Math.min(value, cap - 10 ** -digits).toFixed(digits));
+}
+
+/** 结算和回看使用同一显示精度，在成就门槛前不提前进位。 */
+export function formatHighestHit(amount: number): string {
+  if (amount > 0 && amount < 0.01) return "＜0.01";
+  const value = amount < HEAVY_HIT_TARGET ? displayProgress(amount, HEAVY_HIT_TARGET) : amount;
+  return value.toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
 
 /** 普通武器和坍缩领域共用人物经验与休整资源。练习场不进入波末选卡。 */

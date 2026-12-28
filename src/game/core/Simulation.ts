@@ -3,7 +3,7 @@ import { FIXED_STEP } from "./FixedClock";
 import { updateBosses } from "./BossSystem";
 import { updateHostileHazards } from "./HostileHazards";
 import { updateDomain } from './DomainSystem';
-import { VIEW, WORLD, clamp } from "../data/constants";
+import { BACKDROP_HEIGHT, VIEW, WORLD, clamp } from "../data/constants";
 import { SHADOW_CORE, SHADOW_PRACTICE_ENABLED, SHADOW_RETURN, hasKatanaTechnique } from "../data/katanaRework";
 import { updateKatanaShadows } from "./KatanaShadow";
 import { updateAttacks } from "./AttackSystem";
@@ -25,7 +25,7 @@ export function syncPlayerCamera(core: GameCore, dt = 0): void {
   const cx = practice ? clamp(core.tutorialStartX + 65, core.player.x - 166, core.player.x + 166) : core.player.x;
   const cy = practice ? clamp(core.tutorialStartY, core.player.y - 62, core.player.y + 62) : core.player.y;
   const x = clamp(cx - VIEW.w / 2, 0, WORLD.w - VIEW.w);
-  const y = clamp(cy - VIEW.h / 2, 0, WORLD.h - VIEW.h);
+  const y = clamp(cy - VIEW.h / 2, -BACKDROP_HEIGHT, WORLD.h - VIEW.h);
   const release = core.warriorIaiTrailRelease;
   const shadow = core.ultimate.shadow;
   const sinceReturn = shadow?.motion?.body ? (shadow.step - shadow.finish) * FIXED_STEP : Infinity;
@@ -47,7 +47,7 @@ export function syncPlayerCamera(core: GameCore, dt = 0): void {
 /** Original update order is significant (projectiles → waves → AI → pickups). */
 export function update(this: GameCore, dt: number) {
   // 在敌方时间缩放和真身位移之前采样，保留换影最后一步的回身机会。
-  this.ultimate.consumeInput(this);
+  const motion = this.combatInput.consume(this);
   // 只记录本波出刀前的真实坐标。静止也占用时间，暂停不推进。
   if (this.wavePhase === "fight" && hasKatanaTechnique(this, SHADOW_CORE) && hasKatanaTechnique(this, SHADOW_RETURN))
     this.katanaFootprints.record(this.player);
@@ -55,7 +55,7 @@ export function update(this: GameCore, dt: number) {
   const enemyDt = this.ultimate.cut ? dt * WB.ultimate.enemyRate : dt;
   this.enemyTime += enemyDt;
   const fromX = this.player.x, fromY = this.player.y;
-  updatePlayer.call(this, dt);
+  updatePlayer.call(this, dt, motion);
   this.webs.update(this.player, fromX, fromY, dt, enemyDt, this.mirrorActive);
   // 以移动后的真实位置判定机关，传送等位移在相机、出手和敌人行动前完成。
   this.arena.update(this, dt);

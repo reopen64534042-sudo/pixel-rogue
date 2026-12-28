@@ -43,6 +43,36 @@
 .over-head-main {
   min-width: 0;
 }
+.over-loadout {
+  display: flex;
+  flex-direction: row-reverse;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 3px 1em;
+}
+/* 成就使用职业行的空位，难度、残片和通关认证始终可读。 */
+#over-unlock:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  gap: 0.5em;
+  padding: 0 0.6em;
+  color: var(--px-accent-gold);
+  background: linear-gradient(90deg, #524024, #332942);
+  box-shadow: inset 2px 0 var(--px-accent-gold), inset -2px 0 var(--px-accent-gold);
+  pointer-events: none;
+}
+#over-unlock small { color: var(--px-text-primary); font-size: 1em; }
+@media (prefers-reduced-motion: no-preference) {
+  #over-unlock:not([hidden]) { animation: over-unlock 2.7s steps(6) both; }
+}
+@keyframes over-unlock {
+  0%, 100% { opacity: 0; }
+  8%, 92% { opacity: 1; }
+  12% { filter: brightness(1.25); }
+  24% { filter: none; }
+}
 .over-title {
   display: inline-flex;
   align-items: center;
@@ -338,6 +368,7 @@
   .over-summary { width: 100%; padding: 6px; }
   .over-head { align-items: flex-start; gap: 5px 10px; }
   .over-class { text-align: left; }
+  .over-loadout { flex-direction: row; }
   .over-badges { justify-content: flex-start; }
   .over-card { padding: 7px 8px; }
   .over-actions .btn { padding-inline: 4px; }

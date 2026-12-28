@@ -203,13 +203,14 @@
 }
 .start-actions {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  width: min(100%, 540px);
+  grid-template-columns: repeat(2, minmax(0, 1.4fr)) repeat(3, minmax(0, 1fr));
+  width: min(100%, 590px);
   gap: 9px;
   margin-top: clamp(5px, 1.2cqh, 16px);
 }
 .start-sub-btn {
   min-width: 0;
+  white-space: nowrap;
   font-size: 14px;
   padding: 12px 6px;
   letter-spacing: 1px;
@@ -227,7 +228,7 @@
   .start-eyebrow { font-size: 14px; margin-top: 6px; }
   .start-tagline { font-size: 14px; margin-top: 5px; }
   .start-logo { margin-bottom: 8px; }
-  .start-actions { width: min(100%, 478px); margin-top: 5px; }
+  .start-actions { width: min(100%, 510px); margin-top: 5px; }
   .start-sub-btn { padding: 8px 5px; font-size: 12px; }
   .btn.start-main { font-size: 18px; padding: 9px; }
   .continue-main { font-size: 17px; }
@@ -530,6 +531,30 @@
   line-height: 1.25;
   overflow-wrap: break-word;
 }
+.pick-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px;
+  font-size: var(--pick-text);
+  letter-spacing: 0;
+}
+.pick-badges .rank {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  line-height: 1.2;
+  white-space: nowrap;
+  background: var(--px-surface-l1);
+  color: var(--badge);
+  border: 1px solid color-mix(in srgb, var(--badge) 50%, var(--px-surface-l1));
+}
+.pick-badges .tax { border-color: #ad77d9; background: #271939; }
+.pick-badges svg { width: 1.2em !important; height: 1.2em !important; }
+@container (max-width: 610px) {
+  .pick-badges .tier-name { display: none; }
+}
 .prof-card-role {
   font-size: var(--pick-text);
   letter-spacing: 0;
@@ -795,6 +820,7 @@
 }
 @container (max-height: 440px) {
   .char-preview-stage { min-height: 50px; }
+  .pick-badges .rank { padding: 0 2px; gap: 2px; }
   .pick-panel { --pick-icon: 16px; }
   .prof-card-name { font-size: 14px; }
   .pick-head .px-heading { width: auto; }
@@ -827,6 +853,7 @@
   .start-overlay .version { position: static; }
 }
 @container (max-width: 550px) {
+  .start-actions { gap: 4px; }
   .start-sub-btn { flex-wrap: wrap; letter-spacing: 0; padding: 5px 2px; }
   .start-sub-btn [data-icon] { display: none; }
 }

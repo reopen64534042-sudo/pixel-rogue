@@ -12,6 +12,12 @@ export function elementWithin(
   return found;
 }
 
+/** 鼠标切到手柄时，浏览器可能仍按指针输入判断 :focus-visible。 */
+export function hasNavigationFocus(node: Element): boolean {
+  return node.matches(":focus-visible") ||
+    node.matches("#stage[data-input]:not([data-input=keyboard],[data-input=touch]) :focus");
+}
+
 /** 保留原生控件和属性面板中可聚焦的卷动区、折叠项。 */
 export function trapTabFocus(event: KeyboardEvent, root: HTMLElement): void {
   if (event.key !== "Tab") return;

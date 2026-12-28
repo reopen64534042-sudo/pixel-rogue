@@ -23,6 +23,7 @@ import { FixedClock } from "../core/FixedClock";
 import { GameUI } from "../../ui/GameUI";
 import { DevPanel } from "../../ui/DevPanel";
 import { TouchControls } from "../../ui/TouchControls";
+import { InputRouter } from "../../input/InputRouter";
 import { OrientationGate } from "../../ui/OrientationGate";
 import { PixelPainter } from "../rendering/PixelPainter";
 import { draw } from "../rendering/draw";
@@ -38,7 +39,7 @@ import { MageVfx, MAGE_VFX, registerMageVfx } from "../rendering/vfx/MageVfx";
 import { KatanaCharacter, KATANA_CHARACTER, registerKatanaCharacter } from "../rendering/characters/KatanaCharacter";
 import { GreatswordCharacter, GREATSWORD_CHARACTER, registerGreatswordCharacter } from "../rendering/characters/GreatswordCharacter";
 import { ShooterCharacter, SHOOTER_CHARACTER, registerShooterCharacter } from "../rendering/characters/ShooterCharacter";
-import { W, H, WORLD, SHAKE_MAX, clamp } from "../data/constants";
+import { BACKDROP_HEIGHT, W, H, WORLD, SHAKE_MAX, clamp } from "../data/constants";
 import { keyForEvent } from "../data/keybindings";
 import { UPGRADES } from "../data/talents";
 import { LEVEL_GROWTH } from "../data/levelGrowth";
@@ -84,8 +85,8 @@ export class GameScene extends Phaser.Scene {
   private dev?: DevPanel;
   private clock = new FixedClock();
   private readonly campCamera = new CampCamera();
-  /** 尚未经过固定步采样的按键。值记录采样后还应不应保持按下。 */
-  private readonly unsampledKeys = new Map<string, boolean>();
+  private controls!: InputRouter;
+  private focused = false;
   private readonly laserBridge = new LaserV137Bridge();
   private readonly laserPlayer = new LaserVfxPlayer();
   private readonly katanaCharacter = new KatanaCharacter();
@@ -153,22 +154,18 @@ export class GameScene extends Phaser.Scene {
     this.weaponEffects = new WeaponEffects(this.textures);
     // Phaser 在 POST_STEP 才清空键盘队列，同一帧后续事件可能再次分发前一个对象。
     const handled = new WeakSet<KeyboardEvent>();
-    const heldKeys = new Map<string, string>();
     const clearInput = () => {
-      heldKeys.clear();
-      this.unsampledKeys.clear();
-      this.core.ultimate.clearInput();
-      this.core.keys = {};
-      this.touch?.reset();
+      this.controls?.clear();
       this.clock.reset();
     };
     this.ui = new GameUI(this.core, clearInput);
     if (import.meta.env.DEV) this.dev = new DevPanel(this.core, () => this.ui.buildStats());
     this.touch = new TouchControls(this.core, this.game.canvas);
+    this.controls = new InputRouter(this.core, this.ui, this.touch);
     this.weaponHud = new WeaponHud(this.textures, this.touch.active);
     // 与触控层共用判定结果：桌面拖窄窗口不该弹横屏提示
     this.orient = new OrientationGate(this.core, this.touch.active, () => this.ui.cancelResumeCountdown());
-    this.cameras.main.setBounds(0, 0, WORLD.w, WORLD.h).setRoundPixels(true);
+    this.cameras.main.setBounds(0, -BACKDROP_HEIGHT, WORLD.w, WORLD.h + BACKDROP_HEIGHT).setRoundPixels(true);
     const down = (event: KeyboardEvent) => {
       if (handled.has(event) || event.defaultPrevented || event.isComposing) return;
       handled.add(event);
@@ -229,17 +226,7 @@ export class GameScene extends Phaser.Scene {
       // 倒数期间只接受暂停键，避免 C / 下一波等快捷键绕过倒数
       if (this.ui.isResumeCounting()) return;
       if (key !== "m" && this.ui.hasOverlay()) return;
-      if (key === this.core.keybinds.ultimate || key === this.core.keybinds.secondaryUltimate) {
-        if (!event.repeat && this.core.ultimate.press(this.core, key === this.core.keybinds.ultimate ? "primary" : "secondary"))
-          event.preventDefault();
-        return;
-      }
-      // 先处理弹窗与恢复倒数。未满势时冲刺键继续走原有短按与按住逻辑。
-      if (
-        !this.core.startTalentPending &&
-        (key === this.core.keybinds.iai || key === this.core.keybinds.dash) &&
-        this.core.releaseIai()
-      ) {
+      if (this.controls.handleCombatKey(key, event.code)) {
         event.preventDefault();
         return;
       }
@@ -247,15 +234,6 @@ export class GameScene extends Phaser.Scene {
         event.preventDefault();
         this.core.toggleStats();
         return;
-      }
-      // 只在可操控时记录按住状态。恢复时不补发暂停期间按下的移动与冲刺。
-      const kb = this.core.keybinds;
-      if (this.core.state === "play" && [kb.up, kb.down, kb.left, kb.right, kb.dash,
-          "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
-        this.core.keys[key] = true;
-        // 首张天赋确认前冻结模拟，期间已经松开的键不能带到战斗。
-        if (!this.core.startTalentPending) this.unsampledKeys.set(key, true);
-        if (event.code) heldKeys.set(event.code, key);
       }
       // v128：休整面板「下一波」快捷键（默认 F，可在设置中改）。
       if (
@@ -288,15 +266,6 @@ export class GameScene extends Phaser.Scene {
           return;
         }
       }
-      if (
-        this.core.state === "play" &&
-        this.core.bpMode === "attr" &&
-        key === "r"
-      ) {
-        event.preventDefault();
-        this.core.refreshAttr();
-        return;
-      }
       if (this.core.state === "over" && key === "r" && this.core.canRetry)
         this.core.startGame(
           this.core.prof,
@@ -310,15 +279,10 @@ export class GameScene extends Phaser.Scene {
     const up = (event: KeyboardEvent) => {
       if (handled.has(event)) return;
       handled.add(event);
-      // 按住期间切换 Shift 或输入布局，keyup 的 key 可能已与按下时不同。
-      const key = heldKeys.get(event.code) ?? keyForEvent(event, this.core.keybinds);
-      heldKeys.delete(event.code);
-      if ([...heldKeys.values()].includes(key)) return;
-      // 极短的按下和抬起可在同一个 1/60 秒间隙中发生，移动和冲刺要一起采样。
-      if (this.unsampledKeys.has(key)) this.unsampledKeys.set(key, false);
-      else this.core.keys[key] = false;
+      this.controls.releaseKey(event);
     };
     const onBlur = () => {
+      this.focused = false;
       clearInput();
       this.core.audio.setWindowFocused(false);
       // 并排窗口失焦不一定触发 visibilitychange，两个事件都要能中断倒数。
@@ -326,7 +290,8 @@ export class GameScene extends Phaser.Scene {
       if (this.core.state === "play") this.core.togglePause();
     };
     const onFocus = () => {
-      if (!document.hidden && document.hasFocus()) this.core.audio.setWindowFocused(true);
+      this.focused = !document.hidden && document.hasFocus();
+      if (this.focused) this.core.audio.setWindowFocused(true);
     };
     const hidden = () => {
       if (document.hidden) onBlur();
@@ -336,7 +301,8 @@ export class GameScene extends Phaser.Scene {
     window.addEventListener("blur", onBlur);
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", hidden);
-    this.core.audio.setWindowFocused(!document.hidden && document.hasFocus());
+    this.focused = !document.hidden && document.hasFocus();
+    this.core.audio.setWindowFocused(this.focused);
     this.events.once("shutdown", () => {
       this.weaponHud.dispose();
       this.weaponEffects.dispose();
@@ -344,6 +310,7 @@ export class GameScene extends Phaser.Scene {
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", hidden);
+      this.controls.dispose();
       this.touch?.dispose();
       this.orient?.dispose();
       this.dev?.dispose();
@@ -850,18 +817,13 @@ export class GameScene extends Phaser.Scene {
 
   update(_now: number, delta: number) {
     if (!this.painter) return;
-    // Issue #95：输入在模拟推进前落盘，否则摇杆方向会晚一帧生效
-    this.touch?.sync();
+    this.controls.sample(!this.focused || !!this.orient?.blocked);
+    this.weaponHud.device = this.controls.activeDevice;
     if (this.core.state === "play")
       this.clock.advance(delta / 1000, (dt) => {
         this.core.step(dt);
         this.weaponEffects.capture(this.core);
-        // 每次短按只保留至下一步，冷却中按下不会等到充能后补发。
-        if (this.unsampledKeys.size) {
-          for (const [key, held] of this.unsampledKeys)
-            if (!held) this.core.keys[key] = false;
-          this.unsampledKeys.clear();
-        }
+        this.controls.afterStep();
         this.katanaCharacter.capture(this.core);
         this.greatswordCharacter.capture(this.core);
         this.domainCharacter.capture(this.core);
@@ -874,7 +836,7 @@ export class GameScene extends Phaser.Scene {
       });
     else this.clock.reset();
     if (this.specialTest) this.tickSpecialTest();
-    this.touch?.syncUltimates();
+    this.touch?.syncActions();
     // Also observe UI/DEV resets and paused states on frames without a fixed step.
     this.captureLaserAnimation();
     this.katanaCharacter.capture(this.core);
@@ -934,7 +896,7 @@ export class GameScene extends Phaser.Scene {
         // 高攻速时多次命中叠加震屏，不取整会糊成「屏幕全花、看不清怪」（用户实机反馈）。
         const viewY = this.campCamera.viewY(this.core, this.ui.freeStageRatio, delta);
         // 贴墙回正途中提前启用 Phaser 边界会把过渡截成一次瞬移。
-        this.cameras.main.useBounds = viewY >= 0 && viewY <= WORLD.h - H;
+        this.cameras.main.useBounds = viewY >= -BACKDROP_HEIGHT && viewY <= WORLD.h - H;
         this.cameras.main.setScroll(
           Math.round(this.core.cam.x + (shake ? (Math.random() - 0.5) * shake : 0)),
           Math.round(viewY + (shake ? (Math.random() - 0.5) * shake : 0)),
@@ -947,5 +909,6 @@ export class GameScene extends Phaser.Scene {
     this.ui.syncLowHp();
     // v83：新手教程 HUD（练习场内分步指引）
     this.ui.syncTutorial();
+    this.ui.syncPrompts(this.weaponHud.onRight);
   }
 }

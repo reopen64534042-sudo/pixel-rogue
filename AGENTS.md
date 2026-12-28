@@ -6,6 +6,8 @@
 ## 实际结构
 - src/main.ts：入口、缩放和 Phaser 配置。
 - src/game/scenes/GameScene.ts：唯一场景及其输入/更新/清理生命周期。
+- src/ui/ControllerNavigation.ts：按顶层可见面板与当前排版移动手柄焦点，复用原生 click 和输入事件。controllerLists.ts 处理分栏、只读条目预览与下拉暂选。涉及扣费、跳页或修改进度的动作不得随焦点自动触发。确认、刷新、退出等只触发一次，面板切换等待回中。新菜单保留可聚焦入口、逐层返回和原入口回焦。
+- src/input/：InputRouter 在场景更新前合成键盘、触屏与标准手柄输入。GamepadSource 按设备识别按下沿，接入、失焦和恢复时先回中。触屏摇杆偏好由 JoypadSettings 经 SaveBackend 读写原键 pixelrogue_joypad。手柄复用八向移动与技能命令，不模拟键盘事件，不另开帧循环。
 - src/game/core/：GameCore 状态与命令，Simulation 按原顺序调度规则；Player/Combat/Attack/Projectile/Enemy/Wave/Progression/Talent/Effects 各有实际职责，BossSystem 管理三首巨兽的入场、三阶段、预警招式、危险区与随从（data/boss.ts 配置；每 10 波替代普通/精英）；LaserSystem 管理射手激光照射/回充、焦点与时间预算；MissileSystem 管理导弹装填/制导/扫掠，MissileCombat 经统一管线结算爆破/电弧/余烬。Mage/MageProgression/Element（元素法师 v2：法杖等级 1–12、每 4 次成功施法轮盘、Lv1/3/6 元素、A/B 套装、六反应与棱镜/分影/终章；ElementMath 为纯计算层）随职业池接入，Damage/CombatSystem 构成 Combat Foundation 统一伤害管线（S1 纯计算 + S2 全路径接入），CombatStats 为实体属性适配层（S3-A 接线 + S3-B 方案甲数值），StatModel / StatKeyedMap 已用于玩家属性投影与敌人生成的运行时解析，StatSheets 仍为只读 shadow 对照工具，FixedClock 固定步长。
 - src/game/data/：常量、初始属性、射手/法师/战士职业池与通用卡（talents/ 分文件；旧表已于 v165 删除）、元素法师 v2 规则（elementalMage.ts）、首领配置（boss.ts）、敌人配置及伤害类型注册与战斗基准。
 - src/game/rendering/：像素纹理、Phaser绘制和对象复用；MonsterAnimation采样17套204帧，MonsterVfx使用MonsterFxRecipes，只读真实enemyVisualEvents及AI阶段。BossArt 载入三阶段八姿态、地面序列和旧技能图集。BossVfx / ImpactFloor 分开采样前摇和实发，Battlefield 按波次切换三章。WebVfx 仅读取 core/WebSystem 的飞网与缠身时间。动态预览见docs/monster-animation-and-vfx.md。vfx/laser桥接器与播放器由Scene按固定步采集；MissileRenderer只读飞行和引爆，复用PixelPainter深度与对象池。
@@ -17,7 +19,7 @@
 - 领域保留三场合成，收拢中心锁定并跟随目标（范围内可攻击Boss→捕获目标→最近敌人），仅失效重选、无目标保留最后位置；捕获名单仍独立快照。W/M独立增强场/洞伤害，全域连斩去重，无量真实过载，形成后黑洞按实际位置向怪群巡游。V2四次强化已撤回。
 - codex/weaponCodex提供七武器归属与只读资料；升级/元素/反应从现有配置派生。CodexUI职业页合并武器资料和天赋、按武器分组；资料数量独立于v1天赋/敌人收藏进度。
 - TutorialSystem复用练习场提供领域八步教程，data/domainTutorial拥有步骤与观察状态；七武器已看记录独立，兼容原有职业记录，教程不授武器经验、结束重置演示构筑。
-- src/ui/：DOM 显示及命令适配（GameUI 薄门面协调 StartMenuUI（含 TechTreeUI） / RestAndLevelUI / StatsPanelUI / GameOverUI / SettingsUI / uiShared，另有 icons / choiceArt / CodexUI / AudioSettingsUI / DomainStats / DevPanel / TouchControls / OrientationGate / dom；choiceArt.ts 共用选卡边框与升档图层，icons.ts 维护复用 palette.ts 的 16×16 crispEdges SVG 像素图标库）；src/services/：统一存档后端 SaveBackend（Web 默认 localStorage，预留 registerSaveBackend 给 WP-14）、音频（AudioService / AudioSettings）与战绩（StorageService）；src/styles/：样式（game.css 首行 @import tokens.css，定义 Fusion Pixel 12px 字体、色阶与像素面板/键帽通用类，其后按层叠顺序引入 base / start-menu / tech-tree / rest-and-level / stats-panel / settings / game-over，另有 codex.css / touch.css；abyss-horizon、abyss-mark、altar、panel-trim 四个 SVG 分别用于主菜单背景、徽记、角色底座和面板边角）。
+- src/ui/：DOM 显示及命令适配（GameUI 薄门面协调 StartMenuUI（含 TechTreeUI 和 career/CareerUI） / RestAndLevelUI / StatsPanelUI / GameOverUI / SettingsUI / uiShared，另有 icons / choiceArt / CodexUI / AudioSettingsUI / DomainStats / DevPanel / TouchControls / OrientationGate / dom；choiceArt.ts 共用选卡边框与升档图层，icons.ts 维护复用 palette.ts 的 16×16 crispEdges SVG 像素图标库）；src/services/：统一存档后端 SaveBackend（Web 默认 localStorage，预留 registerSaveBackend 给 WP-14）、音频（AudioService / AudioSettings）与战绩（StorageService）；src/styles/：样式（game.css 首行 @import tokens.css，定义 Fusion Pixel 12px 字体、色阶与像素面板/键帽通用类，其后按层叠顺序引入 base / start-menu / career / tech-tree / rest-and-level / stats-panel / settings / game-over，另有 codex.css / touch.css；abyss-horizon、abyss-mark、altar、panel-trim 四个 SVG 分别用于主菜单背景、徽记、角色底座和面板边角）。
 - public/：随产物发布的字体、许可证与第三方说明（boss-preview / laser-vfx-preview / missile-vfx-preview 仅用于 npm run dev，生产构建由 vite.config.ts 剥离）。
 - tests/：规则、原版对照及 browser 冒烟；docs/migration.md：阶段记录。
 - legacy/：保护的原版与 M0 脚本快照；scripts/：历史迁移辅助工具，禁止在最终工程上直接重跑覆盖文件。
@@ -32,13 +34,17 @@
 战斗代码交付前执行 `node scripts/audit-combat-contracts.mjs`，源路径变化后以 `--write` 刷新覆盖清单，再完成本文件规定的类型检查、构建与 diff 核对；静态核对不能代替玩法验收。提交、推送、PR 和合并仍各自需要用户对应授权。
 
 ## 游戏系统规范
+- **所有武器的操作规则**。固定移动、冲刺独立、主动技能独立、战斗按键不复用。键盘只用物理 WASD，手柄只用左摇杆八向移动，触屏用虚拟摇杆。方向键和十字键只导航，左摇杆也可导航。普通冲刺不会因满势、习得主动技或处于收招窗口而变招。冲刺被动可随冲刺触发，武器连段由武器技推进。不同主动技、主副终极及其手动收招各占独立键和触控入口。未解锁、资源不足或受限就不执行，禁止回退为其他动作。
+- 新武器或天赋先列可同时使用的动作、按键和共享资源，核对 `core/CombatInput`、`data/keybindings`、`input/controls`、`InputRouter`、触控与教学提示。短按在下一固定步消费，按住不连发，面板和设备切换不带入旧操作。面板的确认、返回、刷新仅在对应上下文生效。默认映射见 README 第 4 节。
 - 数据配置与运行状态、数值与表现分离；规则输入、输出和状态变化明确。
 - Core 不依赖 DOM/Phaser；UI 通过 chooseSlot/refreshSlot/startNextWave 等命令修改状态，不直接改内部字段。
 - 每个 GameCore 实例拥有一局状态，不增加全局可变状态；模块 type-only 引用避免运行时循环。
 - Scene 管理相机、键盘、固定 60 Hz 更新及监听清理；禁止重复 RAF/输入监听。暂停和属性冻结整个模拟，升级/报告仍非暂停。
 - 状态覆盖 start/play/levelup/stats/pause/report/over：底部面板与模式并行，以 core.phase 读取。波次 fight→collect→rest；收球和升级未完成不能开下一波；熔炉与置换系统已于 v190（WP-01）彻底删除。
 - 天赋/敌人配置集中，不暗改概率、上限、速度、伤害、碰撞、世界范围。原版缺陷的修复必须独立记录复现/期望/差异。
-- 战绩键 pixelrogue_records 与旧 v1 数组格式兼容，当前写入 v2 战绩（可选扩展 v/prof/weapon/difficulty/victory/totalDamage/eliteKills/bossKills）。StorageService/CodexStore/keybindings/AudioSettings/DisplaySettings/tutorialState/RunSaveService/TechStore 通过 SaveBackend 持久化，损坏或不兼容数据不得覆盖并记录 lastError。
+- 战绩键 pixelrogue_records 兼容旧 v1 数组。v2 可选 details 存结算快照，一条 v2 上的 career 只累计移出最近 50 局的记录。StorageService.read() 只读最近明细，readCareer() 同次读取总览和明细，失败返回 null。禁止直接裁剪原数组或从到达波数推算通关。StorageService/CodexStore/keybindings/AudioSettings/DisplaySettings/tutorialState/RunSaveService/TechStore 通过 SaveBackend 持久化，损坏或不兼容数据不得覆盖并记录 lastError。
+- `game/meta/achievements.ts` 从生涯统计判断本地成就。`StorageService.syncCareer()` 调用 `AchievementStore` 通过 SaveBackend 静默补登 `pixelrogue_achievements_v1`。正式结算先写战绩，仅对当次新达标且已持久化的项目短暂提示。成就档异常不得阻止战绩保存。
+- `src/ui/career/` 负责生涯总览、最近战绩与构筑、武器徽章和成就。打开与重试调用 `syncCareer()`，选武器仅读 `readCareer()`。翻页和筛选只用当次快照，保留旧档的未知字段状态。人物与插画复用 `StartMenuUI` 的预览计时器。
 - ArenaObjectSystem 在 Simulation 玩家移动后调度每局机关，core/arena/ 按机制实现插件，data/arenaObjects 持有交互参数。ArenaObjectRenderer 与 OffscreenIndicators 仅读取状态。进入收球时移除机关，不计入敌人或刷怪配额。
 - src/game/meta/techTree 定义开局机关选择与实际清场里程碑。TechStore 用 pixelrogue_tech_v1 同键保存余额、解锁、偏好及同局同波领取记录。旧断点无机关，续玩不重读开关。科技不写入永久战斗属性。
 - 局内断点由 RunSaveService 管理（pixelrogue_active_run_v1）。自动清档用 clearIfValid，休整候选、刷新状态及本波战果随断点恢复。标准胜利且尚未进入无尽时恢复结算页，不重复写入战绩。阵亡的待补发结算可在原槽保存为 pending-defeat，仅用于补记战绩和残片，不可续玩。主菜单练习结束后回主菜单，首次开局教程结束后进入正式战斗。

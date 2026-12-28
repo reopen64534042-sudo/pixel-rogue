@@ -78,7 +78,7 @@ export class ShadowUltimate {
   get phaseStep() { return this.step % weave.period; }
   get remainingSteps() { return Math.max(0, (this.waiting ? swap.wait : this.finish) - this.step); }
 
-  /** 回身不限制距离。键盘和触控都在下一个固定步前采样，最后一步合法二按优先于留守。 */
+  /** 回身不限制距离。战斗指令在固定步开始时采样，最后一步合法收招优先于留守。 */
   returnBlock(core: GameCore): string {
     if (!this.waiting) return "已出刀";
     if (this.step + 1 < swap.open) return "落刀中";

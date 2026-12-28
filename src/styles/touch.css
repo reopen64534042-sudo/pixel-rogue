@@ -3,7 +3,7 @@
  *
  * 约定：
  * - 摇杆与帽子由 JS 按舞台实际像素定位（不依赖 vmin），因此不会随视口比例错位；
- * - 整层 pointer-events: none，只有冲刺和终极键可点，避免挡住 canvas 的摇杆手势与底部面板；
+ * - 整层 pointer-events: none，仅动作键可点，避免挡住 canvas 的摇杆手势与底部面板；
  * - 触屏禁用页面滚动/缩放/长按选中，否则拖动摇杆会连带滚动页面。
  */
 #touch-layer {
@@ -64,7 +64,7 @@
   -webkit-user-select: none;
 }
 
-.touch-ultimate {
+.touch-command {
   --art-rim: #87b5fa;
   --art-base: #0c2150;
   position: absolute;
@@ -75,7 +75,7 @@
   align-items: center;
   justify-content: center;
   gap: .1em;
-  height: max(46px, 16%);
+  height: clamp(40px, 16%, 18cqh);
   aspect-ratio: 1;
   padding: 0;
   border: 2px solid var(--art-rim);
@@ -90,12 +90,18 @@
   touch-action: none;
   pointer-events: auto;
 }
-.touch-ultimate[hidden] { display: none; }
-.touch-ultimate[data-slot="secondary"] {
-  right: calc(4% + max(46px, 18cqh) + 2cqw);
-  bottom: 23%;
+.touch-command[hidden] { display: none; }
+/* 下排冲刺与武器技，中排主副终极，上排同列收招。技能解锁和收招窗口都不改变位置。 */
+.touch-command[data-slot="secondary"], .touch-command[data-action="skill"] {
+  right: calc(4% + 18cqh + 2cqw);
 }
-#touch-layer:has(.touch-ultimate[data-slot="secondary"]) .touch-ultimate::before {
+.touch-command[data-action="skill"] {
+  bottom: 23%;
+  --art-rim: #65ede5;
+  --art-base: #0a3042;
+}
+.touch-finish { bottom: 63%; }
+#touch-layer:has(.touch-ultimate[data-slot="secondary"]:not([hidden])) .touch-command[data-slot]::before {
   content: "主";
   position: absolute;
   top: -.15em;
@@ -106,19 +112,19 @@
   border: 1px solid currentColor;
   background: #0a1122;
 }
-#touch-layer:has(.touch-ultimate[data-slot="secondary"]) .touch-ultimate[data-slot="secondary"]::before {
+#touch-layer:has(.touch-ultimate[data-slot="secondary"]:not([hidden])) .touch-command[data-slot="secondary"]::before {
   content: "副";
 }
-.touch-ultimate[data-art="神速"] { --art-rim: #7ce6ff; --art-base: #143054; }
-.touch-ultimate[data-art="千刃"] { --art-rim: #7fffd3; --art-base: #0b393e; }
-.touch-ultimate[data-art="影织"] { --art-rim: #cba3ff; --art-base: #31204e; }
-.touch-ultimate:disabled { opacity: .46; }
-.touch-ultimate.running:disabled { opacity: .72; }
-.touch-ultimate.recast {
+.touch-command[data-art="神速"] { --art-rim: #7ce6ff; --art-base: #143054; }
+.touch-command[data-art="千刃"] { --art-rim: #7fffd3; --art-base: #0b393e; }
+.touch-command[data-art="影织"] { --art-rim: #cba3ff; --art-base: #31204e; }
+.touch-command:disabled { opacity: .46; }
+.touch-command.running:disabled { opacity: .72; }
+.touch-finish:enabled {
   border-color: #fff3be;
   box-shadow: inset 0 0 0 2px var(--art-rim), 0 0 9px var(--art-rim);
 }
-.touch-ultimate:enabled:active { background-color: #365383; }
+.touch-command:enabled:active { background-color: #365383; }
 
 .dash-label {
   /* 按钮窄于四个字宽时不允许折行，否则「冲刺」会竖排 */

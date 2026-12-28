@@ -111,6 +111,9 @@
         <button class="btn px-card start-sub-btn" id="btn-codex" type="button">
           <span data-icon="book" data-icon-size="1.05em"></span> 图鉴
         </button>
+        <button class="btn px-card start-sub-btn" id="btn-career" type="button" aria-haspopup="dialog" aria-controls="ov-career">
+          <span data-icon="trophy" data-icon-size="1.05em"></span> 生涯
+        </button>
         <button class="btn px-card start-sub-btn" id="btn-start-settings" type="button">
           <span data-icon="settings" data-icon-size="1.05em"></span> 设置
         </button>
@@ -119,13 +122,27 @@
     <span class="version" id="start-version">Pixel Rogue</span>
   </div>
 
+  <div id="ov-career" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="career-title">
+    <div class="shell">
+      <header id="career-head">
+        <h1 id="career-title"><img src="./src/styles/abyss-mark.svg" alt="">冒险生涯</h1>
+        <nav class="tabs" id="career-tabs" aria-label="生涯页面"></nav>
+        <button type="button" class="back" data-do="back"><span data-icon="back" data-icon-size="1.2em"></span>返回</button>
+      </header>
+      <div id="career-content" tabindex="-1"></div>
+      <footer id="career-foot"></footer>
+      <div id="career-status" class="visually-hidden" role="status"></div>
+    </div>
+    <dialog id="career-info" aria-labelledby="career-info-title"></dialog>
+  </div>
+
   <!-- 星渊科技树只调整下一局的开局选择。节点预览与可购买操作分开。 -->
   <div id="ov-tech-tree" class="overlay px-mask hidden" role="dialog" aria-modal="true" aria-labelledby="tech-title">
     <div class="px-panel tech-panel" id="tech-panel">
       <header class="tech-heading">
         <h2 id="tech-title"><span data-icon="galaxy" data-icon-size="1.4em"></span> 星渊科技树</h2>
         <span class="tech-balance"><span data-icon="shard" data-icon-size="1.6em"></span> 星渊残片 <strong id="tech-balance"></strong></span>
-        <button class="btn" type="button" id="btn-tech-back"><span data-icon="reply"></span> 返回 <span class="px-keycap">Esc</span></button>
+        <button class="btn" type="button" id="btn-tech-back"><span data-icon="reply"></span> 返回 <span data-back-key><span class="px-keycap">Esc</span></span></button>
       </header>
       <div class="tech-body" id="tech-body" role="region" aria-label="科技配置与残片奖励" tabindex="0">
         <div class="tech-preferences">
@@ -405,7 +422,7 @@
       <header class="codex-head">
         <h2 id="codex-title"><span data-icon="book" data-icon-size="1.2em"></span>图鉴</h2>
         <p id="codex-progress" class="codex-progress"></p>
-        <button class="btn" id="btn-codex-close" type="button"><span data-icon="reply"></span> 返回 <span class="px-keycap">Esc</span></button>
+        <button class="btn" id="btn-codex-close" type="button"><span data-icon="reply"></span> 返回 <span data-back-key><span class="px-keycap">Esc</span></span></button>
       </header>
       <div id="codex-tabs" class="codex-tabs" role="group" aria-label="图鉴分类"></div>
       <div id="codex-grid" class="codex-grid"></div>
@@ -498,7 +515,7 @@
         </button>
         <button class="btn settings-menu-btn" id="btn-settings-keys" type="button" aria-haspopup="dialog">
           <span class="settings-icon" data-icon="keyboard" data-icon-size="var(--settings-icon-size)"></span>
-          <span class="settings-label">键位<small>移动、冲刺、暂停与角色属性快捷键</small></span>
+          <span class="settings-label">键位<small>固定移动、冲刺、武器技与终极</small></span>
         </button>
         <button class="btn settings-menu-btn hidden" id="btn-settings-input" type="button" aria-haspopup="dialog">
           <span class="settings-icon" data-icon="touch" data-icon-size="var(--settings-icon-size)"></span>
@@ -506,7 +523,7 @@
         </button>
       </div>
       <div class="settings-actions">
-        <button class="btn" id="btn-settings-close" type="button"><span data-icon="reply"></span> 返回 <span class="px-keycap">Esc</span></button>
+        <button class="btn" id="btn-settings-close" type="button"><span data-icon="reply"></span> 返回 <span data-back-key><span class="px-keycap">Esc</span></span></button>
       </div>
     </section>
   </div>
@@ -558,7 +575,7 @@
       </div>
       <div class="settings-actions audio-footer">
         <button class="btn" id="btn-audio-reset" type="button">恢复默认</button>
-        <button class="btn" id="btn-audio-back" type="button">返回设置 <span class="px-keycap">Esc</span></button>
+        <button class="btn" id="btn-audio-back" type="button">返回设置 <span data-back-key><span class="px-keycap">Esc</span></span></button>
       </div>
     </section>
   </div>
@@ -628,7 +645,7 @@
       </div>
       <div class="settings-actions display-footer">
         <button class="btn" id="btn-display-reset" type="button">恢复默认</button>
-        <button class="btn" id="btn-display-back" type="button">返回设置 <span class="px-keycap">Esc</span></button>
+        <button class="btn" id="btn-display-back" type="button">返回设置 <span data-back-key><span class="px-keycap">Esc</span></span></button>
       </div>
     </section>
   </div>
@@ -638,12 +655,13 @@
     <section class="px-panel settings-panel">
       <header>
         <h2 class="px-heading" id="keybind-title"><span data-icon="keyboard" data-icon-size="24"></span>键位设置</h2>
+        <p class="settings-hint">移动固定为 WASD 或左摇杆 · 方向键与十字键只选菜单</p>
         <p class="settings-hint" id="keybind-hint" role="status"></p>
       </header>
       <div id="keybind-list" class="keybind-list"></div>
       <div class="settings-actions">
         <button class="btn" id="btn-keyreset" type="button">恢复默认</button>
-        <button class="btn" id="btn-keybinds-back" type="button">返回设置 <span class="px-keycap">Esc</span></button>
+        <button class="btn" id="btn-keybinds-back" type="button">返回设置 <span data-back-key><span class="px-keycap">Esc</span></span></button>
       </div>
     </section>
   </div>
@@ -682,7 +700,13 @@
             <h1 id="over-title" class="over-title"><span data-icon="skull" data-icon-size="1.05em"></span> 本局结束</h1>
             <div id="over-meta" class="over-meta"></div>
           </div>
-          <div id="over-class" class="over-class"></div>
+          <div id="over-class" class="over-class">
+            <div class="over-loadout">
+              <span id="over-weapon"></span>
+              <div id="over-unlock" role="status" aria-atomic="true" hidden></div>
+            </div>
+            <div id="over-badges" class="over-badges"></div>
+          </div>
         </div>
         <p id="over-warning" class="over-warning" role="status" hidden></p>
         <div class="over-grid">

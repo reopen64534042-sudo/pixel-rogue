@@ -1,10 +1,15 @@
 /**
  * 统一存档后端抽象层（WP-03）。
  *
- * 收口既有 5 个独立存储模块（键名保持不变，各自模块继续持有键名常量与数据结构校验）：
+ * 各模块独立持有键名常量与数据结构校验。
  * - `StorageService`：`pixelrogue_records`
+ * - `AchievementStore`：`pixelrogue_achievements_v1`
+ * - `RunSaveService`：`pixelrogue_active_run_v1`
+ * - `TechStore`：`pixelrogue_tech_v1`
+ * - `DisplaySettings`：`pixelrogue_display_v1`
  * - `CodexStore`：`pixelrogue_codex`
  * - `keybindings`：`pixelrogue_keys`
+ * - `JoypadSettings`：`pixelrogue_joypad`（触屏摇杆）
  * - `AudioSettings`：`pixelrogue_audio`
  * - `tutorialState`：`pixelrogue_tutorial_v1`
  *

@@ -1,11 +1,11 @@
 import type { GameCore } from "../game/core/GameCore";
-import type { UltimateSlot } from "../game/core/KatanaUltimate";
+import { canDash, canUseSkill, dashCount, canControlPlayer, weaponSkill, type CombatAction } from "../game/core/CombatInput";
 import { readUltimateSlot } from "../game/rendering/weaponHud/ultimateState";
 import { isShadowArt } from "../game/data/katanaRework";
 import { JOYPAD, Joypad, knobOffset, type JoypadMode } from "../input/joystick";
 import { JoypadSettings } from "../input/joypadSettings";
 import { devTouchOverride, resolveTouchMode } from "../input/touchDevice";
-import { renderIcon } from "./icons";
+import { renderIcon, type IconId } from "./icons";
 import { element } from "./dom";
 
 /**
@@ -14,8 +14,7 @@ import { element } from "./dom";
  * 分层原则：
  * - **纯逻辑**在 `src/input/joystick.ts`（可 Vitest 覆盖）；
  * - 本文件只做 DOM 绑定、坐标换算与每帧同步，不实现任何游戏规则；
- * - 移动结果一律通过 `core.setMoveAxis / setDashHeld` 写入，绝不直接改 `core.keys`
- *   （与物理键盘同表会互相覆盖，症状是松手后角色仍在走）。
+ * - 走位由 InputRouter 合成，动作按下沿交给与键盘、手柄相同的固定步队列。
  *
  * 非触屏设备（判定见 `touchDevice.ts`）整个层不启用：不绑事件、不渲染控件。
  */
@@ -27,14 +26,12 @@ export class TouchControls {
   private readonly knob: HTMLElement;
   private readonly dash: HTMLButtonElement;
   private readonly dashCount: HTMLElement;
-  private readonly ultimates = new Map<UltimateSlot, HTMLButtonElement>();
+  private readonly commands = new Map<CombatAction, HTMLButtonElement>();
   private readonly previewTouch = devTouchOverride(location.search) === true;
   private readonly settingsOverlay: HTMLElement;
   private readonly modeButtons: Record<JoypadMode, HTMLButtonElement>;
   private readonly modeDesc: HTMLElement;
   private enabled = false;
-  private dashHold = false;
-  private dashPulseUntil = 0;
   private dashPointer: number | null = null;
   private radius = 40;
   private bounds: { width: number; height: number } | null = null;
@@ -113,7 +110,7 @@ export class TouchControls {
     this.hintsBackup = hints.innerHTML;
     hints.innerHTML = [
       "左半屏拖拽 移动",
-      "右下角 冲刺（解锁后显示）",
+      "右侧 冲刺与武器技",
       "攻击全自动",
       "点暂停可查看属性和图鉴",
     ]
@@ -201,14 +198,13 @@ export class TouchControls {
   private onJoystickDown = (event: PointerEvent) => {
     // 触屏设备上的鼠标（如外接鼠标）不接管，避免误触
     if (event.pointerType === "mouse") return;
-    if (this.core.state !== "play") return;
+    if (!canControlPlayer(this.core)) return;
     const point = this.clampCenter(this.toLocal(event));
     if (!this.joy.press(event.pointerId, point.x, point.y)) return;
     event.preventDefault();
     this.capture(this.canvas, event.pointerId);
     this.showBase(this.joy.center);
     this.centerKnob();
-    this.applyAxis();
   };
 
   /**
@@ -229,7 +225,6 @@ export class TouchControls {
     const point = this.toLocal(event);
     this.joy.move(event.pointerId, point.x, point.y);
     if (this.joy.active) this.paintKnob();
-    this.applyAxis();
   };
 
   private onJoystickUp = (event: PointerEvent) => {
@@ -243,136 +238,130 @@ export class TouchControls {
   };
 
   private releaseJoystickArtifacts() {
-    this.applyAxis();
     if (this.joy.mode === "fixed") this.paintBase();
     else this.hideBase();
   }
 
-  private applyAxis() {
-    this.core.setMoveAxis(this.joy.axis.x, this.joy.axis.y);
-  }
-
   private onDashDown = (event: PointerEvent) => {
-    if (event.pointerType === "mouse") return;
+    if (event.pointerType === "mouse" && (!this.previewTouch || event.button !== 0)) return;
+    if (!canControlPlayer(this.core) || this.dashPointer !== null || this.layer.closest(".modal-open")) return;
     event.preventDefault();
     this.dashPointer = event.pointerId;
     this.capture(this.dash, event.pointerId);
-    this.dashHold = true;
-    // 极短点击也要能被 60Hz 模拟捕捉到，保底 80ms
-    this.dashPulseUntil = performance.now() + 80;
-    this.dash.classList.add("pressed");
     this.core.setDashHeld(true);
+    this.dash.classList.add("pressed");
   };
 
   private onDashUp = (event: PointerEvent) => {
     if (this.dashPointer !== null && event.pointerId !== this.dashPointer) return;
     this.dashPointer = null;
-    this.dashHold = false;
+    this.core.setDashHeld(false);
     this.dash.classList.remove("pressed");
-    this.core.setDashHeld(performance.now() < this.dashPulseUntil);
   };
 
-  private createUltimateButton(slot: UltimateSlot) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "touch-btn touch-ultimate";
-    button.dataset.slot = slot;
-    button.onpointerdown = event => {
-      if (event.pointerType === "mouse" && (!this.previewTouch || event.button !== 0)) return;
-      event.preventDefault();
-      if (button.hidden || button.disabled || this.layer.closest(".modal-open")) return;
-      // 只取按下沿，不捕获摇杆和冲刺的指针，也不让长按自动触发二段。
-      if (readUltimateSlot(this.core, slot)?.canPress) this.core.ultimate.press(this.core, slot);
-    };
-    this.layer.appendChild(button);
-    this.ultimates.set(slot, button);
+  /** 每个物理位置有固定含义。发动后不会把原来的指针变成收招。 */
+  private command(action: CombatAction, name: string, icon: IconId, enabled: boolean) {
+    let button = this.commands.get(action);
+    if (!button) {
+      button = document.createElement("button");
+      button.type = "button";
+      button.className = "touch-btn touch-command";
+      button.dataset.action = action;
+      button.id = "btn-" + action;
+      button.onpointerdown = event => {
+        if (event.pointerType === "mouse" && (!this.previewTouch || event.button !== 0)) return;
+        event.preventDefault();
+        const target = event.currentTarget as HTMLButtonElement;
+        if (target.hidden || target.disabled || this.layer.closest(".modal-open")) return;
+        this.core.combatInput.press(this.core, action);
+      };
+      this.layer.appendChild(button);
+      this.commands.set(action, button);
+    }
+    if (button.hidden) button.hidden = false;
+    if (button.disabled === enabled) button.disabled = !enabled;
+    if (button.dataset.name !== name) {
+      button.dataset.name = name;
+      button.innerHTML = renderIcon(icon, "1.25em") + "<span></span>";
+      button.lastElementChild!.textContent = name;
+      const prefix = action === "skill" ? "武器技" : action.startsWith("secondary") ? "副" : "主";
+      const title = action === "skill" ? prefix : prefix + (action === "finish" || action === "secondaryFinish" ? "收招" : "终极");
+      button.setAttribute("aria-label", title + " " + name);
+    }
     return button;
   }
 
-  /** 在模拟推进后刷新按钮，与同帧战斗栏共用可用状态。 */
-  syncUltimates() {
-    const core = this.core;
-    if (!this.enabled) return;
-    if (!core.ultimate.art && !this.ultimates.size) return;
-    const show = core.state === "play" && core.wavePhase === "fight" &&
-      !core.startTalentPending && !core.bpMode && !this.layer.closest(".modal-open");
-    for (const slot of ["primary", "secondary"] as const) {
-      let button = this.ultimates.get(slot);
-      if (!(slot === "primary" ? core.ultimate.art : core.ultimate.secondaryArt)) {
-        if (button) {
-          button.remove();
-          this.ultimates.delete(slot);
-        }
-        continue;
-      }
-      if (!show) {
-        if (button && !button.hidden) button.hidden = true;
-        continue;
-      }
-      const view = readUltimateSlot(core, slot);
-      if (!view) continue;
-      button ??= this.createUltimateButton(slot);
-      if (button.hidden) button.hidden = false;
-      if (button.dataset.art !== view.art) {
-        button.dataset.art = view.art;
-        button.id = isShadowArt(view.art) ? "btn-shadow-art" : "btn-speed-art";
-        button.innerHTML = renderIcon(view.icon, "1.25em") + "<span></span>";
-      }
-      const name = view.pending ? "待收" : view.title;
-      const label = button.lastElementChild;
-      if (label && label.textContent !== name) {
-        label.textContent = name;
-        button.setAttribute("aria-label", (slot === "primary" ? "主终极 " : "副终极 ") + name);
-      }
-      const disabled = !view.canPress;
-      if (button.disabled !== disabled) button.disabled = disabled;
-      button.classList.toggle("recast", view.repeat);
-      button.classList.toggle("running", view.active);
+  private hideCommand(action: CombatAction) {
+    const button = this.commands.get(action);
+    if (button && !button.hidden) {
+      button.hidden = true;
+      // 双修切回单修时，同一流派可能出现在另一槽位。
+      if (button.classList.contains("touch-ultimate")) button.removeAttribute("id");
     }
   }
 
-  /** 每帧同步：状态门控 + 冲刺键显隐/充能显示。必须在模拟推进前调用。 */
-  sync() {
+  /** 在模拟推进后刷新可用动作，按钮不放大、挪位或挤占原有冲刺键。 */
+  syncActions() {
     if (!this.enabled) return;
-    if (this.core.state !== "play") {
-      if (this.joy.active) this.joy.reset();
-      this.dashHold = false;
-      this.dashPulseUntil = 0;
-      this.dash.classList.remove("pressed");
-      this.core.clearTouchInput();
-      if (this.joy.mode === "fixed") this.paintBase();
-      else this.hideBase();
+    const core = this.core;
+    const show = canControlPlayer(core) && !this.layer.closest(".modal-open");
+    this.dash.classList.toggle("hidden", !show || !core.player.dashLv);
+    if (!show) {
+      for (const action of this.commands.keys()) this.hideCommand(action);
       return;
     }
-    this.core.setMoveAxis(this.joy.axis.x, this.joy.axis.y);
-    if (this.joy.active) this.paintKnob();
-    // 每帧无条件写入冲刺按住态：只置 true 不置 false 会让按钮「一按到底」，
-    // 松手后角色会一直冲刺（脉冲窗口结束后必须回落）。
-    this.core.setDashHeld(
-      this.dashHold || performance.now() < this.dashPulseUntil,
-    );
-    this.paintDash();
+    this.dash.classList.toggle("empty", !canDash(core));
+    const count = String(dashCount(core));
+    if (this.dashCount.textContent !== count) this.dashCount.textContent = count;
+    const skill = weaponSkill(core);
+    if (skill) {
+      const icon = skill === "居合" ? "sword" : skill === "跃击" ? "leap" : skill === "旋斩" ? "swirl" : "dagger";
+      this.command("skill", skill, icon, canUseSkill(core));
+    } else this.hideCommand("skill");
+
+    for (const slot of ["primary", "secondary"] as const) {
+      const view = core.ultimate.art && readUltimateSlot(core, slot);
+      if (!view) {
+        this.hideCommand(slot === "primary" ? "ultimate" : "secondaryUltimate");
+        this.hideCommand(slot === "primary" ? "finish" : "secondaryFinish");
+        continue;
+      }
+      const button = this.command(view.startAction, view.art, view.icon, view.canStart);
+      if (!button.id || button.dataset.art !== view.art) {
+        button.classList.add("touch-ultimate");
+        button.dataset.slot = slot;
+        button.dataset.art = view.art;
+        button.id = isShadowArt(view.art) ? "btn-shadow-art" : "btn-speed-art";
+      }
+      button.classList.toggle("running", view.active);
+      if (view.finishName) {
+        const finish = this.command(view.finishAction, view.finishName, "refresh", view.canFinish);
+        if (finish.dataset.art !== view.art) {
+          finish.classList.add("touch-finish");
+          finish.dataset.art = view.art;
+          finish.dataset.slot = slot;
+        }
+      } else this.hideCommand(view.finishAction);
+    }
   }
 
-  private paintDash() {
-    const player = this.core.player;
-    const visible = player.dashLv > 0;
-    // D4：未解锁冲刺天赋时不显示按钮；只在状态变化时改 class，避免每帧触发布局
-    if (this.dash.classList.contains("hidden") !== !visible)
-      this.dash.classList.toggle("hidden", !visible);
-    if (!visible) return;
-    this.dash.classList.toggle("empty", player.dashCharges <= 0);
-    this.dashCount.textContent = `${player.dashCharges}`;
+  /** 只采样持续走位。短按在 pointerdown 时登记，无须定时模拟长按。 */
+  sync(): { x: number; y: number } | null {
+    if (!this.enabled) return null;
+    if (!canControlPlayer(this.core)) {
+      if (this.joy.active || this.dashPointer !== null) this.reset();
+      return null;
+    }
+    if (this.joy.active) this.paintKnob();
+    return this.joy.axis;
   }
 
   /** 失焦 / 切后台 / 场景关闭时强制回中，避免「回来还在走」 */
   reset() {
     if (!this.enabled) return;
     this.joy.reset();
-    this.dashHold = false;
-    this.dashPulseUntil = 0;
+    this.core.setDashHeld(false);
     this.dashPointer = null;
-    this.core.clearTouchInput();
     this.dash.classList.remove("pressed");
     if (this.joy.mode === "fixed") this.paintBase();
     else this.hideBase();
@@ -381,13 +370,8 @@ export class TouchControls {
   private setMode(mode: JoypadMode) {
     this.joy.mode = mode;
     this.settings.write(mode);
-    this.joy.reset();
-    this.core.clearTouchInput();
+    this.reset();
     this.renderMode();
-    if (mode === "fixed") {
-      this.showBase(this.joy.anchor);
-      this.centerKnob();
-    } else this.hideBase();
   }
 
   private renderMode() {
@@ -397,10 +381,13 @@ export class TouchControls {
       button.classList.toggle("on", on);
       button.setAttribute("aria-pressed", on ? "true" : "false");
     }
-    this.modeDesc.textContent =
+    const description =
       this.joy.mode === "float"
         ? "浮动：左半屏任意位置按下即在该处生成摇杆中心（推荐）"
         : "固定：摇杆固定显示在左下角，按住该区域拖动";
+    this.modeDesc.textContent = this.settings.lastError === null
+      ? description
+      : `摇杆设置未保存，仅本次有效。${description}`;
   }
 
   private openSettings() {
@@ -423,8 +410,8 @@ export class TouchControls {
     this.dash.removeEventListener("pointerup", this.onDashUp);
     this.dash.removeEventListener("pointercancel", this.onDashUp);
     this.dash.removeEventListener("pointerleave", this.onDashUp);
-    for (const button of this.ultimates.values()) button.remove();
-    this.ultimates.clear();
+    for (const button of this.commands.values()) button.remove();
+    this.commands.clear();
     this.layer.setAttribute("aria-hidden", "true");
     for (const mode of ["float", "fixed"] as const)
       this.modeButtons[mode].onclick = null;
@@ -437,6 +424,5 @@ export class TouchControls {
     document.getElementById("stage")?.classList.remove("touch-mode");
     const hints = document.querySelector("#ov-start .keys");
     if (hints && this.hintsBackup !== null) hints.innerHTML = this.hintsBackup;
-    this.core.clearTouchInput();
   }
 }

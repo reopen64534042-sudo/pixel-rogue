@@ -186,7 +186,7 @@ export function startShadowPractice(core: GameCore, lesson: ShadowLesson = "core
   p.dx = 1;
   p.dy = 0;
   if (ultimate) {
-    // 终极课只观测 Q。初始不满势，允许先走位、冲刺、再按键。
+    // 终极课只观测终极技。初始不满势，允许先走位、冲刺、再按键。
     core.warriorIaiStacks = 0;
     const positions = lesson === "weave"
       ? [[-36,-51],[-24,32],[20,-8],[50,19],[86,-33],[110,42],[142,0]]

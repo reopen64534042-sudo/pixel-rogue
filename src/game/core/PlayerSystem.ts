@@ -8,17 +8,16 @@ import {
   WARRIOR_BALANCE as WB,
   dashRechargeSeconds,
   shieldRebuildSeconds,
-  warriorTriDashCd,
 } from "../data/warriorBalance";
 import {
   finishWarriorTriDash,
   iaiOwned,
   updateWarriorIaiRush,
   updateWarriorLeapMotion,
-  warriorIaiThreshold,
   warriorIaiGainDistance,
 } from "./WarriorSystem";
 import { currentHealingEfficiency } from "./CombatSystem";
+import { dashCount, hasTriDash, spendTriCharge, weaponSkill } from "./CombatInput";
 import type { GameCore } from "./GameCore";
 
 /**
@@ -55,7 +54,7 @@ export function applyPlayerKnock(core: GameCore, dirX: number, dirY: number, dis
   core.playerKnockVy = dirY * v0;
 }
 
-export function updatePlayer(this: GameCore, dt: number) {
+export function updatePlayer(this: GameCore, dt: number, motion?: "dash" | "skill") {
   if (this.wavePhase === "fight" && this.katanaClarityT > 0)
     this.katanaClarityT = this.katanaClarityT <= dt + 1e-9 ? 0 : this.katanaClarityT - dt;
   this.enemySlowT = Math.max(0, this.enemySlowT - dt);
@@ -67,37 +66,19 @@ export function updatePlayer(this: GameCore, dt: number) {
   this.warriorIaiLanded = false;
   updateWarriorIaiRush.call(this, dt);
   this.ultimate.shadow?.beginStep(this);
-  // 三段斩使用 3 个独立冲刺槽：各自倒计时，当前段对应的槽才可消费。
-  const triOwned =
-    this.prof === "warrior" &&
-    this.warriorStyle === "greatsword" &&
-    (p.upCounts["三段斩"] || 0) > 0;
+  // 三格各自回充。普通冲刺与武器技都从已充好的格子中消费。
+  const triOwned = hasTriDash(this);
   if (triOwned) {
     for (let i = 0; i < 3; i++)
       if (this.warriorTriSlotRe[i] > 0)
         this.warriorTriSlotRe[i] = Math.max(0, this.warriorTriSlotRe[i] - dt);
-    // 触摸冲刺键/兼容旧 UI：当前段可用显示 1，否则 0；三格进度由脚底 UI 单独画。
-    p.dashCharges =
-      this.warriorTriSlotRe[this.warriorTriDashStage] <= 0 ? 1 : 0;
+    p.dashCharges = Number(dashCount(this) > 0);
     p.dashRe = 0;
   } else if (this.warriorTriSlotRe.some((t) => t > 0)) {
     this.warriorTriSlotRe = [0, 0, 0];
   }
-  // ---- 玩家移动 ----
-  // ---- 移动 & 冲刺 ----
-  // Issue #95：触控八向向量优先；无触控输入时退回键盘分支，两种来源互不覆盖。
-  // 摇杆已把方向吸附成 -1/0/1，因此下面的对角归一与移动规则保持不变。
-  let mx = this.moveX;
-  let my = this.moveY;
-  const kb = this.keybinds;
-  if (!mx && !my) {
-    mx =
-      (this.keys[kb.right] || this.keys["arrowright"] ? 1 : 0) -
-      (this.keys[kb.left] || this.keys["arrowleft"] ? 1 : 0);
-    my =
-      (this.keys[kb.down] || this.keys["arrowdown"] ? 1 : 0) -
-      (this.keys[kb.up] || this.keys["arrowup"] ? 1 : 0);
-  }
+  let mx = this.directionX;
+  let my = this.directionY;
   if (mx && my) {
     mx *= 0.7071;
     my *= 0.7071;
@@ -150,45 +131,15 @@ export function updatePlayer(this: GameCore, dt: number) {
       if (p.dashCharges < dchMax) p.dashRe = dashRechargeSeconds(p);
     }
   }
-  const triSlotReady =
-    triOwned && this.warriorTriSlotRe[this.warriorTriDashStage] <= 0;
-  const hasCharge = triOwned ? triSlotReady : p.dashCharges > 0;
-  // M2：持有「居合」的太刀，冲刺输入按势能分流——满势释放居合，未满势回退普通冲刺。
-  // 居合专键（默认左 Shift）仍是满势专用输入（GameScene 即时转发同一命令，未满势无效）。
-  const iaiKatana =
-    this.prof === "warrior" && this.warriorStyle === "katana" && iaiOwned(this);
-  if (iaiKatana) {
-    const held = this.keys[kb.dash] || this.dashHeld;
-    if (!held) this.warriorIaiDashConsumed = false;
-    if (held && this.inKatanaMotion) this.warriorIaiDashConsumed = true;
-    if (held && !this.warriorIaiDashHeld && !this.inKatanaMotion) {
-      const cap = warriorIaiThreshold(this);
-      if (cap > 0 && this.warriorIaiStacks >= cap) this.warriorIaiDashConsumed = this.releaseIai();
-    }
-    this.warriorIaiDashHeld = held;
-  }
-  if (
-    p.dashLv &&
-    !this.warriorLeapState &&
-    !this.inKatanaMotion &&
-    !this.warriorIaiDashConsumed &&
-    (this.keys[kb.dash] || this.dashHeld) &&
-    hasCharge &&
-    p.dashT <= -0.1
-  ) {
-    // 大剑三段斩：第三段改走跃击状态机；其余段先按普通冲刺起手。
-    const leapOwned = (p.upCounts["跃击"] || 0) > 0;
-    const triStage3 = triOwned && this.warriorTriDashStage === 2;
-    // warriorLeap 内部要能识别「三段斩第三段」，因此先写 active 再调用。
-    this.warriorTriDashActive = triOwned;
-    // 战士跃击：冲刺改为跳向密集敌群；成功时不进入普通冲刺。
-    // 三段斩第三段只有在持有跃击时才替换为跃击；否则正常冲刺出旋斩。
-    const leap =
-      this.prof === "warrior" &&
-      leapOwned &&
-      (triOwned ? triStage3 : true) &&
-      this.warriorLeap(triStage3 ? { triStage3: true } : undefined);
-    if (!leap) {
+  const iaiKatana = iaiOwned(this);
+  if (motion) {
+    const skill = motion === "skill";
+    this.warriorTriDashActive = skill && triOwned;
+    if (skill && weaponSkill(this) === "跃击") {
+      // 仅武器技走跃击。失败时不退回普通冲刺，也不推进连段。
+      if (!this.warriorLeap(triOwned ? { triStage3: true } : undefined))
+        this.warriorTriDashActive = false;
+    } else {
       this.laserDash();
       this.missileDash();
       domainDash(this);
@@ -205,30 +156,25 @@ export function updatePlayer(this: GameCore, dt: number) {
         });
       p.dashT = 0.16;
       if (triOwned) {
-        this.warriorTriSlotRe[this.warriorTriDashStage] =
-          warriorTriDashCd(p.dashMax, p.lvl);
-        p.dashCharges = 0;
-        p.dashRe = 0;
+        spendTriCharge(this);
       } else {
         p.dashCharges--;
         if (p.dashCharges === dchMax - 1 && p.dashRe <= 0)
           p.dashRe = dashRechargeSeconds(p);
       }
-      if (this.tutorialMode) this.tutorialDashed = true;
-      this.warriorTriDashActive = triOwned;
+      if (this.tutorialMode && !skill) this.tutorialDashed = true;
       this.warriorDashFromX = null;
       this.warriorDashFromY = null;
       if (this.prof === "warrior") {
-        if (triOwned || (p.upCounts["连闪"] || 0) > 0) {
+        if (this.warriorTriDashActive || (p.upCounts["连闪"] || 0) > 0) {
           this.warriorDashFromX = p.x;
           this.warriorDashFromY = p.y;
         }
       }
+      // 仅普通冲刺打断元素使施法前摇，收束阶段仍按原规则处理。
+      this.interruptMageCast();
+      this.audio.beep(300, 0.1, "sine", 0.06, 500);
     }
-    // S3 法师：冲刺中断施法（设计：施法前摇可被冲刺打断）。
-    // 只打断「抬手」段；收束段（法阵已经成形）不可打断。
-    this.interruptMageCast();
-    if (!leap) this.audio.beep(300, 0.1, "sine", 0.06, 500);
   }
   // Dedicated leap motion owns position until its landing hit settles.
   // M1：居合冲刺同样独占位置，普通/冲刺移动在此期间全部跳过。
@@ -252,7 +198,7 @@ export function updatePlayer(this: GameCore, dt: number) {
     const dashFromY = p.y;
     p.x += p.dx * dashSpeed * dt;
     p.y += p.dy * dashSpeed * dt;
-    // M2.1：持「居合」的太刀未满势普通冲刺，按 clamp 后实际位移 × dashGainMul 积行势；
+    // M2.1：持「居合」的太刀普通冲刺，按 clamp 后实际位移 × dashGainMul 积行势；
     // 贴墙无实际位移不虚增；居合冲刺走独立状态机，不经过这里。
     if (iaiKatana) {
       const actualX = clamp(p.x, 24, WORLD.w - 24) - dashFromX;

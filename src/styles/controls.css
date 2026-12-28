@@ -1,0 +1,170 @@
+/* 当前设备的按键与焦点。焦点四角独立于卡片品质、升档光效和鼠标悬停。 */
+#stage :is(.action-prompts, .nav-corners)[hidden],
+#stage.pad-mode .px-keycap:not(.pad-cap),
+#stage .nav-tip:empty,
+[data-back-key]:empty, [data-pad-action]:empty { display: none; }
+[data-back-key], [data-pad-action] { display: inline-flex; }
+[data-pad-action] { margin-left: auto; }
+#stage .pad-cap.face {
+  flex: none;
+  display: inline-flex;
+  width: var(--cap-size, 22px);
+  height: var(--cap-size, 22px);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: #edf3ff;
+  filter: drop-shadow(0 2px #070912);
+  transform: none;
+}
+#stage .pad-cap.face svg { width: 100%; height: 100%; }
+#stage[data-input=xbox] [data-face="0"] { color: #a5f79f; }
+#stage[data-input=xbox] [data-face="1"] { color: #ff9b91; }
+#stage[data-input=xbox] [data-face="2"] { color: #8dccff; }
+#stage[data-input=xbox] [data-face="3"] { color: #ffdc75; }
+#stage[data-input=playstation] [data-face="0"] { color: #99caff; }
+#stage[data-input=playstation] [data-face="1"] { color: #ff9c9a; }
+#stage[data-input=playstation] [data-face="2"] { color: #ffc1e4; }
+#stage[data-input=playstation] [data-face="3"] { color: #94eed3; }
+#stage .pad-cap.shoulder {
+  display: inline-flex;
+  font: 14px/1 var(--font-pixel);
+  padding: 4px 7px 5px;
+  background: #0b1328;
+  box-shadow: inset 0 -3px #34496f;
+}
+.nav-tip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  color: #d2dffa;
+  font: 14px/1 var(--font-pixel);
+  pointer-events: none;
+}
+.bp-footer > .nav-tip { padding-inline: 4px; }
+/* renderIcon 内联 display，显示键帽时只收起重复的图标。 */
+#stage .refr:has(.nav-tip) > .px-icon,
+#stage.pad-mode :is(#bp-level-stats,#bp-attr-stats,#bp-rest-stats,#attr-refresh:not(:disabled)) > .px-icon {
+  display: none !important;
+}
+#stage.pad-mode .choice-action { padding-inline: 9px; }
+#stage.pad-mode #bp-next:not(:focus) .pad-cap { visibility: hidden; }
+#stage.pad-mode :is(.choice-face, .choice-symbol .px-icon) { transform: none; }
+#stage.pad-mode :is(.choice-face, .choice-symbol)::after { opacity: 0; animation: none; }
+#stage.pad-mode .choice-action:focus { background: linear-gradient(#2c4861,#111d34); color: white; }
+#career-foot > .nav-tip { order: 1; }
+#career-head .back:has(.nav-tip) [data-icon] { display: none; }
+#career-tabs > .nav-tip { padding-inline: 5px; }
+#stage.pad-mode :is(#ov-pause, #ov-over) button:has(.nav-tip) { position: relative; }
+#stage.pad-mode :is(#ov-pause, #ov-over) button > .nav-tip {
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.nav-corners {
+  --arm: 18px;
+  --line: 4px;
+  --shift: 4px;
+  position: absolute;
+  pointer-events: none;
+  z-index: 1010;
+  filter: drop-shadow(0 2px #091223) drop-shadow(0 -1px #12253e);
+}
+.nav-corners.small { --arm: 11px; --line: 3px; --shift: 3px; }
+.nav-corners i {
+  position: absolute;
+  width: var(--arm);
+  height: var(--arm);
+  top: 0;
+  left: 0;
+  border: solid #c6fbff;
+  border-width: var(--line) 0 0 var(--line);
+  filter: drop-shadow(1px 1px #1399b8);
+}
+.nav-corners i:nth-child(2) { left: auto; right: 0; rotate: 90deg; }
+.nav-corners i:nth-child(3) { left: auto; top: auto; right: 0; bottom: 0; rotate: 180deg; }
+.nav-corners i:nth-child(4) { top: auto; bottom: 0; rotate: 270deg; }
+#stage .nav-marked:focus:not([data-editing]) { outline: none; }
+
+/* 进入战斗和变招时展开动作名。收起后留小键帽，状态不反写到模拟。 */
+.action-prompts {
+  position: absolute;
+  z-index: 3;
+  bottom: 16%;
+  left: 1.6%;
+  display: flex;
+  gap: .5cqw;
+  font: clamp(12px,1.55cqw,20px)/1 var(--font-pixel);
+  pointer-events: none;
+}
+.action-prompts.right { left: auto; right: 5.7%; flex-direction: row-reverse; }
+.action-prompts.high { bottom: 26%; }
+.action-prompts.dodge, .modal-open .action-prompts { visibility: hidden; }
+.action-prompt {
+  display: flex;
+  align-items: center;
+  gap: .4cqw;
+  padding: .35cqw .54cqw .45cqw;
+  background: #0b1220e8;
+  box-shadow: inset 0 0 0 max(1px,.13cqw) #7085aa, 0 .18cqw #080c19;
+  color: #e2ebff;
+  min-height: 2.65cqw;
+  white-space: nowrap;
+}
+.action-prompt svg { height: max(12px,1.75cqw); width: max(12px,1.75cqw); fill: #83e9fc; }
+.action-prompt b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  min-width: 1.8em;
+  padding: .13em .24em .23em;
+  background: #233250;
+  box-shadow: inset 0 -.14em #0e1427, inset 0 0 0 max(1px,.09cqw) #94b0ce;
+}
+.action-prompt + .action-prompt {
+  color: #ffeabb;
+  box-shadow: inset 0 0 0 max(1px,.13cqw) #deb66c, 0 .18cqw #080c19;
+}
+.action-prompt + .action-prompt svg { fill: #ffcf67; }
+.action-prompt + .action-prompt b {
+  background: #513d27;
+  box-shadow: inset 0 -.14em #251e1b, inset 0 0 0 max(1px,.09cqw) #ffcf67;
+}
+.action-prompt.spent { opacity: .52; filter: grayscale(.8); }
+.action-prompt > span { overflow: hidden; max-width: 3em; }
+.action-prompts.compact .action-prompt > span { opacity: 0; max-width: 0; margin-left: -.4cqw; }
+@media (prefers-reduced-motion: no-preference) {
+  .nav-corners i { animation: nav-focus-in 105ms steps(3,end); }
+  .action-prompt { animation: action-pop 210ms steps(3,end); }
+  .action-prompt > span { transition: opacity .14s, max-width .14s .14s, margin-left .14s .14s; }
+}
+@keyframes action-pop { from { transform: translateY(3px); box-shadow: inset 0 0 0 .2cqw #fff6cf; } }
+@keyframes nav-focus-in { from { translate: calc(-1 * var(--shift)) calc(-1 * var(--shift)); } }
+
+@container stage (max-height: 520px) {
+  .nav-tip, .choice-action, .stats-key-badge, .btn { --cap-size: 18px; }
+  .nav-tip, #stage .pad-cap.shoulder { font-size: 12px; gap: 4px; }
+  .bp-footer > .nav-tip { padding: 0; }
+  #stage.pad-mode .choice-action { gap: 4px; padding: 3px 6px; }
+  #stage .talent-card .refr:has(.nav-tip) { min-width: 96px; gap: 4px; padding-inline: 5px; }
+  #stage .nav-tip .px-keycap:not(.pad-cap) { padding: 2px 3px; font-size: 11px; }
+  #career-tabs > .nav-tip { padding-inline: 2px; }
+  #stage.pad-mode #career-tabs .pad-cap { padding: 3px; font-size: 11px; }
+}
+@container stage (max-width: 700px) {
+  #stage .nav-corners { --arm: 10px; --line: 3px; }
+  #stage .action-prompt { padding: 2px 4px 3px; }
+  #stage .bp-actions > .nav-tip, #stage #career-foot > .nav-tip,
+  #stage #career-tabs > .nav-tip { display: none; }
+  #stage .bp-footer:has(.nav-tip) { gap: 5px; }
+}
+@container stage (max-width: 550px) {
+  #stage .bp-footer > .nav-tip { display: none; }
+}

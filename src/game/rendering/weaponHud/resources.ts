@@ -1,3 +1,4 @@
+import { nextTriSlot } from "../../core/CombatInput";
 import { FIXED_STEP } from "../../core/FixedClock";
 import type { GameCore } from "../../core/GameCore";
 import { mageCurrentElement, mageElementForBeat, mageIsGrandmaster } from "../../core/MageProgressionSystem";
@@ -142,7 +143,7 @@ function dashState(c: GameCore, k: WeaponIndex, previous?: Dash): Dash {
   const readyAt = cells.map((fill, i) =>
     previous && previous.cells[i] < 1 && fill === 1 ? c.time : (previous?.readyAt[i] ?? -Infinity),
   );
-  return { k, cells, tri, stage: c.warriorTriDashStage, t: c.time, readyAt };
+  return { k, cells, tri, stage: tri ? nextTriSlot(c) : c.warriorTriDashStage, t: c.time, readyAt };
 }
 
 /** 只保存表现用的上次采样。一次固定步可能横跨两次绘制，不能在绘制时消耗事件。 */

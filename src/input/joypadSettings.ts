@@ -1,3 +1,5 @@
+import { getSaveBackend, saveErrorMessage, type SyncSaveStore } from "../services/SaveBackend";
+
 /**
  * Issue #95 / D1：摇杆模式持久化（仅手机端会用到，PC 端不提供设置入口）。
  *
@@ -9,7 +11,7 @@ export type JoypadMode = "float" | "fixed";
 export const JOYPAD_KEY = "pixelrogue_joypad";
 export const JOYPAD_DEFAULT: JoypadMode = "float";
 
-export type JoypadStore = Pick<Storage, "getItem" | "setItem">;
+export type JoypadStore = Pick<SyncSaveStore, "getItem" | "setItem">;
 
 interface JoypadRecord {
   v: number;
@@ -31,21 +33,20 @@ export class JoypadSettings {
 
   constructor(private readonly store?: JoypadStore) {}
 
-  private get storage(): JoypadStore | undefined {
-    return this.store ?? (globalThis.localStorage as JoypadStore | undefined);
+  private load(storage: JoypadStore): JoypadMode {
+    const raw = storage.getItem(JOYPAD_KEY);
+    if (raw === null) return JOYPAD_DEFAULT;
+    const value: unknown = JSON.parse(raw);
+    if (!isRecord(value)) throw new Error("摇杆设置格式不兼容");
+    return value.mode;
   }
 
   read(): JoypadMode {
     this.lastError = null;
     try {
-      const raw = this.storage?.getItem(JOYPAD_KEY);
-      if (!raw) return JOYPAD_DEFAULT;
-      const value: unknown = JSON.parse(raw);
-      // 未知版本视为损坏：不覆盖，按默认值运行
-      if (!isRecord(value)) throw new Error("摇杆设置格式不兼容");
-      return value.mode;
+      return this.load(this.store ?? getSaveBackend());
     } catch (error) {
-      this.lastError = error instanceof Error ? error.message : String(error);
+      this.lastError = saveErrorMessage(error);
       return JOYPAD_DEFAULT;
     }
   }
@@ -53,11 +54,14 @@ export class JoypadSettings {
   write(mode: JoypadMode): boolean {
     this.lastError = null;
     try {
+      // 设置页打开后可能已经换档，写前重新读同一个后端，损坏或未知版本原样保留。
+      const storage = this.store ?? getSaveBackend();
+      this.load(storage);
       const record: JoypadRecord = { v: 1, mode };
-      this.storage?.setItem(JOYPAD_KEY, JSON.stringify(record));
+      storage.setItem(JOYPAD_KEY, JSON.stringify(record));
       return true;
     } catch (error) {
-      this.lastError = error instanceof Error ? error.message : String(error);
+      this.lastError = saveErrorMessage(error);
       return false;
     }
   }

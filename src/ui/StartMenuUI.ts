@@ -21,7 +21,9 @@ import {
 } from "../game/data/difficulty";
 import { DOMAIN, DOMAIN_UNLOCK_LEVELS } from "../game/data/domain";
 import { DOMAIN_TUTORIAL_STEPS as DS } from "../game/data/domainTutorial";
-import { keyLabel } from "../game/data/keybindings";
+import { currentInput, actionLabel, keycap } from "./inputHints";
+import { isPad } from "../input/controls";
+import { PAD } from "../input/GamepadSource";
 import { LASER } from "../game/data/laser";
 import { MAGE_BALANCE } from "../game/data/mageBalance";
 import { MISSILE } from "../game/data/missile";
@@ -40,6 +42,9 @@ import {
   formatRunBuildLabel,
   type ActiveRunSummary,
 } from "../services/RunSaveService";
+import { CareerUI } from "./career/CareerUI";
+import { syncPickBadges } from "./career/badges";
+import { CareerIllustration } from "./career/illustration";
 import { element, elementWithin } from "./dom";
 import { esc, renderIcon, replaceEmojisWithIcons, type IconId } from "./icons";
 import { TechTreeUI, techLoadoutLabel } from "./TechTreeUI";
@@ -71,6 +76,7 @@ const PICK_OVERLAY_IDS = [
   "ov-warrior-style",
 ] as const;
 
+const PREVIEW_OVERLAY_IDS = [...PICK_OVERLAY_IDS, "ov-career"];
 const PREVIEW_FOOT_X = 24;
 const PREVIEW_FOOT_Y = 40;
 const PREVIEW_FRAME_MS = 100;
@@ -141,6 +147,10 @@ export class StartMenuUI {
   private previewTimer: number | undefined;
   private previewTime = 0;
   private readonly techTree: TechTreeUI;
+  private readonly career: CareerUI;
+  private readonly illustration = new CareerIllustration(() => this.renderVisiblePreviews());
+  private readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  private readonly syncPreviewVisibility = () => this.syncPreviewLoop();
   private savedSummary: ActiveRunSummary | null = null;
   private pendingReplacementRisk = false;
   private recordPending = false;
@@ -153,12 +163,16 @@ export class StartMenuUI {
     private readonly onExitPractice: () => void,
   ) {
     this.techTree = new TechTreeUI(core, () => this.refreshContinueButton(), () => this.showStart());
+    this.career = new CareerUI(core, () => this.showStart(), this.syncPreviewVisibility);
   }
 
   bind(): void {
     // v99：主界面只保留「开始游戏」，职业在二级界面选择；存在断点存档时优先显示「继续冒险」。
     // 职业必须在 startGame 里先定，否则 openLevelPanel 会按上一个职业抽第一批卡。
     this.techTree.bind();
+    this.career.bind();
+    this.reducedMotion.addEventListener("change", this.syncPreviewVisibility);
+    document.addEventListener("visibilitychange", this.syncPreviewVisibility);
     element("btn-continue").onclick = () => this.onContinueClick();
     element("btn-start").onclick = () => this.onStartClick();
     element("btn-pick-shooter").onclick = () =>
@@ -258,12 +272,18 @@ export class StartMenuUI {
     };
     element("btn-changelog-close").onclick = () => this.closeChangelog();
     element("btn-start-settings").onclick = () => this.onOpenSettings();
+    element("btn-start").onblur = () => this.cancelNewGame();
     this.enableStartButtons();
     this.refreshContinueButton();
   }
 
   dispose(): void {
+    element("btn-start").onblur = null;
     this.techTree.dispose();
+    this.career.dispose();
+    this.illustration.dispose();
+    this.reducedMotion.removeEventListener("change", this.syncPreviewVisibility);
+    document.removeEventListener("visibilitychange", this.syncPreviewVisibility);
     if (SHADOW_PRACTICE_ENABLED) {
       this.shadowPicker?.remove();
       document.getElementById("btn-shadow-practice")?.remove();
@@ -282,6 +302,7 @@ export class StartMenuUI {
 
   hideOverlays(includeChangelog = false): void {
     this.techTree.hide();
+    this.career.hide();
     const ids: string[] = [...PICK_OVERLAY_IDS];
     if (includeChangelog) ids.unshift("ov-changelog");
     ids.forEach(hide);
@@ -312,13 +333,18 @@ export class StartMenuUI {
 
   isOverlayOpen(): boolean {
     return this.core.state === "start" &&
-      (this.techTree.isOpen || this.hasVisiblePickOverlay() || !element("ov-changelog").classList.contains("hidden"));
+      (this.techTree.isOpen || this.career.isOpen || this.hasVisiblePickOverlay() || !element("ov-changelog").classList.contains("hidden"));
+  }
+
+  handleCareerKey(event: KeyboardEvent): boolean {
+    return this.career.handleKey(event);
   }
 
   dismissOverlay(): boolean {
     if (this.core.state !== "start") return false;
     const visible = (id: string) => !element(id).classList.contains("hidden");
-    if (this.techTree.isOpen) this.techTree.close();
+    if (this.career.isOpen) this.career.back();
+    else if (this.techTree.isOpen) this.techTree.close();
     else if (visible("ov-changelog")) this.closeChangelog();
     else if (visible("ov-shooter-weapon")) this.closeShooterWeapon();
     else if (visible("ov-mage-weapon")) this.closeMageWeapon();
@@ -336,35 +362,48 @@ export class StartMenuUI {
 
   /** WP-08：实时读取断点存档摘要并同步主界面「继续冒险 / 开始新游戏」按钮状态。 */
   refreshContinueButton(resumeFailed = false): void {
-    const changed = this.core.runSave.conflicted;
-    const latest = this.core.runSave.refreshMenuSummary();
+    const { runSave } = this.core;
+    const conflicted = runSave.conflicted;
+    const wasHeld = runSave.hasHeldVictory || runSave.hasHeldDefeat;
+    const latest = runSave.refreshMenuSummary();
+    // 补记成功也会清掉暂存，只在重新读取原槽后、重试之前判断是否换档。
+    const changed = conflicted || (wasHeld && !runSave.hasHeldVictory && !runSave.hasHeldDefeat);
     const settled = latest && this.core.storage.isSettled(latest.runId);
     const summary = settled ? null : latest;
     const historyUnavailable = !!this.core.storage.lastError;
     const recovered = this.core.recoverShardClaims(summary);
     this.pendingReplacementRisk = !recovered.checkpoint;
-    this.recordPending = recovered.recordPending;
+    const historyUnverified = !recovered.history && !!this.core.storage.lastError;
+    const heldVictory = !settled && this.core.runSave.hasHeldVictory;
+    // 刷新窗口后只剩已写入的通关断点。点击继续才会按原构筑重建战绩。
+    const resumeToVerify = !!summary?.checkVictory && !recovered.recordPending && !historyUnverified &&
+      !this.core.storage.read().some(row => row.runId === summary.runId && row.victory);
+    this.recordPending = recovered.recordPending || resumeToVerify;
     this.savedSummary = summary;
     this.disarmNewGame();
     const notice = element("run-notice");
     notice.textContent = this.core.runSave.hasHeldDefeat
       ? "结算暂存于本窗口，关闭窗口可能丢失。"
+      : heldVictory ? ""
       : this.core.runSave.lastError ? "存档读写异常，已保留原数据。新进度可能无法保存。"
       : settled ? "上一局已结算，未能清理的旧断点已停用。"
       : latest && historyUnavailable ? "战绩暂不可读，无法核对结算状态。原冒险断点已保留。"
-      : latest && this.core.lastRunSaveError && this.core.lastRunRecordError
-        ? "上次结算未能完整保存。下方仍是可读取的旧断点。"
+      : resumeToVerify ? "选择「继续冒险」核对通关战绩。"
       : changed ? "另一窗口已更改存档。已刷新，请重新选择。"
+      : latest && this.core.lastRunSaveError && this.core.lastRunRecordError
+        ? "上次结算未能完整保存。选择「继续冒险」将从当前断点恢复。"
       : resumeFailed ? "未能恢复冒险，请稍后再试。" : "";
-    const historyUnverified = !recovered.history && !!this.core.storage.lastError;
     const shardsWaiting = this.pendingReplacementRisk || (!recovered.history && !historyUnverified);
     const issues: string[] = [];
+    if (heldVictory) issues.push("通关断点仅在本窗口，关闭或刷新可能丢失。");
     if (shardsWaiting) issues.push("星渊残片待补发。");
-    if (this.recordPending) issues.push("上一局已结束，战绩待补记。");
+    if (recovered.recordPending) issues.push(heldVictory || summary?.victory ? "通关战绩待补记。" : "上一局已结束，战绩待补记。");
     else if (historyUnverified) issues.push("暂时无法核对战绩中的残片补发记录。");
     this.techTree.syncMenu(summary, issues.join(""));
-    if (issues.length) notice.textContent += " " + issues.join("") + "可在星渊科技树中重试。";
+    if (issues.length) notice.textContent += issues.join("") + "可在星渊科技树中重试。";
     notice.hidden = !notice.textContent;
+    // 结算补发与断点检查完成后，再静默核对旧战绩。独立成就档的错误由生涯页处理。
+    this.core.storage.syncCareer();
     const contBtn = document.getElementById("btn-continue");
     const metaEl = document.getElementById("continue-meta");
     if (!(contBtn instanceof HTMLButtonElement) || !metaEl) return;
@@ -439,11 +478,17 @@ export class StartMenuUI {
     ].filter(Boolean);
     if (waveN) pending.unshift(`W${waveN} 存档`);
     btn.textContent = pending.length
-      ? `新局将放弃${pending.join("与")} · 再点确认`
+      ? `新局将放弃${pending.join("、")} · 再点确认`
       : "存档状态异常，可能丢失进度 · 再点确认";
     btn.classList.add("armed");
     window.clearTimeout(this.newGameTimer);
     this.newGameTimer = window.setTimeout(() => this.disarmNewGame(), 4000);
+  }
+
+  cancelNewGame(): boolean {
+    if (!this.newGameArmed) return false;
+    this.disarmNewGame();
+    return true;
   }
 
   private disarmNewGame(): void {
@@ -468,6 +513,9 @@ export class StartMenuUI {
   private showChoices(id: typeof PICK_OVERLAY_IDS[number]): void {
     show(id);
     const panel = elementWithin(element(id), ".pick-panel");
+    if (id === "ov-shooter-weapon" || id === "ov-mage-weapon" || id === "ov-warrior-style") {
+      syncPickBadges(panel, this.core.storage.readCareer()?.totals);
+    }
     panel.scrollTop = 0;
     elementWithin(panel, ".prof-card:not(:disabled)").focus({ preventScroll: true });
     this.syncPreviewLoop();
@@ -589,22 +637,24 @@ export class StartMenuUI {
     });
   }
 
+  private hasPreviews(): boolean {
+    return !document.hidden && (this.hasVisiblePickOverlay() ||
+      (this.career.isOpen && !!element("career-content").querySelector("canvas")));
+  }
+
   private syncPreviewLoop(): void {
-    if (this.hasVisiblePickOverlay()) {
-      this.renderVisiblePreviews();
-      if (this.previewTimer === undefined) {
-        this.previewTimer = window.setInterval(() => {
-          if (!this.hasVisiblePickOverlay()) {
-            this.stopPreviewLoop();
-            return;
-          }
-          this.previewTime += PREVIEW_FRAME_MS / 1000;
-          this.renderVisiblePreviews();
-        }, PREVIEW_FRAME_MS);
-      }
-    } else {
+    if (!this.hasPreviews()) {
       this.stopPreviewLoop();
+      return;
     }
+    this.renderVisiblePreviews();
+    if (this.reducedMotion.matches) return this.stopPreviewLoop();
+    if (this.previewTimer !== undefined) return;
+    this.previewTimer = window.setInterval(() => {
+      if (!this.hasPreviews()) return this.stopPreviewLoop();
+      this.previewTime += PREVIEW_FRAME_MS / 1000;
+      this.renderVisiblePreviews();
+    }, PREVIEW_FRAME_MS);
   }
 
   private stopPreviewLoop(): void {
@@ -615,8 +665,10 @@ export class StartMenuUI {
   }
 
   private renderVisiblePreviews(): void {
-    const idleFrame = Math.floor(this.previewTime * 3) % 4;
-    for (const id of PICK_OVERLAY_IDS) {
+    if (document.hidden) return;
+    const time = this.reducedMotion.matches ? 0 : this.previewTime;
+    const idleFrame = Math.floor(time * 3) % 4;
+    for (const id of PREVIEW_OVERLAY_IDS) {
       const overlay = document.getElementById(id);
       if (!overlay || overlay.classList.contains("hidden")) continue;
       overlay
@@ -625,6 +677,7 @@ export class StartMenuUI {
           const key = canvas.dataset.preview as PreviewKey | undefined;
           if (key) this.drawPreviewFrame(canvas, key, idleFrame);
         });
+      if (id === "ov-career") this.illustration.draw(overlay, time);
     }
   }
 
@@ -1033,34 +1086,31 @@ export class StartMenuUI {
     this.completeTutorial();
   }
 
-  private tutorialKeyAvailable(key: string): boolean {
-    const kb = this.core.keybinds;
-    return ![kb.up, kb.down, kb.left, kb.right, kb.dash, kb.pause, kb.stats, kb.ultimate, kb.iai].includes(key);
-  }
-
   /** F 推进教程，X 跳过。手动练习结束后回主菜单，开局引导结束后正式开局。 */
   handleTutorialKey(key: string): boolean {
-    if (!this.core.tutorialMode || this.core.state !== "play" || !this.tutorialKeyAvailable(key))
-      return false;
+    if (key === TUTORIAL_NEXT_KEY) return this.tutorialCommand("advance");
+    if (key === TUTORIAL_SKIP_KEY) return this.tutorialCommand("skip");
+    return false;
+  }
+
+  tutorialCommand(action: "advance" | "skip"): boolean {
+    if (!this.core.tutorialMode || this.core.state !== "play") return false;
     const prof = this.core.tutorialProf ?? this.core.prof;
     const total = tutorialTotalSteps(prof, this.core.mageWeapon);
     // 最后一步的去向与 HUD 按钮一致。
     if (this.core.tutorialStep >= total) {
-      if (key === TUTORIAL_NEXT_KEY) {
+      if (action === "advance") {
         this.finishTutorialRun();
         return true;
       }
       return false;
     }
-    if (key === TUTORIAL_NEXT_KEY) {
+    if (action === "advance") {
       if (!this.core.tutorialStepReady && !hasKatanaShadow(this.core)) return false;
       return this.nextLesson();
     }
-    if (key === TUTORIAL_SKIP_KEY) {
-      this.skipTutorial();
-      return true;
-    }
-    return false;
+    this.skipTutorial();
+    return true;
   }
 
   private completeTutorial(): void {
@@ -1093,7 +1143,7 @@ export class StartMenuUI {
     hud.classList.toggle("art-running", shadow && !!this.core.ultimate.shadow);
     const progress = shadow ? this.shadowProgress()
       : this.core.tutorialStepReady ? "" : this.lessonHint(prof, step);
-    const sig = `${shadow}:${this.shadowLesson}:${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady}:${this.manualPractice}:${this.touchPractice}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.iai}:${kb.ultimate}:${kb.pause}:${kb.stats}`;
+    const sig = `${shadow}:${this.shadowLesson}:${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady}:${this.manualPractice}:${currentInput()}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.skill}:${kb.ultimate}:${kb.finish}:${kb.pause}:${kb.stats}`;
     // 进度变化只更新标题，保持教程按钮与键盘焦点稳定。
     if (sig === this.tutorialSig && progress === this.lessonProgress) return;
     this.lessonProgress = progress;
@@ -1111,14 +1161,12 @@ export class StartMenuUI {
         ? course
         : `${course} · ${step + 1} / ${total}${this.core.tutorialStepReady ? " · 已达成" : ""}`;
 
-    const keycap = (key: string) => !this.touchPractice && this.tutorialKeyAvailable(key)
-      ? ` <span class="px-keycap">${key.toUpperCase()}</span>` : "";
-    const next = keycap(TUTORIAL_NEXT_KEY);
+    const next = keycap(TUTORIAL_NEXT_KEY.toUpperCase(), PAD.accept);
     element("tutorial-body").textContent = this.manualPractice && step >= total
       ? "返回主菜单后，已有的冒险进度会保留。"
       : content.body;
     element("btn-tutorial-skip").innerHTML =
-      (this.manualPractice ? "结束练习" : "跳过教程") + keycap(TUTORIAL_SKIP_KEY);
+      (this.manualPractice ? "结束练习" : "跳过教程") + keycap(TUTORIAL_SKIP_KEY.toUpperCase(), PAD.back);
     element("btn-tutorial-start").innerHTML =
       (this.manualPractice ? "返回主菜单" : "开始正式战斗") + next;
     element("btn-tutorial-next").innerHTML = (shadow ? "再练一次" : "下一步") + next;
@@ -1161,17 +1209,18 @@ export class StartMenuUI {
   }
 
   private shadowContent() {
-    const key = this.touchPractice ? "冲刺" : keyLabel(this.core.keybinds.iai);
-    const right = this.touchPractice ? "向右走" : "按住 " + keyLabel(this.core.keybinds.right);
+    const key = this.touchPractice ? "「居合」" : actionLabel(this.core.keybinds, "skill");
+    const right = currentInput() === "keyboard" ? "按住 D" : "向右推左摇杆";
     const preview = `${right} 跑过前两桩，看到「现在向右出刀」时按 ${key}，再松开方向。`;
-    const ult = this.touchPractice ? "终极键" : keyLabel(this.core.keybinds.ultimate);
+    const ult = this.touchPractice ? "终极键" : actionLabel(this.core.keybinds, "ultimate");
+    const finish = this.touchPractice ? "「回身」" : actionLabel(this.core.keybinds, "finish");
     const hints: Record<ShadowLesson, string> = {
       core: `松开方向按 ${key}。真身停下后，紫色分身会继续向前斩中远桩。`,
       return: preview + "回斩从脚下直切旧影。",
       sever: `松开方向按 ${key}。分身钩回三道地影，斩断时三只侧桩受伤。`,
       both: preview + "直切旧影，前方钩三只。",
       weave: `按 ${ult} 开阵，移动引导双影。每轮起冲时锁定交点，随后可以冲刺离开。`,
-      swap: `按 ${ult} 留刀，${right}。${WARRIOR_BALANCE.shadow.swap.wait * FIXED_STEP} 秒内再按回身，距离不限。到期未回身，影子会冲到你身边环斩。`,
+      swap: `按 ${ult} 留刀，${right}。${WARRIOR_BALANCE.shadow.swap.wait * FIXED_STEP} 秒内按 ${finish} 回身，距离不限。到期未回身，影子会冲到你身边环斩。`,
     };
     return { title: SHADOW_LESSONS[this.shadowLesson], body: hints[this.shadowLesson] };
   }
@@ -1202,7 +1251,7 @@ export class StartMenuUI {
     return "";
   }
   private get touchPractice(): boolean {
-    return element("stage").classList.contains("touch-mode");
+    return currentInput() === "touch";
   }
 
   private tutorialContent(
@@ -1215,14 +1264,14 @@ export class StartMenuUI {
         title: "移动",
         body: this.touchPractice
           ? "拖动左下角的摇杆移动，松手停下。"
-          : `用 ${keyLabel(kb.up)} / ${keyLabel(kb.left)} / ${keyLabel(kb.down)} / ${keyLabel(kb.right)} 或方向键移动。松开就会停下。`,
+          : isPad(currentInput()) ? "推左摇杆移动，松开停下。十字键用于菜单。" : "按 W / A / S / D 移动，松开停下。方向键用于菜单。",
       };
     if (step === 1)
       return {
         title: "冲刺",
         body: this.touchPractice
           ? "用摇杆选方向，点右侧「冲刺」。冲刺时短暂无敌。"
-          : `按 ${keyLabel(kb.dash)} 沿最近的移动方向冲刺。也可先按住方向选路，冲刺时短暂无敌。`,
+          : `按 ${actionLabel(kb, "dash")} 沿最近的移动方向冲刺。也可先按住方向选路，冲刺时短暂无敌。`,
       };
     if (isDomain(this.core)) {
       if (step === DS.field)
@@ -1248,7 +1297,7 @@ export class StartMenuUI {
       if (step === DS.growth)
         return {
           title: "查看属性 · 领域值",
-          body: `${this.touchPractice ? "" : `按 ${keyLabel(kb.stats)} 或`}点「查看属性」，找到「领域值」后关闭面板。领域值从 ${DOMAIN.valueBase} 起，最高 ${DOMAIN.valueCap}，提高伤害、牵引和控制效果。`,
+          body: `${this.touchPractice ? "" : `按 ${actionLabel(kb, "stats")} 或`}点「查看属性」，找到「领域值」后关闭面板。领域值从 ${DOMAIN.valueBase} 起，最高 ${DOMAIN.valueCap}，提高伤害、牵引和控制效果。`,
         };
       if (step === DS.gems)
         return {
@@ -1308,7 +1357,7 @@ export class StartMenuUI {
       return this.core.warriorStyle === "katana"
         ? {
             title: "势与居合",
-            body: `移动或挥砍命中史莱姆，积满 ${WARRIOR_BALANCE.iai.cap} 层势即可过关。实战中脚下势条开始呼吸时，${this.touchPractice ? "点冲刺" : `按 ${keyLabel(kb.iai)} 或 ${keyLabel(kb.dash)}`}释放居合。`,
+            body: `移动或挥砍命中史莱姆，积满 ${WARRIOR_BALANCE.iai.cap} 层势即可过关。实战中脚下势条开始呼吸时，${this.touchPractice ? "点「居合」" : `按 ${actionLabel(kb, "skill")}`}释放居合。普通冲刺保留势。`,
           }
         : {
             title: "保持近身",

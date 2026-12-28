@@ -4,7 +4,8 @@ import type { WeaponHud } from "../weaponHud/WeaponHud";
 import { drawShadowUltimate } from "./shadowUltimateArt";
 import { drawBlades, drawBladeFinish } from "./bladeFieldArt";
 import { drawTimeCut } from "./timeCutArt";
-import { keyLabel } from "../../data/keybindings";
+import { buttonLabel } from "../../../input/controls";
+import type { InputDevice } from "../../../input/GamepadSource";
 import { WARRIOR_BALANCE as WB } from "../../data/warriorBalance";
 import { KATANA_CRESTS, KATANA_HUD, drawHudBitmap } from "../hudBitmap";
 import type { PixelPainter } from "../PixelPainter";
@@ -73,7 +74,7 @@ function crest(ctx: PixelPainter, x: number, y: number, view: UltimateView, time
   const plate = lit ? theme : steel;
   drawHudBitmap(ctx, dial.face, x - 13, y - 13, { k: ink, t: plate.shade, b: plate.base, d: "#0a1327" });
   const timing = view.active && !view.blades?.requested && !view.shadow?.motion;
-  // 末帧仍保留一个可见光点，不能在合法二按窗口内提前熄灭。
+  // 末帧仍保留一个可见光点，不能在合法收招窗口内提前熄灭。
   const elapsed = Math.min(.99, 1 - view.ratio);
   const arc = view.remaining <= 1 ? "#ffcc71" : theme.light;
   const metal = view.ready ? theme : steel;
@@ -110,7 +111,20 @@ const shortKeys: Readonly<Record<string, string>> = {
 };
 
 // 默认键位按槽高绘制，Q 的尾笔伸进下沿一像素。
+const R = ["#####.", "##..##", "##..##", "#####.", "##.##.", "##..##", "##..##"];
+const T = ["######", "..##..", "..##..", "..##..", "..##..", "..##..", "..##.."];
+const L = ["##....", "##....", "##....", "##....", "##....", "##....", "######"];
+const two = [".####.", "##..##", "....##", "...##.", "..##..", ".##...", "######"];
+function pair(first: string[], last: string[]) {
+  return first.map((row, i) => row + "." + last[i]);
+}
+
 const letters = {
+  R, T, LT: pair(L, T), RT: pair(R, T), L2: pair(L, two), R2: pair(R, two),
+  B: ["#####.", "##..##", "##..##", "#####.", "##..##", "##..##", "#####."],
+  Y: ["##..##", "##..##", ".####.", "..##..", "..##..", "..##..", "..##.."],
+  "△": ["....#....", "...###...", "...#.#...", "..##.##..", ".##...##.", ".#.....#.", "#########"],
+  "○": ["..####..", ".##..##.", "##....##", "##....##", "##....##", ".##..##.", "..####.."],
   Q: [".#####.", "##...##", "##...##", "##...##", "##...##", "##..###", ".#####.", ".....##"],
   E: ["######", "##....", "##....", "#####.", "##....", "##....", "######"],
 };
@@ -129,15 +143,17 @@ function engrave(ctx: PixelPainter, x: number, y: number, glyph: readonly string
 }
 
 function command(ctx: PixelPainter, edge: number, y: number, view: UltimateView,
-  measure: Measure, right: boolean, touch: boolean, level: number) {
-  const raw = view.key, shift = raw === "shiftleft" || raw === "shiftright";
+  measure: Measure, right: boolean, device: InputDevice, level: number, core: GameCore) {
+  const action = view.finishName ? view.finishAction : view.startAction;
+  const touch = device === "touch";
+  const raw = device === "keyboard" ? core.keybinds[action] : "", shift = raw === "shiftleft" || raw === "shiftright";
   let label = shift ? (raw === "shiftleft" ? "L" : "R")
-    : (Object.hasOwn(shortKeys, raw) ? shortKeys[raw] : keyLabel(raw)).slice(0, 8);
-  const glyph = label === "Q" || label === "E" ? letters[label] : null;
+    : (Object.hasOwn(shortKeys, raw) ? shortKeys[raw] : buttonLabel(device, core.keybinds, action)).slice(0, 8);
+  const glyph = !shift && Object.hasOwn(letters, label) ? letters[label as keyof typeof letters] : null;
   while (label.length > 1 && measure(label, 12) > 26) label = label.slice(0, -1);
   const width = touch ? 8 : glyph ? glyph[0].length : shift ? 17 : measure(label, 12);
   const x = right ? edge - width : edge;
-  const light = view.canPress ? pearl : "#a7bad1";
+  const light = view.canStart || view.canFinish ? pearl : "#a7bad1";
   const dark = "#231a21";
   if (glyph && !touch) {
     engrave(ctx, x, y, glyph, level, light, dark);
@@ -152,7 +168,7 @@ function command(ctx: PixelPainter, edge: number, y: number, view: UltimateView,
     ctx.fillText(label, x, y + 4);
     if (shift) engrave(ctx, x + 8, y, shiftArrow, level, light, dark);
   }
-  if (view.repeat && view.canPress) {
+  if (view.canFinish) {
     const hx = x + Math.floor((width - 11) / 2), hy = touch ? y - 3 : y - 13;
     for (const [dx, dy] of outline) drawHudBitmap(ctx, hook, hx + dx, hy + dy, { W: ink, G: ink });
     drawHudBitmap(ctx, hook, hx, hy, { W: "#fff2bd", G: "#ffb444" });
@@ -265,8 +281,8 @@ function chargeHalo(ctx: PixelPainter, x: number, y: number, view: UltimateView,
 }
 
 export function drawUltimateHud(core: GameCore, ctx: PixelPainter, x: number, y: number, measure: Measure,
-  hud?: Pick<WeaponHud, "touchMode" | "reducedMotion" | "ultimateReadyAt">) {
-  const touch = hud?.touchMode ?? false, reduced = hud?.reducedMotion ?? false;
+  hud?: Pick<WeaponHud, "device" | "reducedMotion" | "ultimateReadyAt">) {
+  const device = hud?.device ?? "keyboard", reduced = hud?.reducedMotion ?? false;
   if (!core.ultimate.charge.cap) return;
   const main = readUltimateSlot(core, "primary");
   if (!main) return;
@@ -290,10 +306,10 @@ export function drawUltimateHud(core: GameCore, ctx: PixelPainter, x: number, y:
   const level = energyBar(ctx, left, end, cy, core, reduced);
   if (pulse && !reduced && age < .29) chargeSweep(ctx, left, end, cy, age, !!sub, full);
   crest(ctx, a, cy, main, core.time, reduced, flash);
-  command(ctx, a + 17, cy, main, measure, false, touch, level);
+  command(ctx, a + 17, cy, main, measure, false, device, level, core);
   if (sub) {
     crest(ctx, b, cy, sub, core.time, reduced, flash);
-    command(ctx, b - 17, cy, sub, measure, true, touch, level);
+    command(ctx, b - 17, cy, sub, measure, true, device, level, core);
   }
   ctx.font = font;
   ctx.textAlign = align;

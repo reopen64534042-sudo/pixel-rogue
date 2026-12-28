@@ -5,7 +5,7 @@ import {
 import { canDevEquipShadow, devLearnShadowAdvance } from "../game/core/TalentSystem";
 import { SHADOW_ADVANCED, SHADOW_ULTIMATES, SPEED_ULTIMATES } from "../game/data/talents/warrior";
 import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
-import { keyLabel } from "../game/data/keybindings";
+import { actionLabel, currentInput } from "./inputHints";
 import { KATANA_THRESHOLDS, katanaLevel } from "../game/data/katanaGrowth";
 import { SHADOW_ARTS, isKatanaRun, isShadowPrimary, SHADOW_CORE } from "../game/data/katanaRework";
 import { createLaserState } from "../game/data/laser";
@@ -112,7 +112,7 @@ export class DevPanel {
     const primary = isShadowPrimary(this.core.player.picks) ? "shadow" : "speed";
     const { devKatanaUltimate: trial, keybinds: kb, learnedUltimate } = this.core;
     return [primary, canDevEquipShadow(this.core), !!this.core.devKatanaDual, trial?.art, trial?.secondaryArt,
-      learnedUltimate.secondaryArt, kb.ultimate, kb.secondaryUltimate].join("|");
+      learnedUltimate.secondaryArt, kb.ultimate, kb.secondaryUltimate, kb.finish, kb.secondaryFinish, currentInput()].join("|");
   }
 
   /** 双终极使用临时槽，真实选卡和主副顺序仍由本局核心决定。 */
@@ -156,7 +156,7 @@ export class DevPanel {
       const primary = shadowMain ? SHADOW_ULTIMATES : SPEED_ULTIMATES;
       const secondary = shadowMain ? SPEED_ULTIMATES : SHADOW_ULTIMATES;
       panel.append(el("div", "margin:7px 0 4px;color:#c7d5f7",
-        `主 [${keyLabel(kb.ultimate)}] ${shadowMain ? "残影" : "极速"}　副 [${keyLabel(kb.secondaryUltimate)}] ${shadowMain ? "极速" : "残影"}`));
+        `主 [${actionLabel(kb, "ultimate")}] 收 [${actionLabel(kb, "finish")}] ${shadowMain ? "残影" : "极速"}　副 [${actionLabel(kb, "secondaryUltimate")}] 收 [${actionLabel(kb, "secondaryFinish")}] ${shadowMain ? "极速" : "残影"}`));
       const pairs = el("div", "display:grid;grid-template-columns:1fr 1fr;gap:4px");
       for (const main of primary) for (const sub of secondary) {
         const on = trial?.art === main.n && trial.secondaryArt === sub.n;
@@ -398,7 +398,7 @@ export class DevPanel {
       if (katana && this.currentKatanaLayout) this.buildKatanaTrial(root);
       if (katana && !this.core.devKatanaUltimate) {
         const row = el("div", "display:flex;gap:4px;align-items:center");
-        row.appendChild(el("span", "color:#9fe1ff", `主终极 [${keyLabel(this.core.keybinds.ultimate)}]`));
+        row.appendChild(el("span", "color:#9fe1ff", `主终极 [${actionLabel(this.core.keybinds, "ultimate")}] 收招 [${actionLabel(this.core.keybinds, "finish")}]`));
         const feedback = el("div", "color:#c8a06a;margin:3px 0 6px", "直接学习主终极会补齐进阶，计入本局所学");
         feedback.setAttribute("role", "status");
         const arts = isShadowPrimary(this.core.player.picks) ? SHADOW_ARTS : ["神速", "千刃"] as const;

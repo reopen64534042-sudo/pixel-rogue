@@ -255,6 +255,15 @@ p {
   outline: 2px solid var(--px-accent-gold);
   outline-offset: 2px;
 }
+/* 鼠标点击后再用手柄时，浏览器可能仍按指针模式隐藏原生焦点。 */
+#stage:is([data-input=xbox], [data-input=playstation], [data-input=deck], [data-input=standard]) :focus:not(:focus-visible) {
+  outline: 2px solid var(--px-text-primary);
+  outline-offset: -2px;
+}
+#stage select[data-editing]:focus {
+  outline: 2px dashed var(--px-accent-gold);
+  outline-offset: -3px;
+}
 .btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;

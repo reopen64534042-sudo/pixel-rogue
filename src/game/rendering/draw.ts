@@ -18,7 +18,8 @@ import type { ShooterEchoDrawing } from "./characters/ShooterCharacter";
 import { MAGE_STATUS, type MageVfx } from "./vfx/MageVfx";
 import { W, H, VIEW, WORLD, clamp, fmtTime, fmtHp } from "../data/constants";
 import { PALETTE_HEX as P } from "../data/palette";
-import { keyLabel } from "../data/keybindings";
+import { buttonLabel } from "../../input/controls";
+import type { InputDevice } from "../../input/GamepadSource";
 import { isBrittle, isFrostLocked, isFrozen, isParalyzed, isShocked } from "../core/ElementMath";
 import { mageCircleRadius, mageWindup } from "../core/MageSystem";
 import { mageCurrentElement, mageBeatKind, mageIsGrandmaster } from "../core/MageProgressionSystem";
@@ -1401,7 +1402,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   if (this.state === "play") {
     for (const label of progress) drawNotice(ctx, label.text, label.x, label.y);
     drawOffscreenIndicators(this, ctx, Boolean(boss));
-    drawTopHud(this, ctx, levelNotice);
+    drawTopHud(this, ctx, weaponHud?.device, levelNotice);
     const showUltimate = iaiOwned(this) && (!this.tutorialMode || !!this.ultimate.art) &&
       this.wavePhase !== "rest" && !this.startTalentPending;
     const dock = weaponHud?.drawPlate(this, ctx, viewY, showUltimate);
@@ -1926,7 +1927,7 @@ function drawHudKeycap(
   ctx.globalAlpha = 1;
 }
 
-function drawTopHud(core: GameCore, ctx: PixelPainter, levelNotice?: string) {
+function drawTopHud(core: GameCore, ctx: PixelPainter, device: InputDevice = "keyboard", levelNotice?: string) {
   if (core.state !== "play") return;
 
   ctx.globalAlpha = 1;
@@ -2155,20 +2156,25 @@ function drawTopHud(core: GameCore, ctx: PixelPainter, levelNotice?: string) {
 
   // 5. 底板打开时右上角兼作暂停按钮（命中区见 touch.css），和面板共用金色计数、冰蓝操作色。
   const panelOpen = core.bpMode !== null;
-  const pauseKey = keyLabel(core.keybinds?.pause ?? "p");
-  const pauseKeyW = measureHudText(pauseKey, HUD_FONT_SIZE);
-  const pausePadX = 4;
-  const pauseIconW = 5;
-  const pauseIconGap = 3;
-  const pauseW = Math.max(22, pausePadX * 2 + pauseIconW + pauseIconGap + pauseKeyW);
-  const pauseX = W - HUD_EDGE_PAD - pauseW;
+  // 触控战斗时保留右下的真实按钮，选卡和战报才把命中区移到右上。
+  let killRight = W - HUD_EDGE_PAD;
+  if (device !== "touch" || panelOpen) {
+    const pauseKey = buttonLabel(device, core.keybinds, "pause");
+    const pauseKeyW = measureHudText(pauseKey, HUD_FONT_SIZE);
+    const pausePadX = 4;
+    const pauseIconW = 5;
+    const pauseIconGap = 3;
+    const pauseW = Math.max(22, pausePadX * 2 + pauseIconW + pauseIconGap + pauseKeyW);
+    const pauseX = W - HUD_EDGE_PAD - pauseW;
 
-  drawHudKeycap(ctx, pauseX, HUD_Y, pauseW, HUD_H, panelOpen);
-  drawHudBitmap(ctx, ICON_PAUSE_BARS, pauseX + pausePadX, HUD_Y + 5, {
-    "1": panelOpen ? HUD_COLORS.iceCyan : HUD_COLORS.textSecondary,
-  });
-  ctx.fillStyle = HUD_COLORS.textPrimary;
-  ctx.fillText(pauseKey, pauseX + pausePadX + pauseIconW + pauseIconGap, HUD_TEXT_Y - 1);
+    drawHudKeycap(ctx, pauseX, HUD_Y, pauseW, HUD_H, panelOpen);
+    drawHudBitmap(ctx, ICON_PAUSE_BARS, pauseX + pausePadX, HUD_Y + 5, {
+      "1": panelOpen ? HUD_COLORS.iceCyan : HUD_COLORS.textSecondary,
+    });
+    ctx.fillStyle = HUD_COLORS.textPrimary;
+    ctx.fillText(pauseKey, pauseX + pausePadX + pauseIconW + pauseIconGap, HUD_TEXT_Y - 1);
+    killRight = pauseX - HUD_GAP;
+  }
 
   const killText = String(Math.max(0, Math.floor(core.kills)));
   const killTextW = measureHudText(killText, HUD_FONT_SIZE);
@@ -2176,7 +2182,7 @@ function drawTopHud(core: GameCore, ctx: PixelPainter, levelNotice?: string) {
   const skullW = 7;
   const skullGap = 3;
   const killW = Math.max(30, killPadX * 2 + skullW + skullGap + killTextW);
-  const killX = pauseX - HUD_GAP - killW;
+  const killX = killRight - killW;
 
   drawHudCapsule(ctx, killX, HUD_Y, killW, HUD_H, HUD_COLORS.borderRidge,
     panelOpen ? HUD_COLORS.gold : HUD_COLORS.steelMid);

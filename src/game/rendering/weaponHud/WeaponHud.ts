@@ -1,3 +1,4 @@
+import type { InputDevice } from "../../../input/GamepadSource";
 import type Phaser from "phaser";
 import type { GameCore } from "../../core/GameCore";
 import { H, W, clamp } from "../../data/constants";
@@ -30,7 +31,9 @@ export class WeaponHud {
   private levelAt = -Infinity;
   private frame = -1;
   private activeFeet = false;
+  device: InputDevice = "keyboard";
   private dockRight = false;
+  get onRight() { return this.dockRight; }
   private touchRaised = false;
   get reducedMotion() { return this.reduced.matches; }
   get ultimateReadyAt() { return this.sampler.ultimateReadyAt; }

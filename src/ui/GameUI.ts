@@ -5,12 +5,17 @@ import { isBossWave } from "../game/data/boss";
 import { CURRENT_VERSION } from "../game/data/changelog";
 import { fmtTime } from "../game/data/constants";
 import { SHADOW_PRACTICE_ENABLED } from "../game/data/katanaRework";
-import { keyLabel, loadKeyBindings } from "../game/data/keybindings";
+import { keyForEvent, keyLabel, loadKeyBindings } from "../game/data/keybindings";
+import { PAD, type PadFrame } from "../input/GamepadSource";
+import { currentInput, keycap } from "./inputHints";
+import { ControlPrompts } from "./ControlPrompts";
+import { isPad } from "../input/controls";
 import { getDisplayPreferences } from "../services/DisplaySettings";
 import { CodexUI } from "./CodexUI";
+import { ControllerNavigation, handleChoiceKey } from "./ControllerNavigation";
 import { element, trapTabFocus } from "./dom";
 import { GameOverUI } from "./GameOverUI";
-import { esc, ICON_IDS, renderIcon, type IconId } from "./icons";
+import { ICON_IDS, renderIcon, type IconId } from "./icons";
 import { RestAndLevelUI } from "./RestAndLevelUI";
 import { SettingsUI } from "./SettingsUI";
 import { StartMenuUI } from "./StartMenuUI";
@@ -34,6 +39,7 @@ const MODAL_OVERLAY_IDS = [
   "ov-codex",
   "ov-changelog",
   "ov-tech-tree",
+  "ov-career",
   "ov-over",
   "ov-prof-pick",
   "ov-tutorial-pick",
@@ -77,6 +83,9 @@ export class GameUI {
   private readonly statsPanel: StatsPanelUI;
   private readonly gameOver: GameOverUI;
   private readonly settings: SettingsUI;
+  private readonly navigation = new ControllerNavigation();
+  private readonly prompts = new ControlPrompts();
+  private topOverlay: HTMLElement | null = null;
   /** 重新开始的二次确认态（Issue #81） */
   private restartArmed = false;
   private restartTimer: number | undefined;
@@ -145,6 +154,8 @@ export class GameUI {
           clearInput();
           this.renderPause();
           show("ov-pause");
+          this.statsOrigin?.focus({ preventScroll: true });
+          this.statsOrigin = null;
         } else {
           if (this.core.wavePhase === "rest") this.restAndLevel.syncCheckpoint();
           // 防御：恢复游戏时若图鉴/设置仍开着，一并收起，避免盖住战斗画面
@@ -157,12 +168,13 @@ export class GameUI {
       stats: (open) => {
         if (open) {
           clearInput();
-          this.statsOrigin = document.activeElement instanceof HTMLElement
+          this.statsOrigin = this.core.statsFrom === "pause" ? element("btn-pause-stats")
+            : document.activeElement instanceof HTMLElement
             ? document.activeElement : null;
           this.statsPanel.open();
         } else this.statsPanel.close();
         this.syncModalState();
-        if (!open) {
+        if (!open && this.core.statsFrom !== "pause") {
           // 等底部卡片重新可见后再回焦，保留短屏原有阅读位置。
           this.statsOrigin?.focus({ preventScroll: true });
           this.statsOrigin = null;
@@ -192,6 +204,9 @@ export class GameUI {
     // Issue #100：触屏没有 C 键，属性面板从暂停界面进入
     element("btn-pause-stats").onclick = () => this.core.openStatsFromPause();
     this.settings.bind();
+    element("btn-restart").onblur = () => {
+      if (this.restartArmed) this.disarmRestart();
+    };
     element("btn-restart").onclick = () => {
       if (!this.restartArmed) {
         this.armRestart();
@@ -263,11 +278,12 @@ export class GameUI {
   private syncModalState(): void {
     const stage = document.getElementById("stage");
     if (!stage) return;
-    const anyOpen = MODAL_OVERLAY_IDS.some((id) => {
+    this.topOverlay = null;
+    for (const id of MODAL_OVERLAY_IDS) {
       const el = document.getElementById(id);
-      return !!el && !el.classList.contains("hidden");
-    });
-    stage.classList.toggle("modal-open", anyOpen);
+      if (el && !el.classList.contains("hidden")) this.topOverlay = el;
+    }
+    stage.classList.toggle("modal-open", !!this.topOverlay);
   }
 
   /**
@@ -275,12 +291,16 @@ export class GameUI {
    *
    * 此前 `index.html` 把 `(P)` / `(C)` 直接写在按钮里，设置里改键后永远不更新。
    * 固定键（R 重开、F/X 教程、M 静音、F2 开发者面板）不参与改键，保持原样。
-   * 调用时机：构造时、恢复默认键位后、单个键位保存后。
+   * 构造、切换输入设备、恢复默认或改键时同步。
    */
   syncKeyLabels(): void {
-    // 复用 keyLabel()：与键位设置面板同一套格式化（空格 / Esc / 方向键 / 大写）
+    const pad = isPad(currentInput());
+    element("stage").classList.toggle("pad-mode", pad);
+    for (const back of document.querySelectorAll<HTMLElement>("[data-back-key]"))
+      back.innerHTML = keycap("Esc", PAD.back);
+    this.settings.syncPadLabels();
     element("btn-pause").innerHTML =
-      `${renderIcon("pause", "1.05em")} 暂停 <span class="px-keycap">${esc(keyLabel(this.core.keybinds.pause))}</span>`;
+      `${renderIcon("pause", "1.05em")} 暂停 ${keycap(keyLabel(this.core.keybinds.pause), PAD.menu)}`;
     this.statsPanel.syncKeyLabel();
     this.restAndLevel.syncKeyLabel();
   }
@@ -337,8 +357,12 @@ export class GameUI {
     this.modalObserver = null;
     this.panelObserver?.disconnect();
     this.panelObserver = null;
+    this.navigation.reset();
+    this.prompts.dispose();
+    element("btn-restart").onblur = null;
     this.disarmRestart();
     this.startMenu.dispose();
+    this.gameOver.hide();
     this.settings.dispose();
     this.clearResumeCountdown();
     this.core.view = {
@@ -398,13 +422,60 @@ export class GameUI {
     return this.startMenu.handleTutorialKey(key);
   }
 
+  tutorialCommand(action: "advance" | "skip"): boolean {
+    return this.startMenu.tutorialCommand(action);
+  }
+
+  syncPrompts(right: boolean): void {
+    this.prompts.sync(this.core, currentInput(), right, !!this.topOverlay || this.isResumeCounting());
+  }
+
   syncTutorial(): void {
     this.startMenu.syncTutorial();
+  }
+
+  handleController(pad: PadFrame): void {
+    if (this.settings.isCapturing) return;
+    const mode = this.core.bpMode;
+    const root = this.topOverlay ?? (mode ? element("bp-" + (mode === "box" ? "level" : mode)) : null);
+    if (!root || root.classList.contains("hidden") || root.inert) return;
+    const dialog = root.id === "ov-career" ? root.querySelector<HTMLElement>("dialog[open]") : null;
+    this.navigation.update(dialog ?? root, pad);
+  }
+
+  releaseController(): boolean {
+    this.navigation.reset();
+    return this.cancelConfirmation();
+  }
+
+  private cancelConfirmation(): boolean {
+    if (this.restartArmed) {
+      this.disarmRestart();
+      return true;
+    }
+    return this.startMenu.cancelNewGame();
+  }
+
+  controllerBack(): boolean {
+    if (this.navigation.cancelEdit() || this.cancelConfirmation() || this.dismissOverlay()) return true;
+    if (this.core.state === "over") {
+      // 通关时直接退出会失去无尽入口。返回只定位按钮，仍需明确确认。
+      element("btn-over-home").focus();
+      return true;
+    }
+    return false;
   }
 
   handleMenuKey(event: KeyboardEvent): boolean {
     // 设置负责自己的按键捕获和子窗口。其余弹层只在最上层循环 Tab。
     if (this.settings.handleKey(event)) return true;
+    if (this.startMenu.handleCareerKey(event)) return true;
+    const mode = this.core.bpMode;
+    if (mode && this.core.state === "play" && !this.hasOverlay() && !this.isResumeCounting()) {
+      const root = element("bp-" + (mode === "box" ? "level" : mode));
+      if (!root.inert && !root.classList.contains("hidden") &&
+          handleChoiceKey(root, keyForEvent(event, this.core.keybinds), event)) return true;
+    }
     if (event.key !== "Tab") return false;
     const id = [...MODAL_OVERLAY_IDS].reverse().find((id) => !element(id).classList.contains("hidden"));
     if (id && id !== "ov-start") trapTabFocus(event, element(id));
@@ -538,6 +609,8 @@ export class GameUI {
       notice.textContent = "离开练习场不会改动冒险存档。";
     } else if (core.runSave.conflicted) {
       notice.textContent = "另一窗口已更改存档。本窗口的进度不会保存，请返回主菜单查看。";
+    } else if (core.endlessMode && core.runSave.hasHeldVictory) {
+      notice.textContent = "通关断点仅暂存在本窗口。返回主菜单时将重试，本次无尽进度暂未保存。";
     } else if (core.victoryRecordPending && saved?.victory && !saved.endlessMode) {
       notice.textContent = "通关战绩待登记。返回后可从通关结算继续，本次无尽进度暂未保存。";
     } else if (core.lastRunSaveError || core.runSave.lastError || (core.hasSavedCheckpoint && !saved)) {

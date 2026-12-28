@@ -36,9 +36,11 @@ import {
   type RunRecord,
   type RunRecordWeapon,
 } from "../../services/StorageService";
+import type { Achievement } from "../meta/achievements";
 import { CodexStore, type CodexStorage } from "../codex/CodexStore";
 import { CodexSystem } from "../codex/CodexSystem";
 import { TechStore, type TechCommand, type TechProfile } from "../meta/TechStore";
+import { captureRunDetails } from "../meta/runDetails";
 import { WebSystem } from "./WebSystem";
 import { ArenaObjectSystem } from "./ArenaObjectSystem";
 import { SHARD_MILESTONES, copyRunTech, createRunTech, shardTotal } from "../meta/techTree";
@@ -50,7 +52,8 @@ import {
   normalizeDifficultyTier,
   type DifficultyTier,
 } from "../data/difficulty";
-import { DEFAULT_KEYBINDS, type KeyBindings } from "../data/keybindings";
+import { CombatInput } from "./CombatInput";
+import { DEFAULT_KEYBINDS, FIXED_MOVEMENT, type KeyBindings } from "../data/keybindings";
 import { statBase } from "../data/stats";
 import type { SpecialUpgradeId } from "../data/specialShot";
 import type {
@@ -353,15 +356,16 @@ export class GameCore {
   private pendingVictoryRecord: (RunRecord & { runId: string }) | null = null;
   private runRecordTimestamp: number | null = null;
   lastRunRecordError: string | null = null;
+  /** 仅供本次结算显示。恢复旧断点和后台补发不重播。 */
+  runUnlocks: readonly Achievement[] = [];
 
   get victoryRecordPending(): boolean {
     return this.victory && this.runRecordTimestamp === null;
   }
 
-  /** 阵亡后若仍有残片或通关认证待补记，先返回菜单重试，R 不能直接覆盖。 */
+  /** 普通阵亡和无尽止步都可能需要补记，不能用 R 直接覆盖。 */
   get pendingDefeat(): boolean {
-    return (!this.victory || this.endlessMode) && !!this.lastRunRecordError &&
-      (this.runTech.pending.length > 0 || this.victoryRecordPending);
+    return (!this.victory || this.endlessMode) && !!this.lastRunRecordError;
   }
 
   get canRetry(): boolean {
@@ -440,7 +444,7 @@ export class GameCore {
   /**
    * 「居合」的势层数 / 距离余量 / 收刀攻速窗口（太刀专属链）。
    *
-   * 移动和挥砍命中共同积势，满层后按居合键或冲刺键释放并清零。零碎积累不会被
+   * 移动和挥砍命中共同积势，势足后按武器技释放并清零，普通冲刺保留势。零碎积累不会被
    * 单次挥砍浪费（实测两次挥砍之间只移动 27px，若挥砍就倾泻则永远停在 0–1 层）。
    * 与 warriorFlowStacks 一样放 GameCore——recompute 会重建 Player 字段。
    */
@@ -479,10 +483,6 @@ export class GameCore {
   get dashProtected(): boolean {
     return this.player.dashT > 0 || this.inKatanaMotion;
   }
-  // 触屏按住冲刺已释放居合时，松手前不能再追加普通冲刺。
-  warriorIaiDashConsumed = false;
-  /** M1：太刀冲刺输入（被居合替换后）的上一帧按住态，用于触屏上升沿判定。 */
-  warriorIaiDashHeld = false;
   /**
    * M3 居合表现辅助状态（表现层只读，不参与伤害/判定）：
    * 冲刺收尾时固化最后一段真实路径，供路径月弧消散段绘制；随 resetGame 清零。
@@ -556,7 +556,7 @@ export class GameCore {
   }[] = [];
   /** 强袭：跃击落地后的攻速窗口。 */
   warriorLeapHasteT = 0;
-  /** 三段斩：当前冲刺段（0 短冲扇斩 / 1 中冲旋斩 / 2 远冲跃击）。 */
+  /** 三段斩下一段，只有武器技结算推进，与共用充能槽位无关。 */
   warriorTriDashStage = 0;
   /** 本次冲刺是否由三段斩接管（用于结束帧结算末尾攻击）。 */
   warriorTriDashActive = false;
@@ -915,15 +915,23 @@ export class GameCore {
   /** 键位设置（v79）：GameUI 启动时从 localStorage 载入；resetGame 不重置。 */
   keybinds: KeyBindings = { ...DEFAULT_KEYBINDS };
   /**
-   * Issue #95：触控八向向量（取值只可能是 -1 / 0 / 1）。
+   * 触屏或手柄的八向向量（取值只可能是 -1 / 0 / 1）。
    *
    * 刻意与 `keys` 分开：物理键盘的按下态和虚拟摇杆的当前方向必须能同时存在，
    * 合到同一张表里会互相覆盖（症状是松手后角色仍在走）。
-   * 非触屏设备恒为 0，此时 `PlayerSystem` 走原键盘分支，行为与旧版逐字段一致。
+   * 两者都没有方向输入时，`PlayerSystem` 走原键盘分支。
    */
   moveX = 0;
   moveY = 0;
-  /** Issue #95：触屏冲刺按住态，语义等同键盘空格（`keys[" "]`） */
+  readonly combatInput = new CombatInput();
+  /** 八向走位与居合瞄准统一取向。摇杆有输入时不掺入键盘的另一轴。 */
+  get directionX() {
+    return this.moveX || this.moveY ? this.moveX : Number(!!this.keys[FIXED_MOVEMENT.right]) - Number(!!this.keys[FIXED_MOVEMENT.left]);
+  }
+  get directionY() {
+    return this.moveX || this.moveY ? this.moveY : Number(!!this.keys[FIXED_MOVEMENT.down]) - Number(!!this.keys[FIXED_MOVEMENT.up]);
+  }
+  /** 仅用于识别触屏冲刺的按下沿。 */
   dashHeld = false;
   view: GameView = silentView;
   /** 图鉴：旁路观测状态，不参与模拟，也不在 parity 快照的字段白名单内 */
@@ -956,7 +964,10 @@ export class GameCore {
     public storage = new StorageService(),
     codexStore?: CodexStorage,
     public runSave = new RunSaveService(),
-    private readonly techStore = new TechStore(),
+    private readonly techStore = new TechStore(undefined, () => {
+      const checkpointId = runSave.getRecoverySlot()?.runId;
+      return runSave.lastError ? null : storage.pendingShardRunIds(checkpointId);
+    }),
   ) {
     this.codex = new CodexSystem(new CodexStore(codexStore));
     this.codex.load();
@@ -1054,6 +1065,7 @@ export class GameCore {
     this.pendingVictoryRecord = null;
     this.runRecordTimestamp = null;
     this.lastRunRecordError = null;
+    this.runUnlocks = [];
     this.hasSavedCheckpoint = false;
     this.lastRunSaveError = null;
     this.audio.stopDomainAudio();
@@ -1212,10 +1224,9 @@ export class GameCore {
     this.iaiAfterblades.length = 0;
     this.clearKatanaShadows();
     this.warriorIaiRush = null;
-    this.warriorIaiDashHeld = false;
+    this.combatInput.clear();
     this.warriorIaiLanded = false;
     this.warriorIaiContactUntil = -1;
-    this.warriorIaiDashConsumed = false;
     this.warriorIaiTrailRelease = null;
     this.warriorIaiHitFx = [];
     this.warriorQi = [];
@@ -1299,18 +1310,19 @@ export class GameCore {
     this.view.reset();
   }
   /**
-   * Issue #95：写入触控方向。只接受八向量，防止上层误传模拟量
+   * 写入触屏或手柄方向。只接受八向量，防止上层误传模拟量
    * 悄悄改变移动规则（摇杆是离散八向，不是 360° 自由方向）。
    */
   setMoveAxis(x: number, y: number) {
     this.moveX = Math.max(-1, Math.min(1, Math.round(x)));
     this.moveY = Math.max(-1, Math.min(1, Math.round(y)));
   }
-  /** Issue #95：触屏冲刺按住/松开 */
+  /** 触屏点按只送一次。松手不撤回两次采样间的短按。 */
   setDashHeld(held: boolean) {
+    if (held && !this.dashHeld) this.combatInput.press(this, "dash");
     this.dashHeld = held;
   }
-  /** Issue #95：清空触控输入（失焦、切后台、进入非 play 状态时调用） */
+  /** 清空触屏或手柄输入（沿用原接口） */
   clearTouchInput() {
     this.moveX = 0;
     this.moveY = 0;
@@ -1340,10 +1352,12 @@ export class GameCore {
     if (KATANA_ENTRY_PAUSED && prof === "warrior" && warriorStyle !== "greatsword") return;
     // 选职业、武器或自动教程期间可能已经换档。清档前核对，避免先重建新局再发现冲突。
     if (this.state === "over" && !this.canRetry) return;
-    // 选人或自动引导期间存储可能恢复，替换断点前再尝试一次未到账的残片。
+    // 选人或自动引导期间存储可能恢复，替换断点前再尝试一次未到账的残片和通关战绩。
     const previous = this.runSave.getSummary();
-    if (previous?.tech?.pending.length) this.creditSavedShards(previous);
-    else if (!previous) this.retryPendingDefeat();
+    if (previous) {
+      if (previous.tech?.pending.length) this.creditSavedShards(previous);
+      if (this.state !== "over") this.retryPendingVictory(previous);
+    } else this.retryPendingDefeat();
     if (this.state === "over" && this.victory && !this.endlessMode) {
       this.leaveVictory();
     } else {
@@ -1379,6 +1393,7 @@ export class GameCore {
     this.audio.startCue();
   }
   togglePause() {
+    this.combatInput.clear();
     if (this.state === "play") {
       // 休整仍在回血、积势和回盾，返回主菜单前保留暂停时的进度。
       if (this.wavePhase === "rest") this.saveRunCheckpoint();
@@ -1405,6 +1420,7 @@ export class GameCore {
     }
   }
   toggleStats() {
+    this.combatInput.clear();
     if (this.state === "play") {
       this.statsFrom = "play";
       this.state = "stats";
@@ -1512,10 +1528,9 @@ export class GameCore {
     this.iaiAfterblades.length = 0;
     this.clearKatanaShadows();
     this.warriorIaiRush = null;
-    this.warriorIaiDashHeld = false;
+    this.combatInput.clear();
     this.warriorIaiLanded = false;
     this.warriorIaiContactUntil = -1;
-    this.warriorIaiDashConsumed = false;
     this.warriorIaiTrailRelease = null;
     this.warriorIaiHitFx = [];
     const wave = Math.max(1, this.waveN);
@@ -1629,10 +1644,9 @@ export class GameCore {
     this.iaiAfterblades.length = 0;
     this.clearKatanaShadows();
     this.warriorIaiRush = null;
-    this.warriorIaiDashHeld = false;
+    this.combatInput.clear();
     this.warriorIaiLanded = false;
     this.warriorIaiContactUntil = -1;
-    this.warriorIaiDashConsumed = false;
     this.warriorIaiTrailRelease = null;
     this.warriorIaiHitFx = [];
     this.warriorQi = [];
@@ -1738,9 +1752,8 @@ export class GameCore {
     return this.state === "start" ? this.techStore.configure(command) : null;
   }
 
-  /** 战绩和残片独立恢复。即使残片先到账，也要留住未登记的通关认证。 */
-  private retryPendingDefeat(): { checkpoint: boolean; recordPending: boolean } {
-    const record = this.runSave.getPendingDefeat();
+  /** 战绩和残片独立恢复。即使残片先到账，也要留住未登记的终局。 */
+  private retryPendingDefeat(record = this.runSave.getPendingDefeat()): { checkpoint: boolean; recordPending: boolean } {
     if (!record) return {
       checkpoint: !this.runSave.hasHeldShards, recordPending: this.runSave.hasHeldDefeat,
     };
@@ -1757,13 +1770,49 @@ export class GameCore {
     return { checkpoint, recordPending: !saved };
   }
 
+  /** 只用结算时留下的战绩与断点。进菜单后武器可能已重置，不能再从当前角色重建。 */
+  private retryPendingVictory(summary: ActiveRunSummary): boolean {
+    if (!summary.victory || summary.endlessMode) return false;
+    if (!this.runSave.pendingVictory && !this.runSave.hasHeldVictory) return false;
+    const snap = this.runSave.load();
+    if (!snap || !snap.victory || snap.endlessMode || checkpointRunId(snap) !== summary.runId ||
+        snap.savedAt !== summary.savedAt || this.storage.isSettled(summary.runId)) return false;
+    const record = this.runSave.pendingVictory;
+    if (record && record.runId !== summary.runId) return false;
+    // 战绩与断点分别重试。更新登记时间失败不能把原本可读的通关断点判成丢失。
+    const held = this.runSave.hasHeldVictory;
+    const timestamp = snap.runRecordTimestamp ?? (record ? this.persistRunRecord(record) : null);
+    if (held || timestamp !== snap.runRecordTimestamp) {
+      const saved = this.runSave.save({ ...snap, runId: summary.runId, runRecordTimestamp: timestamp });
+      if (record && timestamp === null) this.runSave.rememberVictory(record);
+      this.hasSavedCheckpoint = saved || (!held && !this.runSave.conflicted);
+      this.lastRunSaveError = this.runSave.lastError;
+    }
+    return !!record && timestamp === null;
+  }
+
   /** 主菜单只重放已校验的凭据，不从战绩波数、死亡或旧档推测已达阶段。 */
   recoverShardClaims(summary: ActiveRunSummary | null) {
     if (this.state !== "start") return { history: false, checkpoint: false, recordPending: false };
+    const slot = summary ? null : this.runSave.getRecoverySlot();
+    const checkpointId = summary?.runId ?? slot?.runId;
+    const unknownSlot = !checkpointId && !!this.runSave.lastError;
     const recovery = summary
-      ? { checkpoint: this.creditSavedShards(summary), recordPending: false }
-      : this.retryPendingDefeat();
-    const history = this.storage.retryShardClaims((id, claim) => this.techStore.claim(id, claim));
+      ? { checkpoint: this.creditSavedShards(summary), recordPending: this.retryPendingVictory(summary) }
+      : unknownSlot && this.runSave.hasHeldVictory
+      ? { checkpoint: !this.runSave.hasHeldShards, recordPending: this.runSave.hasHeldUnregisteredVictory }
+      : this.retryPendingDefeat(slot?.defeat ?? null);
+    let credited = false;
+    const history = this.storage.retryShardClaims((id, claim, retain) => {
+      const paid = this.techStore.claim(id, claim, unknownSlot ? null : retain);
+      if (paid) credited = true;
+      return paid;
+    }, checkpointId);
+    // 63 局积压时，第 64 局战绩可能因归档已满而暂存。腾出位置后在本次菜单内补齐。
+    if (!unknownSlot && history && credited && recovery.recordPending && recovery.checkpoint) {
+      if (summary) return { history, checkpoint: true, recordPending: this.retryPendingVictory(summary) };
+      return { history, ...this.retryPendingDefeat() };
+    }
     return { history, ...recovery };
   }
 
@@ -1775,11 +1824,12 @@ export class GameCore {
   }
 
   private writeRunRecord(
-    totalDamage: number, settled: boolean, recordedAt = Date.now(),
+    summary: RunSummary, settled: boolean, recoveredAt?: number,
   ): (RunRecord & { runId: string }) | undefined {
+    this.runUnlocks = [];
+    if (this.tutorialMode) return;
     this.retryRunShards();
     if (this.runChanged()) return;
-    const p = this.player;
     const weapon: RunRecordWeapon | undefined =
       this.prof === "shooter"
         ? this.shooterWeapon
@@ -1795,45 +1845,52 @@ export class GameCore {
       ...(this.runTech.pending.length ? {
         pendingShards: { waves: [...this.runTech.pending], fateTax: this.fateTax },
       } : {}),
-      d: this.runRecordTimestamp ?? this.pendingVictoryRecord?.d ?? recordedAt,
-      t: Math.round(this.time),
-      k: this.kills,
-      lv: p.lvl,
-      w: this.waveN,
-      up: { ...p.upCounts },
-      dmg: { ...this.dmgBy },
+      d: this.runRecordTimestamp ?? this.pendingVictoryRecord?.d ?? recoveredAt ?? Date.now(),
+      t: Math.round(summary.time),
+      k: summary.kills,
+      lv: summary.level,
+      w: summary.wave,
+      up: { ...summary.upCounts },
+      dmg: { ...summary.damageBySource },
       prof: this.prof,
-      ...(weapon !== undefined ? { weapon } : {}),
+      ...(weapon !== undefined ? { weapon, details: captureRunDetails(this, weapon, summary) } : {}),
       difficulty: this.difficultyTier,
       victory: this.victory,
-      totalDamage,
-      eliteKills: this.runEliteKills,
-      bossKills: this.runBossKills,
+      totalDamage: summary.totalDamage,
+      eliteKills: summary.eliteKills,
+      bossKills: summary.bossKills,
     };
-    this.persistRunRecord(record);
+    if (this.persistRunRecord(record) !== null && recoveredAt === undefined) {
+      this.runUnlocks = this.storage.lastUnlocks;
+    }
     return record;
   }
 
-  private persistRunRecord(record: RunRecord & { runId: string }): void {
+  private persistRunRecord(record: RunRecord & { runId: string }): number | null {
     const savedAt = this.storage.saveRunResult(record);
     this.lastRunRecordError = this.storage.lastError;
+    // 手动练习返回时，补记的是进入练习之前的冒险，不能把它当作当前角色的战绩。
+    if (this.runId !== record.runId) return savedAt;
     if (savedAt !== null) {
       this.runRecordTimestamp = savedAt;
       this.pendingVictoryRecord = null;
     } else if (!record.settled) {
       this.pendingVictoryRecord = record;
     }
+    return savedAt;
   }
 
   /** 只有通关战绩已经落盘才清理胜利断点。未能清理时标记已结算，避免恢复旧局。 */
   leaveVictory(): void {
     if (this.state !== "over" || !this.victory || this.endlessMode || this.runSave.conflicted) return;
     if (this.victoryRecordPending) {
-      if (!this.hasSavedCheckpoint) this.persistCheckpoint();
+      if (!this.hasSavedCheckpoint && !this.runSave.hasHeldVictory) this.persistCheckpoint();
+      const summary = this.runSave.getSummary();
+      if (summary) this.retryPendingVictory(summary);
       return;
     }
     if (!this.clearSavedRun() && !this.runSave.conflicted && this.runSummary) {
-      this.writeRunRecord(this.runSummary.totalDamage, true);
+      this.writeRunRecord(this.runSummary, true);
     }
   }
 
@@ -1856,7 +1913,7 @@ export class GameCore {
     this.enemyVisualEvents = [];
     this.runSummary = this.buildRunSummary(null);
     this.syncRunCodex();
-    this.writeRunRecord(this.runSummary.totalDamage, false);
+    this.writeRunRecord(this.runSummary, false);
     // 保留尚未选择无尽的胜利结算，包含刚写入的战绩时间戳。
     this.persistCheckpoint();
     this.view.over();
@@ -1873,6 +1930,7 @@ export class GameCore {
     if (this.victoryRecordPending && !this.hasSavedCheckpoint) this.persistCheckpoint();
     this.audio.cancelCues();
     this.endlessMode = true;
+    this.runUnlocks = [];
     this.state = "play";
     this.wavePhase = "rest";
     this.runSummary = null;
@@ -1890,7 +1948,7 @@ export class GameCore {
       v: ACTIVE_RUN_VERSION,
       runId: this.runId ??= createRunId(),
       tech: copyRunTech(this.runTech),
-      savedAt: Date.now(),
+      savedAt: this.pendingVictoryRecord?.d ?? Date.now(),
       prof: this.prof,
       warriorStyle: this.warriorStyle,
       shooterWeapon: this.shooterWeapon,
@@ -2041,6 +2099,9 @@ export class GameCore {
     if (!snapshot) return false;
     if (this.storage.isSettled(snapshot.runId)) this.runSave.markSettled();
     const saved = this.runSave.save(snapshot);
+    if (this.pendingVictoryRecord && (saved || this.runSave.hasHeldVictory)) {
+      this.runSave.rememberVictory(this.pendingVictoryRecord);
+    }
     this.hasSavedCheckpoint = saved;
     this.lastRunSaveError = this.runSave.lastError;
     return saved;
@@ -2229,7 +2290,7 @@ export class GameCore {
     this.attrQualityBoosts = snap.rest.attrQualityBoosts;
     this.boxPicks = snap.rest.boxPicks;
     this.attrRefreshUsed = snap.rest.attrRefreshUsed;
-    this.hasSavedCheckpoint = true;
+    this.hasSavedCheckpoint = !this.runSave.hasHeldVictory;
     this.lastRunSaveError = null;
     this.state = "play";
 
@@ -2242,10 +2303,11 @@ export class GameCore {
       this.state = "over";
       this.runSummary = this.buildRunSummary(null);
       if (this.victoryRecordPending) {
-        this.writeRunRecord(this.runSummary.totalDamage, false, snap.savedAt);
+        this.writeRunRecord(this.runSummary, false, snap.savedAt);
+        if (this.pendingVictoryRecord) this.runSave.rememberVictory(this.pendingVictoryRecord);
         if (!this.victoryRecordPending && !this.persistCheckpoint() && !this.runSave.conflicted) {
           // 元数据更新失败也不影响先前可读的胜利断点，下次仍可按 runId 查到对应成绩。
-          this.hasSavedCheckpoint = true;
+          this.hasSavedCheckpoint = !this.runSave.hasHeldVictory;
         }
       }
       this.view.over();
@@ -2321,6 +2383,7 @@ export class GameCore {
 
   gameOver() {
     this.waveBatches = null;
+    this.combatInput.clear();
     this.ultimate.cancel();
     this.katanaThrusts.length = 0;
     this.iaiStar = null;
@@ -2345,14 +2408,14 @@ export class GameCore {
       : null;
     this.runSummary = this.buildRunSummary(death);
     this.syncRunCodex();
-    const record = this.writeRunRecord(this.runSummary.totalDamage, true);
+    const record = this.writeRunRecord(this.runSummary, true);
     if (record) {
       if (this.pendingDefeat) {
         this.hasSavedCheckpoint = false;
         if (isPendingDefeat(record)) {
           this.runSave.savePendingDefeat(record);
           this.lastRunSaveError = this.runSave.lastError;
-        } else this.lastRunSaveError = "无法核对阵亡时的残片凭据，已保留原断点";
+        } else this.lastRunSaveError = "无法核对阵亡时的结算记录，已保留原断点";
       } else this.clearSavedRun();
     }
     this.view.over();

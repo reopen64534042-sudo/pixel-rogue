@@ -44,7 +44,9 @@ import {
   ordinaryEnemyPool,
   waveTheme,
 } from "../game/data/enemies";
-import { keyLabel, type KeyBindings } from "../game/data/keybindings";
+import { keyLabel } from "../game/data/keybindings";
+import { PAD } from "../input/GamepadSource";
+import { keycap } from "./inputHints";
 import { SPECIAL_LIFESTEAL_MUL } from "../game/data/specialShot";
 import { statBase } from "../game/data/stats";
 import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
@@ -60,7 +62,7 @@ import {
 } from "../game/data/talents";
 import { SHARD_MILESTONES, shardReward } from "../game/meta/techTree";
 import { CHOICE_SIGIL, choiceFrame } from "./choiceArt";
-import { element } from "./dom";
+import { element, hasNavigationFocus } from "./dom";
 import {
   esc,
   renderIcon,
@@ -469,7 +471,7 @@ function choiceHeading(name: string, icon: string): string {
 
 type BranchDraft = NonNullable<ReturnType<typeof activeKatanaDraft>>;
 
-function katanaChoiceText(draft: BranchDraft, keys: KeyBindings, touch: boolean) {
+function katanaChoiceText(draft: BranchDraft) {
   const { level, kind, primary, other, paired, cards } = draft;
   const title = (stage: string) => `太刀 Lv.${level} · ${stage}`;
   if (kind === "join") {
@@ -497,13 +499,13 @@ function katanaChoiceText(draft: BranchDraft, keys: KeyBindings, touch: boolean)
   if (kind === "ultimate") {
     return {
       title: title(`${primary.name}终极`),
-      hint: `主修终极二选一。首次获得时充满能量，${touch ? "点右侧终极键" : `按 [${keyLabel(keys.ultimate)}]`} 消耗 ${WARRIOR_BALANCE.ultimate.cost} 点释放。`,
+      hint: `主修终极二选一。首次获得时充满能量，按主终极键消耗 ${WARRIOR_BALANCE.ultimate.cost} 点释放。`,
     };
   }
   if (kind === "secondaryUltimate") {
     return {
       title: title(`副修 · ${other.name}终极`),
-      hint: (touch ? "右侧分主、副两键。" : `主修 [${keyLabel(keys.ultimate)}]，副修 [${keyLabel(keys.secondaryUltimate)}]。`) +
+      hint: "主、副终极各自发动和收招。" +
         `补满 ${2 * WARRIOR_BALANCE.ultimate.cost} 点，每招 ${WARRIOR_BALANCE.ultimate.cost} 点，可同时生效。`,
     };
   }
@@ -529,7 +531,7 @@ function singleSchoolAction(draft: BranchDraft, select: () => void) {
   const face = document.createElement("span");
   face.className = "choice-face";
   face.innerHTML = choiceFrame(1) + choiceHeading(name, renderIcon("sword", "var(--choice-icon)")) +
-    `<span class="talent-meta"><span class="talent-category" style="--category:#ffda80">主修 · ${esc(draft.primary.name)}</span><span class="px-keycap">2</span></span>`;
+    `<span class="talent-meta"><span class="talent-category" style="--category:#ffda80">主修 · ${esc(draft.primary.name)}</span></span>`;
   const pick = document.createElement("button");
   pick.type = "button";
   pick.className = "talent-pick brief";
@@ -706,12 +708,12 @@ export class RestAndLevelUI {
     if (nextBtn) {
       const label = this.core.runSave.conflicted ? "不存档继续"
         : this.core.lastRunSaveError ? "进度未保存，继续下一波" : "开始下一波";
-      nextBtn.innerHTML = `${renderIcon("play", "1.05em")} <span>${label}</span> <span class="px-keycap keycap-on-primary">${esc(nextKey)}</span>`;
+      nextBtn.innerHTML = `${renderIcon("play", "1.05em")} <span>${label}</span> ${keycap(nextKey, PAD.accept, true)}`;
     }
     for (const id of ["bp-attr-stats", "bp-level-stats", "bp-rest-stats"]) {
       const btn = document.getElementById(id);
       if (btn) {
-        btn.innerHTML = `${renderIcon("chart", 16)} <span>查看属性</span> <span class="px-keycap">${esc(statsKey)}</span>`;
+        btn.innerHTML = `${renderIcon("chart", 16)} <span>查看属性</span> ${keycap(statsKey, PAD.stats)}`;
       }
     }
     this.syncRefreshButton();
@@ -800,8 +802,7 @@ export class RestAndLevelUI {
         [`第 ${i + 1} 项：${u.n}`, categoryName, TIERS[displayTier], chain && `第 ${chain.current} 层，共 ${chain.max} 层`, requirement, next && `后续可选 ${next}`, desc].filter(Boolean).join("，"),
       );
       const category = `<span class="talent-category" style="--category:${esc(catColor)}">${renderTalentIcon(CAT_ICO[u.cat] ?? "", 16)} ${esc(categoryName)}</span>`;
-      const newBadge = joining ? `<span class="px-keycap">${i + 1}</span>`
-        : isNew && !firstPick ? `<span class="new-badge">${renderIcon("star", 16)} 新</span>` : "";
+      const newBadge = !joining && isNew && !firstPick ? `<span class="new-badge">${renderIcon("star", 16)} 新</span>` : "";
       const chainHtml = isElementPick ? "" : renderChainBar(u, chain, requirement);
       face.innerHTML = choiceFrame(displayTier) +
         choiceHeading(u.n, renderTalentIcon(u.ico, "var(--choice-icon)")) +
@@ -810,7 +811,7 @@ export class RestAndLevelUI {
       pick.innerHTML = paragraphs
         .map((line) => `<span class="ds">${formatTalentDesc(line)}</span>`)
         .join("") + chainHtml;
-      // 短屏上的长说明可用翻页键阅读，方向键仍按原有移动键处理。
+      // 短屏上的长说明可用翻页键阅读，方向键留给面板导航。
       pick.onkeydown = (event) => {
         if (event.key !== "PageDown" && event.key !== "PageUp") return;
         if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing ||
@@ -864,8 +865,7 @@ export class RestAndLevelUI {
     this.ensureStructure();
     const blank = this.core.blankKatanaChoice;
     const draft = activeKatanaDraft(this.core);
-    const touch = element("stage").classList.contains("touch-mode");
-    const route = draft && katanaChoiceText(draft, this.core.keybinds, touch);
+    const route = draft && katanaChoiceText(draft);
     const katanaStage = isKatanaRun(this.core) && mode === "level" ? this.core.slots[0]?.u.cat : undefined;
     element("bp-katana-skip").classList.toggle("hidden", !blank);
     element("bp-boxskip").classList.toggle("hidden", mode !== "box");
@@ -912,7 +912,7 @@ export class RestAndLevelUI {
         hint.textContent = route.hint;
         hint.classList.remove("hidden");
       } else if (katanaStage === "核心") {
-        hint.textContent = `移动或挥砍命中积势。满 ${WARRIOR_BALANCE.iai.cap} 层，脚下势条开始呼吸，按 ${keyLabel(this.core.keybinds.iai)} 或 ${keyLabel(this.core.keybinds.dash)} 释放居合。`;
+        hint.textContent = `移动或挥砍命中积势。满 ${WARRIOR_BALANCE.iai.cap} 层，脚下势条开始呼吸，按武器技释放居合。普通冲刺保留势。`;
         hint.classList.remove("hidden");
       } else if (katanaStage === "进阶" && hasKatanaShadow(this.core)) {
         hint.textContent = this.core.slots.length === 1
@@ -925,8 +925,7 @@ export class RestAndLevelUI {
           : "先选一项，下一次可学另一项。两项都学会后，太刀 Lv.11 可选终极。";
         hint.classList.remove("hidden");
       } else if (katanaStage === "终极") {
-        const use = touch ? "点右侧终极键" : `按 [${keyLabel(this.core.keybinds.ultimate)}]`;
-        hint.textContent = `首次获得时充满能量，战斗中${use}消耗 ${WARRIOR_BALANCE.ultimate.cost} 点释放。两种终极互斥。`;
+        hint.textContent = `首次获得时充满能量，战斗中按主终极键消耗 ${WARRIOR_BALANCE.ultimate.cost} 点释放。两种终极互斥。`;
         hint.classList.remove("hidden");
       } else if (blank && hasKatanaShadow(this.core)) {
         hint.textContent = this.core.learnedUltimate.art
@@ -991,9 +990,9 @@ export class RestAndLevelUI {
     }
     this.ensureStructure();
     const g = this.core;
-    // 刷新和连选都会替换整组 DOM。只在键盘操作后恢复原卡位。
+    // 刷新和连选都会替换整组 DOM。键盘和手柄都应回到原卡位。
     const focus = document.activeElement;
-    const focusIndex = !focus?.matches(":focus-visible") ? -1
+    const focusIndex = !focus || !hasNavigationFocus(focus) ? -1
       : focus.id === "attr-refresh" ? 0 : Array.from(element("attr-cards").children).indexOf(focus);
     const title = document.querySelector<HTMLElement>("#attr-title");
     if (title) {
@@ -1403,7 +1402,7 @@ export class RestAndLevelUI {
     btn.disabled = used;
     btn.innerHTML = used
       ? `${renderIcon("check", 16)} <span>本轮已刷新</span>`
-      : `${renderIcon("refresh", 16)} <span>刷新全部</span> <span class="px-keycap">R</span>`;
+      : `${renderIcon("refresh", 16)} <span>刷新全部</span> ${keycap("Y", PAD.refresh)}`;
   }
 
   private ensureStructure(): void {
