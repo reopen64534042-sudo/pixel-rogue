@@ -59,7 +59,7 @@ export interface RunRecord {
   totalDamage?: number;
   eliteKills?: number;
   bossKills?: number;
-  /** v304 起的结算详情，缺失表示当时没有记录。 */
+  /** v305 起的结算详情，缺失表示当时没有记录。 */
   details?: RunDetails;
 }
 /** 已阵亡但仍有残片或战绩待补记。残片到账与战绩恢复可能先后发生。 */

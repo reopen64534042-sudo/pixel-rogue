@@ -8,7 +8,7 @@ export interface ChangelogEntry {
 /** 更新日志（最新在前）。约定：功能 PR 合并时递增版本号，且每条按【加强】【削弱】【调整】【新增】【清理】【修复】【说明】分类开头。 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "v315",
+    version: "v316",
     date: "2026-12-28",
     title: "切换手柄时保护待确认的操作",
     items: [
@@ -17,7 +17,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v314",
+    version: "v315",
     date: "2026-12-28",
     title: "手柄定位天赋换卡按钮",
     items: [
@@ -25,7 +25,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v313",
+    version: "v314",
     date: "2026-12-28",
     title: "手柄浏览设置、图鉴与生涯",
     items: [
@@ -35,7 +35,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v312",
+    version: "v313",
     date: "2026-12-28",
     title: "手柄选卡、续玩与战报导航",
     items: [
@@ -45,7 +45,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v311",
+    version: "v312",
     date: "2026-12-28",
     title: "标准手柄输入与断连保护",
     items: [
@@ -54,7 +54,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v310",
+    version: "v311",
     date: "2026-12-28",
     title: "触屏摇杆偏好保护",
     items: [
@@ -62,7 +62,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v309",
+    version: "v310",
     date: "2026-12-28",
     title: "冒险生涯与构筑回看",
     items: [
@@ -73,7 +73,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v308",
+    version: "v309",
     date: "2026-12-28",
     title: "本地成就与结算提示",
     items: [
@@ -82,7 +82,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v307",
+    version: "v308",
     date: "2026-12-28",
     title: "通关战绩补记",
     items: [
@@ -92,7 +92,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v306",
+    version: "v307",
     date: "2026-12-27",
     title: "残片补发",
     items: [
@@ -100,7 +100,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v305",
+    version: "v306",
     date: "2026-12-27",
     title: "生涯累计",
     items: [
@@ -109,7 +109,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v304",
+    version: "v305",
     date: "2026-12-27",
     title: "结算记录",
     items: [
@@ -118,11 +118,23 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "v303",
+    version: "v304",
     date: "2026-12-27",
     title: "战场上沿",
     items: [
       "【修复】靠近三章战场的上沿时，角色会停在墙前的地砖上，不再走到城门、岩浆或祭坛背景里。场地大小和可走范围保持不变。",
+    ],
+  },
+  {
+    version: "v303",
+    date: "2026-12-28",
+    title: "太刀双终极仪表、触控与临时配装",
+    items: [
+      "【调整】太刀终极栏改用圆形徽记，按键嵌入金色充能槽。外圈退光表示剩余时间，回折箭头提示再次按键。按 C 可查看秒数、能量和碎刃数。",
+      "【调整】太刀终极每充满一段，金光扫过槽身，圆形徽记同时亮起。能量全满时再向外扩出一圈光。减少动态效果时仅短暂提亮。",
+      "【新增】触屏可点按已装备的终极。双修时右侧有主、副两键，千刃和换影开启后再点原键即可归鞘或回身。",
+      "【新增】开发版选好太刀核心后，按 F2 可试装四种双终极组合，切换 0、100 或 200 点试装能量。撤下或续玩时恢复本局所学与原有余额。",
+      "【说明】正式版仍为单修。本次未调整能量消耗、技能时长或伤害。",
     ],
   },
   {

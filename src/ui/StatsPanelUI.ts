@@ -1,4 +1,5 @@
 import { weaponGrowth } from "../game/rendering/weaponHud/growth";
+import { readUltimateSlot } from "../game/rendering/weaponHud/ultimateState";
 import { paintGrowth } from "../game/rendering/weaponHud/paint";
 import { ResourceSampler, weaponIndex } from "../game/rendering/weaponHud/resources";
 import { bindTalentTerms, explainableDescription, formatTalentDesc } from "./talentText";
@@ -127,25 +128,26 @@ function katanaUltimateRows(core: GameCore): [string, string][] {
   const rows: [string, string][] = [];
   const { charge } = core.ultimate;
   for (const slot of ["primary", "secondary"] as const) {
-    const { art, shadow, cut, blades, ready } = core.ultimate.slotState(slot);
-    if (!art) continue;
-    const key = keyLabel(slot === "primary" ? core.keybinds.ultimate : core.keybinds.secondaryUltimate);
-    const icon = art === "神速" ? "timeCut" : art === "千刃" ? "bladeField" : art === "影织" ? "shadowWeave" : "shadowSwap";
+    const view = readUltimateSlot(core, slot);
+    if (!view) continue;
+    const { art, shadow, cut, blades, ready, icon, block, remaining } = view;
+    const timer = (Math.ceil(Math.max(0, remaining * 10 - 1e-8)) / 10).toFixed(1) + "s";
     const power = art === "影织"
       ? ` · 每刀 ${Math.round(SHADOW_ART_DAMAGE.weave * 100)}% × ${WARRIOR_BALANCE.shadow.weave.rounds * 2}`
       : art === "换影" ? ` · 沿途 ${SHADOW_ART_DAMAGE.path * 100}% ＋ 环斩 ${SHADOW_ART_DAMAGE.ring * 100}%` : "";
     let state = ready ? "可释放" : charge.active ? "能量不足" : "充能中";
     if (shadow) {
-      const time = (shadow.remainingSteps * FIXED_STEP).toFixed(1);
-      state = shadow.waiting ? `${time} 秒 · ${shadow.returnBlock(core) || "再按回身"}`
-        : shadow.motion ? (shadow.motion.body ? "真身回冲" : "影子出击")
-        : `双影交斩 · ${time} 秒`;
+      state = shadow.waiting ? `${timer} · ${block || "再按回身"}`
+        : shadow.motion ? `${shadow.motion.body ? "真身回冲" : "影子出击"} · ${timer}`
+        : `双影交斩 · ${timer}`;
     } else if (cut) {
-      state = `已标记 ${cut.marks.size} 个目标 · ${cut.remaining.toFixed(1)} 秒`;
+      state = `已标记 ${cut.marks.size} 个目标 · ${timer}`;
     } else if (blades) {
-      const action = blades.recall ? "正在召回" : blades.requested ? "连招结束后召回" : `${blades.remaining.toFixed(1)} 秒 · 再按召回`;
+      const action = blades.recall ? `正在召回 · ${timer}` : blades.requested ? "连招结束后归鞘" : `${timer} · 再按归鞘`;
       state = `碎刃 ${blades.pieces.length} 枚 · ${action}`;
     }
+    const key = element("stage").classList.contains("touch-mode")
+      ? slot === "primary" ? "主" : "副" : keyLabel(view.key);
     rows.push([lbl(icon, `${art} [${key}]`), state + power]);
   }
   if (rows.length) {
@@ -1274,7 +1276,8 @@ export class StatsPanelUI {
                     ? `主修${schools.primary.name} · 副修${schools.other.name}`
                     : this.core.katanaRoute === "solo" ? `${schools.primary.name} · 单修` : `主修${schools.primary.name}`]] : []),
                   ...(import.meta.env.DEV && this.core.devKatanaDual ? [[lbl("sword", "双修试装"),
-                    "极速 × 残影 · 六张基础卡临时生效，不改变所学与选卡"]] : []),
+                    this.core.devKatanaUltimate ? "六卡与双终极临时生效，能量不写入断点" :
+                      "极速 × 残影 · 六张基础卡临时生效，不改变所学与选卡"]] : []),
                   ...(hasKatanaTechnique(this.core, SHADOW_CORE) ? [[lbl("shadowCut", SHADOW_CORE),
                     `${WARRIOR_BALANCE.shadow.drawDistance}–${WARRIOR_BALANCE.shadow.reach} px · 影伤 ${Math.round(SHADOW_DAMAGE_RATIO * 100)}% · 每敌共享一次 · 不暴击、不吸血`]] : []),
                   ...(hasKatanaTechnique(this.core, SHADOW_RETURN) ? [[lbl("shadowReturn", SHADOW_RETURN),

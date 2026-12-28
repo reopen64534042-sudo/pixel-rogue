@@ -151,7 +151,6 @@ export class GameScene extends Phaser.Scene {
       this.textures.addCanvas(key, canvas);
     registerBossPortrait(this);
     this.painter = new PixelPainter(this);
-    this.weaponHud = new WeaponHud(this.textures);
     this.weaponEffects = new WeaponEffects(this.textures);
     // Phaser 在 POST_STEP 才清空键盘队列，同一帧后续事件可能再次分发前一个对象。
     const handled = new WeakSet<KeyboardEvent>();
@@ -163,6 +162,7 @@ export class GameScene extends Phaser.Scene {
     if (import.meta.env.DEV) this.dev = new DevPanel(this.core, () => this.ui.buildStats());
     this.touch = new TouchControls(this.core, this.game.canvas);
     this.controls = new InputRouter(this.core, this.ui, this.touch);
+    this.weaponHud = new WeaponHud(this.textures, this.touch.active);
     // 与触控层共用判定结果：桌面拖窄窗口不该弹横屏提示
     this.orient = new OrientationGate(this.core, this.touch.active, () => this.ui.cancelResumeCountdown());
     this.cameras.main.setBounds(0, -BACKDROP_HEIGHT, WORLD.w, WORLD.h + BACKDROP_HEIGHT).setRoundPixels(true);
@@ -860,6 +860,7 @@ export class GameScene extends Phaser.Scene {
       });
     else this.clock.reset();
     if (this.specialTest) this.tickSpecialTest();
+    this.touch?.syncUltimates();
     // Also observe UI/DEV resets and paused states on frames without a fixed step.
     this.captureLaserAnimation();
     this.katanaCharacter.capture(this.core);

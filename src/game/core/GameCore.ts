@@ -1,6 +1,7 @@
 import type { KatanaShadow } from "./KatanaShadow";
 import { KatanaFootprints } from "./KatanaReturn";
 import { KatanaUltimate } from "./KatanaUltimate";
+import { clearDevKatanaTrial } from "./KatanaProgression";
 import { isKatanaRun, isKatanaArt, KATANA_ENTRY_PAUSED, KATANA_BRANCHING_ENABLED, type KatanaRoute } from "../data/katanaRework";
 import { clearBossTransient } from "./BossSystem";
 import { createLaserState, type LaserUpgradeId } from "../data/laser";
@@ -301,7 +302,12 @@ export class GameCore {
   spawnCd = 1.2;
   shake = 0;
   hurtFlash = 0;
-  ultimate = new KatanaUltimate();
+  /** 学习与断点只认本局所学。F2 双终极试装使用独立的动作与余额。 */
+  learnedUltimate = new KatanaUltimate();
+  declare devKatanaUltimate?: KatanaUltimate;
+  get ultimate() {
+    return import.meta.env.DEV && this.devKatanaUltimate ? this.devKatanaUltimate : this.learnedUltimate;
+  }
   /** 敌人行动与表现共用的时钟，神速期间以敌方流速推进。 */
   enemyTime = 0;
   /** 太刀累计击杀经验。等级由门槛表推导，待选次数独立持久化。 */
@@ -453,7 +459,7 @@ export class GameCore {
    */
   warriorIaiRush: WarriorIaiRushState | null = null;
   iaiStar: IaiStar | null = null;
-  /** F2 临时试装仅供本局战斗查询，选卡、主派终极及存档仍认玩家实际所学。 */
+  /** F2 仅为本局试招，选卡、主副归属和存档始终读取实际所学。 */
   declare devKatanaDual?: ReadonlySet<string>;
   readonly katanaShadows: KatanaShadow[] = [];
   readonly katanaFootprints = new KatanaFootprints();
@@ -1042,7 +1048,7 @@ export class GameCore {
   ) {
     // S3：职业必须在重建 Player 之前确定——属性投影以 statBase(prof) 重建，
     // 法师的施法速度/施法距离与战士的武器形态来自职业 base。
-    if (import.meta.env.DEV) this.devKatanaDual = undefined;
+    if (import.meta.env.DEV) clearDevKatanaTrial(this);
     this.prof = prof;
     this.difficultyTier = normalizeDifficultyTier(difficultyTier);
     this.fateTax = fateTax;
@@ -1148,7 +1154,7 @@ export class GameCore {
     this.spawnCd = 1.2;
     this.shake = 0;
     this.hurtFlash = 0;
-    this.ultimate = new KatanaUltimate();
+    this.learnedUltimate = new KatanaUltimate();
     this.enemyTime = 0;
     this.katanaXp = 0;
     if (KATANA_BRANCHING_ENABLED) this.katanaRoute = undefined;
@@ -1581,8 +1587,8 @@ export class GameCore {
    * 清掉：picks/upCounts 与依赖天赋的运行态（护盾/充能/陨星/残域/法阵读条）。
    */
   devClearTalents() {
-    if (import.meta.env.DEV) this.devKatanaDual = undefined;
-    this.ultimate = new KatanaUltimate();
+    if (import.meta.env.DEV) clearDevKatanaTrial(this);
+    this.learnedUltimate = new KatanaUltimate();
     clearDomainTransient(this);
     clearMissileTransient(this, true);
     this.laser = createLaserState();
@@ -2026,7 +2032,7 @@ export class GameCore {
             ...(isKatanaRun(this) && {
               katanaXp: this.katanaXp,
               ...(KATANA_BRANCHING_ENABLED && this.katanaRoute && { katanaRoute: this.katanaRoute }),
-              ultimateEnergy: this.ultimate.charge.energy,
+              ultimateEnergy: this.learnedUltimate.charge.energy,
               clarityCount: this.katanaClarityCount,
               clarityT: this.katanaClarityT,
             }),
@@ -2250,9 +2256,9 @@ export class GameCore {
         if (KATANA_BRANCHING_ENABLED) this.katanaRoute = warrior.katanaRoute;
         // 两槽按真实核心归属重建。最后恢复断点余额，避免首次解锁的满能覆盖存量。
         for (const name of this.player.picks) {
-          if (isKatanaArt(name)) this.ultimate.equipLearned(name, this.player.picks);
+          if (isKatanaArt(name)) this.learnedUltimate.equipLearned(name, this.player.picks);
         }
-        this.ultimate.charge.energy = warrior.ultimateEnergy ?? 0;
+        this.learnedUltimate.charge.energy = warrior.ultimateEnergy ?? 0;
         if (katanaLevel(this.katanaXp) >= WARRIOR_BALANCE.clarity.level) {
           this.katanaClarityT = warrior.clarityT ?? 0;
           this.katanaClarityCount = this.katanaClarityT > 0 ? 0 : warrior.clarityCount ?? 0;
@@ -2388,7 +2394,7 @@ export class GameCore {
       this.devReviveRun();
       return;
     }
-    if (import.meta.env.DEV) this.devKatanaDual = undefined;
+    if (import.meta.env.DEV) clearDevKatanaTrial(this);
     this.state = "over";
     this.enemyVisualEvents = [];
     const death = this.runRecentHits.length

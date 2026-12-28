@@ -1,5 +1,6 @@
 import type { GameCore } from "../../core/GameCore";
-import { FIXED_STEP } from "../../core/FixedClock";
+import { readUltimateSlot, type UltimateView } from "../weaponHud/ultimateState";
+import type { WeaponHud } from "../weaponHud/WeaponHud";
 import { drawShadowUltimate } from "./shadowUltimateArt";
 import { drawBlades, drawBladeFinish } from "./bladeFieldArt";
 import { drawTimeCut } from "./timeCutArt";
@@ -36,201 +37,267 @@ const swap = {
   light: "#a6ceff", mid: "#518ee7", shade: "#194496", base: "#060e25", glow: 0x1b4ba1,
   crest: { W: "#d8edff", C: "#97c3ff", c: "#335ca8", U: "#5593f7", u: "#143986" },
 };
-type Theme = typeof storm | typeof shard | typeof weave | typeof swap;
+const themes = { 神速: storm, 千刃: shard, 影织: weave, 换影: swap };
 
 function rect(ctx: PixelPainter, x: number, y: number, w: number, h: number, color: string) {
   ctx.fillStyle = color;
   ctx.fillRect(x, y, w, h);
 }
 
-// 刀镡外轮廓。每层均按整数像素切角，内侧留 16×16 给独立的招式徽记。
-function crest(ctx: PixelPainter, x: number, y: number, theme: Theme, lit: boolean, time: number) {
-  const rim = lit ? theme.light : "#697898";
-  const face = (r: number, color: string) => {
-    const bevel = r - 7;
-    rect(ctx, x - r, y - 5, r * 2, 10, color);
-    for (let i = 1; i <= bevel; i++) {
-      rect(ctx, x - r + i, y - 5 - i, 2 * (r - i), 1, color);
-      rect(ctx, x - r + i, y + 4 + i, 2 * (r - i), 1, color);
-    }
-  };
-  face(15, ink);
-  face(14, lit ? theme.shade : "#384263");
-  face(13, rim);
-  face(12, ink);
-  face(11, theme.base);
-  rect(ctx, x - 7, y - 11, 14, 1, lit ? pearl : "#95a0b7");
-  rect(ctx, x - 7, y + 8, 14, 1, theme.shade);
-  for (const side of [-1, 1]) {
-    const mid = x + side * 13;
-    rect(ctx, mid - 2, y - 1, 4, 2, ink);
-    rect(ctx, mid - 1, y - 2, 2, 4, ink);
-    rect(ctx, mid - 1, y - 1, 2, 2, lit ? theme.light : rim);
-  }
-  if (lit) ctx.glow(x, y, 13, 11, theme.glow, 0.5 + 0.15 * Math.sin(time * 4));
-  const shape = theme === storm ? KATANA_CRESTS.timeCut : theme === weave ? KATANA_CRESTS.shadowWeave
-    : theme === swap ? KATANA_CRESTS.shadowSwap : KATANA_CRESTS.bladeField;
-  drawHudBitmap(ctx, shape, x - 8, y - 8, theme.crest);
-}
-
-/** 一整段可释放一次。启动后改为按秒退去的白色刻度，归鞘时收至刀镡。 */
-function gauge(ctx: PixelPainter, x: number, y: number, width: number, ratio: number, divisions: number,
-  theme: Theme, ready: boolean, timer: boolean, time: number) {
-  const fill = Math.floor(width * unit(ratio));
-  const light = timer ? pearl : theme.light;
-  const mid = timer ? theme.light : theme.mid;
-  const shade = timer ? theme.mid : theme.shade;
-  // 刀脊、刃文和上挑的切先。
-  for (let i = 0; i < 5; i++) {
-    const w = width - Math.max(0, i - 1);
-    rect(ctx, x, y + i, Math.min(width, w + 1), 1, ink);
-    if (i === 0 || i === 4) continue;
-    rect(ctx, x, y + i, w, 1, i === 1 ? "#596483" : "#2a3451");
-    if (fill) rect(ctx, x, y + i, Math.min(fill, w), 1,
-      i === 1 ? light : i === 3 ? shade : mid);
-  }
-  for (let i = 1; i < divisions; i++) {
-    const tick = x + Math.round(i * width / divisions);
-    rect(ctx, tick, y + 1, 1, timer ? 2 : 3, ink);
-    if (!timer) rect(ctx, tick, y - 1, 1, 2, theme.light);
-  }
-  if (ready) {
-    const k = Math.floor(time * 64) % (fill + 48);
-    if (k < fill - 8) {
-      for (let i = 1; i <= 3; i++) rect(ctx, x + k + 4 - i, y + i, 2, 1, pearl);
-      if (k > 12 && k % 32 < 6) {
-        rect(ctx, x + k + 3, y - 1, 1, 5, pearl);
-        rect(ctx, x + k + 1, y + 1, 5, 1, pearl);
+// 圆面与计时光弧用同一组像素。只在圆环边缘按覆盖率过渡，保留招式纹样的原始像素。
+function makeDial() {
+  const rim: { x: number; y: number; turn: number; coverage: number; light: number }[] = [];
+  const face: string[] = [];
+  for (let y = -13; y < 13; y++) {
+    let row = "";
+    for (let x = -13; x < 13; x++) {
+      const dx = x + .5, dy = y + .5, r = Math.hypot(dx, dy);
+      const light = -(dx * .55 + dy * .83);
+      row += r > 13.3 ? "." : r > 9.4 ? "k" : light > 6 ? "t" : light > -3 ? "b" : "d";
+      const coverage = unit(1.4 - Math.abs(r - 11.15));
+      if (coverage > 0) {
+        const turn = (Math.atan2(dx, -dy) / (Math.PI * 2) + 1) % 1;
+        rim.push({ x, y, turn, coverage, light: light / r });
       }
     }
-  } else if (fill > 0) {
-    const head = x + Math.min(fill, width - 2) - 1;
-    rect(ctx, head, y + 1, 1, 3, pearl);
-    if (timer) {
-      rect(ctx, Math.max(x, head - 1), y, 3, 1, light);
-      rect(ctx, head, y - 1, 1, 2, pearl);
-    }
+    face.push(row);
   }
+  return { face, rim: rim.sort((a, b) => a.turn - b.turn) };
+}
+const dial = makeDial();
+const steel = { light: "#7994b6", mid: "#4e668e", shade: "#2c3d60", base: "#12203a" };
+
+function crest(ctx: PixelPainter, x: number, y: number, view: UltimateView, time: number, reduced: boolean, flash: number) {
+  const theme = themes[view.art];
+  const lit = view.ready || view.active;
+  const plate = lit ? theme : steel;
+  drawHudBitmap(ctx, dial.face, x - 13, y - 13, { k: ink, t: plate.shade, b: plate.base, d: "#0a1327" });
+  const timing = view.active && !view.blades?.requested && !view.shadow?.motion;
+  // 末帧仍保留一个可见光点，不能在合法二按窗口内提前熄灭。
+  const elapsed = Math.min(.99, 1 - view.ratio);
+  const arc = view.remaining <= 1 ? "#ffcc71" : theme.light;
+  const metal = view.ready ? theme : steel;
+  let head;
+  for (const dot of dial.rim) {
+    const alive = timing && dot.turn >= elapsed;
+    // 已退光的弧保持暗色，不让圆框的固定高光冒充计时终点。
+    const light = dot.light + 2 * flash;
+    const specular = view.active ? "#283956"
+      : light > .94 ? (view.ready ? pearl : "#92a8bf")
+      : light > .55 ? metal.light : light > -.5 ? metal.mid : metal.shade;
+    ctx.globalAlpha = dot.coverage;
+    if (alive && !head && dot.coverage > .65) head = dot;
+    rect(ctx, x + dot.x, y + dot.y, 1, 1, alive ? arc : specular);
+  }
+  ctx.globalAlpha = 1;
+  if (head) {
+    const tx = x + head.x, ty = y + head.y;
+    rect(ctx, tx - 1, ty, 3, 1, pearl);
+    rect(ctx, tx, ty - 1, 1, 3, pearl);
+    if (!reduced) ctx.glow(tx, ty, 5, 5, theme.glow, .72);
+  }
+  if (lit && !reduced) ctx.glow(x, y, 12, 12, theme.glow, .34 + .06 * Math.sin(time * 4) + .53 * flash);
+  ctx.globalAlpha = lit ? 1 : .7;
+  drawHudBitmap(ctx, KATANA_CRESTS[view.icon], x - 8, y - 8, theme.crest);
+  ctx.globalAlpha = 1;
 }
 
 type Measure = (label: string, size: number) => number;
 
-// 键帽只在可操作时出现。较长的改键名放在徽记上方，避免挤占终极名称。
 const shortKeys: Readonly<Record<string, string>> = {
   control: "Ctrl", backspace: "Bksp", delete: "Del", enter: "Ent", shift: "Shft", capslock: "Caps",
   pageup: "PgUp", pagedown: "PgDn", insert: "Ins", numlock: "Num", scrolllock: "Scr",
 };
 
-function hotkey(raw: string, measure: Measure) {
-  if (raw === "shiftleft" || raw === "shiftright") {
-    return { label: raw === "shiftleft" ? "左" : "右", width: 27, shift: true };
+// 默认键位按槽高绘制，Q 的尾笔伸进下沿一像素。
+const letters = {
+  Q: [".#####.", "##...##", "##...##", "##...##", "##...##", "##..###", ".#####.", ".....##"],
+  E: ["######", "##....", "##....", "#####.", "##....", "##....", "######"],
+};
+const shiftArrow = ["....#....", "...#.#...", "..#...#..", ".#.....#.", "###...###", "..#...#..", "..#...#..", "..#####.."];
+const hook = ["...W.......", "..WW.......", ".WWWWWWWWW.", "WWGGGGGGGWG", ".WG......WG", "..G....GGG."];
+const outline = [[0, 1], [-1, 0], [1, 0], [0, -1]] as const;
+
+// 亮金面上镂空，空槽上反白。分界逐列经过字形，字的位置始终不动。
+function engrave(ctx: PixelPainter, x: number, y: number, glyph: readonly string[],
+  level: number, light: string, dark: string) {
+  for (let j = 0; j < glyph.length; j++) {
+    const row = glyph[j];
+    for (let i = 0; i < row.length; i++)
+      if (row[i] === "#") rect(ctx, x + i, y - 4 + j, 1, 1, x + i < level ? dark : light);
   }
-  let label = (Object.hasOwn(shortKeys, raw) ? shortKeys[raw] : keyLabel(raw)).slice(0, 8);
+}
+
+function command(ctx: PixelPainter, edge: number, y: number, view: UltimateView,
+  measure: Measure, right: boolean, touch: boolean, level: number) {
+  const raw = view.key, shift = raw === "shiftleft" || raw === "shiftright";
+  let label = shift ? (raw === "shiftleft" ? "L" : "R")
+    : (Object.hasOwn(shortKeys, raw) ? shortKeys[raw] : keyLabel(raw)).slice(0, 8);
+  const glyph = label === "Q" || label === "E" ? letters[label] : null;
   while (label.length > 1 && measure(label, 12) > 26) label = label.slice(0, -1);
-  return { label, width: Math.min(30, Math.max(14, measure(label, 12) + 4)) };
+  const width = touch ? 8 : glyph ? glyph[0].length : shift ? 17 : measure(label, 12);
+  const x = right ? edge - width : edge;
+  const light = view.canPress ? pearl : "#a7bad1";
+  const dark = "#231a21";
+  if (glyph && !touch) {
+    engrave(ctx, x, y, glyph, level, light, dark);
+  } else if (!touch) {
+    const color = level >= x + width ? dark : light;
+    ctx.textAlign = "left";
+    if (level > x && level < x + width) {
+      ctx.fillStyle = ink;
+      for (const [dx, dy] of outline) ctx.fillText(label, x + dx, y + 4 + dy);
+    }
+    ctx.fillStyle = color;
+    ctx.fillText(label, x, y + 4);
+    if (shift) engrave(ctx, x + 8, y, shiftArrow, level, light, dark);
+  }
+  if (view.repeat && view.canPress) {
+    const hx = x + Math.floor((width - 11) / 2), hy = touch ? y - 3 : y - 13;
+    for (const [dx, dy] of outline) drawHudBitmap(ctx, hook, hx + dx, hy + dy, { W: ink, G: ink });
+    drawHudBitmap(ctx, hook, hx, hy, { W: "#fff2bd", G: "#ffb444" });
+  }
 }
 
-// 方向修饰键使用键盘上的空心上箭头，避免像素字体缺字或将 Shift 截为半个单词。
-const SHIFT_ARROW = ["....#....", "...#.#...", "..#...#..", ".#.....#.", "###...###", "..#...#..", "..#...#..", "..#####.."];
+const amber = ["#bb6b23","#fff5ba","#ffda73","#ffc253","#ffbe47","#ffb340","#faa035","#ef8c2e","#ce6b21","#a24c22"];
+const bronze = ["#86502b","#ffd887","#f4b459","#e8a548","#e5a343","#dc953b","#cd8534","#c37330","#9f5f2c","#78432c"];
+const glass = ["#0b1228","#111d35","#162440","#1a2946","#1c2c49","#203350","#243855","#2c405e","#2e4364","#16233c"];
 
-function keycap(ctx: PixelPainter, x: number, y: number, key: ReturnType<typeof hotkey>, theme: Theme, repeat = false) {
-  const { width, label } = key;
-  rect(ctx, x, y + 1, width, 12, theme.mid);
-  rect(ctx, x + 1, y, width - 2, 14, theme.mid);
-  rect(ctx, x + 1, y + 1, width - 2, 12, theme.base);
-  rect(ctx, x + 2, y, width - 4, 1, theme.light);
-  if (repeat) {
-    // 折回的箭尖沿上边框向左，提示同一键可再按一次。
-    rect(ctx, x - 1, y, 6, 1, pearl);
-    rect(ctx, x, y - 1, 2, 1, pearl);
-    rect(ctx, x + 1, y - 2, 2, 1, pearl);
-    rect(ctx, x, y + 1, 2, 1, pearl);
-    rect(ctx, x + 1, y + 2, 2, 1, pearl);
+/** 同一根金色能量槽。按键嵌在两端，长键名和触控模式都不改变充能的刻度。 */
+function energyBar(ctx: PixelPainter, left: number, right: number, y: number, core: GameCore, reduced: boolean) {
+  const { energy, cap } = core.ultimate.charge;
+  const count = cap / cfg.cost;
+  const width = right - left, span = width / count;
+  const level = left + Math.floor(width * unit((energy + 1e-8) / cap));
+  // 单修右侧没有徽记，槽身与边框一起斜收，和下方刀尖同向。
+  const taper = (dy: number) => count === 1 ? Math.max(0, dy + 1) : 0;
+  for (let dy = -7; dy < 7; dy++) {
+    const w = width - taper(dy);
+    rect(ctx, left - 3, y + dy, w + 6, 1, ink);
+    if (dy === -7 || dy === 6) continue;
+    rect(ctx, left - 2, y + dy, w + 4, 1, dy === -6 ? "#7187a8" : "#41516e");
+    if (dy >= -5 && dy < 5) rect(ctx, left, y + dy, w, 1, glass[dy + 5]);
   }
-  ctx.fillStyle = pearl;
-  ctx.textAlign = "center";
-  if (key.shift) {
-    ctx.fillText(label, x + 8, y + 11);
-    drawHudBitmap(ctx, SHIFT_ARROW, x + 15, y + 3, { "#": pearl });
-  } else ctx.fillText(label, x + Math.floor(width / 2), y + 11);
-}
-
-// 与场上悬刃相同的斜断口和白色刃脊。回收时尖端朝内。
-const bladeOut = ["......W", ".....WC", "....WCC", "...WCCc", "..WCCc.", ".WCCcc.", "WCCcc..", ".CCc...", "..c...."];
-const bladeIn = bladeOut.map(row => row.split("").reverse().join(""));
-
-export function drawUltimateHud(core: GameCore, ctx: PixelPainter, x: number, y: number, measure: Measure) {
-  const ultimate = core.ultimate, { charge } = ultimate;
-  if (!ultimate.art || !charge.cap) return;
-  // 单行仪表优先显示可二按的动作，再展示正在生效的技能。两招并行时可在属性面板分别查看。
-  const slot = ultimate.shadow?.waiting ? ultimate.shadow.slot
-    : ultimate.blades && !ultimate.blades.requested ? ultimate.blades.slot
-    : charge.isRunning("secondary") && !charge.isRunning("primary") ? "secondary" : "primary";
-  const { art, blades, cut, shadow: effect, active, ready } = ultimate.slotState(slot);
-  if (!art) return;
-  const theme = art === "神速" ? storm : art === "影织" ? weave : art === "换影" ? swap : shard;
-  const block = effect?.waiting ? effect.returnBlock(core) : "";
-  const recallable = (!!blades && !blades.requested) || (!!effect?.waiting && !block);
-  const canPress = (ready || recallable) && core.wavePhase === "fight" && !core.bpMode && !core.startTalentPending;
-  const energy = Math.min(charge.cap, Math.floor(charge.energy + 1e-8));
-  const duration = effect ? (effect.waiting ? WB.shadow.swap.wait : effect.motion
-    ? effect.finish - (effect.motion.body ? effect.motion.start : WB.shadow.swap.wait) : effect.finish) * FIXED_STEP
-    : cut ? cfg.speedDuration : cfg.bladeDuration;
-  const remaining = Math.max(0, effect ? effect.remainingSteps * FIXED_STEP : cut?.remaining ?? blades?.remaining ?? 0);
-  const ratio = blades?.recall ? 1 - blades.progress : active ? remaining / duration : charge.energy / charge.cap;
-  const seconds = (Math.ceil(remaining * 10 - 1e-8) / 10).toFixed(1) + "s";
-  const balance = charge.cap === cfg.cost ? Math.floor(energy * 100 / cfg.cost) + "%" : energy + "/" + charge.cap;
-  const value = active ? (blades?.requested ? "" : seconds) : balance;
-  const left = x + KATANA_HUD.bladeX, right = x + KATANA_HUD.width - 3;
-  const font = ctx.font, align = ctx.textAlign, fill = ctx.fillStyle, alpha = ctx.globalAlpha;
-  ctx.font = '12px "Fusion Pixel 12px", monospace';
-
-  // 技能名、悬刃数和剩余时间分别定位。数字变动不改变整条的宽度。
-  ctx.globalAlpha = 0.86;
-  rect(ctx, x + 16, y - 22, KATANA_HUD.width - 20, 18, ink);
-  for (let i = 0; i < 4; i++) rect(ctx, right - 1 + i, y - 21 + i, 1, 16 - i, ink);
-  ctx.globalAlpha = 1;
-  const ticks = active ? (blades?.recall ? 1 : duration) : charge.cap / cfg.cost;
-  gauge(ctx, left, y - 6, KATANA_HUD.bladeWidth, ratio, ticks, theme, ready, active, core.time);
-  if (active && charge.cap > cfg.cost) {
-    rect(ctx, left, y - 1, KATANA_HUD.bladeWidth, 2, ink);
-    if (energy) rect(ctx, left, y - 1, Math.round(KATANA_HUD.bladeWidth * energy / cfg.cost), 1, theme.light);
-  }
-  crest(ctx, x + 15, y - 11, theme, ready || active, core.time);
-
-  // 右端留给计时，刃数使用真实值。超过两位或自定义长键时给标题让位。
-  const count = blades ? String(blades.pieces.length) : "";
-  const countRight = right - (value ? Math.max(28, measure(value, 12) + 4) : 0);
-  const gemX = countRight - measure(count, 12) - 9;
-  const title = !active || !effect ? art : effect.waiting ? block || "回身" :
-    effect.motion ? (effect.motion.body ? "归刀" : "影袭") : art;
-  const limit = count ? gemX : right - measure(value, 12);
-  let titleX = left + 1;
-  if (canPress) {
-    const key = hotkey(slot === "primary" ? core.keybinds.ultimate : core.keybinds.secondaryUltimate, measure);
-    const inline = titleX + key.width + 4 + measure(title, 12) + 3 <= limit;
-    if (inline) {
-      keycap(ctx, titleX, y - 22, key, theme, recallable);
-      titleX += key.width + 4;
-    } else {
-      keycap(ctx, x + 1, y - 39, key, theme, recallable);
+  for (let i = 0; i < count; i++) {
+    const start = left + i * span, filled = Math.min(span, level - start);
+    if (filled <= 0) continue;
+    const colors = filled === span ? amber : bronze;
+    for (let j = 0; j < colors.length; j++) {
+      const w = Math.min(filled, span - taper(j - 5));
+      rect(ctx, start, y - 5 + j, w, 1, colors[j]);
+      if (filled !== span && w === filled && j > 0 && j < 9) rect(ctx, start + w - 1, y - 5 + j, 1, 1, "#ffe19c");
+    }
+    if (filled === span && !reduced) {
+      const offset = Math.floor(core.time * 32) % (width + 56) - i * span;
+      if (offset > 0 && offset < span - 5 - taper(3)) {
+        for (let j = 0; j < 4; j++) rect(ctx, start + offset + 3 - j, y - 4 + 2 * j, 2, 2, "#ffdf85");
+      }
     }
   }
-  ctx.textAlign = "left";
-  ctx.fillStyle = ready || active ? theme.light : "#c7d9ee";
-  ctx.fillText(title, titleX, y - 10);
-  ctx.textAlign = "right";
-  if (blades) {
-    drawHudBitmap(ctx, blades.requested ? bladeIn : bladeOut, gemX, y - 19, shard.crest);
-    ctx.fillStyle = pearl;
-    ctx.fillText(count, countRight, y - 10);
+  if (count === 2) {
+    const mid = left + span;
+    rect(ctx, mid - 1, y - 6, 2, 12, ink);
+    for (let i = 0; i < 3; i++) rect(ctx, mid - 3 + i, y - i - 1, 6 - i * 2, i * 2 + 2, ink);
+    rect(ctx, mid - 2, y - 1, 4, 2, "#5a6b86");
+    rect(ctx, mid - 1, y - 2, 2, 4, "#899cba");
+    rect(ctx, mid - 1, y - 1, 2, 2, core.ultimate.charge.canPay ? "#fff1a8" : "#384c6e");
   }
-  if (value) {
-    ctx.fillStyle = active && remaining <= 1 ? "#ffbf90" : active || ready ? pearl : "#acc2dc";
-    ctx.fillText(value, right, y - 10);
+  return level;
+}
+
+// 充好一段时亮边从刚填满的位置向徽记传递。只照亮已满的金色槽，未满的一半保持原色。
+function chargeSweep(ctx: PixelPainter, left: number, end: number, y: number, age: number, dual: boolean, full: boolean) {
+  const origin = dual ? (left + end) / 2 : end - 4;
+  const peak = 1 - unit(age / .29);
+  const reach = 1 - (1 - unit(age / .23)) ** 2;
+  const shine = 1 - unit((age - .13) / .16);
+  const half = dual ? (end - left) / 2 : end - left - 4;
+  const width = dual && full ? end - left : half;
+  if (peak > 0) {
+    ctx.globalAlpha = .65 * peak;
+    rect(ctx, left, y - 4, width, 8, "#fff4bb");
+    ctx.globalAlpha = peak;
+    rect(ctx, left, y - 6, width, 1, pearl);
+    rect(ctx, left, y + 5, width, 1, "#ffcc60");
+    ctx.glow(origin, y, 25, 15, 0xffb232, .95 * peak);
+    const r = Math.ceil(peak * 10);
+    rect(ctx, origin - r, y - 1, 2 * r, 2, "#ffeb89");
+    rect(ctx, origin - 1, y - r, 2, 2 * r, pearl);
+  }
+  for (const sign of [-1, 1]) {
+    if (sign === 1 && (!dual || !full)) continue;
+    const x = Math.round(origin + sign * reach * half);
+    ctx.globalAlpha = shine;
+    ctx.glow(x, y, 20, 12, 0xffcd52, .9 * shine);
+    for (let i = 0; i < 5; i++) {
+      rect(ctx, x - i * sign - 1, y - 5 + 2 * i, 3, 2, i === 0 ? "#fff0af" : pearl);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+// 两枚徽记共用一次节拍。满槽时放出一圈碎光，退场后不留常驻粒子。
+function chargeHalo(ctx: PixelPainter, x: number, y: number, view: UltimateView, age: number, full: boolean) {
+  const t = unit((age - .06) / (full ? .52 : .37));
+  if (!t || t === 1) return;
+  const theme = themes[view.art];
+  const light = (1 - t) * Math.min(1, t * 8);
+  const spread = 1 - (1 - t) ** 3;
+  ctx.glow(x, y, 24, 22, theme.glow, light);
+  if (full) {
+    const r = 13 + 6 * spread;
+    ctx.globalAlpha = light * .9;
+    ctx.strokeStyle = theme.light;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = light;
+  for (const side of [-1, 1]) {
+    const sx = x + side * Math.round(10 + 6 * spread);
+    const sy = y - Math.round((side < 0 ? 10 : 6) + 6 * spread);
+    const r = Math.ceil(light * (full ? 3 : 2));
+    rect(ctx, sx - r, sy, 2 * r + 1, 1, theme.light);
+    rect(ctx, sx, sy - r, 1, 2 * r + 1, pearl);
+    if (full) rect(ctx, x + side * 6, y - Math.round(13 + 9 * spread), 2, 2, "#ffde85");
+  }
+  ctx.globalAlpha = 1;
+}
+
+export function drawUltimateHud(core: GameCore, ctx: PixelPainter, x: number, y: number, measure: Measure,
+  hud?: Pick<WeaponHud, "touchMode" | "reducedMotion" | "ultimateReadyAt">) {
+  const touch = hud?.touchMode ?? false, reduced = hud?.reducedMotion ?? false;
+  if (!core.ultimate.charge.cap) return;
+  const main = readUltimateSlot(core, "primary");
+  if (!main) return;
+  const sub = core.ultimate.secondaryArt && readUltimateSlot(core, "secondary");
+  const font = ctx.font, align = ctx.textAlign, fill = ctx.fillStyle, alpha = ctx.globalAlpha, stroke = ctx.strokeStyle;
+  ctx.font = '12px "Fusion Pixel 12px", monospace';
+  ctx.globalAlpha = 1;
+  const cy = y - KATANA_HUD.ultimateHeight / 2;
+  const a = x + 13, b = x + KATANA_HUD.width - 13;
+  const left = a + 12, end = sub ? b - 12 : b + 10;
+  const age = core.time - (hud?.ultimateReadyAt ?? -Infinity);
+  const pulse = age >= 0 && age < .58 && main.ready;
+  const { energy, cap } = core.ultimate.charge;
+  const full = energy + 1e-8 >= cap;
+  const flash = !pulse ? 0 : reduced ? .45 * (1 - unit(age / .3)) : 1 - unit((age - .11) / .26);
+  // 扩散环位于槽底之后。扫光位于金槽之上、键位之下，读数和按键始终清晰。
+  if (pulse && !reduced) {
+    chargeHalo(ctx, a, cy, main, age, full);
+    if (sub) chargeHalo(ctx, b, cy, sub, age, full);
+  }
+  const level = energyBar(ctx, left, end, cy, core, reduced);
+  if (pulse && !reduced && age < .29) chargeSweep(ctx, left, end, cy, age, !!sub, full);
+  crest(ctx, a, cy, main, core.time, reduced, flash);
+  command(ctx, a + 17, cy, main, measure, false, touch, level);
+  if (sub) {
+    crest(ctx, b, cy, sub, core.time, reduced, flash);
+    command(ctx, b - 17, cy, sub, measure, true, touch, level);
   }
   ctx.font = font;
   ctx.textAlign = align;
   ctx.fillStyle = fill;
+  ctx.strokeStyle = stroke;
   ctx.globalAlpha = alpha;
 }
