@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pixel Rogue 伤害系统解读"
+  short_description: "沿源码核对玩家与怪物的伤害、属性防御、实际掉血和战报差异"
+  default_prompt: "用 $pixel-rogue-damage-trace 只读追踪这一击，从属性来源算到实际掉血和战报，并说明演算假设。"

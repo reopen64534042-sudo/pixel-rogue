@@ -9,6 +9,8 @@ description: 新增或修改 Pixel Rogue 的职业、武器、怪物、伤害、
 
 ## 开始时
 
+按问题选读。解释现行伤害、复算一击或核对战报看[伤害系统解读](../pixel-rogue-damage-trace/SKILL.md)。讨论新属性、攻击特征、材质克制与构筑取舍看[伤害设计](../pixel-rogue-damage-design/SKILL.md)。设计方向与当前实现分开说明，实际接入沿用下文契约。
+
 1. 确认仓库根目录和工作区；代码路径以仓库根解析，Markdown 链接相对所在文件。保留他人修改，在本任务分支或独立 worktree 工作。
 2. 首次用于当前任务时读 [当前系统总览](../../../docs/combat-system-current.md)，再从 [现有覆盖清单](../../../docs/combat-coverage.md) 找到相近攻击/怪物；按 [Agent 指南](../../../docs/combat-numerics-agent-guide.md) §2 和任务对应 §3 小节打开拥有者/消费者。
 3. 文档快照不是当前行为的证明。核对对应源码；若不一致，先记录实际路径及差异。不要沿用旧 Foundation 文档中未启用负抗性、四属性或 StatModel 未运行时接入等过期描述。
@@ -18,6 +20,8 @@ description: 新增或修改 Pixel Rogue 的职业、武器、怪物、伤害、
 用 [内容契约](references/content-contract.md) 明确新增内容；小改动只记录变化项。已有设计文档可直接承载，不强制新建文件。未用的字段写明不适用及原因；不能让默认 physical / other 代替设计决策。
 
 **新增武器必填**：主攻击与每个实际派生分量分别明确伤害属性 type、攻击形式 form、对应防御策略和适用增伤；混合伤害分开声明。武器名、职业、外观、特效颜色和控制效果都不能代替伤害属性。
+
+涉及攻击特征或伤害转化时，逐分量说明转换前后的匹配条件、增伤继承与去重。当前 `AttackProfile` 没有特征字段，`DamageRequest.tags` 不自动参与增伤，须核对实际消费者。
 
 **新增怪物必填**：明确基础护甲 defense、按当前注册表所有 resistance 策略类型逐项列出的抗性/弱点、通用减伤 tough；没有某项抗性也要明确为 0 或引用已确认的中性规则。armor / none 策略不虚构独立抗性键，例如引力当前由护甲防御。另行声明控制免疫/递减，以及怪物各攻击的 type/form；进攻属性不自动决定防守抗性。
 
@@ -42,7 +46,7 @@ description: 新增或修改 Pixel Rogue 的职业、武器、怪物、伤害、
 - 职业/武器/来源不等于伤害类型；type 与 form 独立。新属性类型须连防守映射和显示消费者一起核对。
 - 技能增伤使用 HitOptions / PlayerHitOptions.skillId，现已透传；src 不会自动成为技能键。分量明确 inheritBonuses 和可选独立 skillId，避免把同一增伤重复烘焙进 raw。
 - 现有武器主/派生、怪物/Boss、弹丸/接触/地面在 data/attackProfiles.ts 声明独立 type、form、skillId；新增攻击也要登记，不能只沿用受击包装的缺省。时变元素/离子/真伤用 withDamageType 显式覆盖 type，不改变 form 或技能身份。
-- 普通命中与连续武器复用 hurtEnemy；无命中触发的 DoT 复用 EnemyDamageApplication.applyEnemyDotDamage。最终倍率与 HP 由公共应用层处理，保留两条路径的浮点/取整政策和原调用侧死亡时序。
+- 普通命中与连续武器复用 hurtEnemy。新增独立 DoT 优先复用 EnemyDamageApplication.applyEnemyDotDamage。保留余烬和领域已有的 hurtEnemy 路径，逐项核对最终倍率、浮点/取整、记账和死亡时序。核对触发权限时追到读取端，不能只看 noOnHit / noChain 传参。
 - 新怪物还要处理主题权重、行为、攻击上下文、精英/子体、死亡/图鉴。只填 ETYPES.wt 不会进入普通刷新池。
 - 保留快照/RNG/取整政策；continuous hit 与 dot 分开。DoT 副作用和多分量继承逐项声明，避免每帧保底1、重复增伤、递归触发和重复掉落。
 - 保持现有合法特例。只修本任务必需的接线，不顺手迁移全部旧机制；记录发现的相邻缺口。

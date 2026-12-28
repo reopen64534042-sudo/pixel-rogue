@@ -1,6 +1,6 @@
 # Pixel Rogue 战斗内容接入指南（Coding Agent）
 
-> 当前入口：基于 `upstream/main@6c269e2` 的 v173 整理（2026-11-01）。已收拢敌方伤害应用、接通技能增伤及玩家映射来源；基础属性、抗性、系数和既有分类保持原值。
+> 2026-12-28 按 v317（`d158f5a`）对齐主要入口与受击边界，保留基于 v172 的 v173 接入指南。解释当前机制用[伤害系统解读](../.agents/skills/pixel-rogue-damage-trace/SKILL.md)，评审分类、特征与构筑方向用[伤害设计](../.agents/skills/pixel-rogue-damage-design/SKILL.md)。仅讨论或解读时，到方案或证据为止。
 >
 > 先读 [伤害与防御总览](combat-system-current.md)，再使用仓库 skill [pixel-rogue-combat](../.agents/skills/pixel-rogue-combat/SKILL.md)；新增内容按其 [契约模板](../.agents/skills/pixel-rogue-combat/references/content-contract.md) 明确语义。历史 Foundation / S4 阶段文档不作为当前完整接线表。
 
@@ -41,12 +41,12 @@
 | 战斗快照 | core/CombatStats.ts：getPlayerCombatStats / getEnemyCombatStats | 发射/引爆/接触/每跳时机；映射复制；破甲/armorPen 与元素抗性穿透在敌方防守快照生效 |
 | 纯伤害计算 | core/DamageSystem.ts：calculateDamage | 四增伤区、暴击、armor/resistance/none、tough、精度；不碰 HP/RNG/Phaser |
 | 通用受击/死亡 | core/CombatSystem.ts：hurtEnemy / damagePlayer / killEnemy / applyFireDot | 盾/闪避/无敌、最终倍率、Boss 同步、击杀掉落、实际损失、统计 |
-| 敌方伤害应用 | core/EnemyDamageApplication.ts：resolveEnemyHitDamage / applyEnemyDotDamage / applyEnemyHpDamage | 公共最终承伤与 HP 写入；DoT 包含 Boss 门禁/同步与记账，死亡仍由调用侧处理 |
+| 敌方伤害应用 | core/EnemyDamageApplication.ts：resolveEnemyHitDamage / applyEnemyDotDamage / applyEnemyHpDamage | 公共最终承伤与 HP 写入。命中在返回 hurtEnemy 后才做 lethalCap。公共 DoT 包含 Boss 门禁、同步与记账，死亡仍由调用侧处理 |
 | 元素状态与反应 | core/ElementSystem.ts / ElementMath.ts；data/elementalMage.ts | 配对元素增伤、冻结/麻痹/DoT；状态不由伤害 type 自动触发 |
 | 怪物基础与生成 | data/enemies.ts：ETYPES；core/EnemyStatSources.ts / EnemySystem.spawnEnemy | HP/攻击/速度、防御和攻击增伤三类解析；波次与难度；保留 RNG 顺序 |
 | 怪物刷新与精英 | data/enemies.ts、data/waveBatches.ts、core/WaveBatches.ts、core/WaveSystem.ts | w0、主题权重、signature、固定阵容、接批条件、精英批次、词缀、Boss 波次替代 |
 | 怪物行为与危险区 | core/EnemyBehaviors.ts / EnemySystem.ts / HostileHazards.ts | behavior、发弹、接触、自爆、行动门禁、危险区所有者与快照；仅配置 dmg 不会创造技能 |
-| 难度与 Boss | data/difficulty.ts / boss.ts；core/BossSystem.ts | 射手最终承伤倍率；Boss 转阶段无敌/硬直易伤；独立生命曲线 |
+| 难度与 Boss | data/difficulty.ts / boss.ts；core/BossSystem.ts | 生成时的 armorAdd 和 damageTakenMul，首领转阶段无敌、硬直易伤与独立生命曲线 |
 | 统计与存储 | core/types.ts：DamageSource / DamageTotals；GameCore.dmgBy / resetGame / 报告 | 全局与本波、武器分项口径；保留旧战绩读取兼容，不改历史数据 |
 | 显示与图鉴 | ui/GameUI.ts / DomainStats.ts / CodexUI.ts；game/codex/weaponCodex.ts / codexData.ts / CodexSystem.ts | 伤害/防御/成长/技能说明；稳定 ID、记录与解锁；不让 UI 成为战斗来源 |
 | 模拟与清理 | core/Simulation.ts / GameCore.resetGame；对应系统清理函数 | 新状态更新、暂停、换波/重开清理；Scene/Renderer 只读表现 |
@@ -72,7 +72,8 @@
 | 导弹 | data/missile.ts、talents/missile.ts；MissileSystem / MissileCombat |
 | 元素使 | data/elementalMage.ts、mageBalance.ts、talents/mage.ts；MageSystem / MageProgressionSystem / ElementSystem |
 | 领域 | data/domain.ts、talents/domain.ts；DomainSystem；DomainSnapshot 与 DOMAIN_DAMAGE |
-| 太刀 / 大剑 | data/warriorBalance.ts、talents/warrior.ts；MeleeSystem / WarriorSystem |
+| 太刀 | data/warriorBalance.ts、katanaGrowth.ts、katanaRework.ts、talents/warrior.ts，MeleeSystem / WarriorSystem / KatanaShadow / KatanaReturn / KatanaUltimate / KatanaBlades / ShadowUltimate |
+| 大剑 | data/warriorBalance.ts、talents/warrior.ts，MeleeSystem / WarriorSystem，剑气与裂地查 updateWarriorWaves |
 
 优先复用对应生命周期和消费者；不要为“统一”把七套玩法全部改写。
 
@@ -122,7 +123,7 @@
 → calculateDamage 按 key 消费
 ```
 
-只声明映射不生效；src / request.origin / tags 不会自动变成 skillId。trueFraction 继承主攻击技能键；components 在 inheritBonuses=true 时默认继承，也可用分量 skillId 覆盖，为 false 时关闭全部增伤。公共 DoT 入口也可明确传入 skillId，不自动按 src 选择技能键。
+只声明映射不生效。src / request.origin / tags 不会自动变成 skillId。trueFraction 继承主攻击技能键与暴击结果。components 禁暴，在 inheritBonuses=true 时默认继承主技能键，也可用分量 skillId 覆盖。为 false 时关闭计算器四个增伤区，原伤中已有的倍率仍在。公共 DoT 入口也可明确传入 skillId，不自动按 src 选择技能键。
 
 ## 4. 请求与应用必须保留的规则
 
@@ -133,16 +134,16 @@
 | 增伤区 | 每个 bonus 有限且 ≥-1；同一键来源先合成、不同区相乘 |
 | 类型与键 | 未注册 type 抛错；读取自有键，拒绝原型链误读；保持缺省映射/可选字段形状 |
 | 精度 | 普通敌方离散命中默认 round-min-one，仅正伤害保底1；continuous 和玩家受击保留浮点 |
-| DoT | kind=dot、preserve-float、不暴击；通过 hurtEnemy 时同时明确 noCrit / noOnHit / noChain / noLifesteal 等权限 |
+| DoT | kind=dot、preserve-float、不暴击。通过 hurtEnemy 时明确 continuous、noCrit 和吸血权限，另查触发方。当前 hurtEnemy 未读取 noOnHit / noChain |
 | 多分量 | 主伤/真实/生命压缩声明 raw 来源、继承区、暴击、穿透；同次应用不能递归命中重复触发死亡/掉落 |
-| 方向格挡 | HitOptions.origin 是坐标；DamageRequest.origin 是来源字符串，两者不同；爆炸等应提供真实中心 |
+| 方向格挡 | HitOptions.origin 是坐标，缺省取玩家位置。DamageRequest.origin 是来源字符串。真实伤害和 dot 跳过方向盾，连续 hit 仍检查 |
 | 最终倍率 | Enemy.damageTakenMul 与 Boss 状态倍率在应用层；真实/百分比生命/DoT 不得漏乘或重复乘 |
 | 无敌与死亡 | 玩家部分门禁在调用方；Boss 转阶段门禁及每次 HP 应用后的阶段同步必须覆盖 |
-| 统计 | settledDamage 与 effectiveHpLoss 分开；总伤害只记一次；保留战绩兼容 |
+| 统计 | 分清计算器和应用层的 settledDamage、effectiveHpLoss 与最高一击候选。「神速」期间查 KatanaUltimate 的 TimeCut.record / settle，避免合计值冒充单击或再次扣血 |
 | 重算/重置 | 来源重建幂等；保留运行态；新局清理本局专属状态，不重播获得效果 |
 | 随机/取样 | 不无故改变 RNG 次数/顺序，不静默改变发射/引爆/命中/每跳取样时机 |
 
-旧燃烧 / 焦土 / 元素 DoT 现在共同委托 applyEnemyDotDamage；激光、导弹余烬和领域继续使用 hurtEnemy 的连续路径，保留各自触发/浮点预算。不要机械合并两类语义；独立 DoT 的死亡仍由调用侧处理。
+元素使灼烧和旧焦土用 applyEnemyDotDamage，旧 applyBurnDot 只作兼容。激光主束是连续 hit，导弹余烬和领域持续伤害是经 hurtEnemy 的 dot。两类 DoT 对最高一击和死亡处理的差异，见[总览第 5、6 节](combat-system-current.md)。玩家受击时次数盾整击抵挡，数值盾在护甲与抗性前吸收原伤。
 
 ## 5. 完成记录与验证
 

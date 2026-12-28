@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pixel Rogue 伤害设计"
+  short_description: "评审伤害分类、攻击特征与克制关系，逐项判断各分量的增伤适用范围"
+  default_prompt: "用 $pixel-rogue-damage-design 评审这次攻击是否需要新伤害属性，说明适用的特征、增伤和仍待决定的规则。"
