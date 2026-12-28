@@ -1404,8 +1404,9 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     drawTopHud(this, ctx, levelNotice);
     const showUltimate = iaiOwned(this) && (!this.tutorialMode || !!this.ultimate.art) &&
       this.wavePhase !== "rest" && !this.startTalentPending;
-    const hudOffset = weaponHud?.drawPlate(this, ctx, viewY, showUltimate) ?? 0;
-    if (showUltimate) drawUltimateHud(this, ctx, HUD_EDGE_PAD + hudOffset, H - 41, measureHudText);
+    const dock = weaponHud?.drawPlate(this, ctx, viewY, showUltimate);
+    if (showUltimate) drawUltimateHud(this, ctx, HUD_EDGE_PAD + (dock?.offset ?? 0), dock?.y ?? H - 41,
+      measureHudText, weaponHud);
     drawBossHud(this, ctx);
   }
   ctx.globalAlpha = 1;

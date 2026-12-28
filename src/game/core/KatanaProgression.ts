@@ -3,6 +3,7 @@ import { KATANA_ARTS, KATANA_MAX_XP, KATANA_PICK_LEVELS, KATANA_THRESHOLDS, kata
 import { isShadowPrimary, isKatanaRun, isShadowArt, SHADOW_RETURN, type KatanaArt } from "../data/katanaRework";
 import { LIGHTNING_FLASH, SPEED_ADVANCED, SPEED_ULTIMATES, SHADOW_OPENING, SHADOW_ADVANCED, SHADOW_ULTIMATES } from "../data/talents/warrior";
 import type { GameCore } from "./GameCore";
+import { KatanaUltimate } from "./KatanaUltimate";
 import { showReward } from "./ProgressNotices";
 
 /** killEnemy 去重后调用。只登记新跨过的门槛，休整沿用 advanceRestChoices。 */
@@ -41,7 +42,7 @@ export function devFillKatanaIai(core: GameCore): string {
 export function canDevSetKatanaLevel(core: GameCore, level: number) {
   return import.meta.env.DEV && isKatanaRun(core) && !core.tutorialMode &&
     Number.isInteger(level) && level >= 1 && level <= KATANA_THRESHOLDS.length &&
-    (!core.ultimate.secondaryArt || secondaryRoundSettled(KATANA_THRESHOLDS[level - 1], core.pendingLevels));
+    (!core.learnedUltimate.secondaryArt || secondaryRoundSettled(KATANA_THRESHOLDS[level - 1], core.pendingLevels));
 }
 
 /** DEV 调级只定位经验，不补发或清空波末选择。同级可重播刀身特效。 */
@@ -72,28 +73,67 @@ export function devSetKatanaLevel(core: GameCore, level: number) {
   core.katanaLevelUpAt = level >= previous ? core.time : -Infinity;
 }
 
-/** F2 试装不学习天赋，不改等级、势、波末候选或存档。跨波保留，撤下后回到本局实际所学。 */
-export function devToggleKatanaDual(core: GameCore): string {
+function trialBlock(core: GameCore): string {
   if (!canDevEquipKatana(core)) return "请进入太刀对局";
-  if (core.startTalentPending) return "先选雷光一闪或分身突斩";
+  if (core.startTalentPending || (!core.player.upCounts[LIGHTNING_FLASH.n] && !core.player.upCounts[SHADOW_OPENING.n]))
+    return "先选雷光一闪或分身突斩";
   if ((core.bpMode && core.bpMode !== "rest") || core.wavePhase === "collect")
     return "请先完成当前选择或收球";
   if (core.ultimate.charge.active || core.inKatanaMotion || core.iaiStar ||
       core.iaiAfterblades.length || core.katanaShadows.some(s => s.step < WB.shadow.endStep))
     return "请等终极和居合连招结束";
+  return "";
+}
 
+function trialTechniques() {
+  return new Set([LIGHTNING_FLASH, ...SPEED_ADVANCED, SHADOW_OPENING, ...SHADOW_ADVANCED].map(card => card.n));
+}
+
+export function clearDevKatanaTrial(core: GameCore) {
+  core.devKatanaDual = undefined;
+  core.devKatanaUltimate = undefined;
+}
+
+/** F2 试装不学习天赋，不改等级、势、波末候选或存档。跨波保留，撤下后回到本局实际所学。 */
+export function devToggleKatanaDual(core: GameCore): string {
+  const block = trialBlock(core);
+  if (block) return block;
   if (core.devKatanaDual) {
-    core.devKatanaDual = undefined;
+    clearDevKatanaTrial(core);
     if (!core.player.upCounts[SHADOW_RETURN]) core.katanaFootprints.clear();
     return "已撤下试装，保留实际所学";
   }
-  core.devKatanaDual = new Set([LIGHTNING_FLASH, ...SPEED_ADVANCED, SHADOW_OPENING, ...SHADOW_ADVANCED].map(card => card.n));
+  core.devKatanaDual = trialTechniques();
   return "双修六卡已生效，等级和选卡不变";
+}
+
+/** 主副顺序由第一张真实核心确定。允许尚未升到 Lv.13 的局临时试招。 */
+export function devTryKatanaPair(core: GameCore, speed: string, shadow: string): string {
+  const block = trialBlock(core);
+  if (block) return block;
+  if ((speed !== "神速" && speed !== "千刃") || !isShadowArt(shadow)) return "请选择两派各一个终极";
+  const trial = new KatanaUltimate();
+  trial.equipLearned(speed, core.player.picks);
+  trial.equipLearned(shadow, core.player.picks);
+  core.learnedUltimate.cancel();
+  core.devKatanaDual = trialTechniques();
+  core.devKatanaUltimate = trial;
+  return `试装 ${trial.art} ＋ ${trial.secondaryArt} · 能量已满`;
+}
+
+export function devSetKatanaTrialEnergy(core: GameCore, segments: 0 | 1 | 2): string {
+  const block = trialBlock(core);
+  if (block) return block;
+  if (!core.devKatanaUltimate) return "请先试装双终极";
+  const charge = core.devKatanaUltimate.charge;
+  charge.energy = segments * WB.ultimate.cost;
+  return `试装能量 ${charge.energy}/${charge.cap}`;
 }
 
 /** F2 给当前流派补齐前置并切换终极，不占用正常排队的选卡。 */
 export function devEquipKatanaArt(core: GameCore, art: KatanaArt | "充满"): string {
   if (!canDevEquipKatana(core)) return "请进入太刀对局";
+  if (art !== "充满" && core.devKatanaUltimate) return "请先撤下双终极试装";
   const shadow = isShadowPrimary(core.player.picks);
   if (art !== "充满" && shadow !== isShadowArt(art)) return "请选择本流派的终极";
   if (core.startTalentPending || (core.bpMode && core.bpMode !== "rest") || core.wavePhase === "collect")

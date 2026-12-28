@@ -1,6 +1,10 @@
-import { canDevEquipKatana, canDevSetKatanaLevel, devEquipKatanaArt, devFillKatanaIai, devSetKatanaLevel, devToggleKatanaDual } from "../game/core/KatanaProgression";
+import {
+  canDevEquipKatana, canDevSetKatanaLevel, devEquipKatanaArt, devFillKatanaIai,
+  devSetKatanaLevel, devSetKatanaTrialEnergy, devToggleKatanaDual, devTryKatanaPair,
+} from "../game/core/KatanaProgression";
 import { canDevEquipShadow, devLearnShadowAdvance } from "../game/core/TalentSystem";
-import { SHADOW_ADVANCED } from "../game/data/talents/warrior";
+import { SHADOW_ADVANCED, SHADOW_ULTIMATES, SPEED_ULTIMATES } from "../game/data/talents/warrior";
+import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
 import { keyLabel } from "../game/data/keybindings";
 import { KATANA_THRESHOLDS, katanaLevel } from "../game/data/katanaGrowth";
 import { SHADOW_ARTS, isKatanaRun, isShadowPrimary, SHADOW_CORE } from "../game/data/katanaRework";
@@ -106,17 +110,22 @@ export class DevPanel {
     if (!canDevEquipKatana(this.core)) return "";
     if (this.core.startTalentPending) return "opening";
     const primary = isShadowPrimary(this.core.player.picks) ? "shadow" : "speed";
-    return primary + (canDevEquipShadow(this.core) ? "-with-shadow" : "") + (this.core.devKatanaDual ? "-dual" : "");
+    const { devKatanaUltimate: trial, keybinds: kb, learnedUltimate } = this.core;
+    return [primary, canDevEquipShadow(this.core), !!this.core.devKatanaDual, trial?.art, trial?.secondaryArt,
+      learnedUltimate.secondaryArt, kb.ultimate, kb.secondaryUltimate].join("|");
   }
 
-  /** 切换试装只改变战斗能力。下面的终极、单派选卡始终沿用实际所学。 */
+  /** 双终极使用临时槽，真实选卡和主副顺序仍由本局核心决定。 */
   private buildKatanaTrial(root: HTMLElement) {
     const active = !!this.core.devKatanaDual;
+    const trial = this.core.devKatanaUltimate;
+    const shadowMain = isShadowPrimary(this.core.player.picks);
+    const kb = this.core.keybinds;
     const panel = el("div", "border:1px solid " + (active ? "#8b75e6" : "#435780") +
       ";background:#151c32;border-radius:5px;padding:7px 8px;margin:2px 0 8px");
     const title = el("div", "display:flex;gap:6px;align-items:center;margin-bottom:5px");
     title.append(el("strong", "flex:1;color:#e4e6ff", "双修试装 · 极速 × 残影"),
-      el("span", "color:" + (active ? "#67f2ca" : "#a6b6d6"), active ? "六卡生效" : "未试装"));
+      el("span", "color:" + (active ? "#67f2ca" : "#a6b6d6"), trial ? "六卡＋双终极" : active ? "六卡生效" : "未试装"));
     panel.appendChild(title);
     if (active) {
       panel.append(el("div", "color:#8eddfb", "雷光一闪　居合·残刃　居合·折返"),
@@ -129,22 +138,52 @@ export class DevPanel {
     toggle.title = "仅本局战斗生效，换波保留，重开或读档后自动撤下";
     const refill = el("button", base + "flex:1;background:#17344b;color:#a6f1ff;border:1px solid #4183a0", "补满势");
     const tip = el("div", "color:#aebddc;margin-top:4px",
-      this.core.startTalentPending ? "请先选任一太刀流派" :
-      active ? "移动几步再出刀 · 不改变正常选卡" : "本局临时生效 · 不改等级和存档");
+      this.core.startTalentPending ? "请先选任一太刀流派" : trial
+        ? `试装 ${trial.art} ＋ ${trial.secondaryArt} · 撤下恢复所学和原能量`
+        : "点组合试装六卡和双终极，不改所学与存档");
     tip.setAttribute("role", "status");
-    toggle.onclick = () => {
-      toggle.blur();
-      tip.textContent = devToggleKatanaDual(this.core);
-      if (this.core.state === "stats" && active !== !!this.core.devKatanaDual) this.refreshStats?.();
+    const apply = (button: HTMLElement, action: () => string) => {
+      button.blur();
+      tip.textContent = action();
+      if (this.core.state === "stats") this.refreshStats?.();
       this.render();
     };
-    refill.onclick = () => {
-      refill.blur();
-      tip.textContent = devFillKatanaIai(this.core);
-      if (this.core.state === "stats") this.refreshStats?.();
-    };
+    toggle.onclick = () => apply(toggle, () => devToggleKatanaDual(this.core));
+    refill.onclick = () => apply(refill, () => devFillKatanaIai(this.core));
     row.append(toggle, refill);
-    panel.append(row, tip);
+    panel.append(row);
+    if (!this.core.startTalentPending) {
+      const primary = shadowMain ? SHADOW_ULTIMATES : SPEED_ULTIMATES;
+      const secondary = shadowMain ? SPEED_ULTIMATES : SHADOW_ULTIMATES;
+      panel.append(el("div", "margin:7px 0 4px;color:#c7d5f7",
+        `主 [${keyLabel(kb.ultimate)}] ${shadowMain ? "残影" : "极速"}　副 [${keyLabel(kb.secondaryUltimate)}] ${shadowMain ? "极速" : "残影"}`));
+      const pairs = el("div", "display:grid;grid-template-columns:1fr 1fr;gap:4px");
+      for (const main of primary) for (const sub of secondary) {
+        const on = trial?.art === main.n && trial.secondaryArt === sub.n;
+        const button = el("button", base + (on
+          ? "border:1px solid #83ecd8;background:#153c43;color:#afffea"
+          : "border:1px solid #536491;background:#212c49;color:#dee6ff"), `${main.n} ＋ ${sub.n}`);
+        button.setAttribute("aria-pressed", String(on));
+        button.title = `临时试装主终极${main.n}、副终极${sub.n}，补满共享能量`;
+        button.onclick = () => apply(button, () => shadowMain
+          ? devTryKatanaPair(this.core, sub.n, main.n) : devTryKatanaPair(this.core, main.n, sub.n));
+        pairs.appendChild(button);
+      }
+      panel.appendChild(pairs);
+      if (trial) {
+        const energy = el("div", "display:flex;gap:4px;align-items:center;margin-top:6px");
+        energy.append(el("span", "color:#ffdb84", "试装能量"));
+        for (const n of [0, 1, 2] as const) {
+          const amount = n * WARRIOR_BALANCE.ultimate.cost;
+          const button = el("button", base + "flex:1;border:1px solid #75633c;color:#ffe49b;background:#352d22", String(amount));
+          button.setAttribute("aria-label", `试装能量设为 ${amount} 点`);
+          button.onclick = () => apply(button, () => devSetKatanaTrialEnergy(this.core, n));
+          energy.appendChild(button);
+        }
+        panel.appendChild(energy);
+      }
+    }
+    panel.append(tip);
     root.appendChild(panel);
   }
 
@@ -357,10 +396,10 @@ export class DevPanel {
       }
       root.appendChild(specialRow);
       if (katana && this.currentKatanaLayout) this.buildKatanaTrial(root);
-      if (katana) {
+      if (katana && !this.core.devKatanaUltimate) {
         const row = el("div", "display:flex;gap:4px;align-items:center");
-        row.appendChild(el("span", "color:#9fe1ff", `终极 [${keyLabel(this.core.keybinds.ultimate)}]`));
-        const feedback = el("div", "color:#c8a06a;margin:3px 0 6px", "配装补齐两项进阶，保留等级与待选次数");
+        row.appendChild(el("span", "color:#9fe1ff", `主终极 [${keyLabel(this.core.keybinds.ultimate)}]`));
+        const feedback = el("div", "color:#c8a06a;margin:3px 0 6px", "直接学习主终极会补齐进阶，计入本局所学");
         feedback.setAttribute("role", "status");
         const arts = isShadowPrimary(this.core.player.picks) ? SHADOW_ARTS : ["神速", "千刃"] as const;
         for (const action of [...arts, "充满"] as const) {
@@ -369,6 +408,7 @@ export class DevPanel {
           button.addEventListener("click", () => {
             feedback.textContent = devEquipKatanaArt(this.core, action);
             button.blur();
+            if (this.core.state === "stats") this.refreshStats?.();
             this.render();
           });
           row.appendChild(button);
@@ -793,8 +833,10 @@ export class DevPanel {
     const body = this.body;
     if (!body) return;
     if (this.currentKatanaLayout !== this.katanaLayout()) {
+      const scroll = this.root?.scrollTop ?? 0;
       this.close();
       this.build();
+      if (this.root) this.root.scrollTop = scroll;
       return;
     }
     // 只有数量/职业/流派变化才重建 DOM（避免无意义的 74 行重排，也保住滚动位置）
@@ -859,7 +901,8 @@ export class DevPanel {
         );
         for (const u of section.cards) {
           const lv = this.core.player.upCounts[u.n] || 0;
-          const trial = !lv && this.core.devKatanaDual?.has(u.n);
+          const pair = this.core.devKatanaUltimate;
+          const trial = !lv && (this.core.devKatanaDual?.has(u.n) || pair?.art === u.n || pair?.secondaryArt === u.n);
           const maxed = trial || lv >= u.max;
           // 前置未满足：灰显 + 不可点，和正常游玩的链规则一致
           const pre = this.prereq(u);

@@ -174,7 +174,8 @@ export class KatanaUltimate {
   private activate(core: GameCore, slot: UltimateSlot) {
     const art = this.arts[slot];
     if (!art || !this.acceptsInput(core) || slotForArt(art, core.player.picks) !== slot) return false;
-    if (slot === "secondary" && (!KATANA_BRANCHING_ENABLED || !this.art || core.katanaRoute !== "branch" || core.tutorialMode)) return false;
+    if (slot === "secondary" && (!KATANA_BRANCHING_ENABLED || !this.art || core.tutorialMode ||
+        (core.katanaRoute !== "branch" && core.devKatanaUltimate !== this))) return false;
     const shadowArt = isShadowArt(art);
     if ((core.tutorialMode && !shadowArt) || (shadowArt && !SHADOW_ENABLED)) return false;
 
