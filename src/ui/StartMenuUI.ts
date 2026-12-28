@@ -40,6 +40,9 @@ import {
   formatRunBuildLabel,
   type ActiveRunSummary,
 } from "../services/RunSaveService";
+import { CareerUI } from "./career/CareerUI";
+import { syncPickBadges } from "./career/badges";
+import { CareerIllustration } from "./career/illustration";
 import { element, elementWithin } from "./dom";
 import { esc, renderIcon, replaceEmojisWithIcons, type IconId } from "./icons";
 import { TechTreeUI, techLoadoutLabel } from "./TechTreeUI";
@@ -71,6 +74,7 @@ const PICK_OVERLAY_IDS = [
   "ov-warrior-style",
 ] as const;
 
+const PREVIEW_OVERLAY_IDS = [...PICK_OVERLAY_IDS, "ov-career"];
 const PREVIEW_FOOT_X = 24;
 const PREVIEW_FOOT_Y = 40;
 const PREVIEW_FRAME_MS = 100;
@@ -141,6 +145,10 @@ export class StartMenuUI {
   private previewTimer: number | undefined;
   private previewTime = 0;
   private readonly techTree: TechTreeUI;
+  private readonly career: CareerUI;
+  private readonly illustration = new CareerIllustration(() => this.renderVisiblePreviews());
+  private readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  private readonly syncPreviewVisibility = () => this.syncPreviewLoop();
   private savedSummary: ActiveRunSummary | null = null;
   private pendingReplacementRisk = false;
   private recordPending = false;
@@ -153,12 +161,16 @@ export class StartMenuUI {
     private readonly onExitPractice: () => void,
   ) {
     this.techTree = new TechTreeUI(core, () => this.refreshContinueButton(), () => this.showStart());
+    this.career = new CareerUI(core, () => this.showStart(), this.syncPreviewVisibility);
   }
 
   bind(): void {
     // v99：主界面只保留「开始游戏」，职业在二级界面选择；存在断点存档时优先显示「继续冒险」。
     // 职业必须在 startGame 里先定，否则 openLevelPanel 会按上一个职业抽第一批卡。
     this.techTree.bind();
+    this.career.bind();
+    this.reducedMotion.addEventListener("change", this.syncPreviewVisibility);
+    document.addEventListener("visibilitychange", this.syncPreviewVisibility);
     element("btn-continue").onclick = () => this.onContinueClick();
     element("btn-start").onclick = () => this.onStartClick();
     element("btn-pick-shooter").onclick = () =>
@@ -264,6 +276,10 @@ export class StartMenuUI {
 
   dispose(): void {
     this.techTree.dispose();
+    this.career.dispose();
+    this.illustration.dispose();
+    this.reducedMotion.removeEventListener("change", this.syncPreviewVisibility);
+    document.removeEventListener("visibilitychange", this.syncPreviewVisibility);
     if (SHADOW_PRACTICE_ENABLED) {
       this.shadowPicker?.remove();
       document.getElementById("btn-shadow-practice")?.remove();
@@ -282,6 +298,7 @@ export class StartMenuUI {
 
   hideOverlays(includeChangelog = false): void {
     this.techTree.hide();
+    this.career.hide();
     const ids: string[] = [...PICK_OVERLAY_IDS];
     if (includeChangelog) ids.unshift("ov-changelog");
     ids.forEach(hide);
@@ -312,13 +329,18 @@ export class StartMenuUI {
 
   isOverlayOpen(): boolean {
     return this.core.state === "start" &&
-      (this.techTree.isOpen || this.hasVisiblePickOverlay() || !element("ov-changelog").classList.contains("hidden"));
+      (this.techTree.isOpen || this.career.isOpen || this.hasVisiblePickOverlay() || !element("ov-changelog").classList.contains("hidden"));
+  }
+
+  handleCareerKey(event: KeyboardEvent): boolean {
+    return this.career.handleKey(event);
   }
 
   dismissOverlay(): boolean {
     if (this.core.state !== "start") return false;
     const visible = (id: string) => !element(id).classList.contains("hidden");
-    if (this.techTree.isOpen) this.techTree.close();
+    if (this.career.isOpen) this.career.back();
+    else if (this.techTree.isOpen) this.techTree.close();
     else if (visible("ov-changelog")) this.closeChangelog();
     else if (visible("ov-shooter-weapon")) this.closeShooterWeapon();
     else if (visible("ov-mage-weapon")) this.closeMageWeapon();
@@ -481,6 +503,9 @@ export class StartMenuUI {
   private showChoices(id: typeof PICK_OVERLAY_IDS[number]): void {
     show(id);
     const panel = elementWithin(element(id), ".pick-panel");
+    if (id === "ov-shooter-weapon" || id === "ov-mage-weapon" || id === "ov-warrior-style") {
+      syncPickBadges(panel, this.core.storage.readCareer()?.totals);
+    }
     panel.scrollTop = 0;
     elementWithin(panel, ".prof-card:not(:disabled)").focus({ preventScroll: true });
     this.syncPreviewLoop();
@@ -602,22 +627,24 @@ export class StartMenuUI {
     });
   }
 
+  private hasPreviews(): boolean {
+    return !document.hidden && (this.hasVisiblePickOverlay() ||
+      (this.career.isOpen && !!element("career-content").querySelector("canvas")));
+  }
+
   private syncPreviewLoop(): void {
-    if (this.hasVisiblePickOverlay()) {
-      this.renderVisiblePreviews();
-      if (this.previewTimer === undefined) {
-        this.previewTimer = window.setInterval(() => {
-          if (!this.hasVisiblePickOverlay()) {
-            this.stopPreviewLoop();
-            return;
-          }
-          this.previewTime += PREVIEW_FRAME_MS / 1000;
-          this.renderVisiblePreviews();
-        }, PREVIEW_FRAME_MS);
-      }
-    } else {
+    if (!this.hasPreviews()) {
       this.stopPreviewLoop();
+      return;
     }
+    this.renderVisiblePreviews();
+    if (this.reducedMotion.matches) return this.stopPreviewLoop();
+    if (this.previewTimer !== undefined) return;
+    this.previewTimer = window.setInterval(() => {
+      if (!this.hasPreviews()) return this.stopPreviewLoop();
+      this.previewTime += PREVIEW_FRAME_MS / 1000;
+      this.renderVisiblePreviews();
+    }, PREVIEW_FRAME_MS);
   }
 
   private stopPreviewLoop(): void {
@@ -628,8 +655,10 @@ export class StartMenuUI {
   }
 
   private renderVisiblePreviews(): void {
-    const idleFrame = Math.floor(this.previewTime * 3) % 4;
-    for (const id of PICK_OVERLAY_IDS) {
+    if (document.hidden) return;
+    const time = this.reducedMotion.matches ? 0 : this.previewTime;
+    const idleFrame = Math.floor(time * 3) % 4;
+    for (const id of PREVIEW_OVERLAY_IDS) {
       const overlay = document.getElementById(id);
       if (!overlay || overlay.classList.contains("hidden")) continue;
       overlay
@@ -638,6 +667,7 @@ export class StartMenuUI {
           const key = canvas.dataset.preview as PreviewKey | undefined;
           if (key) this.drawPreviewFrame(canvas, key, idleFrame);
         });
+      if (id === "ov-career") this.illustration.draw(overlay, time);
     }
   }
 

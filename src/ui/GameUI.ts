@@ -34,6 +34,7 @@ const MODAL_OVERLAY_IDS = [
   "ov-codex",
   "ov-changelog",
   "ov-tech-tree",
+  "ov-career",
   "ov-over",
   "ov-prof-pick",
   "ov-tutorial-pick",
@@ -406,6 +407,7 @@ export class GameUI {
   handleMenuKey(event: KeyboardEvent): boolean {
     // 设置负责自己的按键捕获和子窗口。其余弹层只在最上层循环 Tab。
     if (this.settings.handleKey(event)) return true;
+    if (this.startMenu.handleCareerKey(event)) return true;
     if (event.key !== "Tab") return false;
     const id = [...MODAL_OVERLAY_IDS].reverse().find((id) => !element(id).classList.contains("hidden"));
     if (id && id !== "ov-start") trapTabFocus(event, element(id));

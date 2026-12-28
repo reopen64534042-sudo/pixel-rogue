@@ -111,12 +111,29 @@
         <button class="btn px-card start-sub-btn" id="btn-codex" type="button">
           <span data-icon="book" data-icon-size="1.05em"></span> 图鉴
         </button>
+        <button class="btn px-card start-sub-btn" id="btn-career" type="button" aria-haspopup="dialog" aria-controls="ov-career">
+          <span data-icon="trophy" data-icon-size="1.05em"></span> 生涯
+        </button>
         <button class="btn px-card start-sub-btn" id="btn-start-settings" type="button">
           <span data-icon="settings" data-icon-size="1.05em"></span> 设置
         </button>
       </div>
     </div>
     <span class="version" id="start-version">Pixel Rogue</span>
+  </div>
+
+  <div id="ov-career" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="career-title">
+    <div class="shell">
+      <header id="career-head">
+        <h1 id="career-title"><img src="./src/styles/abyss-mark.svg" alt="">冒险生涯</h1>
+        <nav class="tabs" id="career-tabs" aria-label="生涯页面"></nav>
+        <button type="button" class="back" data-do="back"><span data-icon="back" data-icon-size="1.2em"></span>返回</button>
+      </header>
+      <div id="career-content" tabindex="-1"></div>
+      <footer id="career-foot"></footer>
+      <div id="career-status" class="visually-hidden" role="status"></div>
+    </div>
+    <dialog id="career-info" aria-labelledby="career-info-title"></dialog>
   </div>
 
   <!-- 星渊科技树只调整下一局的开局选择。节点预览与可购买操作分开。 -->
@@ -682,8 +699,13 @@
             <h1 id="over-title" class="over-title"><span data-icon="skull" data-icon-size="1.05em"></span> 本局结束</h1>
             <div id="over-meta" class="over-meta"></div>
           </div>
-          <div id="over-class" class="over-class"></div>
-          <div id="over-unlock" role="status" aria-atomic="true" hidden></div>
+          <div id="over-class" class="over-class">
+            <div class="over-loadout">
+              <span id="over-weapon"></span>
+              <div id="over-unlock" role="status" aria-atomic="true" hidden></div>
+            </div>
+            <div id="over-badges" class="over-badges"></div>
+          </div>
         </div>
         <p id="over-warning" class="over-warning" role="status" hidden></p>
         <div class="over-grid">

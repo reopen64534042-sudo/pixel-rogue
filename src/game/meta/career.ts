@@ -73,9 +73,13 @@ function accumulate(progress: CareerProgress, record: RunRecord, won: boolean): 
     progress.bestTaxTier = tier;
 }
 
-/** 只累加真实登记过的一局。旧版到达 W30、击杀首领或持有残片都不能推断通关。 */
+/** 战报展示、筛选和累计共用胜负口径。旧版到达 W30 或击杀首领都不能推断通关。 */
+export function isRecordedVictory(record: RunRecord): boolean {
+  return record.victory === true && record.w >= STANDARD_VICTORY_WAVE;
+}
+
 export function includeRun(totals: CareerTotals, record: RunRecord): void {
-  const won = record.victory === true && record.w >= STANDARD_VICTORY_WAVE;
+  const won = isRecordedVictory(record);
   accumulate(totals, record, won);
   totals.highestLevel = Math.max(totals.highestLevel, record.lv);
   totals.mostKills = Math.max(totals.mostKills, record.k);

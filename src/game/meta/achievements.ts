@@ -34,6 +34,7 @@ export function clearedWeapons(t: CareerTotals): number {
 
 // T0 也算一次有记录的通关。序数 0 表示阶层未知，1–6 对应 T0–T5。
 const highestTier: Measure = t => (t.bestTier ?? -1) + 1;
+export const HEAVY_HIT_TARGET = 5000;
 
 /** 仅依据正式战绩解锁。ID 独立于排列、文案和门槛，不能用界面序号存档。 */
 export const ACHIEVEMENTS = [
@@ -52,7 +53,7 @@ export const ACHIEVEMENTS = [
     "前三十波共有三个首领。无尽中的首领也计入累计。"),
   goal("summit", "combat", "登峰", "单局角色达到 45 级。", 45, "级", t => t.highestLevel,
     "统计角色等级，武器单独升级。"),
-  goal("heavy-hit", "combat", "一击千钧", "战报最高一击达到 5,000 点。", 5000, "点", t => t.highestHit,
+  goal("heavy-hit", "combat", "一击千钧", "战报最高一击达到 5,000 点。", HEAVY_HIT_TARGET, "点", t => t.highestHit,
     "与战报相同，按最终修正前的单次伤害统计。"),
   goal("legion", "combat", "万军丛中", "累计击杀 50,000 个敌人。", 50000, "个", t => t.kills),
 

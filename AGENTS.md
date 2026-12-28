@@ -17,7 +17,7 @@
 - 领域保留三场合成，收拢中心锁定并跟随目标（范围内可攻击Boss→捕获目标→最近敌人），仅失效重选、无目标保留最后位置；捕获名单仍独立快照。W/M独立增强场/洞伤害，全域连斩去重，无量真实过载，形成后黑洞按实际位置向怪群巡游。V2四次强化已撤回。
 - codex/weaponCodex提供七武器归属与只读资料；升级/元素/反应从现有配置派生。CodexUI职业页合并武器资料和天赋、按武器分组；资料数量独立于v1天赋/敌人收藏进度。
 - TutorialSystem复用练习场提供领域八步教程，data/domainTutorial拥有步骤与观察状态；七武器已看记录独立，兼容原有职业记录，教程不授武器经验、结束重置演示构筑。
-- src/ui/：DOM 显示及命令适配（GameUI 薄门面协调 StartMenuUI（含 TechTreeUI） / RestAndLevelUI / StatsPanelUI / GameOverUI / SettingsUI / uiShared，另有 icons / choiceArt / CodexUI / AudioSettingsUI / DomainStats / DevPanel / TouchControls / OrientationGate / dom；choiceArt.ts 共用选卡边框与升档图层，icons.ts 维护复用 palette.ts 的 16×16 crispEdges SVG 像素图标库）；src/services/：统一存档后端 SaveBackend（Web 默认 localStorage，预留 registerSaveBackend 给 WP-14）、音频（AudioService / AudioSettings）与战绩（StorageService）；src/styles/：样式（game.css 首行 @import tokens.css，定义 Fusion Pixel 12px 字体、色阶与像素面板/键帽通用类，其后按层叠顺序引入 base / start-menu / tech-tree / rest-and-level / stats-panel / settings / game-over，另有 codex.css / touch.css；abyss-horizon、abyss-mark、altar、panel-trim 四个 SVG 分别用于主菜单背景、徽记、角色底座和面板边角）。
+- src/ui/：DOM 显示及命令适配（GameUI 薄门面协调 StartMenuUI（含 TechTreeUI 和 career/CareerUI） / RestAndLevelUI / StatsPanelUI / GameOverUI / SettingsUI / uiShared，另有 icons / choiceArt / CodexUI / AudioSettingsUI / DomainStats / DevPanel / TouchControls / OrientationGate / dom；choiceArt.ts 共用选卡边框与升档图层，icons.ts 维护复用 palette.ts 的 16×16 crispEdges SVG 像素图标库）；src/services/：统一存档后端 SaveBackend（Web 默认 localStorage，预留 registerSaveBackend 给 WP-14）、音频（AudioService / AudioSettings）与战绩（StorageService）；src/styles/：样式（game.css 首行 @import tokens.css，定义 Fusion Pixel 12px 字体、色阶与像素面板/键帽通用类，其后按层叠顺序引入 base / start-menu / career / tech-tree / rest-and-level / stats-panel / settings / game-over，另有 codex.css / touch.css；abyss-horizon、abyss-mark、altar、panel-trim 四个 SVG 分别用于主菜单背景、徽记、角色底座和面板边角）。
 - public/：随产物发布的字体、许可证与第三方说明（boss-preview / laser-vfx-preview / missile-vfx-preview 仅用于 npm run dev，生产构建由 vite.config.ts 剥离）。
 - tests/：规则、原版对照及 browser 冒烟；docs/migration.md：阶段记录。
 - legacy/：保护的原版与 M0 脚本快照；scripts/：历史迁移辅助工具，禁止在最终工程上直接重跑覆盖文件。
@@ -40,6 +40,7 @@
 - 天赋/敌人配置集中，不暗改概率、上限、速度、伤害、碰撞、世界范围。原版缺陷的修复必须独立记录复现/期望/差异。
 - 战绩键 pixelrogue_records 兼容旧 v1 数组。v2 可选 details 存结算快照，一条 v2 上的 career 只累计移出最近 50 局的记录。StorageService.read() 只读最近明细，readCareer() 同次读取总览和明细，失败返回 null。禁止直接裁剪原数组或从到达波数推算通关。StorageService/CodexStore/keybindings/AudioSettings/DisplaySettings/tutorialState/RunSaveService/TechStore 通过 SaveBackend 持久化，损坏或不兼容数据不得覆盖并记录 lastError。
 - `game/meta/achievements.ts` 从生涯统计判断本地成就。`StorageService.syncCareer()` 调用 `AchievementStore` 通过 SaveBackend 静默补登 `pixelrogue_achievements_v1`。正式结算先写战绩，仅对当次新达标且已持久化的项目短暂提示。成就档异常不得阻止战绩保存。
+- `src/ui/career/` 负责生涯总览、最近战绩与构筑、武器徽章和成就。打开与重试调用 `syncCareer()`，选武器仅读 `readCareer()`。翻页和筛选只用当次快照，保留旧档的未知字段状态。人物与插画复用 `StartMenuUI` 的预览计时器。
 - ArenaObjectSystem 在 Simulation 玩家移动后调度每局机关，core/arena/ 按机制实现插件，data/arenaObjects 持有交互参数。ArenaObjectRenderer 与 OffscreenIndicators 仅读取状态。进入收球时移除机关，不计入敌人或刷怪配额。
 - src/game/meta/techTree 定义开局机关选择与实际清场里程碑。TechStore 用 pixelrogue_tech_v1 同键保存余额、解锁、偏好及同局同波领取记录。旧断点无机关，续玩不重读开关。科技不写入永久战斗属性。
 - 局内断点由 RunSaveService 管理（pixelrogue_active_run_v1）。自动清档用 clearIfValid，休整候选、刷新状态及本波战果随断点恢复。标准胜利且尚未进入无尽时恢复结算页，不重复写入战绩。阵亡的待补发结算可在原槽保存为 pending-defeat，仅用于补记战绩和残片，不可续玩。主菜单练习结束后回主菜单，首次开局教程结束后进入正式战斗。
