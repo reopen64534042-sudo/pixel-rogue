@@ -335,8 +335,12 @@ export class StartMenuUI {
 
   /** WP-08：实时读取断点存档摘要并同步主界面「继续冒险 / 开始新游戏」按钮状态。 */
   refreshContinueButton(resumeFailed = false): void {
-    const changed = this.core.runSave.conflicted;
-    const latest = this.core.runSave.refreshMenuSummary();
+    const { runSave } = this.core;
+    const conflicted = runSave.conflicted;
+    const wasHeld = runSave.hasHeldVictory || runSave.hasHeldDefeat;
+    const latest = runSave.refreshMenuSummary();
+    // 补记成功也会清掉暂存，只在重新读取原槽后、重试之前判断是否换档。
+    const changed = conflicted || (wasHeld && !runSave.hasHeldVictory && !runSave.hasHeldDefeat);
     const settled = latest && this.core.storage.isSettled(latest.runId);
     const summary = settled ? null : latest;
     const historyUnavailable = !!this.core.storage.lastError;
@@ -358,9 +362,9 @@ export class StartMenuUI {
       : settled ? "上一局已结算，未能清理的旧断点已停用。"
       : latest && historyUnavailable ? "战绩暂不可读，无法核对结算状态。原冒险断点已保留。"
       : resumeToVerify ? "选择「继续冒险」核对通关战绩。"
-      : latest && this.core.lastRunSaveError && this.core.lastRunRecordError
-        ? "上次结算未能完整保存。下方仍是可读取的旧断点。"
       : changed ? "另一窗口已更改存档。已刷新，请重新选择。"
+      : latest && this.core.lastRunSaveError && this.core.lastRunRecordError
+        ? "上次结算未能完整保存。选择「继续冒险」将从当前断点恢复。"
       : resumeFailed ? "未能恢复冒险，请稍后再试。" : "";
     const shardsWaiting = this.pendingReplacementRisk || (!recovered.history && !historyUnverified);
     const issues: string[] = [];
@@ -445,7 +449,7 @@ export class StartMenuUI {
     ].filter(Boolean);
     if (waveN) pending.unshift(`W${waveN} 存档`);
     btn.textContent = pending.length
-      ? `新局将放弃${pending.join("与")} · 再点确认`
+      ? `新局将放弃${pending.join("、")} · 再点确认`
       : "存档状态异常，可能丢失进度 · 再点确认";
     btn.classList.add("armed");
     window.clearTimeout(this.newGameTimer);
