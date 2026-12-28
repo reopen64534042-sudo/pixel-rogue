@@ -101,7 +101,7 @@
 | [src/game/core/BossSystem.ts:193](../src/game/core/BossSystem.ts) | damagePlayer | "physical" \| "fire" \| "frost" \| "lightning" | "melee" \| "other" | "boss:stomp" \| "boss:charge" \| "boss:breath" \| "boss:nova" \| "boss:spikes" \| "boss:marks" \| "boss:chain" |
 | [src/game/core/KatanaShadow.ts:133](../src/game/core/KatanaShadow.ts) | hurtEnemy | "physical" | "melee" | "katana:shadow-return" \| "katana:shadow-sever" \| "katana:shadow-cut" |
 | [src/game/core/ShadowUltimate.ts:189](../src/game/core/ShadowUltimate.ts) | hurtEnemy | "physical" | "melee" | "katana:shadow-weave" \| "katana:swap-path" \| "katana:swap-ring" |
-| [src/game/core/KatanaBlades.ts:22](../src/game/core/KatanaBlades.ts) | hurtEnemy | "physical" | "melee" | "katana:blade-place" \| "katana:blade-recall" \| "katana:blade-burst" |
+| [src/game/core/KatanaBlades.ts:23](../src/game/core/KatanaBlades.ts) | hurtEnemy | "physical" | "melee" | "katana:blade-place" \| "katana:blade-recall" \| "katana:blade-burst" |
 | [src/game/core/MeleeSystem.ts:113](../src/game/core/MeleeSystem.ts) | hurtEnemy | "physical" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
 | [src/game/core/WarriorSystem.ts:353](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai" |
 | [src/game/core/WarriorSystem.ts:502](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:iai-flash" |

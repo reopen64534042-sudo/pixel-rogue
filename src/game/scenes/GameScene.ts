@@ -158,6 +158,7 @@ export class GameScene extends Phaser.Scene {
     const clearInput = () => {
       heldKeys.clear();
       this.unsampledKeys.clear();
+      this.core.ultimate.clearInput();
       this.core.keys = {};
       this.touch?.reset();
       this.clock.reset();
@@ -229,7 +230,7 @@ export class GameScene extends Phaser.Scene {
       if (this.ui.isResumeCounting()) return;
       if (key !== "m" && this.ui.hasOverlay()) return;
       if (key === this.core.keybinds.ultimate || key === this.core.keybinds.secondaryUltimate) {
-        if (!event.repeat && this.core.ultimate.activate(this.core, key === this.core.keybinds.ultimate ? "primary" : "secondary"))
+        if (!event.repeat && this.core.ultimate.press(this.core, key === this.core.keybinds.ultimate ? "primary" : "secondary"))
           event.preventDefault();
         return;
       }

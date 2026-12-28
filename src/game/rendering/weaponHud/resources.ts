@@ -5,7 +5,7 @@ import { mageWindup } from "../../core/MageSystem";
 import { warriorIaiStep, warriorIaiCap } from "../../core/WarriorSystem";
 import { SPECIAL_SHOT_EVERY } from "../../data/constants";
 import { DOMAIN } from "../../data/domain";
-import { hasKatanaShadow } from "../../data/katanaRework";
+import { isShadowPrimary } from "../../data/katanaRework";
 import { MAGE_CASTS_PER_ELEMENT } from "../../data/elementalMage";
 import { MAGE_BALANCE as MB, type MageElement } from "../../data/mageBalance";
 import { MISSILE } from "../../data/missile";
@@ -467,7 +467,7 @@ class KatanaLightClock {
     const iai = focus(c), cutAge = c.time - this.cutAt;
     return {
       ...motion, k: 6, iai,
-      style: hasKatanaShadow(c) ? "mist" : "edge",
+      style: isShadowPrimary(c.player.picks) ? "mist" : "edge",
       phase: motion.fx ? this.phase : 0.43,
       readyAge: motion.fx ? c.time - this.readyAt : Infinity,
       overAge: motion.fx ? c.time - this.overAt : Infinity,

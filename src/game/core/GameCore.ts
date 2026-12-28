@@ -1,7 +1,7 @@
 import type { KatanaShadow } from "./KatanaShadow";
 import { KatanaFootprints } from "./KatanaReturn";
 import { KatanaUltimate } from "./KatanaUltimate";
-import { isKatanaRun, isKatanaArt, KATANA_ENTRY_PAUSED } from "../data/katanaRework";
+import { isKatanaRun, isKatanaArt, KATANA_ENTRY_PAUSED, KATANA_BRANCHING_ENABLED, type KatanaRoute } from "../data/katanaRework";
 import { clearBossTransient } from "./BossSystem";
 import { createLaserState, type LaserUpgradeId } from "../data/laser";
 import { createMissileState } from "../data/missile";
@@ -305,6 +305,8 @@ export class GameCore {
   enemyTime = 0;
   /** 太刀累计击杀经验。等级由门槛表推导，待选次数独立持久化。 */
   katanaXp = 0;
+  /** 无标记的局沿用原单修。主副顺序直接由实际核心的学习顺序确定。 */
+  declare katanaRoute?: KatanaRoute;
   /** 仅供 HUD 读取，重开和读档不重播升级。 */
   katanaLevelUpAt = -Infinity;
   pendingLevels = 0;
@@ -1145,6 +1147,7 @@ export class GameCore {
     this.ultimate = new KatanaUltimate();
     this.enemyTime = 0;
     this.katanaXp = 0;
+    if (KATANA_BRANCHING_ENABLED) this.katanaRoute = undefined;
     this.katanaLevelUpAt = -Infinity;
     this.pendingLevels = 0;
     this.startTalentPending = false;
@@ -1357,6 +1360,7 @@ export class GameCore {
       difficultyTier,
       fateTax,
     );
+    if (KATANA_BRANCHING_ENABLED && isKatanaRun(this)) this.katanaRoute = "branch";
     this.runTech = createRunTech(this.techStore.load());
     this.lastRunSaveError = this.runSave.lastError;
     if (this.prof === 'mage' && this.mageWeapon === 'domain') this.audio.warmDomain();
@@ -2013,6 +2017,7 @@ export class GameCore {
           warrior: {
             ...(isKatanaRun(this) && {
               katanaXp: this.katanaXp,
+              ...(KATANA_BRANCHING_ENABLED && this.katanaRoute && { katanaRoute: this.katanaRoute }),
               ultimateEnergy: this.ultimate.charge.energy,
               clarityCount: this.katanaClarityCount,
               clarityT: this.katanaClarityT,
@@ -2234,11 +2239,12 @@ export class GameCore {
     if (this.prof === "warrior" && warrior) {
       if (this.warriorStyle === "katana") {
         this.katanaXp = warrior.katanaXp ?? 0;
-        const art = this.player.picks.find(isKatanaArt);
-        if (art) {
-          this.ultimate.equip(art);
-          this.ultimate.charge.energy = warrior.ultimateEnergy ?? 0;
+        if (KATANA_BRANCHING_ENABLED) this.katanaRoute = warrior.katanaRoute;
+        // 两槽按真实核心归属重建。最后恢复断点余额，避免首次解锁的满能覆盖存量。
+        for (const name of this.player.picks) {
+          if (isKatanaArt(name)) this.ultimate.equipLearned(name, this.player.picks);
         }
+        this.ultimate.charge.energy = warrior.ultimateEnergy ?? 0;
         if (katanaLevel(this.katanaXp) >= WARRIOR_BALANCE.clarity.level) {
           this.katanaClarityT = warrior.clarityT ?? 0;
           this.katanaClarityCount = this.katanaClarityT > 0 ? 0 : warrior.clarityCount ?? 0;

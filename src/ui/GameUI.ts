@@ -576,6 +576,7 @@ export class GameUI {
     this.core.clearDomainTransient();
     this.core.clearBossEncounter();
     this.core.clearArenaObjects();
+    this.core.ultimate.cancel();
     this.core.clearKatanaShadows();
     this.core.state = "start";
     if (this.core.tutorialMode) {

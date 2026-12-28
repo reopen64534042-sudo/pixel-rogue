@@ -1,4 +1,5 @@
 import { katanaLevel } from "../game/data/katanaGrowth";
+import { activeKatanaDraft } from "../game/core/TalentSystem";
 import { hasKatanaShadow, isKatanaRun, KATANA_OPENING_PLACEHOLDERS, SHADOW_CORE } from "../game/data/katanaRework";
 import { ENEMY_ENTRIES, ENEMY_ID_PREFIX } from "../game/codex/codexData";
 import { attributeStatSources } from "../game/core/AttributeSources";
@@ -43,7 +44,7 @@ import {
   ordinaryEnemyPool,
   waveTheme,
 } from "../game/data/enemies";
-import { keyLabel } from "../game/data/keybindings";
+import { keyLabel, type KeyBindings } from "../game/data/keybindings";
 import { SPECIAL_LIFESTEAL_MUL } from "../game/data/specialShot";
 import { statBase } from "../game/data/stats";
 import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
@@ -466,6 +467,80 @@ function choiceHeading(name: string, icon: string): string {
     `<span class="choice-symbol">${CHOICE_SIGIL}${icon}</span>`;
 }
 
+type BranchDraft = NonNullable<ReturnType<typeof activeKatanaDraft>>;
+
+function katanaChoiceText(draft: BranchDraft, keys: KeyBindings) {
+  const { level, kind, primary, other, paired, cards } = draft;
+  const title = (stage: string) => `太刀 Lv.${level} · ${stage}`;
+  if (kind === "join") {
+    return {
+      title: title(level === 5 ? "选择修行路线" : "最后一次分流"),
+      hint: level === 5
+        ? `主修${primary.name}。现在可副修${other.name}，也可等到 Lv.7 再决定。`
+        : `主修${primary.name}。本轮可加入${other.name}，保持单修后本局不再分流。`,
+    };
+  }
+  if (kind === "primary") {
+    return {
+      title: title(`主修 · ${primary.name}`),
+      hint: level === 3 ? `先学一项进阶，Lv.5 可副修${other.name}或补齐主修。` :
+        `补齐${primary.name}进阶，Lv.11 可选主修终极。`,
+    };
+  }
+  if (kind === "secondary") {
+    return {
+      title: title(`副修 · ${other.name}`),
+      hint: cards.length === 2 ? `选择副修进阶。Lv.11 先选${primary.name}终极，Lv.12 补另一项。` :
+        `补齐${other.name}进阶，Lv.13 可选副修终极。`,
+    };
+  }
+  if (kind === "ultimate") {
+    return {
+      title: title(`${primary.name}终极`),
+      hint: `主修终极二选一。首次获得时充满能量，按 [${keyLabel(keys.ultimate)}] 消耗 ${WARRIOR_BALANCE.ultimate.cost} 点释放。`,
+    };
+  }
+  if (kind === "secondaryUltimate") {
+    return {
+      title: title(`副修 · ${other.name}终极`),
+      hint: `主修 [${keyLabel(keys.ultimate)}]，副修 [${keyLabel(keys.secondaryUltimate)}]。补满 ${2 * WARRIOR_BALANCE.ultimate.cost} 点，每招 ${WARRIOR_BALANCE.ultimate.cost} 点，可同时生效。`,
+    };
+  }
+  if (kind === "blank") {
+    const hint = !paired && level === 9
+      ? `已选${primary.name}单修。通用刀术尚未开放，跳过不影响 Lv.11 终极。`
+      : "本轮天赋尚未开放，跳过只结清本次选择。";
+    return { title: title("天赋选择"), hint };
+  }
+  return undefined;
+}
+
+/** 只显示路线操作。不给玩家增加卡片、图鉴记录或战力。 */
+function singleSchoolAction(draft: BranchDraft, select: () => void) {
+  const final = draft.stay === "solo";
+  const name = final ? "保持单修" : "暂不副修";
+  const desc = final ? "本局只修当前流派。通用刀术尚未开放，本轮不获得新天赋。" :
+    "主修进阶已齐。本轮不学习副核心，Lv.7 还可决定。";
+  const card = document.createElement("div");
+  card.className = "card px-card px-card-r1 talent-card dealing";
+  const label = document.createElement("label");
+  label.className = "talent-select";
+  const face = document.createElement("span");
+  face.className = "choice-face";
+  face.innerHTML = choiceFrame(1) + choiceHeading(name, renderIcon("sword", "var(--choice-icon)")) +
+    `<span class="talent-meta"><span class="talent-category" style="--category:#ffda80">主修 · ${esc(draft.primary.name)}</span><span class="px-keycap">2</span></span>`;
+  const pick = document.createElement("button");
+  pick.type = "button";
+  pick.className = "talent-pick brief";
+  pick.setAttribute("aria-label", `第 2 项，${name}。${desc}`);
+  pick.innerHTML = `<span class="ds">${esc(desc)}</span>`;
+  pick.onclick = select;
+  face.append(pick);
+  label.append(face);
+  card.append(label);
+  return card;
+}
+
 function choiceCount(count: number): string {
   return `<span class="choice-count">${renderIcon("check", 16)} 可选 <b>${count}</b> 次</span>`;
 }
@@ -671,12 +746,15 @@ export class RestAndLevelUI {
     box.scrollTop = 0;
     box.innerHTML = "";
     const opening = this.core.katanaOpening;
-    // 开局只补未开放的流派。第二项进阶时保留其余四派的副派占位。
-    const offerSchools = isKatanaRun(this.core) && this.core.bpMode === "level" &&
+    const draft = activeKatanaDraft(this.core);
+    const joining = draft?.kind === "join";
+    // 开局与分流只补三派占位。旧局的单修面板保留原布局。
+    const offerSchools = joining || (!draft && isKatanaRun(this.core) && this.core.bpMode === "level" &&
       (this.core.slots[0]?.u.cat === "核心" ||
-        (this.core.slots[0]?.u.cat === "进阶" && this.core.slots.length === 1));
+        (this.core.slots[0]?.u.cat === "进阶" && this.core.slots.length === 1)));
     box.classList.toggle("katana-opening", offerSchools);
-    box.classList.toggle("katana-two-cores", opening && this.core.slots.length === 2);
+    box.classList.toggle("katana-two-cores", joining || (opening && this.core.slots.length === 2));
+    box.classList.toggle("katana-branch", joining);
     if (this.core.blankKatanaChoice) {
       for (let i = 0; i < 3; i++) box.appendChild(katanaPlaceholder());
       return;
@@ -696,8 +774,10 @@ export class RestAndLevelUI {
       const requirement = isElementPick ? "" : talentRequirement(u);
       const next = chain?.steps[chain.current]?.map((card) => card.n).join(" 或 ");
       const isNew = lv === 0 && (u.mech || firstPick) && !isElementPick;
-      const categoryName = opening ? (u.n === SHADOW_CORE ? u.pv(this.core.player) : "极速流") : isElementPick ? u.pv(this.core.player) : u.cat;
-      const catColor = CAT_COLOR[u.cat] ?? "#eef1fb";
+      const joinCore = joining && u === draft.other.core;
+      const categoryName = joining ? (joinCore ? `副修 · ${draft.other.name}` : `主修 · ${draft.primary.name}`)
+        : opening ? (u.n === SHADOW_CORE ? u.pv(this.core.player) : "极速流") : isElementPick ? u.pv(this.core.player) : u.cat;
+      const catColor = joining ? (joinCore ? "#93daff" : "#ffda80") : CAT_COLOR[u.cat] ?? "#eef1fb";
       const el = document.createElement("div");
       el.className =
         `card px-card px-card-r${displayTier} talent-card` +
@@ -719,7 +799,8 @@ export class RestAndLevelUI {
         [`第 ${i + 1} 项：${u.n}`, categoryName, TIERS[displayTier], chain && `第 ${chain.current} 层，共 ${chain.max} 层`, requirement, next && `后续可选 ${next}`, desc].filter(Boolean).join("，"),
       );
       const category = `<span class="talent-category" style="--category:${esc(catColor)}">${renderTalentIcon(CAT_ICO[u.cat] ?? "", 16)} ${esc(categoryName)}</span>`;
-      const newBadge = isNew && !firstPick ? `<span class="new-badge">${renderIcon("star", 16)} 新</span>` : "";
+      const newBadge = joining ? `<span class="px-keycap">${i + 1}</span>`
+        : isNew && !firstPick ? `<span class="new-badge">${renderIcon("star", 16)} 新</span>` : "";
       const chainHtml = isElementPick ? "" : renderChainBar(u, chain, requirement);
       face.innerHTML = choiceFrame(displayTier) +
         choiceHeading(u.n, renderTalentIcon(u.ico, "var(--choice-icon)")) +
@@ -761,11 +842,12 @@ export class RestAndLevelUI {
       }
       box.appendChild(el);
     });
+    if (draft?.stay) box.appendChild(singleSchoolAction(draft, () => this.choose(1)));
     if (offerSchools) {
       const shadow = hasKatanaShadow(this.core);
-      if (shadow) box.appendChild(katanaPlaceholder("极速流", "空白天赋"));
+      if (!joining && shadow) box.appendChild(katanaPlaceholder("极速流", "空白天赋"));
       for (const [school, name] of KATANA_OPENING_PLACEHOLDERS) {
-        if (name === SHADOW_CORE && shadow) continue;
+        if (name === SHADOW_CORE && (shadow || joining)) continue;
         if (opening && this.core.slots.some(slot => slot.u.n === name)) continue;
         box.appendChild(katanaPlaceholder(school, opening ? name : "空白天赋"));
       }
@@ -780,6 +862,8 @@ export class RestAndLevelUI {
     }
     this.ensureStructure();
     const blank = this.core.blankKatanaChoice;
+    const draft = activeKatanaDraft(this.core);
+    const route = draft && katanaChoiceText(draft, this.core.keybinds);
     const katanaStage = isKatanaRun(this.core) && mode === "level" ? this.core.slots[0]?.u.cat : undefined;
     element("bp-katana-skip").classList.toggle("hidden", !blank);
     element("bp-boxskip").classList.toggle("hidden", mode !== "box");
@@ -787,7 +871,7 @@ export class RestAndLevelUI {
     const pending = this.core.mageElementPickPending;
     const title = document.querySelector<HTMLElement>("#bp-level .bp-title");
     if (title) {
-      const katanaTitle = katanaStage === "核心" ? "太刀 · 选择流派核心"
+      const katanaTitle = route ? route.title : katanaStage === "核心" ? "太刀 · 选择流派核心"
         : katanaStage === "进阶" ? (hasKatanaShadow(this.core) ? "残影流 · 选择进阶" : "极速流 · 居合进阶")
         : katanaStage === "终极" ? (hasKatanaShadow(this.core) ? "残影流 · 终极二选一" : "极速流 · 终极二选一")
         : blank ? `太刀 Lv.${katanaLevel(this.core.katanaXp)} · 天赋选择`
@@ -822,7 +906,10 @@ export class RestAndLevelUI {
       "#bp-level .level-subhint",
     );
     if (hint) {
-      if (katanaStage === "核心") {
+      if (route) {
+        hint.textContent = route.hint;
+        hint.classList.remove("hidden");
+      } else if (katanaStage === "核心") {
         hint.textContent = `移动或挥砍命中积势。满 ${WARRIOR_BALANCE.iai.cap} 层，脚下势条开始呼吸，按 ${keyLabel(this.core.keybinds.iai)} 或 ${keyLabel(this.core.keybinds.dash)} 释放居合。`;
         hint.classList.remove("hidden");
       } else if (katanaStage === "进阶" && hasKatanaShadow(this.core)) {

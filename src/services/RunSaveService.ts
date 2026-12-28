@@ -1,5 +1,6 @@
-import { KATANA_TALENT_RENAMES, SHADOW_ADVANCED_NAMES, SHADOW_CORE, SHADOW_ARTS, shadowChoiceNames, SHADOW_ENABLED } from "../game/data/katanaRework";
-import { KATANA_MAX_XP, katanaIaiCap } from "../game/data/katanaGrowth";
+import { katanaDraft, katanaSchools } from "../game/data/katanaDraft";
+import { KATANA_BRANCHING_ENABLED, type KatanaRoute, KATANA_TALENT_RENAMES, SHADOW_ADVANCED_NAMES, SHADOW_CORE, SHADOW_ARTS, shadowChoiceNames, SHADOW_ENABLED } from "../game/data/katanaRework";
+import { KATANA_MAX_XP, katanaIaiCap, secondaryRoundSettled } from "../game/data/katanaGrowth";
 import type { AttributePoint } from "../game/core/AttributeSources";
 import {
   ATTR_DEFS,
@@ -206,6 +207,8 @@ export interface ActiveRunSnapshot {
     /** 非限时的挥刀、积势、三段斩和护盾进度。早期 v1 断点没有此组。 */
     warrior?: {
       katanaXp?: number;
+      /** 缺省沿用旧单修候选。开发版的分流机会与保持单修只在新局登记。 */
+      katanaRoute?: KatanaRoute;
       ultimateEnergy?: number;
       clarityCount?: number;
       clarityT?: number;
@@ -661,12 +664,13 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   }
   const has = (name: string) => (player.picks as string[]).includes(name);
   if (SHADOW_ADVANCED_NAMES.some(has) && !has(SHADOW_CORE)) return false;
-  if (has(SHADOW_CORE) && (!SHADOW_ENABLED || !currentKatana || has("雷光一闪"))) return false;
+  const paired = has(SHADOW_CORE) && has("雷光一闪");
+  if (has(SHADOW_CORE) && (!SHADOW_ENABLED || !currentKatana)) return false;
   if (!currentKatana && !legacyKatana && (has("居合·折返") || has("居合·残刃"))) return false;
   const speedArts = Number(has("神速")) + Number(has("千刃"));
   const shadowArts = SHADOW_ARTS.filter(has).length;
   const arts = speedArts + shadowArts;
-  if (arts > 1 || (arts && !currentKatana)) return false;
+  if (speedArts > 1 || shadowArts > 1 || (arts && !currentKatana)) return false;
   if (shadowArts && (!has(SHADOW_CORE) || !SHADOW_ADVANCED_NAMES.every(has))) return false;
 
   if (!Array.isArray(value.attributePicks) || !value.attributePicks.every(isValidAttributePoint)) {
@@ -744,9 +748,15 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   }
 
   let savedKatanaXp = 0;
+  let katanaRoute: KatanaRoute | undefined;
   if (weapons.warrior !== undefined) {
     const w = weapons.warrior;
     if (!isPlainObject(w) || value.prof !== "warrior") return false;
+    if (w.katanaRoute !== undefined) {
+      if (!KATANA_BRANCHING_ENABLED || !currentKatana ||
+          (w.katanaRoute !== "branch" && w.katanaRoute !== "solo")) return false;
+      katanaRoute = w.katanaRoute;
+    }
     const clarity = WARRIOR_BALANCE.clarity;
     if (currentKatana) {
       const advanced = Number(has("居合·折返")) + Number(has("居合·残刃"));
@@ -770,6 +780,17 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
     if (!isIntInRange(w.shield, 0) || !isNonNegNumber(w.shieldCd)) return false;
   }
 
+  if (paired) {
+    // 两派分别校验前置。只有双修且已取得主终极，才允许再持有副终极。
+    if (katanaRoute !== "branch") return false;
+    const learned = player.picks;
+    const { primary, other } = katanaSchools(learned);
+    const joined = learned.indexOf(other.core.n);
+    if (!primary.advanced.some(card => learned.slice(0, joined).includes(card.n)) ||
+        other.advanced.some(card => learned.slice(0, joined).includes(card.n)) ||
+        (arts === 1 && other.arts.some(card => has(card.n)))) return false;
+  }
+
   if (!isPlainObject(weapons.domain)) return false;
   const domain = weapons.domain;
   if (!isIntInRange(domain.level, 1, DOMAIN.maxLevel)) return false;
@@ -780,6 +801,7 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   const rest = value.rest;
   if (rest.bpMode !== null && !hasKey(VALID_PANELS, rest.bpMode)) return false;
   if (!isIntInRange(rest.pendingLevels, 0)) return false;
+  if (arts === 2 && !secondaryRoundSettled(savedKatanaXp, rest.pendingLevels)) return false;
   if (!isIntInRange(rest.attributePoints, 0)) return false;
   if (!isIntInRange(rest.attrPicks, 0)) return false;
   if (!isIntInRange(rest.attrQualityBoosts, 0, CHEST_BLESSING_CAP)) return false;
@@ -797,8 +819,18 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   }
 
   // 老局已跳过的空轮没有槽位；有槽位的局必须与本轮所有合法候选逐张一致。
-  if (rest.slots.some(slot => isPlainObject(slot) && slot.name === SHADOW_CORE)) return false;
-  if (has(SHADOW_CORE) && rest.slots.length) {
+  if (katanaRoute) {
+    if (rest.bpMode === "level") {
+      if (!rest.pendingLevels || allowElementSlot) return false;
+      const { kind, cards } = katanaDraft(savedKatanaXp, rest.pendingLevels, player.picks, katanaRoute);
+      // v300 停在 Lv.13 空白页的旧档仍有一次待选，恢复时由 GameCore 重建候选。
+      const legacyBlank = readLegacy && kind === "secondaryUltimate" && !rest.slots.length;
+      if (!legacyBlank && (rest.slots.length !== cards.length || rest.slots.some((slot, i) =>
+        !isPlainObject(slot) || slot.name !== cards[i].n || slot.used))) return false;
+    } else if (rest.slots.length) return false;
+  } else if (rest.slots.some(slot => isPlainObject(slot) && slot.name === SHADOW_CORE)) {
+    return false;
+  } else if (has(SHADOW_CORE) && rest.slots.length) {
     if (rest.bpMode !== "level" || !rest.pendingLevels) return false;
     const missing = shadowChoiceNames(savedKatanaXp, rest.pendingLevels, has);
     if (rest.slots.length !== missing.length || rest.slots.some((slot, i) =>

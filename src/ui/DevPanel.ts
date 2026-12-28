@@ -1,9 +1,9 @@
-import { canDevEquipKatana, devEquipKatanaArt, devFillKatanaIai, devSetKatanaLevel, devToggleKatanaDual } from "../game/core/KatanaProgression";
+import { canDevEquipKatana, canDevSetKatanaLevel, devEquipKatanaArt, devFillKatanaIai, devSetKatanaLevel, devToggleKatanaDual } from "../game/core/KatanaProgression";
 import { canDevEquipShadow, devLearnShadowAdvance } from "../game/core/TalentSystem";
 import { SHADOW_ADVANCED } from "../game/data/talents/warrior";
 import { keyLabel } from "../game/data/keybindings";
 import { KATANA_THRESHOLDS, katanaLevel } from "../game/data/katanaGrowth";
-import { SHADOW_ARTS, isKatanaRun, SHADOW_CORE } from "../game/data/katanaRework";
+import { SHADOW_ARTS, isKatanaRun, isShadowPrimary, SHADOW_CORE } from "../game/data/katanaRework";
 import { createLaserState } from "../game/data/laser";
 import { isDomain } from '../game/core/DomainSystem';
 import { DOMAIN_UNLOCK_LEVELS } from '../game/data/domain';
@@ -105,7 +105,8 @@ export class DevPanel {
   private katanaLayout() {
     if (!canDevEquipKatana(this.core)) return "";
     if (this.core.startTalentPending) return "opening";
-    return (canDevEquipShadow(this.core) ? "shadow" : "speed") + (this.core.devKatanaDual ? "-dual" : "");
+    const primary = isShadowPrimary(this.core.player.picks) ? "shadow" : "speed";
+    return primary + (canDevEquipShadow(this.core) ? "-with-shadow" : "") + (this.core.devKatanaDual ? "-dual" : "");
   }
 
   /** 切换试装只改变战斗能力。下面的终极、单派选卡始终沿用实际所学。 */
@@ -129,7 +130,7 @@ export class DevPanel {
     const refill = el("button", base + "flex:1;background:#17344b;color:#a6f1ff;border:1px solid #4183a0", "补满势");
     const tip = el("div", "color:#aebddc;margin-top:4px",
       this.core.startTalentPending ? "请先选任一太刀流派" :
-      active ? "移动几步再出刀 · 选卡仍按原流派" : "本局临时生效 · 不改等级和存档");
+      active ? "移动几步再出刀 · 不改变正常选卡" : "本局临时生效 · 不改等级和存档");
     tip.setAttribute("role", "status");
     toggle.onclick = () => {
       toggle.blur();
@@ -322,6 +323,7 @@ export class DevPanel {
         const option = document.createElement("option");
         option.value = String(i);
         option.textContent = `Lv.${i}`;
+        if (katana && !canDevSetKatanaLevel(this.core, i)) option.disabled = true;
         specialSel.appendChild(option);
       }
       specialSel.value = String(katana ? katanaLevel(this.core.katanaXp) : isDomain(this.core)?this.core.domain.level:this.core.shooterWeapon === "laser" ? this.core.laserLevel : this.core.shooterWeapon === "missile" ? this.core.missile.level : this.core.specialLevel);
@@ -360,7 +362,7 @@ export class DevPanel {
         row.appendChild(el("span", "color:#9fe1ff", `终极 [${keyLabel(this.core.keybinds.ultimate)}]`));
         const feedback = el("div", "color:#c8a06a;margin:3px 0 6px", "配装补齐两项进阶，保留等级与待选次数");
         feedback.setAttribute("role", "status");
-        const arts = this.showingShadowControls ? SHADOW_ARTS : ["神速", "千刃"] as const;
+        const arts = isShadowPrimary(this.core.player.picks) ? SHADOW_ARTS : ["神速", "千刃"] as const;
         for (const action of [...arts, "充满"] as const) {
           const button = el("button", specialGo.style.cssText + ";flex:1", action);
           button.title = action === "充满" ? "充满当前终极能量" : `补齐本流派前置，换装${action}并充满能量`;

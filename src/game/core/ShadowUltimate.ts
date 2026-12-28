@@ -6,6 +6,7 @@ import { bossInvulnerable } from "./BossSystem";
 import { getPlayerCombatStats } from "./CombatStats";
 import { pointSegmentDistance, shadowArtDamage } from "./DamageMath";
 import type { GameCore } from "./GameCore";
+import type { UltimateSlot } from "./KatanaUltimate";
 import type { CombatStatsSnapshot, Enemy, Point } from "./types";
 
 const { weave, swap, artFade } = WB.shadow;
@@ -60,7 +61,7 @@ export class ShadowUltimate {
   round: { readonly mark: Point; readonly runs: WeaveRun[] } | null = null;
   motion: SwapRun | null = null;
 
-  constructor(core: GameCore, readonly art: ShadowArt) {
+  constructor(core: GameCore, readonly art: ShadowArt, readonly slot: UltimateSlot) {
     const p = core.player;
     this.origin = position(p);
     this.dir = Math.atan2(p.dy, p.dx);
@@ -77,14 +78,11 @@ export class ShadowUltimate {
   get phaseStep() { return this.step % weave.period; }
   get remainingSteps() { return Math.max(0, (this.waiting ? swap.wait : this.finish) - this.step); }
 
-  /** 键盘和触控都在下一个固定步前采样。最后一步允许合法二按抢在留守之前。 */
+  /** 回身不限制距离。键盘和触控都在下一个固定步前采样，最后一步合法二按优先于留守。 */
   returnBlock(core: GameCore): string {
     if (!this.waiting) return "已出刀";
     if (this.step + 1 < swap.open) return "落刀中";
     if (core.inIaiStep || core.warriorLeapState || core.player.dashT > 0) return "冲刺中";
-    const d = delta(core.player, this.origin);
-    if (d < swap.min) return "离刀太近";
-    if (d > swap.max) return "离刀太远";
     return "";
   }
 
@@ -106,6 +104,8 @@ export class ShadowUltimate {
     const p = core.player, t = (this.step - run.start) / swap.travel;
     const at = t >= 1 ? this.origin : toward(run.from, this.origin, ease(t));
     p.x = at.x; p.y = at.y;
+    // 远距离回身单步也可能越过足迹断线阈值。只认可本步的落点，保留后续传送检测。
+    if (core.katanaFootprints.size) core.katanaFootprints.expectPosition(p);
     p.dx = Math.cos(run.angle); p.dy = Math.sin(run.angle);
   }
 

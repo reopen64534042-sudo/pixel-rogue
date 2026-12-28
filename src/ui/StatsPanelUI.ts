@@ -6,6 +6,7 @@ import { CHARACTER_ART as PORTRAIT_ASSETS } from "../game/data/characterArt";
 import { ATTRIBUTE_CAPS } from "../game/data/attributeBalance";
 import { FIXED_STEP } from "../game/core/FixedClock";
 import { SHADOW_ART_DAMAGE, SHADOW_DAMAGE_RATIO } from "../game/data/combatBalance";
+import { katanaSchools } from "../game/data/katanaDraft";
 import { hasKatanaTechnique, isKatanaRun, SHADOW_CORE, SHADOW_SEVER, SHADOW_RETURN } from "../game/data/katanaRework";
 import { iaiDamageRatio } from "../game/core/DamageMath";
 import { chargedFireRate } from "../game/core/AttackSystem";
@@ -121,6 +122,39 @@ const compactSep = (value: string | number): string =>
 
 const lbl = (icon: IconId, text: string) =>
   `<span class="stat-icon" aria-hidden="true">${renderIcon(icon, "1.05em")}</span><span class="stat-label-text">${esc(compactSep(text))}</span>`;
+
+function katanaUltimateRows(core: GameCore): [string, string][] {
+  const rows: [string, string][] = [];
+  const { charge } = core.ultimate;
+  for (const slot of ["primary", "secondary"] as const) {
+    const { art, shadow, cut, blades, ready } = core.ultimate.slotState(slot);
+    if (!art) continue;
+    const key = keyLabel(slot === "primary" ? core.keybinds.ultimate : core.keybinds.secondaryUltimate);
+    const icon = art === "神速" ? "timeCut" : art === "千刃" ? "bladeField" : art === "影织" ? "shadowWeave" : "shadowSwap";
+    const power = art === "影织"
+      ? ` · 每刀 ${Math.round(SHADOW_ART_DAMAGE.weave * 100)}% × ${WARRIOR_BALANCE.shadow.weave.rounds * 2}`
+      : art === "换影" ? ` · 沿途 ${SHADOW_ART_DAMAGE.path * 100}% ＋ 环斩 ${SHADOW_ART_DAMAGE.ring * 100}%` : "";
+    let state = ready ? "可释放" : charge.active ? "能量不足" : "充能中";
+    if (shadow) {
+      const time = (shadow.remainingSteps * FIXED_STEP).toFixed(1);
+      state = shadow.waiting ? `${time} 秒 · ${shadow.returnBlock(core) || "再按回身"}`
+        : shadow.motion ? (shadow.motion.body ? "真身回冲" : "影子出击")
+        : `双影交斩 · ${time} 秒`;
+    } else if (cut) {
+      state = `已标记 ${cut.marks.size} 个目标 · ${cut.remaining.toFixed(1)} 秒`;
+    } else if (blades) {
+      const action = blades.recall ? "正在召回" : blades.requested ? "连招结束后召回" : `${blades.remaining.toFixed(1)} 秒 · 再按召回`;
+      state = `碎刃 ${blades.pieces.length} 枚 · ${action}`;
+    }
+    rows.push([lbl(icon, `${art} [${key}]`), state + power]);
+  }
+  if (rows.length) {
+    const cfg = WARRIOR_BALANCE.ultimate;
+    const recovery = charge.active ? "暂停恢复" : `每秒 +${cfg.passive} · 普攻 +${cfg.swing} · 居合 +${cfg.iai}`;
+    rows.push([lbl("wave", "终极能量"), `${Math.floor(charge.energy + 1e-8)}/${charge.cap} · ${recovery}`]);
+  }
+  return rows;
+}
 
 /** 回充所需的总时长放在左栏。这里显示此刻的动作、可用次数或当前段剩余时间。 */
 function greatswordMovement(core: GameCore): [string, string] {
@@ -1150,20 +1184,8 @@ export class StatsPanelUI {
     const katanaLv =
       isWarrior && this.core.warriorStyle === "katana" ? bladeLevel : 0;
     const gale = WARRIOR_BALANCE.gale;
-    const { art, slot, charge, cut, blades, shadow } = this.core.ultimate;
-    const ultimateKey = keyLabel(slot === "primary" ? this.core.keybinds.ultimate : this.core.keybinds.secondaryUltimate);
-    const shadowPower = art === "影织"
-      ? ` · 每刀 ${Math.round(SHADOW_ART_DAMAGE.weave * 100)}% × ${WARRIOR_BALANCE.shadow.weave.rounds * 2}`
-      : art === "换影" ? ` · 沿途 ${SHADOW_ART_DAMAGE.path * 100}% ＋ 环斩 ${SHADOW_ART_DAMAGE.ring * 100}%` : "";
-    const ultimateState = shadow?.active
-      ? shadow.waiting ? `${(shadow.remainingSteps * FIXED_STEP).toFixed(1)} 秒 · ${shadow.returnBlock(this.core) || "再按回身"}`
-        : shadow.motion ? (shadow.motion.body ? "真身回冲" : "影子出击")
-        : `双影交斩 · ${(shadow.remainingSteps * FIXED_STEP).toFixed(1)} 秒`
-      : cut
-      ? `已标记 ${cut.marks.size} 个目标 · ${cut.remaining.toFixed(1)} 秒`
-      : blades
-        ? `碎刃 ${blades.pieces.length} 枚 · ${blades.recall ? "正在召回" : blades.requested ? "连招结束后召回" : `${blades.remaining.toFixed(1)} 秒 · 再按召回`}`
-        : charge.energy + 1e-8 >= WARRIOR_BALANCE.ultimate.cost ? "可释放" : "充能中";
+    const schools = import.meta.env.DEV && iaiCap > 0 && this.core.katanaRoute && p.picks.length
+      ? katanaSchools(p.picks) : undefined;
     const flowSpeedBonus =
       katanaLv >= WARRIOR_BALANCE.flow.level
         ? WARRIOR_BALANCE.flow.atkSpeedPerStack * iaiStacks
@@ -1248,20 +1270,18 @@ export class StatsPanelUI {
                     lbl("sword", "居合 · 主动"),
                     `${+(iaiDamageRatio(iaiStacks, katanaLv >= extreme.level) * 100).toFixed(1)}% · ${iaiStacks >= iai.cap ? "可释放" : iai.cap + " 层可用"} [${keyLabel(this.core.keybinds.iai)} / ${keyLabel(this.core.keybinds.dash)}]`,
                   ],
+                  ...(schools ? [[lbl("sword", "太刀流派"), schools.paired
+                    ? `主修${schools.primary.name} · 副修${schools.other.name}`
+                    : this.core.katanaRoute === "solo" ? `${schools.primary.name} · 单修` : `主修${schools.primary.name}`]] : []),
                   ...(import.meta.env.DEV && this.core.devKatanaDual ? [[lbl("sword", "双修试装"),
-                    "极速 × 残影 · 六张基础卡临时生效，选卡与存档仍按原流派"]] : []),
+                    "极速 × 残影 · 六张基础卡临时生效，不改变所学与选卡"]] : []),
                   ...(hasKatanaTechnique(this.core, SHADOW_CORE) ? [[lbl("shadowCut", SHADOW_CORE),
                     `${WARRIOR_BALANCE.shadow.drawDistance}–${WARRIOR_BALANCE.shadow.reach} px · 影伤 ${Math.round(SHADOW_DAMAGE_RATIO * 100)}% · 每敌共享一次 · 不暴击、不吸血`]] : []),
                   ...(hasKatanaTechnique(this.core, SHADOW_RETURN) ? [[lbl("shadowReturn", SHADOW_RETURN),
                     `直切 ${WARRIOR_BALANCE.shadow.rewind.historySteps * FIXED_STEP} 秒前的旧影 · ${WARRIOR_BALANCE.shadow.endStep * FIXED_STEP} 秒抵达 · 宽 ${WARRIOR_BALANCE.shadow.rewind.halfWidth * 2} px · 落点半径 ${WARRIOR_BALANCE.shadow.rewind.radius} px`]] : []),
                   ...(hasKatanaTechnique(this.core, SHADOW_SEVER) ? [[lbl("shadowSever", SHADOW_SEVER),
                     `前方 ${WARRIOR_BALANCE.shadow.drawDistance}–${WARRIOR_BALANCE.shadow.reach} px · 侧距 ${WARRIOR_BALANCE.shadow.sever.range} px · 前冲补钩 · 最多 ${WARRIOR_BALANCE.shadow.sever.maxTargets} 只`]] : []),
-                  ...(art ? [
-                    [lbl(art === "神速" ? "timeCut" : art === "千刃" ? "bladeField" : art === "影织" ? "shadowWeave" : "shadowSwap", `${art} [${ultimateKey}]`), ultimateState + shadowPower],
-                    [lbl("wave", "终极能量"), `${Math.floor(charge.energy + 1e-8)}/${charge.cap} · ${charge.active
-                      ? "暂停恢复"
-                      : `每秒 +${WARRIOR_BALANCE.ultimate.passive} · 普攻 +${WARRIOR_BALANCE.ultimate.swing} · 居合 +${WARRIOR_BALANCE.ultimate.iai}`}`],
-                  ] : []),
+                  ...katanaUltimateRows(this.core),
                   ...(katanaLv >= iai.hasteLevel
                     ? ([
                         [

@@ -7,6 +7,7 @@ export const KATANA_THRESHOLDS = [
 export const KATANA_MAX_XP = KATANA_THRESHOLDS[KATANA_THRESHOLDS.length - 1];
 // Lv.1 沿用开局首选。这里仅列战斗中可获得的九次。
 export const KATANA_PICK_LEVELS = [3, 5, 7, 9, 11, 12, 13, 14, 15] as const;
+export const KATANA_SECONDARY_LEVEL = 13;
 export const KATANA_KILL_XP = { normal: 1, elite: 5 } as const;
 
 /** 队首对应的武器等级。按获得顺序逐次选择，不因一次跨过多级而提前获得后面的卡。 */
@@ -18,6 +19,11 @@ export function katanaPickLevel(xp: number, pending: number) {
 export function isShadowAdvancePick(xp: number, pending: number) {
   const level = katanaPickLevel(xp, pending);
   return level === 3 || level === 5;
+}
+
+/** 用上一轮的队首判断副终极轮是否已经结清，同波连升不能提前解锁。 */
+export function secondaryRoundSettled(xp: number, pending: number) {
+  return katanaPickLevel(xp, pending + 1) >= KATANA_SECONDARY_LEVEL;
 }
 
 const pct = (ratio: number) => Number((ratio * 100).toFixed(1)) + "%";

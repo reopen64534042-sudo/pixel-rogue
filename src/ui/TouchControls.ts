@@ -269,7 +269,7 @@ export class TouchControls {
   private onUltimateDown = (event: PointerEvent) => {
     if (event.pointerType === "mouse" || !this.ultimate || this.ultimate.disabled) return;
     event.preventDefault();
-    this.core.ultimate.activate(this.core, "primary");
+    this.core.ultimate.press(this.core, "primary");
   };
 
   /** 残影触控复用主终极命令，仅按下沿触发，长按不自动回身。 */
@@ -294,7 +294,7 @@ export class TouchControls {
     button.hidden = false;
     const name = shadow?.waiting ? "回身" : art;
     if (button.textContent !== name) button.textContent = name;
-    button.disabled = shadow?.waiting ? !!shadow.returnBlock(core) : charge.active || charge.energy + 1e-8 < charge.cap;
+    button.disabled = shadow?.waiting ? !!shadow.returnBlock(core) : !charge.canStart("primary");
   }
 
   /** 每帧同步：状态门控 + 冲刺键显隐/充能显示。必须在模拟推进前调用。 */

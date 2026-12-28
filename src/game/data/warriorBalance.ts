@@ -276,7 +276,7 @@ export const WARRIOR_BALANCE = {
     sever: { lockStep: 6, range: 84, maxTargets: 3 },
     // 60 Hz。两影同一步出发并取交点；远距离仍交会，只裁交点之后的延伸。
     weave: { rear: 48, flank: 64, rounds: 6, period: 60, rush: 24, cut: 48, stop: 56, reach: 224, past: 44, width: 12 },
-    swap: { wait: 180, open: 15, min: 16, max: 210, draw: 12, travel: 12, width: 16, ring: 60 },
+    swap: { wait: 300, open: 15, draw: 12, travel: 12, width: 16, ring: 60 },
     artFade: 34,
   },
   iai: {
