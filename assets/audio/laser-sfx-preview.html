@@ -1,0 +1,737 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>像素秘境 · 射手激光音效演示（硬核科幻射线版）</title>
+  <style>
+    :root {
+      --bg: #080d16;
+      --panel: #0f1726;
+      --panel-2: #142036;
+      --border: #223452;
+      --accent: #37edff;
+      --accent-dim: #159bd4;
+      --gold: #ffca59;
+      --danger: #ff6b4a;
+      --text: #e6f0ff;
+      --muted: #8aa0c2;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: radial-gradient(circle at 20% 0%, #101e34 0%, var(--bg) 60%);
+      color: var(--text);
+      font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+      min-height: 100vh;
+    }
+    .wrap {
+      max-width: 1040px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 16px 20px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 20px;
+      letter-spacing: 0.5px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .badge {
+      font-size: 12px;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: rgba(55, 237, 255, 0.14);
+      border: 1px solid rgba(55, 237, 255, 0.45);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .sub {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .link-btn {
+      text-decoration: none;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-size: 13px;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .link-btn:hover {
+      border-color: var(--accent);
+      background: #1a2c48;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .card-head h2 {
+      margin: 0;
+      font-size: 15px;
+      color: #cfe6ff;
+      letter-spacing: 0.4px;
+    }
+    .status-pill {
+      font-size: 12px;
+      color: var(--muted);
+      background: #0a1220;
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-family: Consolas, monospace;
+    }
+    .status-pill.live {
+      color: var(--accent);
+      border-color: rgba(55, 237, 255, 0.5);
+    }
+    .viz-box {
+      position: relative;
+      background: #060b14;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 140px;
+    }
+    .viz-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 12px;
+      border-top: 1px solid #16243a;
+      font-size: 12px;
+      color: var(--muted);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .meter-bar {
+      flex: 1;
+      min-width: 140px;
+      height: 8px;
+      background: #0f1b2d;
+      border-radius: 4px;
+      overflow: hidden;
+      border: 1px solid #1f3352;
+    }
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent-dim), var(--accent), var(--gold));
+      transition: width 0.04s linear;
+    }
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      transition: transform 0.06s, border-color 0.15s, background 0.15s, box-shadow 0.15s;
+    }
+    button:hover {
+      border-color: var(--accent-dim);
+      background: #1a2b46;
+    }
+    button:active { transform: translateY(1px); }
+    button.active {
+      border-color: var(--accent);
+      background: rgba(55, 237, 255, 0.14);
+      color: #ffffff;
+      box-shadow: 0 0 14px rgba(55, 237, 255, 0.22);
+    }
+    button.gold.active, button.gold:hover {
+      border-color: var(--gold);
+    }
+    button.stop-btn {
+      border-color: rgba(255, 107, 74, 0.5);
+      color: #ffbaa9;
+      background: rgba(255, 107, 74, 0.1);
+    }
+    button.stop-btn:hover {
+      border-color: var(--danger);
+      background: rgba(255, 107, 74, 0.2);
+    }
+    .slider-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--muted);
+      background: #0a1220;
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      border-radius: 7px;
+    }
+    .slider-group input[type="range"] {
+      width: 150px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .slider-group strong {
+      color: var(--text);
+      min-width: 44px;
+      text-align: right;
+      font-family: Consolas, monospace;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 10px;
+    }
+    .cue-btn {
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 12px 14px;
+    }
+    .cue-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+    }
+    .cue-name { font-size: 14px; color: #f0f7ff; }
+    .cue-tag {
+      font-size: 11px;
+      font-family: Consolas, monospace;
+      color: var(--accent);
+      background: rgba(55, 237, 255, 0.1);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .cue-tag.new {
+      color: var(--gold);
+      background: rgba(255, 202, 89, 0.14);
+    }
+    .cue-desc {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 400;
+      line-height: 1.4;
+    }
+    .cue-meta {
+      font-size: 11px;
+      color: #6780a8;
+      font-family: Consolas, monospace;
+      margin-top: 2px;
+    }
+    .cue-btn.flash {
+      border-color: var(--gold);
+      box-shadow: 0 0 14px rgba(255, 202, 89, 0.25);
+    }
+    .log {
+      font-family: Consolas, monospace;
+      font-size: 12px;
+      color: #8eb2dc;
+      background: #060b14;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 10px 12px;
+      min-height: 40px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>射手激光音效交互演示 <span class="badge">硬核科幻射线 · 持续触发耐听版</span></h1>
+        <p class="sub">直连实机音频库 <code>public/assets/audio/weapons/attacks-v1.wav</code> 与 <code>WEAPON_CUES</code>（沿用实机 0.45× 混音与等功率锁相交叉淡化）</p>
+      </div>
+      <div class="header-actions">
+        <a class="link-btn" href="/">进入游戏实机试玩 →</a>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>实时频谱 / 光束状态监控</h2>
+        <span id="statusPill" class="status-pill">点击任意按钮解锁音频</span>
+      </div>
+      <div class="viz-box">
+        <canvas id="viz" width="960" height="140"></canvas>
+        <div class="viz-meta">
+          <span id="phaseLabel">阶段：IDLE</span>
+          <div class="meter-bar"><div id="focusFill" class="meter-fill"></div></div>
+          <span id="focusLabel">锁相 Focus: 0%</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>1. 持续触发实战循环演示（检验长期连发耐听度）</h2>
+        <div class="slider-group">
+          <span>音量</span>
+          <input id="volSlider" type="range" min="0" max="150" value="100" />
+          <strong id="volLabel">100%</strong>
+        </div>
+      </div>
+      <div class="controls-row">
+        <button id="loopBasic" data-loop="basic">▶ 基础连发循环（1.0s 照射 / 0.3s 回充）</button>
+        <button id="loopCollapse" data-loop="collapse">▶ 锁相 + 坍缩脉冲循环（1.3s / 0.2s）</button>
+        <button id="loopMeltdown" data-loop="meltdown" class="gold">▶ 满配实战循环（折光步 + 锁相 + 散射 + 熔断）</button>
+        <button id="loopFast" data-loop="fast">▶ 极限回充压力测试（1.0s / 0.05s 高频连发）</button>
+        <button id="stopAll" class="stop-btn">■ 全部停止</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>2. 手动持续光束与锁相平滑过渡（beam ↔ focused）</h2>
+      </div>
+      <div class="controls-row">
+        <button id="toggleBeam">⚡ 持续开启主光束</button>
+        <div class="slider-group" style="flex:1; min-width: 260px;">
+          <span>锁相 Focus</span>
+          <input id="focusSlider" type="range" min="0" max="100" value="0" style="flex:1;" />
+          <strong id="focusSliderVal">0%</strong>
+        </div>
+        <button id="triggerFocusLock">◎ 触发满锁相提示</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>3. 全部 9 条激光音效单条试听</h2>
+        <span style="font-size:12px; color:var(--muted);">连续点击同一按钮可听轮播变体（Round-Robin）</span>
+      </div>
+      <div id="cueGrid" class="grid"></div>
+    </section>
+
+    <div class="log">
+      <span id="logText">就绪：点击上方任意实战循环或单条按钮开始试听。</span>
+      <span id="bankInfo">加载音频库中…</span>
+    </div>
+  </div>
+
+  <script type="module">
+    import { WEAPON_CUES } from "../../src/game/data/weaponSound";
+
+    const CUE_META = [
+      { key: "laserStart", title: "激光点火", tag: "重制", desc: "装甲发射口机械-磁能快门闭合 + 130Hz 束芯直连起束，无合成器哨音" },
+      { key: "beam", title: "常规持续射线", tag: "保留", desc: "130Hz 电磁束芯 + 中频离子流，长时照射舒适耐听", isLoop: true },
+      { key: "focused", title: "满锁相过载射线", tag: "保留", desc: "同基准轴磁能压缩 + 30Hz 加速线圈脉冲，热度拉满", isLoop: true },
+      { key: "focus", title: "满锁相锁定", tag: "重制", desc: "装甲核心风双段机械-光学锁夹 + 同轴谐振腔锁定，清晰不尖利" },
+      { key: "laserStop", title: "照射收束 / 断流", tag: "重制", desc: "130Hz 束芯失磁松弛 + 高压冷却排气 + 轻快门闭合" },
+      { key: "laserCollapse", title: "坍缩脉冲（Lv.11）", tag: "优化", isNew: true, desc: "光束向内磁压收束 → 同轴高能贯穿光枪脉冲，去火药爆炸感" },
+      { key: "laserMeltdown", title: "熔断重脉冲", tag: "优化", isNew: true, desc: "临界磁约束收束 → 5ms 真空断层 → 过载重型粒子射线贯通轰击" },
+      { key: "laserScatter", title: "紧急散射", tag: "重制", isNew: true, desc: "三束错峰高压电容弧爆 + 近距定向电磁排斥冲击波" },
+      { key: "laserEcho", title: "折光步残像", tag: "重制", isNew: true, desc: "扫频梳状相位撕裂 + 静电残影，无卡通滑音" },
+    ];
+
+    let ac = null;
+    let masterGain = null;
+    let analyser = null;
+    let bankBuffer = null;
+    let bankPromise = null;
+
+    const seq = new Map();
+    const beds = new Map();
+    const activeVoices = new Set();
+    let manualBeamOn = false;
+    let activeLoopMode = null;
+    let loopTimers = [];
+    let loopRaf = null;
+    let currentPhase = "IDLE";
+    let currentFocus = 0;
+
+    const statusPill = document.getElementById("statusPill");
+    const phaseLabel = document.getElementById("phaseLabel");
+    const focusFill = document.getElementById("focusFill");
+    const focusLabel = document.getElementById("focusLabel");
+    const logText = document.getElementById("logText");
+    const bankInfo = document.getElementById("bankInfo");
+    const volSlider = document.getElementById("volSlider");
+    const volLabel = document.getElementById("volLabel");
+    const focusSlider = document.getElementById("focusSlider");
+    const focusSliderVal = document.getElementById("focusSliderVal");
+    const toggleBeamBtn = document.getElementById("toggleBeam");
+
+    function log(msg) {
+      logText.textContent = msg;
+    }
+
+    async function ensureAudio() {
+      if (!ac) {
+        ac = new AudioContext();
+        masterGain = ac.createGain();
+        analyser = ac.createAnalyser();
+        analyser.fftSize = 1024;
+        analyser.smoothingTimeConstant = 0.78;
+        masterGain.gain.value = (Number(volSlider.value) / 100) * 0.45;
+        masterGain.connect(analyser);
+        analyser.connect(ac.destination);
+      }
+      if (ac.state === "suspended") await ac.resume();
+      if (!bankPromise) {
+        statusPill.textContent = "解码 attacks-v1.wav…";
+        bankPromise = fetch(`/assets/audio/weapons/attacks-v1.wav?t=${Date.now()}`, { cache: "no-store" })
+          .then((r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.arrayBuffer();
+          })
+          .then((buf) => ac.decodeAudioData(buf))
+          .then((decoded) => {
+            bankBuffer = decoded;
+            bankInfo.textContent = `attacks-v1.wav · ${decoded.sampleRate} Hz · ${decoded.duration.toFixed(2)}s`;
+            statusPill.textContent = "音频引擎就绪";
+            statusPill.classList.add("live");
+            return decoded;
+          });
+      }
+      return bankPromise;
+    }
+
+    function setBed(key, level) {
+      if (!ac || !bankBuffer || !masterGain) return;
+      let v = beds.get(key);
+      if (level < 0.001) {
+        if (v) {
+          const now = ac.currentTime;
+          v.gain.gain.setTargetAtTime(0, now, 0.008);
+          v.source.stop(now + 0.036);
+          beds.delete(key);
+        }
+        return;
+      }
+      if (!v) {
+        const cue = WEAPON_CUES[key];
+        const source = ac.createBufferSource();
+        const gain = ac.createGain();
+        source.buffer = bankBuffer;
+        source.loop = true;
+        source.loopStart = cue.normal;
+        source.loopEnd = cue.normal + cue.length;
+        gain.gain.value = 0;
+        source.connect(gain).connect(masterGain);
+        source.start(0, cue.normal);
+        v = { source, gain, level: 0 };
+        beds.set(key, v);
+      }
+      if (Math.abs(v.level - level) > 0.001) {
+        v.level = level;
+        v.gain.gain.setTargetAtTime(level, ac.currentTime, 0.021);
+      }
+    }
+
+    function setBeamFocus(focusOrNull) {
+      if (focusOrNull === null) {
+        setBed("beam", 0);
+        setBed("focused", 0);
+        currentFocus = 0;
+        updateMeters();
+        return;
+      }
+      const f = Math.max(0, Math.min(1, focusOrNull));
+      currentFocus = f;
+      const angle = (f * Math.PI) / 2;
+      setBed("beam", Math.cos(angle));
+      setBed("focused", Math.sin(angle));
+      updateMeters();
+    }
+
+    function playOneShot(key, level = 1) {
+      if (!ac || !bankBuffer || !masterGain) return;
+      const cue = WEAPON_CUES[key];
+      const idx = seq.get(key) ?? 0;
+      seq.set(key, (idx + 1) % cue.count);
+      const source = ac.createBufferSource();
+      const gain = ac.createGain();
+      source.buffer = bankBuffer;
+      gain.gain.value = level;
+      source.connect(gain).connect(masterGain);
+      const voice = { source, gain };
+      activeVoices.add(voice);
+      source.onended = () => {
+        activeVoices.delete(voice);
+        source.disconnect();
+        gain.disconnect();
+      };
+      source.start(ac.currentTime, cue.normal + idx * (cue.length + 0.01), cue.length);
+      flashCard(key);
+      log(`播放 ${key}（变体 ${idx + 1}/${cue.count}，时长 ${cue.length}s）`);
+    }
+
+    function flashCard(key) {
+      const el = document.querySelector(`[data-cue="${key}"]`);
+      if (!el) return;
+      el.classList.add("flash");
+      setTimeout(() => el.classList.remove("flash"), 220);
+    }
+
+    function stopEverything() {
+      activeLoopMode = null;
+      manualBeamOn = false;
+      toggleBeamBtn.classList.remove("active");
+      toggleBeamBtn.textContent = "⚡ 持续开启主光束";
+      document.querySelectorAll("[data-loop]").forEach((b) => b.classList.remove("active"));
+      for (const id of loopTimers) clearTimeout(id);
+      loopTimers = [];
+      if (loopRaf) cancelAnimationFrame(loopRaf);
+      loopRaf = null;
+      setBeamFocus(null);
+      for (const v of activeVoices) {
+        try { v.source.stop(); } catch {}
+      }
+      activeVoices.clear();
+      currentPhase = "IDLE";
+      updateMeters();
+      log("已停止全部音效与循环。");
+    }
+
+    function updateMeters() {
+      phaseLabel.textContent = `阶段：${currentPhase}`;
+      const pct = Math.round(currentFocus * 100);
+      focusFill.style.width = `${pct}%`;
+      focusLabel.textContent = `锁相 Focus: ${pct}%`;
+    }
+
+    async function startScenarioLoop(mode) {
+      await ensureAudio();
+      const same = activeLoopMode === mode;
+      stopEverything();
+      if (same) return;
+      activeLoopMode = mode;
+      document.querySelector(`[data-loop="${mode}"]`)?.classList.add("active");
+
+      const cfg = {
+        basic:    { dur: 1000, rech: 300, focusRamp: 0,   endCue: "laserStop",     echoAt: null, scatterAt: null, triple: false, label: "基础连发循环" },
+        collapse: { dur: 1300, rech: 200, focusRamp: 800, endCue: "laserCollapse", echoAt: null, scatterAt: null, triple: false, label: "锁相 + 坍缩脉冲循环" },
+        meltdown: { dur: 1300, rech: 200, focusRamp: 800, endCue: "laserMeltdown", echoAt: 420,  scatterAt: 1020, triple: true,  label: "满配实战循环" },
+        fast:     { dur: 1000, rech: 50,  focusRamp: 750, endCue: "laserCollapse", echoAt: null, scatterAt: null, triple: true,  label: "极限回充高频压力测试" },
+      }[mode];
+
+      let cycleIndex = 0;
+
+      function runCycle() {
+        if (activeLoopMode !== mode) return;
+        cycleIndex++;
+        const started = performance.now();
+        currentPhase = `CHANNEL #${cycleIndex}（${cfg.label}）`;
+        playOneShot("laserStart", cfg.triple ? 1.08 : 1.0);
+        setBeamFocus(0);
+
+        let lockedFired = false;
+        function tick() {
+          if (activeLoopMode !== mode) return;
+          const elapsed = performance.now() - started;
+          if (elapsed >= cfg.dur) return;
+          if (cfg.focusRamp > 0) {
+            const f = Math.min(1, elapsed / cfg.focusRamp);
+            setBeamFocus(f);
+            if (f >= 1 && !lockedFired) {
+              lockedFired = true;
+              playOneShot("focus", 1);
+            }
+          } else {
+            setBeamFocus(0);
+          }
+          loopRaf = requestAnimationFrame(tick);
+        }
+        loopRaf = requestAnimationFrame(tick);
+
+        if (cfg.echoAt !== null) {
+          loopTimers.push(setTimeout(() => {
+            if (activeLoopMode === mode) playOneShot("laserEcho", 1);
+          }, cfg.echoAt));
+        }
+        if (cfg.scatterAt !== null) {
+          loopTimers.push(setTimeout(() => {
+            if (activeLoopMode === mode) playOneShot("laserScatter", 1);
+          }, cfg.scatterAt));
+        }
+        loopTimers.push(setTimeout(() => {
+          if (activeLoopMode !== mode) return;
+          if (loopRaf) cancelAnimationFrame(loopRaf);
+          currentPhase = `RECHARGE (${cfg.rech}ms)`;
+          setBeamFocus(null);
+          playOneShot(cfg.endCue, 1);
+          loopTimers.push(setTimeout(runCycle, cfg.rech));
+        }, cfg.dur));
+      }
+
+      runCycle();
+    }
+
+    // Build individual cue buttons
+    const cueGrid = document.getElementById("cueGrid");
+    for (const item of CUE_META) {
+      const cue = WEAPON_CUES[item.key];
+      const btn = document.createElement("button");
+      btn.className = "cue-btn";
+      btn.dataset.cue = item.key;
+      btn.innerHTML = `
+        <div class="cue-top">
+          <span class="cue-name">${item.title}</span>
+          <span class="cue-tag ${item.isNew ? "new" : ""}">${item.tag}</span>
+        </div>
+        <div class="cue-desc">${item.desc}</div>
+        <div class="cue-meta">${item.key} · ${cue.length}s · ${cue.count} take${cue.count > 1 ? "s" : ""}</div>
+      `;
+      btn.addEventListener("click", async () => {
+        await ensureAudio();
+        if (item.isLoop) {
+          const isFocused = item.key === "focused";
+          if (activeLoopMode) stopEverything();
+          manualBeamOn = true;
+          toggleBeamBtn.classList.add("active");
+          toggleBeamBtn.textContent = "■ 关闭主光束";
+          focusSlider.value = isFocused ? "100" : "0";
+          focusSliderVal.textContent = `${focusSlider.value}%`;
+          currentPhase = isFocused ? "MANUAL FOCUSED BEAM" : "MANUAL BASE BEAM";
+          setBeamFocus(isFocused ? 1 : 0);
+          log(`持续试听循环轨：${item.key}（再次点击「全部停止」或「关闭主光束」停止）`);
+        } else {
+          playOneShot(item.key, 1);
+        }
+      });
+      cueGrid.appendChild(btn);
+    }
+
+    document.querySelectorAll("[data-loop]").forEach((btn) => {
+      btn.addEventListener("click", () => startScenarioLoop(btn.dataset.loop));
+    });
+    document.getElementById("stopAll").addEventListener("click", stopEverything);
+
+    toggleBeamBtn.addEventListener("click", async () => {
+      await ensureAudio();
+      if (activeLoopMode) stopEverything();
+      manualBeamOn = !manualBeamOn;
+      if (manualBeamOn) {
+        toggleBeamBtn.classList.add("active");
+        toggleBeamBtn.textContent = "■ 关闭主光束";
+        currentPhase = "MANUAL BEAM";
+        playOneShot("laserStart", 1);
+        setBeamFocus(Number(focusSlider.value) / 100);
+      } else {
+        toggleBeamBtn.classList.remove("active");
+        toggleBeamBtn.textContent = "⚡ 持续开启主光束";
+        currentPhase = "IDLE";
+        setBeamFocus(null);
+        playOneShot("laserStop", 1);
+      }
+    });
+
+    focusSlider.addEventListener("input", () => {
+      const pct = Number(focusSlider.value);
+      focusSliderVal.textContent = `${pct}%`;
+      if (manualBeamOn) setBeamFocus(pct / 100);
+    });
+
+    document.getElementById("triggerFocusLock").addEventListener("click", async () => {
+      await ensureAudio();
+      focusSlider.value = "100";
+      focusSliderVal.textContent = "100%";
+      if (manualBeamOn) setBeamFocus(1);
+      playOneShot("focus", 1);
+    });
+
+    volSlider.addEventListener("input", () => {
+      const pct = Number(volSlider.value);
+      volLabel.textContent = `${pct}%`;
+      if (masterGain && ac) masterGain.gain.setTargetAtTime((pct / 100) * 0.45, ac.currentTime, 0.02);
+    });
+
+    // Live spectrum + oscilloscope visualizer
+    const canvas = document.getElementById("viz");
+    const ctx = canvas.getContext("2d");
+    const freqData = new Uint8Array(512);
+    const timeData = new Uint8Array(512);
+
+    function drawViz() {
+      const w = canvas.width, h = canvas.height;
+      ctx.fillStyle = "#060b14";
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle sci-fi grid
+      ctx.strokeStyle = "rgba(55, 237, 255, 0.07)";
+      ctx.lineWidth = 1;
+      for (let x = 0; x < w; x += 64) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+      }
+      ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
+
+      if (analyser) {
+        analyser.getByteFrequencyData(freqData);
+        analyser.getByteTimeDomainData(timeData);
+
+        // Spectrum bars (focusing on 0..8kHz useful sci-fi range)
+        const bars = 96;
+        const bw = w / bars;
+        for (let i = 0; i < bars; i++) {
+          const val = freqData[i * 2] / 255;
+          const bh = val * (h - 16);
+          const hue = currentFocus > 0.75 ? 42 : 192;
+          ctx.fillStyle = `hsla(${hue}, 92%, ${46 + val * 28}%, ${0.22 + val * 0.55})`;
+          ctx.fillRect(i * bw + 1, h - bh, Math.max(2, bw - 2), bh);
+        }
+
+        // Waveform trace
+        ctx.strokeStyle = currentFocus >= 0.99 ? "#ffca59" : "#37edff";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let i = 0; i < timeData.length; i++) {
+          const x = (i / (timeData.length - 1)) * w;
+          const y = (timeData[i] / 255) * h;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      requestAnimationFrame(drawViz);
+    }
+    drawViz();
+  </script>
+</body>
+</html>

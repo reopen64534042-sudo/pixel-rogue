@@ -44,6 +44,12 @@ const cooldown: Partial<Record<Attack, number>> = {
   blast: 0.095,
   focus: 0.19,
   slash: 0.18,
+  laserStart: 0.08,
+  laserStop: 0.08,
+  laserCollapse: 0.09,
+  laserMeltdown: 0.12,
+  laserScatter: 0.2,
+  laserEcho: 0.12,
 };
 
 /** Audio time limits simultaneous voices. Game state alone owns sustained sounds.
