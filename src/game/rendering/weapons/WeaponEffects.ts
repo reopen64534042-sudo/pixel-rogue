@@ -8,6 +8,7 @@ import { mageCircleRadius, mageWindup } from "../../core/MageSystem";
 import { H, W, clamp } from "../../data/constants";
 import { MAGE_BALANCE as MB, type MageElement } from "../../data/mageBalance";
 import type { DomainHole } from "../../data/domain";
+import { getLaserAim, type LaserLine } from "../../data/laser";
 import type { WeaponAudio } from "../../../services/WeaponAudio";
 import type { PixelPainter } from "../PixelPainter";
 import { createBrush } from "./PixelBrush";
@@ -100,6 +101,7 @@ export class WeaponEffects {
   private lastSpells?: Spell[];
   private attacks: WeaponEvent[] = [];
   private spells: Spell[] = [];
+  private seenLaserAux = new Set<LaserLine>();
   private channel = false;
   private beamEnd: BeamEnd | null = null;
   private winding: MageElement | null = null;
@@ -116,6 +118,7 @@ export class WeaponEffects {
     this.owner = this.weapon = undefined;
     this.lastEvents = this.lastSpells = undefined;
     this.attacks.length = this.spells.length = 0;
+    this.seenLaserAux.clear();
     this.channel = false;
     this.beamEnd = this.winding = this.hole = this.release = null;
     this.marks.clear();
@@ -144,6 +147,15 @@ export class WeaponEffects {
       this.baseRate = statBase(core.prof, core.warriorStyle, core.mageWeapon).fireRate;
     }
     const channel = weapon === "laser" && laser.phase === "channel";
+    let laserFocus: number | null = null;
+    if (channel) {
+      laserFocus = laser.focus;
+      for (const line of laser.lines) {
+        if (line.kind !== "main") continue;
+        const f = getLaserAim(laser, line.lane).focus;
+        if (f > laserFocus) laserFocus = f;
+      }
+    }
     const element =
       weapon === "arcane" && (core.castPhase === "windup" || core.castPhase === "cast")
         ? mageCurrentElement(core)
@@ -153,7 +165,7 @@ export class WeaponEffects {
     if (time !== this.time) this.many = crowded(core);
     const rate = weapon === "charged" ? chargedFireRate(core) : player.fireRate;
     audio.sync(core.state === "play", {
-      focus: channel ? laser.focus : null,
+      focus: laserFocus,
       hole: !!hole,
       casting: !!element,
       inFlight: firing,
@@ -190,11 +202,47 @@ export class WeaponEffects {
         }
     }
 
+    let sawMeltdown = false;
+    let sawCollapse = false;
+    let sawScatter = false;
+    let sawEcho = false;
+    if (weapon === "laser") {
+      const currentAux = new Set(laser.aux);
+      for (const line of laser.aux) {
+        if (this.seenLaserAux.has(line)) continue;
+        if (line.kind === "pulse") {
+          if (line.pulse === "meltdown") sawMeltdown = true;
+          else if (line.pulse === "collapse") sawCollapse = true;
+          else if (line.pulse === "scatter") sawScatter = true;
+        } else if (line.kind === "echo") {
+          sawEcho = true;
+        }
+      }
+      this.seenLaserAux = currentAux;
+    } else if (this.seenLaserAux.size) {
+      this.seenLaserAux.clear();
+    }
+
     if (channel !== this.channel) {
-      audio.play(channel ? "laserStart" : "laserStop");
+      if (channel) {
+        const triple = laser.lines.filter((line) => line.kind === "main").length >= 3;
+        audio.play("laserStart", triple ? 1.08 : 1);
+      } else if (sawMeltdown) {
+        audio.play("laserMeltdown");
+      } else if (sawCollapse) {
+        audio.play("laserCollapse");
+      } else {
+        audio.play("laserStop");
+      }
       this.beamEnd = channel ? null : { x: player.x, y: player.y, angle: laser.angle, at: time };
       this.channel = channel;
+    } else if (sawMeltdown) {
+      audio.play("laserMeltdown");
+    } else if (sawCollapse) {
+      audio.play("laserCollapse");
     }
+    if (sawScatter) audio.play("laserScatter");
+    if (sawEcho) audio.play("laserEcho");
     if (this.beamEnd && frame(time - this.beamEnd.at) >= 4) this.beamEnd = null;
     if ((weapon === "laser" || weapon === "missile") && this.marks.capture(core)) audio.play("focus");
     if (this.hole && !hole && this.hole.age >= this.hole.life - 1e-8)
