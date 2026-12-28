@@ -538,6 +538,8 @@ export class GameUI {
       notice.textContent = "离开练习场不会改动冒险存档。";
     } else if (core.runSave.conflicted) {
       notice.textContent = "另一窗口已更改存档。本窗口的进度不会保存，请返回主菜单查看。";
+    } else if (core.runSave.hasHeldVictory) {
+      notice.textContent = "通关断点仅暂存在本窗口。返回主菜单时将重试，本次无尽进度暂未保存。";
     } else if (core.victoryRecordPending && saved?.victory && !saved.endlessMode) {
       notice.textContent = "通关战绩待登记。返回后可从通关结算继续，本次无尽进度暂未保存。";
     } else if (core.lastRunSaveError || core.runSave.lastError || (core.hasSavedCheckpoint && !saved)) {

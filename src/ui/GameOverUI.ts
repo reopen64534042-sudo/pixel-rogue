@@ -144,19 +144,26 @@ export class GameOverUI {
     if (core.runSave.conflicted) {
       warnings.push("另一窗口已更改存档，本窗口已停止保存。请回主菜单查看最新进度。");
     } else {
+      const heldVictory = core.victory && !core.endlessMode && core.runSave.hasHeldVictory;
       if (core.pendingDefeat) {
         if (core.pendingShards) warnings.push(`星渊残片 ${core.pendingShards} 枚尚未到账。`);
         warnings.push(core.lastRunSaveError
           ? "结算凭据未能写入，请先返回主菜单重试，关闭窗口可能丢失。"
           : (core.victory ? "已暂存通关认证及无尽战绩。" : "已暂存本局结算。") + "返回主菜单时将重试。");
       } else if (core.pendingShards) {
-        const canRecover = !core.lastRunRecordError || (core.hasSavedCheckpoint && core.victoryRecordPending);
-        warnings.push(`星渊残片 ${core.pendingShards} 枚尚未到账。` +
-          (canRecover ? "返回主菜单时将重试。" : "未能保留补发凭据，请检查存储权限。"));
+        warnings.push(`星渊残片 ${core.pendingShards} 枚尚未到账。`);
+        if (!core.lastRunRecordError) warnings.push("返回主菜单时将重试。");
+        else if (!heldVictory && !(core.hasSavedCheckpoint && core.victoryRecordPending)) {
+          warnings.push("未能保留补发凭据，请检查存储权限。");
+        }
       }
       if (core.lastRunRecordError) warnings.push("战绩未保存：" + core.lastRunRecordError);
-      if (core.victoryRecordPending && core.hasSavedCheckpoint) {
-        warnings.push("已保留通关断点。回到主菜单后选择「继续冒险」可重试登记。");
+      if (heldVictory) {
+        warnings.push(core.victoryRecordPending
+          ? "通关断点仅在本窗口，关闭或刷新可能丢失。返回主菜单时将重试。"
+          : "通关已登记。无尽入口仅在本窗口，若要挑战请现在继续。");
+      } else if (core.victoryRecordPending && core.hasSavedCheckpoint) {
+        warnings.push("已保留通关断点。返回主菜单时将重试登记，也可选择「继续冒险」重试。");
       }
       if ((!core.victory || core.endlessMode) && !core.victoryRecordPending && !core.pendingDefeat && core.lastRunSaveError) {
         warnings.push("未能清理冒险断点。" + (core.lastRunRecordError ? "战绩与断点均有异常，请检查存储权限。" : "本局已结算。"));
@@ -214,6 +221,7 @@ export class GameOverUI {
     element("btn-endless").classList.toggle("hidden", !canContinue);
     (element("btn-retry") as HTMLButtonElement).disabled = !core.canRetry;
     const homeLabel = !canContinue ? "返回主界面"
+      : core.victoryRecordPending && core.runSave.hasHeldVictory ? "返回并重试保存"
       : core.victoryRecordPending ? (core.hasSavedCheckpoint ? "保留断点并返回" : "返回主菜单")
       : "结算并返回主菜单";
     element("btn-over-home").innerHTML = `${renderIcon("reply", "1em")} ${homeLabel}`;
@@ -263,7 +271,8 @@ export class GameOverUI {
         (fateTax
           ? `<br>已完成 <b>命运税挑战</b>。`
           : "") +
-        (core.lastRunSaveError && !core.hasSavedCheckpoint && !core.runSave.conflicted ? "<br>通关断点保存失败，请在离开前选择是否继续无尽。" : "") +
+        (core.lastRunSaveError && !core.hasSavedCheckpoint && !core.runSave.hasHeldVictory && !core.runSave.conflicted
+          ? "<br>通关断点保存失败，请在离开前选择是否继续无尽。" : "") +
         (canContinue && core.victoryRecordPending ? "<br>可继续挑战无尽。战绩登记成功前，无尽进度暂不保存。" : "") +
         (canContinue && !core.victoryRecordPending ? `<br>可继续挑战无尽模式（W${STANDARD_VICTORY_WAVE + 1}+），后续阵亡仍保留本次 W${STANDARD_VICTORY_WAVE} 通关认证。` : "") +
         "</div>";

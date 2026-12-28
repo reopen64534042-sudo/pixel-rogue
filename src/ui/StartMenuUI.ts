@@ -342,27 +342,34 @@ export class StartMenuUI {
     const historyUnavailable = !!this.core.storage.lastError;
     const recovered = this.core.recoverShardClaims(summary);
     this.pendingReplacementRisk = !recovered.checkpoint;
-    this.recordPending = recovered.recordPending;
+    const historyUnverified = !recovered.history && !!this.core.storage.lastError;
+    const heldVictory = !settled && this.core.runSave.hasHeldVictory;
+    // 刷新窗口后只剩已写入的通关断点。点击继续才会按原构筑重建战绩。
+    const resumeToVerify = !!summary?.checkVictory && !recovered.recordPending && !historyUnverified &&
+      !this.core.storage.read().some(row => row.runId === summary.runId && row.victory);
+    this.recordPending = recovered.recordPending || resumeToVerify;
     this.savedSummary = summary;
     this.disarmNewGame();
     const notice = element("run-notice");
     notice.textContent = this.core.runSave.hasHeldDefeat
       ? "结算暂存于本窗口，关闭窗口可能丢失。"
+      : heldVictory ? ""
       : this.core.runSave.lastError ? "存档读写异常，已保留原数据。新进度可能无法保存。"
       : settled ? "上一局已结算，未能清理的旧断点已停用。"
       : latest && historyUnavailable ? "战绩暂不可读，无法核对结算状态。原冒险断点已保留。"
+      : resumeToVerify ? "选择「继续冒险」核对通关战绩。"
       : latest && this.core.lastRunSaveError && this.core.lastRunRecordError
         ? "上次结算未能完整保存。下方仍是可读取的旧断点。"
       : changed ? "另一窗口已更改存档。已刷新，请重新选择。"
       : resumeFailed ? "未能恢复冒险，请稍后再试。" : "";
-    const historyUnverified = !recovered.history && !!this.core.storage.lastError;
     const shardsWaiting = this.pendingReplacementRisk || (!recovered.history && !historyUnverified);
     const issues: string[] = [];
+    if (heldVictory) issues.push("通关断点仅在本窗口，关闭或刷新可能丢失。");
     if (shardsWaiting) issues.push("星渊残片待补发。");
-    if (this.recordPending) issues.push("上一局已结束，战绩待补记。");
+    if (recovered.recordPending) issues.push(heldVictory || summary?.victory ? "通关战绩待补记。" : "上一局已结束，战绩待补记。");
     else if (historyUnverified) issues.push("暂时无法核对战绩中的残片补发记录。");
     this.techTree.syncMenu(summary, issues.join(""));
-    if (issues.length) notice.textContent += " " + issues.join("") + "可在星渊科技树中重试。";
+    if (issues.length) notice.textContent += issues.join("") + "可在星渊科技树中重试。";
     notice.hidden = !notice.textContent;
     const contBtn = document.getElementById("btn-continue");
     const metaEl = document.getElementById("continue-meta");
