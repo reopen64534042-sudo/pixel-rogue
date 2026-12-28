@@ -24,6 +24,7 @@ import {
   talentMatchesBuild,
 } from "../game/data/talents";
 import { element } from "./dom";
+import { achievementIcon } from "./career/achievementArt";
 import { esc, renderIcon, renderTalentIcon } from "./icons";
 import { DMG_NAMES, hide, renderDamageLabel, show } from "./uiShared";
 
@@ -114,6 +115,9 @@ function hitValue(n: number) {
 }
 
 export class GameOverUI {
+  private shownUnlocks?: GameCore["runUnlocks"];
+  private unlockTimer?: number;
+
   constructor(
     private readonly core: GameCore,
     private readonly onHome: () => void,
@@ -172,12 +176,38 @@ export class GameOverUI {
     const warning = element("over-warning");
     warning.textContent = warnings.join(" ");
     warning.hidden = warnings.length === 0;
+    this.showUnlocks();
     // 胜利与无尽止步复用同一面板，不沿用上次查看天赋时的滚动位置。
     element("over-details").scrollTop = 0;
   }
 
   hide(): void {
+    this.clearUnlocks();
     hide("ov-over");
+  }
+
+  private clearUnlocks(): void {
+    window.clearTimeout(this.unlockTimer);
+    this.unlockTimer = undefined;
+    const box = element("over-unlock");
+    box.hidden = true;
+    box.replaceChildren();
+  }
+
+  private showUnlocks(): void {
+    const goals = this.core.runUnlocks;
+    if (this.shownUnlocks === goals) return;
+    this.shownUnlocks = goals;
+    this.clearUnlocks();
+    if (!goals.length) return;
+    // 多项一起获得时优先展示挑战或武器成就，完整列表在生涯中查看。
+    const goal = goals[goals.length - 1];
+    const box = element("over-unlock");
+    const count = goals.length > 1 ? ` 等 ${goals.length} 项` : "";
+    box.hidden = false;
+    box.innerHTML = renderIcon(achievementIcon(goal), "2.25em") +
+      `<span><small>获得成就</small><b>${esc(goal.name)}${count}</b></span>`;
+    this.unlockTimer = window.setTimeout(() => this.clearUnlocks(), 2700);
   }
 
   /** v147：把局末快照渲染成死亡总结；不读取已重置的运行数组。 */

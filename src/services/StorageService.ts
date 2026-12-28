@@ -16,6 +16,8 @@ import {
 } from "../game/meta/career";
 import { isRunDetails, type RunDetails } from "../game/meta/runDetails";
 import { STANDARD_VICTORY_WAVE } from "../game/data/difficulty";
+import type { Achievement } from "../game/meta/achievements";
+import { syncAchievements, type AchievementProgress } from "./AchievementStore";
 
 export const RUN_RECORD_VERSION = 2 as const;
 
@@ -164,6 +166,13 @@ interface HistorySource {
   archive: CareerArchive;
 }
 
+/** 结算前后都从同一份归档开始，写回压缩时不会把最近明细再加一遍。 */
+function careerTotals(archive: CareerArchive, records: readonly RunRecord[]): CareerTotals {
+  const totals = structuredClone(archive.totals);
+  for (const record of records) includeRun(totals, record);
+  return totals;
+}
+
 /** 已到账但尚未撤下的凭据也会再次重放，不能先淘汰同局的领取记录。 */
 function pendingShardIds({ archive, records }: HistorySource, checkpointId?: string): Set<string> {
   const ids = new Set(Object.keys(archive.pending));
@@ -248,6 +257,8 @@ function encodeHistory(source: HistorySource, records: readonly RunRecord[]): st
 /** 旧 v1 和 v2 共用原数组。对外的最近战绩不包含存储层的累计信息。 */
 export class StorageService {
   lastError: string | null = null;
+  /** 只对当次正式战绩写入有效。旧档补登、重复结算和残片重试都不触发提示。 */
+  lastUnlocks: readonly Achievement[] = [];
   private lastCheck?: { raw: string | null; runId: string; settled: boolean };
   constructor(private readonly store?: SyncSaveStore) {}
   private get storage(): SyncSaveStore {
@@ -271,13 +282,18 @@ export class StorageService {
   readCareer(): CareerHistory | null {
     const source = this.load();
     if (!source) return null;
-    const totals = source.archive.totals;
-    for (const record of source.records) includeRun(totals, record);
+    const totals = careerTotals(source.archive, source.records);
     if (!isCareerTotals(totals)) {
       this.lastError = "生涯统计超出有效范围，保留原数据";
       return null;
     }
     return { totals, records: source.records.slice(-HISTORY_LIMIT) };
+  }
+
+  /** 主菜单和生涯重试时安静补登。只读入口 readCareer 仍然不写入任何键。 */
+  syncCareer(): (CareerHistory & { achievements: AchievementProgress }) | null {
+    const history = this.readCareer();
+    return history && { ...history, achievements: syncAchievements(this.storage, history.totals) };
   }
 
   isSettled(runId: string): boolean {
@@ -371,6 +387,7 @@ export class StorageService {
 
   /** 同局的通关重试与无尽结算共用一条记录，返回首次登记时间。 */
   saveRunResult(record: RunRecord & { runId: string }): number | null {
+    this.lastUnlocks = [];
     const source = this.load();
     if (!source) return null;
     if (!isRecord(record) || !isRunId(record.runId)) {
@@ -407,7 +424,16 @@ export class StorageService {
       ? { ...prior, runId: record.runId, settled: true }
       : { ...record, d: timestamp };
     const next = prior ? previous.map((item) => item === prior ? result : item) : [...previous, result];
-    return this.write(source, next) ? timestamp : null;
+    const before = careerTotals(source.archive, previous);
+    const after = careerTotals(source.archive, next);
+    if (!isCareerTotals(after)) {
+      this.lastError = "生涯统计超出有效范围，保留原数据";
+      return null;
+    }
+    if (!this.write(source, next)) return null;
+    const progress = syncAchievements(this.storage, after);
+    this.lastUnlocks = progress.added.filter(goal => goal.measure(before) < goal.target);
+    return timestamp;
   }
 
   /** 保留旧调用接口。有局标识的记录必须按标识核对。 */

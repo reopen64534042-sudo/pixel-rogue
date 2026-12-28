@@ -339,6 +339,7 @@ export class GameUI {
     this.panelObserver = null;
     this.disarmRestart();
     this.startMenu.dispose();
+    this.gameOver.hide();
     this.settings.dispose();
     this.clearResumeCountdown();
     this.core.view = {

@@ -35,6 +35,7 @@ import {
   type RunRecord,
   type RunRecordWeapon,
 } from "../../services/StorageService";
+import type { Achievement } from "../meta/achievements";
 import { CodexStore, type CodexStorage } from "../codex/CodexStore";
 import { CodexSystem } from "../codex/CodexSystem";
 import { TechStore, type TechCommand, type TechProfile } from "../meta/TechStore";
@@ -348,6 +349,8 @@ export class GameCore {
   private pendingVictoryRecord: (RunRecord & { runId: string }) | null = null;
   private runRecordTimestamp: number | null = null;
   lastRunRecordError: string | null = null;
+  /** 仅供本次结算显示。恢复旧断点和后台补发不重播。 */
+  runUnlocks: readonly Achievement[] = [];
 
   get victoryRecordPending(): boolean {
     return this.victory && this.runRecordTimestamp === null;
@@ -1051,6 +1054,7 @@ export class GameCore {
     this.pendingVictoryRecord = null;
     this.runRecordTimestamp = null;
     this.lastRunRecordError = null;
+    this.runUnlocks = [];
     this.hasSavedCheckpoint = false;
     this.lastRunSaveError = null;
     this.audio.stopDomainAudio();
@@ -1809,8 +1813,9 @@ export class GameCore {
   }
 
   private writeRunRecord(
-    summary: RunSummary, settled: boolean, recordedAt = Date.now(),
+    summary: RunSummary, settled: boolean, recoveredAt?: number,
   ): (RunRecord & { runId: string }) | undefined {
+    this.runUnlocks = [];
     if (this.tutorialMode) return;
     this.retryRunShards();
     if (this.runChanged()) return;
@@ -1829,7 +1834,7 @@ export class GameCore {
       ...(this.runTech.pending.length ? {
         pendingShards: { waves: [...this.runTech.pending], fateTax: this.fateTax },
       } : {}),
-      d: this.runRecordTimestamp ?? this.pendingVictoryRecord?.d ?? recordedAt,
+      d: this.runRecordTimestamp ?? this.pendingVictoryRecord?.d ?? recoveredAt ?? Date.now(),
       t: Math.round(summary.time),
       k: summary.kills,
       lv: summary.level,
@@ -1844,7 +1849,9 @@ export class GameCore {
       eliteKills: summary.eliteKills,
       bossKills: summary.bossKills,
     };
-    this.persistRunRecord(record);
+    if (this.persistRunRecord(record) !== null && recoveredAt === undefined) {
+      this.runUnlocks = this.storage.lastUnlocks;
+    }
     return record;
   }
 
@@ -1912,6 +1919,7 @@ export class GameCore {
     if (this.victoryRecordPending && !this.hasSavedCheckpoint) this.persistCheckpoint();
     this.audio.cancelCues();
     this.endlessMode = true;
+    this.runUnlocks = [];
     this.state = "play";
     this.wavePhase = "rest";
     this.runSummary = null;

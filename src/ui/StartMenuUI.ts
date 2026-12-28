@@ -376,6 +376,8 @@ export class StartMenuUI {
     this.techTree.syncMenu(summary, issues.join(""));
     if (issues.length) notice.textContent += issues.join("") + "可在星渊科技树中重试。";
     notice.hidden = !notice.textContent;
+    // 结算补发与断点检查完成后，再静默核对旧战绩。独立成就档的错误由生涯页处理。
+    this.core.storage.syncCareer();
     const contBtn = document.getElementById("btn-continue");
     const metaEl = document.getElementById("continue-meta");
     if (!(contBtn instanceof HTMLButtonElement) || !metaEl) return;
