@@ -2,6 +2,7 @@ import type Phaser from "phaser";
 import type { GameCore } from "../../core/GameCore";
 import { H, W, clamp } from "../../data/constants";
 import type { PixelPainter } from "../PixelPainter";
+import { KATANA_HUD } from "../hudBitmap";
 import { ammoCounter, capacitor, dashCells, domainCounter, magazine, spellCounter } from "./counters";
 import { weaponGrowth, weaponRank } from "./growth";
 import { paintGrowth } from "./paint";
@@ -30,8 +31,11 @@ export class WeaponHud {
   private frame = -1;
   private activeFeet = false;
   private dockRight = false;
+  private touchRaised = false;
+  get reducedMotion() { return this.reduced.matches; }
+  get ultimateReadyAt() { return this.sampler.ultimateReadyAt; }
 
-  constructor(private readonly textures: Phaser.Textures.TextureManager) {
+  constructor(private readonly textures: Phaser.Textures.TextureManager, readonly touchMode = false) {
     const plate = textures.createCanvas(PLATE, plateWidth, 40);
     const feet = textures.createCanvas(FEET, 64, 32);
     if (!plate || !feet) throw new Error("Weapon HUD texture registration failed");
@@ -50,6 +54,7 @@ export class WeaponHud {
     const reset = c.player !== this.player || this.weapon !== k || c.time < this.time;
     if (reset || this.wave !== c.waveN) {
       this.dockRight = false;
+      this.touchRaised = false;
       this.sampler = new ResourceSampler();
       this.frame = -1;
       this.wave = c.waveN;
@@ -128,18 +133,32 @@ export class WeaponHud {
     p.sprite(FEET, Math.round(c.cam.x + x) - 32, Math.round(viewY + top));
   }
 
-  /** 贴近左下角时整组让到右侧。退出多留一段距离，防止轻微移动或震屏来回切换。 */
+  /** 桌面靠左时向右让位，触屏在摇杆和技能键之间横排。退出多留一段距离，防止抖动。 */
   drawPlate(c: GameCore, p: PixelPainter, viewY: number, showUltimate: boolean) {
-    if (c.tutorialMode || c.startTalentPending || c.wavePhase === "rest") return 0;
+    if (c.tutorialMode || c.startTalentPending || c.wavePhase === "rest") return;
     this.refresh(c);
     const x = c.player.x - c.cam.x;
     const y = c.player.y - viewY;
-    const top = plateTop - (showUltimate && c.ultimate.art ? 22 : 0);
+    const height = KATANA_HUD.ultimateHeight;
+    if (this.touchMode && showUltimate && c.ultimate.art) {
+      // 两拇指之间横排。靠近下墙时向左上让位，避开首领血条和固定摇杆。
+      const margin = this.touchRaised ? 46 : 25;
+      const start = Math.round((W - KATANA_HUD.width - plateWidth) / 2) + 6;
+      this.touchRaised = y > plateTop - margin && x > start - margin && x < start + KATANA_HUD.width + plateWidth + margin;
+      if (this.touchRaised) {
+        const anchor = 60 + height;
+        p.sprite(PLATE, 2, anchor);
+        return { offset: 0, y: anchor };
+      }
+      p.sprite(PLATE, start + KATANA_HUD.width, plateTop);
+      return { offset: start - 6, y: plateTop + 20 + height / 2 };
+    }
+    const top = plateTop - (showUltimate && c.ultimate.art ? height : 0);
     const margin = this.dockRight ? 54 : 31;
     this.dockRight = x < plateWidth + margin && y > top - margin;
     const left = 2;
     const offset = this.dockRight ? W - plateWidth - 22 - left : 0;
     p.sprite(PLATE, left + offset, plateTop);
-    return offset;
+    return { offset, y: plateTop };
   }
 }

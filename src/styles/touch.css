@@ -3,7 +3,7 @@
  *
  * 约定：
  * - 摇杆与帽子由 JS 按舞台实际像素定位（不依赖 vmin），因此不会随视口比例错位；
- * - 整层 pointer-events: none，只有冲刺键可点，避免挡住 canvas 的摇杆手势与底部面板；
+ * - 整层 pointer-events: none，只有冲刺和终极键可点，避免挡住 canvas 的摇杆手势与底部面板；
  * - 触屏禁用页面滚动/缩放/长按选中，否则拖动摇杆会连带滚动页面。
  */
 #touch-layer {
@@ -64,24 +64,61 @@
   -webkit-user-select: none;
 }
 
-#btn-shadow-art {
+.touch-ultimate {
+  --art-rim: #87b5fa;
+  --art-base: #0c2150;
   position: absolute;
   right: 4%;
   bottom: 43%;
-  height: max(44px, 16%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .1em;
+  height: max(46px, 16%);
   aspect-ratio: 1;
   padding: 0;
-  border: 2px solid #87b5fa;
+  border: 2px solid var(--art-rim);
   border-radius: 50%;
   font: inherit;
-  font-size: clamp(12px, 2cqw, 18px);
-  color: #e2eeff;
-  background: rgba(8, 21, 53, .83);
+  font-size: clamp(11px, 3.9cqh, 19px);
+  line-height: 1;
+  white-space: nowrap;
+  color: #f0f7ff;
+  background: color-mix(in srgb, var(--art-base) 87%, transparent);
+  box-shadow: inset 0 0 0 2px #080d1c, 0 2px 0 #070c19;
   touch-action: none;
   pointer-events: auto;
 }
-#btn-shadow-art:disabled { opacity: .48; }
-#btn-shadow-art:active { background-color: #294e96; }
+.touch-ultimate[hidden] { display: none; }
+.touch-ultimate[data-slot="secondary"] {
+  right: calc(4% + max(46px, 18cqh) + 2cqw);
+  bottom: 23%;
+}
+#touch-layer:has(.touch-ultimate[data-slot="secondary"]) .touch-ultimate::before {
+  content: "主";
+  position: absolute;
+  top: -.15em;
+  left: -.12em;
+  padding: .15em;
+  font-size: max(10px, .8em);
+  color: var(--art-rim);
+  border: 1px solid currentColor;
+  background: #0a1122;
+}
+#touch-layer:has(.touch-ultimate[data-slot="secondary"]) .touch-ultimate[data-slot="secondary"]::before {
+  content: "副";
+}
+.touch-ultimate[data-art="神速"] { --art-rim: #7ce6ff; --art-base: #143054; }
+.touch-ultimate[data-art="千刃"] { --art-rim: #7fffd3; --art-base: #0b393e; }
+.touch-ultimate[data-art="影织"] { --art-rim: #cba3ff; --art-base: #31204e; }
+.touch-ultimate:disabled { opacity: .46; }
+.touch-ultimate.running:disabled { opacity: .72; }
+.touch-ultimate.recast {
+  border-color: #fff3be;
+  box-shadow: inset 0 0 0 2px var(--art-rim), 0 0 9px var(--art-rim);
+}
+.touch-ultimate:enabled:active { background-color: #365383; }
 
 .dash-label {
   /* 按钮窄于四个字宽时不允许折行，否则「冲刺」会竖排 */

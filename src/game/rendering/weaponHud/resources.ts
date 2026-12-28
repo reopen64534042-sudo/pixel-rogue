@@ -180,6 +180,10 @@ export class ResourceSampler {
   private heavy = false;
   private bonusAt = -Infinity;
   private katana?: KatanaLightClock;
+  private charge?: GameCore["ultimate"]["charge"];
+  private previousCap = 0;
+  private fullSegments = 0;
+  ultimateReadyAt = -Infinity;
 
   capture(c: GameCore, k: WeaponIndex) {
     const start = this.time === -Infinity;
@@ -256,6 +260,18 @@ export class ResourceSampler {
       this.swingCount = c.warriorSwingCount;
     } else if (k === 6) {
       (this.katana ??= new KatanaLightClock()).capture(c, this.time);
+      // 只采样同一份战斗余额的上穿。换波重建采样器，读档、扩容与 F2 换装只建立基准。
+      const { charge } = c.ultimate;
+      const segments = Math.floor((charge.energy + 1e-8) / WB.ultimate.cost);
+      if (charge !== this.charge || charge.cap !== this.previousCap || c.wavePhase !== "fight" ||
+          charge.active || segments < this.fullSegments) {
+        this.ultimateReadyAt = -Infinity;
+      } else if (segments > this.fullSegments) {
+        this.ultimateReadyAt = c.time;
+      }
+      this.charge = charge;
+      this.previousCap = charge.cap;
+      this.fullSegments = segments;
     }
     this.time = c.time;
   }

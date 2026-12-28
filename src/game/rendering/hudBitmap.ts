@@ -2,7 +2,7 @@ import type { PixelPainter } from "./PixelPainter";
 
 // 终极槽和太刀刀刃使用同一对水平锚点。左侧留给徽记与刀柄。
 const width = 132, bladeX = 32;
-export const KATANA_HUD = { width, bladeX, bladeWidth: width - bladeX } as const;
+export const KATANA_HUD = { width, bladeX, bladeWidth: width - bladeX, ultimateHeight: 28 } as const;
 
 /** 菜单 SVG 和战斗 HUD 共用 16 像素轮廓。神速为电光表盘，千刃为三刃金镡。 */
 export const KATANA_CRESTS = {

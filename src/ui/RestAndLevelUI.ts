@@ -469,7 +469,7 @@ function choiceHeading(name: string, icon: string): string {
 
 type BranchDraft = NonNullable<ReturnType<typeof activeKatanaDraft>>;
 
-function katanaChoiceText(draft: BranchDraft, keys: KeyBindings) {
+function katanaChoiceText(draft: BranchDraft, keys: KeyBindings, touch: boolean) {
   const { level, kind, primary, other, paired, cards } = draft;
   const title = (stage: string) => `太刀 Lv.${level} · ${stage}`;
   if (kind === "join") {
@@ -497,13 +497,14 @@ function katanaChoiceText(draft: BranchDraft, keys: KeyBindings) {
   if (kind === "ultimate") {
     return {
       title: title(`${primary.name}终极`),
-      hint: `主修终极二选一。首次获得时充满能量，按 [${keyLabel(keys.ultimate)}] 消耗 ${WARRIOR_BALANCE.ultimate.cost} 点释放。`,
+      hint: `主修终极二选一。首次获得时充满能量，${touch ? "点右侧终极键" : `按 [${keyLabel(keys.ultimate)}]`} 消耗 ${WARRIOR_BALANCE.ultimate.cost} 点释放。`,
     };
   }
   if (kind === "secondaryUltimate") {
     return {
       title: title(`副修 · ${other.name}终极`),
-      hint: `主修 [${keyLabel(keys.ultimate)}]，副修 [${keyLabel(keys.secondaryUltimate)}]。补满 ${2 * WARRIOR_BALANCE.ultimate.cost} 点，每招 ${WARRIOR_BALANCE.ultimate.cost} 点，可同时生效。`,
+      hint: (touch ? "右侧分主、副两键。" : `主修 [${keyLabel(keys.ultimate)}]，副修 [${keyLabel(keys.secondaryUltimate)}]。`) +
+        `补满 ${2 * WARRIOR_BALANCE.ultimate.cost} 点，每招 ${WARRIOR_BALANCE.ultimate.cost} 点，可同时生效。`,
     };
   }
   if (kind === "blank") {
@@ -863,7 +864,8 @@ export class RestAndLevelUI {
     this.ensureStructure();
     const blank = this.core.blankKatanaChoice;
     const draft = activeKatanaDraft(this.core);
-    const route = draft && katanaChoiceText(draft, this.core.keybinds);
+    const touch = element("stage").classList.contains("touch-mode");
+    const route = draft && katanaChoiceText(draft, this.core.keybinds, touch);
     const katanaStage = isKatanaRun(this.core) && mode === "level" ? this.core.slots[0]?.u.cat : undefined;
     element("bp-katana-skip").classList.toggle("hidden", !blank);
     element("bp-boxskip").classList.toggle("hidden", mode !== "box");
@@ -923,15 +925,16 @@ export class RestAndLevelUI {
           : "先选一项，下一次可学另一项。两项都学会后，太刀 Lv.11 可选终极。";
         hint.classList.remove("hidden");
       } else if (katanaStage === "终极") {
-        hint.textContent = `首次获得时充满能量，战斗中按 [${keyLabel(this.core.keybinds.ultimate)}] 消耗 ${WARRIOR_BALANCE.ultimate.cost} 点释放。两种终极互斥。`;
+        const use = touch ? "点右侧终极键" : `按 [${keyLabel(this.core.keybinds.ultimate)}]`;
+        hint.textContent = `首次获得时充满能量，战斗中${use}消耗 ${WARRIOR_BALANCE.ultimate.cost} 点释放。两种终极互斥。`;
         hint.classList.remove("hidden");
       } else if (blank && hasKatanaShadow(this.core)) {
-        hint.textContent = this.core.ultimate.art
+        hint.textContent = this.core.learnedUltimate.art
           ? "本次天赋尚未开放，跳过只结清本轮。"
           : "学齐原路回斩和斩影，太刀 Lv.11 起可选终极。跳过只结清本轮。";
         hint.classList.remove("hidden");
       } else if (blank) {
-        hint.textContent = this.core.ultimate.art
+        hint.textContent = this.core.learnedUltimate.art
           ? "本次天赋尚未开放，跳过只消耗本次选择。"
           : "本次天赋尚未开放，跳过不影响 Lv.11 的终极选择。";
         hint.classList.remove("hidden");
