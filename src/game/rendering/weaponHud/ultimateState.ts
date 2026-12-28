@@ -1,3 +1,4 @@
+import { fighting } from "../../core/CombatInput";
 import { FIXED_STEP } from "../../core/FixedClock";
 import type { GameCore } from "../../core/GameCore";
 import type { UltimateSlot } from "../../core/KatanaUltimate";
@@ -6,14 +7,14 @@ import { WARRIOR_BALANCE } from "../../data/warriorBalance";
 const { ultimate, shadow: { swap } } = WARRIOR_BALANCE;
 const icons = { 神速: "timeCut", 千刃: "bladeField", 影织: "shadowWeave", 换影: "shadowSwap" } as const;
 
-/** 战斗栏、触控和属性面板只读同一固定步。二按与余额无关，余光不占用槽位。 */
+/** 战斗栏、触控和属性面板只读同一固定步。收招与余额无关，余光不占用槽位。 */
 export function readUltimateSlot(core: GameCore, slot: UltimateSlot) {
   const { art, active, ready, cut, blades, shadow } = core.ultimate.slotState(slot);
   if (!art) return null;
   const block = shadow?.waiting ? shadow.returnBlock(core) : "";
-  const repeat = !!(blades && !blades.requested) || (!!shadow?.waiting && !block);
-  const canPress = (ready || repeat) && core.state === "play" && core.wavePhase === "fight" &&
-    !core.bpMode && !core.startTalentPending;
+  const finishName = blades && !blades.requested ? "召回" : shadow?.waiting ? "回身" : null;
+  const canStart = fighting(core) && ready;
+  const canFinish = fighting(core) && !!finishName && !block;
   const pending = !!blades?.requested && !blades.recall;
   const title = blades ? blades.recall ? "回收" : pending ? "千刃" : "归鞘"
     : shadow?.waiting ? block || "回身"
@@ -32,8 +33,9 @@ export function readUltimateSlot(core: GameCore, slot: UltimateSlot) {
     remaining = cut.remaining;
   }
   const ratio = duration ? Math.min(1, Math.max(0, remaining / duration)) : 0;
-  const key = slot === "primary" ? core.keybinds.ultimate : core.keybinds.secondaryUltimate;
-  return { art, icon: icons[art], key, active, ready, repeat, canPress, title, block, ratio,
+  const startAction = slot === "primary" ? "ultimate" as const : "secondaryUltimate" as const;
+  const finishAction = slot === "primary" ? "finish" as const : "secondaryFinish" as const;
+  return { art, icon: icons[art], startAction, finishAction, finishName, active, ready, canStart, canFinish, title, block, ratio,
     remaining, pending, cut, blades, shadow };
 }
 

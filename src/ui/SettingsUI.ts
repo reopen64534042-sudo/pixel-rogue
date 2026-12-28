@@ -1,8 +1,12 @@
+import { BATTLE_BUTTONS, isPad, padLabel } from "../input/controls";
+import { PAD } from "../input/GamepadSource";
+import { currentInput, padCap } from "./inputHints";
 import type { GameCore } from "../game/core/GameCore";
 import {
   DEFAULT_KEYBINDS,
   KEY_ACTIONS,
   findKeyConflict,
+  getKeyBindingsLastError,
   isBindableKey,
   keyLabel,
   keyForEvent,
@@ -51,9 +55,9 @@ export class SettingsUI {
     element("btn-settings-keys").onclick = () => this.openKeybinds();
     element("btn-keyreset").onclick = () => {
       this.core.keybinds = { ...DEFAULT_KEYBINDS };
-      saveKeyBindings(this.core.keybinds);
+      const saved = saveKeyBindings(this.core.keybinds);
       this.captureAction = null;
-      this.settingsHint = "已恢复默认键位";
+      this.settingsHint = saved ? "已恢复默认键位" : "恢复默认仅本次有效，未覆盖原设置";
       this.renderKeybindings();
       this.onKeybindsChanged();
     };
@@ -170,8 +174,8 @@ export class SettingsUI {
         return true;
       }
       const key = keyForEvent(event);
-      if (!isBindableKey(key)) {
-        this.settingsHint = "这个键被保留，请换一个";
+      if (!isBindableKey(key, this.captureAction)) {
+        this.settingsHint = "固定操作或系统保留键，请换一个";
         this.renderKeybindings();
         return true;
       }
@@ -192,9 +196,9 @@ export class SettingsUI {
         ...this.core.keybinds,
         [this.captureAction]: key,
       };
-      saveKeyBindings(this.core.keybinds);
+      const saved = saveKeyBindings(this.core.keybinds);
       this.captureAction = null;
-      this.settingsHint = "已保存 · 方向键与 Esc 始终可用";
+      this.settingsHint = saved ? "已保存" : "未能保存，仅本次有效，原设置已保留";
       this.renderKeybindings();
       this.onKeybindsChanged();
       return true;
@@ -213,7 +217,7 @@ export class SettingsUI {
     if (!this.settingsOpen) return;
     this.keybindsOpen = true;
     this.captureAction = null;
-    this.settingsHint = "点击按键后按下新键 · Esc 取消 · 方向键与 Esc 始终可用";
+    this.settingsHint = getKeyBindingsLastError() ? "原设置读取或保存失败，已保留原数据" : "";
     this.renderKeybindings();
     show("ov-keybinds");
     element("keybind-list").querySelector("button")?.focus();
@@ -224,6 +228,22 @@ export class SettingsUI {
     this.captureAction = null;
     hide("ov-keybinds");
     element("btn-settings-keys").focus();
+  }
+
+  /** 手柄映射只读。切换设备时保留行、当前焦点与改键捕获状态。 */
+  syncPadLabels(): void {
+    if (!this.keybindsOpen) return;
+    const device = currentInput();
+    const cancel = isPad(device) ? padLabel(device, PAD.back) : "Esc";
+    const prompt = this.captureAction ? `按下键盘新键 · ${cancel} 取消`
+      : isPad(device) ? "手柄按键固定 · 右侧可改键盘按键" : "选择动作后按下新键 · Esc 取消";
+    element("keybind-hint").textContent = this.settingsHint || prompt;
+    for (const node of element("keybind-list").querySelectorAll<HTMLElement>("[data-pad-action]")) {
+      const action = KEY_ACTIONS.find(item => item.action === node.dataset.padAction)?.action;
+      if (!action) continue;
+      const bit = action === "nextWave" ? PAD.accept : BATTLE_BUTTONS[action];
+      node.innerHTML = isPad(device) ? padCap(device, bit) : "";
+    }
   }
 
   /** 重建设置列表；捕获中的动作显示「按下新键...」。 */
@@ -238,7 +258,7 @@ export class SettingsUI {
       row.className = "keybind-row";
       const name = document.createElement("span");
       name.className = "keybind-name";
-      name.textContent = label;
+      name.textContent = label + (!import.meta.env.DEV && action.startsWith("secondary") ? " · 预留" : "");
       const btn = document.createElement("button");
       btn.type = "button";
       btn.dataset.action = action;
@@ -251,14 +271,15 @@ export class SettingsUI {
       btn.setAttribute("aria-label", `${label}，${btn.textContent}`);
       btn.onclick = () => {
         this.captureAction = action;
-        this.settingsHint = "按下新键 · Esc 取消";
+        this.settingsHint = "";
         this.renderKeybindings();
       };
-      row.appendChild(name);
-      row.appendChild(btn);
+      const pad = document.createElement("span");
+      pad.dataset.padAction = action;
+      row.append(name, pad, btn);
       box.appendChild(row);
       if (actionToFocus === action) btn.focus({ preventScroll: true });
     }
-    element("keybind-hint").textContent = this.settingsHint;
+    this.syncPadLabels();
   }
 }

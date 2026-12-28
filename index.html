@@ -142,7 +142,7 @@
       <header class="tech-heading">
         <h2 id="tech-title"><span data-icon="galaxy" data-icon-size="1.4em"></span> 星渊科技树</h2>
         <span class="tech-balance"><span data-icon="shard" data-icon-size="1.6em"></span> 星渊残片 <strong id="tech-balance"></strong></span>
-        <button class="btn" type="button" id="btn-tech-back"><span data-icon="reply"></span> 返回 <span class="px-keycap">Esc</span></button>
+        <button class="btn" type="button" id="btn-tech-back"><span data-icon="reply"></span> 返回 <span data-back-key><span class="px-keycap">Esc</span></span></button>
       </header>
       <div class="tech-body" id="tech-body" role="region" aria-label="科技配置与残片奖励" tabindex="0">
         <div class="tech-preferences">
@@ -422,7 +422,7 @@
       <header class="codex-head">
         <h2 id="codex-title"><span data-icon="book" data-icon-size="1.2em"></span>图鉴</h2>
         <p id="codex-progress" class="codex-progress"></p>
-        <button class="btn" id="btn-codex-close" type="button"><span data-icon="reply"></span> 返回 <span class="px-keycap">Esc</span></button>
+        <button class="btn" id="btn-codex-close" type="button"><span data-icon="reply"></span> 返回 <span data-back-key><span class="px-keycap">Esc</span></span></button>
       </header>
       <div id="codex-tabs" class="codex-tabs" role="group" aria-label="图鉴分类"></div>
       <div id="codex-grid" class="codex-grid"></div>
@@ -515,7 +515,7 @@
         </button>
         <button class="btn settings-menu-btn" id="btn-settings-keys" type="button" aria-haspopup="dialog">
           <span class="settings-icon" data-icon="keyboard" data-icon-size="var(--settings-icon-size)"></span>
-          <span class="settings-label">键位<small>移动、冲刺、暂停与角色属性快捷键</small></span>
+          <span class="settings-label">键位<small>固定移动、冲刺、武器技与终极</small></span>
         </button>
         <button class="btn settings-menu-btn hidden" id="btn-settings-input" type="button" aria-haspopup="dialog">
           <span class="settings-icon" data-icon="touch" data-icon-size="var(--settings-icon-size)"></span>
@@ -523,7 +523,7 @@
         </button>
       </div>
       <div class="settings-actions">
-        <button class="btn" id="btn-settings-close" type="button"><span data-icon="reply"></span> 返回 <span class="px-keycap">Esc</span></button>
+        <button class="btn" id="btn-settings-close" type="button"><span data-icon="reply"></span> 返回 <span data-back-key><span class="px-keycap">Esc</span></span></button>
       </div>
     </section>
   </div>
@@ -575,7 +575,7 @@
       </div>
       <div class="settings-actions audio-footer">
         <button class="btn" id="btn-audio-reset" type="button">恢复默认</button>
-        <button class="btn" id="btn-audio-back" type="button">返回设置 <span class="px-keycap">Esc</span></button>
+        <button class="btn" id="btn-audio-back" type="button">返回设置 <span data-back-key><span class="px-keycap">Esc</span></span></button>
       </div>
     </section>
   </div>
@@ -645,7 +645,7 @@
       </div>
       <div class="settings-actions display-footer">
         <button class="btn" id="btn-display-reset" type="button">恢复默认</button>
-        <button class="btn" id="btn-display-back" type="button">返回设置 <span class="px-keycap">Esc</span></button>
+        <button class="btn" id="btn-display-back" type="button">返回设置 <span data-back-key><span class="px-keycap">Esc</span></span></button>
       </div>
     </section>
   </div>
@@ -655,12 +655,13 @@
     <section class="px-panel settings-panel">
       <header>
         <h2 class="px-heading" id="keybind-title"><span data-icon="keyboard" data-icon-size="24"></span>键位设置</h2>
+        <p class="settings-hint">移动固定为 WASD 或左摇杆 · 方向键与十字键只选菜单</p>
         <p class="settings-hint" id="keybind-hint" role="status"></p>
       </header>
       <div id="keybind-list" class="keybind-list"></div>
       <div class="settings-actions">
         <button class="btn" id="btn-keyreset" type="button">恢复默认</button>
-        <button class="btn" id="btn-keybinds-back" type="button">返回设置 <span class="px-keycap">Esc</span></button>
+        <button class="btn" id="btn-keybinds-back" type="button">返回设置 <span data-back-key><span class="px-keycap">Esc</span></span></button>
       </div>
     </section>
   </div>

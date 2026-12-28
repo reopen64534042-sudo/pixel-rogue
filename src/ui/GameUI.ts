@@ -5,14 +5,17 @@ import { isBossWave } from "../game/data/boss";
 import { CURRENT_VERSION } from "../game/data/changelog";
 import { fmtTime } from "../game/data/constants";
 import { SHADOW_PRACTICE_ENABLED } from "../game/data/katanaRework";
-import { keyLabel, loadKeyBindings } from "../game/data/keybindings";
-import type { PadFrame } from "../input/GamepadSource";
+import { keyForEvent, keyLabel, loadKeyBindings } from "../game/data/keybindings";
+import { PAD, type PadFrame } from "../input/GamepadSource";
+import { currentInput, keycap } from "./inputHints";
+import { ControlPrompts } from "./ControlPrompts";
+import { isPad } from "../input/controls";
 import { getDisplayPreferences } from "../services/DisplaySettings";
 import { CodexUI } from "./CodexUI";
-import { ControllerNavigation } from "./ControllerNavigation";
+import { ControllerNavigation, handleChoiceKey } from "./ControllerNavigation";
 import { element, trapTabFocus } from "./dom";
 import { GameOverUI } from "./GameOverUI";
-import { esc, ICON_IDS, renderIcon, type IconId } from "./icons";
+import { ICON_IDS, renderIcon, type IconId } from "./icons";
 import { RestAndLevelUI } from "./RestAndLevelUI";
 import { SettingsUI } from "./SettingsUI";
 import { StartMenuUI } from "./StartMenuUI";
@@ -81,6 +84,7 @@ export class GameUI {
   private readonly gameOver: GameOverUI;
   private readonly settings: SettingsUI;
   private readonly navigation = new ControllerNavigation();
+  private readonly prompts = new ControlPrompts();
   private topOverlay: HTMLElement | null = null;
   /** 重新开始的二次确认态（Issue #81） */
   private restartArmed = false;
@@ -287,12 +291,16 @@ export class GameUI {
    *
    * 此前 `index.html` 把 `(P)` / `(C)` 直接写在按钮里，设置里改键后永远不更新。
    * 固定键（R 重开、F/X 教程、M 静音、F2 开发者面板）不参与改键，保持原样。
-   * 调用时机：构造时、恢复默认键位后、单个键位保存后。
+   * 构造、切换输入设备、恢复默认或改键时同步。
    */
   syncKeyLabels(): void {
-    // 复用 keyLabel()：与键位设置面板同一套格式化（空格 / Esc / 方向键 / 大写）
+    const pad = isPad(currentInput());
+    element("stage").classList.toggle("pad-mode", pad);
+    for (const back of document.querySelectorAll<HTMLElement>("[data-back-key]"))
+      back.innerHTML = keycap("Esc", PAD.back);
+    this.settings.syncPadLabels();
     element("btn-pause").innerHTML =
-      `${renderIcon("pause", "1.05em")} 暂停 <span class="px-keycap">${esc(keyLabel(this.core.keybinds.pause))}</span>`;
+      `${renderIcon("pause", "1.05em")} 暂停 ${keycap(keyLabel(this.core.keybinds.pause), PAD.menu)}`;
     this.statsPanel.syncKeyLabel();
     this.restAndLevel.syncKeyLabel();
   }
@@ -350,6 +358,7 @@ export class GameUI {
     this.panelObserver?.disconnect();
     this.panelObserver = null;
     this.navigation.reset();
+    this.prompts.dispose();
     element("btn-restart").onblur = null;
     this.disarmRestart();
     this.startMenu.dispose();
@@ -417,6 +426,10 @@ export class GameUI {
     return this.startMenu.tutorialCommand(action);
   }
 
+  syncPrompts(right: boolean): void {
+    this.prompts.sync(this.core, currentInput(), right, !!this.topOverlay || this.isResumeCounting());
+  }
+
   syncTutorial(): void {
     this.startMenu.syncTutorial();
   }
@@ -457,6 +470,12 @@ export class GameUI {
     // 设置负责自己的按键捕获和子窗口。其余弹层只在最上层循环 Tab。
     if (this.settings.handleKey(event)) return true;
     if (this.startMenu.handleCareerKey(event)) return true;
+    const mode = this.core.bpMode;
+    if (mode && this.core.state === "play" && !this.hasOverlay() && !this.isResumeCounting()) {
+      const root = element("bp-" + (mode === "box" ? "level" : mode));
+      if (!root.inert && !root.classList.contains("hidden") &&
+          handleChoiceKey(root, keyForEvent(event, this.core.keybinds), event)) return true;
+    }
     if (event.key !== "Tab") return false;
     const id = [...MODAL_OVERLAY_IDS].reverse().find((id) => !element(id).classList.contains("hidden"));
     if (id && id !== "ov-start") trapTabFocus(event, element(id));

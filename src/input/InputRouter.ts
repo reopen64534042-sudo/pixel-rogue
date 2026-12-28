@@ -1,5 +1,7 @@
 import type { GameCore } from "../game/core/GameCore";
-import { keyForEvent } from "../game/data/keybindings";
+import { COMBAT_ACTIONS, canControlPlayer } from "../game/core/CombatInput";
+import { FIXED_MOVEMENT } from "../game/data/keybindings";
+import { BATTLE_BUTTONS } from "./controls";
 import type { GameUI } from "../ui/GameUI";
 import type { TouchControls } from "../ui/TouchControls";
 import { element } from "../ui/dom";
@@ -13,12 +15,11 @@ export class InputRouter {
   private readonly stage = element("stage");
   private device: InputDevice;
   private inCombat = false;
-  private dashConsumed = false;
-  private dashPulse = false;
   private movePulse = false;
   private padX = 0;
   private padY = 0;
-  private padDash = false;
+
+  get activeDevice() { return this.device; }
 
   constructor(
     private readonly core: GameCore,
@@ -27,6 +28,7 @@ export class InputRouter {
   ) {
     this.device = touch.active ? "touch" : "keyboard";
     this.stage.dataset.input = this.device;
+    this.ui.syncKeyLabels();
     window.addEventListener("keydown", this.onKey, true);
     window.addEventListener("pointerdown", this.onPointer, true);
     window.addEventListener("wheel", this.useKeyboard, { capture: true, passive: true });
@@ -46,6 +48,7 @@ export class InputRouter {
     if (this.device === device) return;
     this.device = device;
     this.stage.dataset.input = device;
+    this.ui.syncKeyLabels();
   }
 
   private onPointer = (event: PointerEvent) => {
@@ -54,6 +57,7 @@ export class InputRouter {
 
   // 属性卷轴等原生控件会拦截冒泡。这里只切来源，具体操作仍交给当前控件和场景。
   private onKey = (event: KeyboardEvent) => {
+    if (event.key.startsWith("Arrow") && canControlPlayer(this.core)) return;
     if (!event.repeat && !event.isComposing) this.useKeyboard();
   };
 
@@ -63,8 +67,8 @@ export class InputRouter {
     if (this.gamepad.current) {
       this.gamepad.release();
       this.ui.releaseController();
-      this.clearMotion();
     }
+    if (device !== this.device) this.clearMotion();
     this.setDevice(device);
   }
 
@@ -81,14 +85,14 @@ export class InputRouter {
     this.heldKeys.clear();
     this.unsampledKeys.clear();
     this.core.keys = {};
-    this.core.ultimate.clearInput();
+    this.core.combatInput.clear();
     this.touch.reset();
     this.clearPadMotion();
   }
 
   private clearPadMotion() {
     this.padX = this.padY = 0;
-    this.padDash = this.dashConsumed = this.dashPulse = this.movePulse = false;
+    this.movePulse = false;
     this.core.clearTouchInput();
   }
 
@@ -98,17 +102,27 @@ export class InputRouter {
     this.ui.releaseController();
   }
 
-  holdKey(key: string, code: string) {
-    this.core.keys[key] = true;
-    // 首张天赋确认前冻结模拟，期间松开的键不能带到战斗。
-    if (!this.core.startTalentPending) this.unsampledKeys.set(key, true);
-    if (code) this.heldKeys.set(code, key);
+  handleCombatKey(key: string, code: string): boolean {
+    const { core } = this;
+    if (!canControlPlayer(core)) return false;
+    const action = COMBAT_ACTIONS.find(name => core.keybinds[name] === key);
+    if (action) {
+      core.combatInput.press(core, action);
+      return true;
+    }
+    if (!Object.values(FIXED_MOVEMENT).some(value => value === key)) return false;
+    core.keys[key] = true;
+    this.unsampledKeys.set(key, true);
+    this.heldKeys.set(code || key, key);
+    return true;
   }
 
   releaseKey(event: KeyboardEvent) {
     // 按住期间切换 Shift 或输入布局，keyup 的 key 可能已与按下时不同。
-    const key = this.heldKeys.get(event.code) ?? keyForEvent(event, this.core.keybinds);
-    this.heldKeys.delete(event.code);
+    const id = event.code || event.key.toLowerCase();
+    const key = this.heldKeys.get(id);
+    if (!key) return;
+    this.heldKeys.delete(id);
     if ([...this.heldKeys.values()].includes(key)) return;
     if (this.unsampledKeys.has(key)) this.unsampledKeys.set(key, false);
     else this.core.keys[key] = false;
@@ -118,24 +132,21 @@ export class InputRouter {
     const touch = this.touch.sync();
     if (blocked) {
       this.gamepad.blockHeld();
-      this.clearPadMotion();
+      this.clearMotion();
       return;
     }
     const { core, ui } = this;
-    const combat = core.state === "play" && !core.bpMode && !core.startTalentPending && !ui.hasOverlay();
+    const combat = canControlPlayer(core) && !ui.hasOverlay();
     if (this.inCombat !== combat) {
       // 过场时不能把选卡方向带入战场，或把最后一次冲刺当成翻页。
       this.inCombat = combat;
-      this.clearPadMotion();
+      if (!combat) this.clearMotion();
       this.gamepad.blockHeld();
     }
     const previous = this.gamepad.current;
-    const pad = this.gamepad.poll();
+    const pad = this.gamepad.poll(combat);
     if (!pad) {
-      if (touch && !this.gamepad.current) {
-        core.setMoveAxis(touch.x, touch.y);
-        core.setDashHeld(touch.dash);
-      }
+      if (combat && touch && !this.gamepad.current) core.setMoveAxis(touch.x, touch.y);
       return;
     }
     if (previous !== pad) {
@@ -152,14 +163,14 @@ export class InputRouter {
       if (pad.pressed & (PAD.menu | PAD.back)) ui.cancelResumeCountdown();
       return;
     }
-    if (pad.pressed & PAD.menu) {
+    if (pad.pressed & BATTLE_BUTTONS.pause) {
       if (ui.controllerBack()) return;
       if (core.state === "pause") ui.startResumeCountdown();
       else if (core.state === "stats") core.toggleStats();
       else if (core.state === "play") core.togglePause();
       return;
     }
-    if (!ui.hasOverlay() && (pad.pressed & PAD.stats) && (core.state === "play" || core.state === "stats")) {
+    if (!ui.hasOverlay() && (pad.pressed & BATTLE_BUTTONS.stats) && (core.state === "play" || core.state === "stats")) {
       core.toggleStats();
       return;
     }
@@ -181,17 +192,11 @@ export class InputRouter {
     if (pad.x || pad.y) this.movePulse = true;
     if (pad.x || pad.y || !this.movePulse) core.setMoveAxis(pad.x, pad.y);
 
-    // 居合在按下瞬间锁定方向。满势消耗本次冲刺按压，未满势沿用普通长按。
-    if (!(pad.held & PAD.rightBumper)) this.dashConsumed = false;
-    if (pad.pressed & (PAD.leftBumper | PAD.rightBumper)) {
-      const released = core.releaseIai();
-      if (released && (pad.pressed & PAD.rightBumper)) this.dashConsumed = true;
+    if (pad.pressed) {
+      for (const action of COMBAT_ACTIONS) {
+        if (pad.pressed & BATTLE_BUTTONS[action]) core.combatInput.press(core, action);
+      }
     }
-    this.padDash = !!(pad.held & PAD.rightBumper) && !this.dashConsumed;
-    if (this.padDash && (pad.pressed & PAD.rightBumper)) this.dashPulse = true;
-    core.setDashHeld(this.padDash || this.dashPulse);
-    if (pad.pressed & PAD.rightTrigger) core.ultimate.press(core, "primary");
-    if (pad.pressed & PAD.leftTrigger) core.ultimate.press(core, "secondary");
   }
 
   /** 一次渲染可能含零个或多个固定步。短按只保留到第一个实际采样点。 */
@@ -199,7 +204,6 @@ export class InputRouter {
     for (const [key, held] of this.unsampledKeys) if (!held) this.core.keys[key] = false;
     this.unsampledKeys.clear();
     if (this.movePulse) this.core.setMoveAxis(this.padX, this.padY);
-    if (this.dashPulse) this.core.setDashHeld(this.padDash);
-    this.movePulse = this.dashPulse = false;
+    this.movePulse = false;
   }
 }

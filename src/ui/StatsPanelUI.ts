@@ -77,6 +77,9 @@ import {
   reactionLabel as mageReactionLabel,
 } from "../game/data/elementalMage";
 import { keyForEvent, keyLabel } from "../game/data/keybindings";
+import { COMBAT_ACTIONS, dashCount, nextTriSlot, weaponSkill, type CombatAction } from "../game/core/CombatInput";
+import { PAD } from "../input/GamepadSource";
+import { actionLabel, currentInput, keycap } from "./inputHints";
 import { KNOCK, knockLevel } from "../game/data/knockback";
 import { LASER, LASER_UPGRADES, LASER_XP } from "../game/data/laser";
 import { levelGrowthSteps, levelGrowthSummary } from "../game/data/levelGrowth";
@@ -124,6 +127,10 @@ const compactSep = (value: string | number): string =>
 const lbl = (icon: IconId, text: string) =>
   `<span class="stat-icon" aria-hidden="true">${renderIcon(icon, "1.05em")}</span><span class="stat-label-text">${esc(compactSep(text))}</span>`;
 
+function command(core: GameCore, action: CombatAction) {
+  return ` <span data-stat-command="${action}">[${esc(actionLabel(core.keybinds, action))}]</span>`;
+}
+
 function katanaUltimateRows(core: GameCore): [string, string][] {
   const rows: [string, string][] = [];
   const { charge } = core.ultimate;
@@ -137,18 +144,17 @@ function katanaUltimateRows(core: GameCore): [string, string][] {
       : art === "换影" ? ` · 沿途 ${SHADOW_ART_DAMAGE.path * 100}% ＋ 环斩 ${SHADOW_ART_DAMAGE.ring * 100}%` : "";
     let state = ready ? "可释放" : charge.active ? "能量不足" : "充能中";
     if (shadow) {
-      state = shadow.waiting ? `${timer} · ${block || "再按回身"}`
+      state = shadow.waiting ? `${timer} · ${block || "收招回身"}`
         : shadow.motion ? `${shadow.motion.body ? "真身回冲" : "影子出击"} · ${timer}`
         : `双影交斩 · ${timer}`;
     } else if (cut) {
       state = `已标记 ${cut.marks.size} 个目标 · ${timer}`;
     } else if (blades) {
-      const action = blades.recall ? `正在召回 · ${timer}` : blades.requested ? "连招结束后归鞘" : `${timer} · 再按归鞘`;
+      const action = blades.recall ? `正在召回 · ${timer}` : blades.requested ? "连招结束后归鞘" : `${timer} · 收招召回`;
       state = `碎刃 ${blades.pieces.length} 枚 · ${action}`;
     }
-    const key = element("stage").classList.contains("touch-mode")
-      ? slot === "primary" ? "主" : "副" : keyLabel(view.key);
-    rows.push([lbl(icon, `${art} [${key}]`), state + power]);
+    const action = view.finishName ? view.finishAction : view.startAction;
+    rows.push([lbl(icon, art) + command(core, action), state + power]);
   }
   if (rows.length) {
     const cfg = WARRIOR_BALANCE.ultimate;
@@ -164,12 +170,12 @@ function greatswordMovement(core: GameCore): [string, string] {
   const leap = !!p.upCounts["跃击"];
   if (p.upCounts["三段斩"]) {
     const i = core.warriorTriDashStage;
-    const attack = leap ? ["扇斩", "旋斩", "跃击"][i] : ["扇斩", "扇斩", "旋斩"][i];
-    const timer = core.warriorTriSlotRe[i];
+    const attack = weaponSkill(core);
+    const timer = core.warriorTriSlotRe[nextTriSlot(core)];
     const status = core.warriorLeapState?.triStage3 ? "无敌中"
       : core.warriorTriDashActive ? "施放中" : timer <= 0 ? "就绪"
       : timer < 0.1 ? "即将就绪" : `${timer.toFixed(1)} 秒后就绪`;
-    return [lbl("swirl", `第 ${i + 1} 段`), `${attack} · ${status}`];
+    return [lbl("swirl", `第 ${i + 1} 段`) + command(core, "skill"), `${dashCount(core)}/3 格 · ${attack} · ${status}`];
   }
   const action = core.warriorLeapState
     ? core.warriorLeapState.phase === "fall" ? "下落无敌" : "蓄力中"
@@ -177,7 +183,7 @@ function greatswordMovement(core: GameCore): [string, string] {
   const capacity = 1 + p.dashChargeLv;
   const progress = p.dashCharges >= capacity ? "已充满"
     : p.dashRe < 0.1 ? "即将充好" : `下一格还需 ${p.dashRe.toFixed(1)} 秒`;
-  return [leap ? lbl("leap", "跃击") : lbl("dagger", "冲刺"), `${p.dashCharges}/${capacity} 格 · ${action || progress}`];
+  return [leap ? lbl("leap", "跃击") + command(core, "skill") : lbl("dagger", "冲刺") + command(core, "dash"), `${p.dashCharges}/${capacity} 格 · ${action || progress}`];
 }
 
 /** 自动射击的常驻数值。发射目标、齐射与过载等条件不计入基准。 */
@@ -388,6 +394,10 @@ export class StatsPanelUI {
 
   syncKeyLabel(): void {
     this.syncCloseButton();
+    for (const node of element("ov-stats").querySelectorAll<HTMLElement>("[data-stat-command]")) {
+      const action = COMBAT_ACTIONS.find(item => item === node.dataset.statCommand);
+      if (action) node.textContent = `[${actionLabel(this.core.keybinds, action)}]`;
+    }
   }
 
   dispose(): void {
@@ -435,27 +445,13 @@ export class StatsPanelUI {
     const statClose = document.getElementById("btn-statclose");
     const fromPause = this.core.statsFrom === "pause";
     const keyText = keyLabel(this.core.keybinds.stats);
-    const touch = element("stage").classList.contains("touch-mode");
+    const touch = currentInput() === "touch";
     const back = this.core.tutorialMode ? "返回练习"
       : this.core.wavePhase === "rest" ? "返回休整" : "返回战斗";
-    if (statClose) {
-      if (fromPause) {
-        statClose.textContent = "返回";
-      } else if (touch) {
-        statClose.textContent = back;
-      } else {
-        statClose.innerHTML =
-          `${back} <span class="px-keycap">${esc(keyText)}</span>`;
-      }
-    }
+    if (statClose) statClose.innerHTML = `${fromPause ? "返回" : back} ${keycap("Esc", PAD.back)}`;
     if (this.keyBadgeEl) {
-      if (fromPause) {
-        this.keyBadgeEl.hidden = true;
-      } else {
-        this.keyBadgeEl.hidden = touch;
-        this.keyBadgeEl.innerHTML =
-          `<span class="stats-key-hint">开关</span><span class="px-keycap">${esc(keyText)}</span>`;
-      }
+      this.keyBadgeEl.hidden = fromPause || touch;
+      this.keyBadgeEl.innerHTML = `<span class="stats-key-hint">开关</span>${keycap(keyText, PAD.stats)}`;
     }
   }
 
@@ -1228,8 +1224,8 @@ export class StatsPanelUI {
                   `每 ${WARRIOR_BALANCE.heavyEvery} 刀 · 伤害 ${pct(WARRIOR_BALANCE.heavyDamageMul)} · 范围 +${pct(WARRIOR_BALANCE.heavyRangeMul - 1)}`,
                 ],
                 triOwned
-                  ? [lbl("swirl", "三段斩回充"), `每段独立 · ${warriorTriDashCd(p.dashMax, p.lvl).toFixed(1)} 秒/段`]
-                  : [leapOwned ? lbl("leap", "跃击回充") : lbl("dagger", "冲刺回充"), `${dashRechargeSeconds(p).toFixed(1)} 秒/格`],
+                  ? [lbl("swirl", "三段斩回充"), `与冲刺共用三格 · 每格独立回充 ${warriorTriDashCd(p.dashMax, p.lvl).toFixed(1)} 秒`]
+                  : [leapOwned ? lbl("leap", "冲刺与跃击回充") : lbl("dagger", "冲刺回充"), `${dashRechargeSeconds(p).toFixed(1)} 秒/格`],
                 ...(this.core.warriorLeapHasteT > 0
                   ? [[lbl("lightning", "强袭"), `攻速 +${pct(WARRIOR_BALANCE.leapHasteMul)} · ${warriorTimeLeft(this.core.warriorLeapHasteT)}`] as [string, string]]
                   : []),
@@ -1269,8 +1265,8 @@ export class StatsPanelUI {
                     `${iaiProgress}/${iaiCap} · 移动或挥砍积累`,
                   ],
                   [
-                    lbl("sword", "居合 · 主动"),
-                    `${+(iaiDamageRatio(iaiStacks, katanaLv >= extreme.level) * 100).toFixed(1)}% · ${iaiStacks >= iai.cap ? "可释放" : iai.cap + " 层可用"} [${keyLabel(this.core.keybinds.iai)} / ${keyLabel(this.core.keybinds.dash)}]`,
+                    lbl("sword", "居合") + command(this.core, "skill"),
+                    `${+(iaiDamageRatio(iaiStacks, katanaLv >= extreme.level) * 100).toFixed(1)}% · ${iaiStacks >= iai.cap ? "可释放" : iai.cap + " 层可用"}`,
                   ],
                   ...(schools ? [[lbl("sword", "太刀流派"), schools.paired
                     ? `主修${schools.primary.name} · 副修${schools.other.name}`

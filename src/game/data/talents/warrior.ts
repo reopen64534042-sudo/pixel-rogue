@@ -25,7 +25,7 @@ function triSeconds(p: Player): number {
 }
 
 function triRecharge(p: Player): string {
-  return `每段独立回充 ${triSeconds(p)} 秒`;
+  return `每格独立回充 ${triSeconds(p)} 秒`;
 }
 
 /** 选卡和已学详情只解释当前组合。图鉴继续通过 d 展示两条路线。 */
@@ -34,7 +34,7 @@ function triDashDescription(p: Player): string {
     ? `扇斩 ${tri.dmgMul1 * 100}% → 旋斩 ${tri.dmgMul3 * 100}% → 跃击 ${tri.leapDmgMul * 100}%。${triLeapEffect}`
     : `前两段各接 ${tri.dmgMul1 * 100}% 扇斩，末段接 ${tri.dmgMul3 * 100}% 旋斩。`;
   const growth = p.lvl < tri.cdFullLevel ? `，${tri.cdFullLevel} 级降至 ${p.dashMax} 秒` : "";
-  return `冲刺可连用 3 次。${finish}${triRecharge(p)}${growth}。不影响普攻每 ${WB.heavyEvery} 刀一次的重斩。与「连闪」互斥。`;
+  return `武器技三连，与冲刺共用 3 格。冲刺不推进连段。${finish}${triRecharge(p)}${growth}。不影响普攻每 ${WB.heavyEvery} 刀一次的重斩。与「连闪」互斥。`;
 }
 
 function leapDescription(p: Player): string {
@@ -45,8 +45,8 @@ function leapDescription(p: Player): string {
       `${triLeapEffect}${target}${triRecharge(p)}。`;
   }
   const bonus = p.upCounts["连闪"] ? `已学「连闪」，落地后 ${lianShan.critWindow} 秒内下一刀重斩，保留挥砍计数。` : "";
-  return `冲刺改为跃击。蓄力 ${WB.leapWindup} 秒时仍会受伤，下落 ${WB.leapFall} 秒时无敌。落地造成 ${WB.leapDamageMul * 100}% 范围伤害并击退。${target}` +
-    `每格回充 ${leapRecharge(p.dashMax)} 秒，比冲刺多 ${WB.leapRechargeExtra} 秒。${bonus}`;
+  return `按武器技跃击，与冲刺共用充能。蓄力 ${WB.leapWindup} 秒时仍会受伤，下落 ${WB.leapFall} 秒时无敌。落地造成 ${WB.leapDamageMul * 100}% 范围伤害并击退。${target}` +
+    `每格回充 ${leapRecharge(p.dashMax)} 秒，比基础冲刺多 ${WB.leapRechargeExtra} 秒。${bonus}`;
 }
 
 /** 太刀只注册已实现的流派卡，武器成长由 KatanaProgression 管理。 */
@@ -108,8 +108,8 @@ export const SHADOW_ULTIMATES = SHADOW_ENABLED ? [
     `双影每秒交斩一次，共 ${weave.rounds} 轮。每轮起冲时锁定你所在的位置。每刀 ${Math.round(SHADOW_ART_DAMAGE.weave * 100)}%，同一目标全中 ${Math.round(SHADOW_ART_DAMAGE.weave * 2 * weave.rounds * 100)}%。`,
     "起冲定点 · 双影交斩"),
   shadowUltimate(SHADOW_SWAP, "🌙换",
-    `留刀 ${swap.wait * FIXED_STEP} 秒。再按回到刀旁，距离不限。到期由影子冲向你。两者沿途 ${SHADOW_ART_DAMAGE.path * 100}%，环斩 ${SHADOW_ART_DAMAGE.ring * 100}%，两段全中 ${(SHADOW_ART_DAMAGE.path + SHADOW_ART_DAMAGE.ring) * 100}%。`,
-    "二按回身 · 留守召影"),
+    `留刀 ${swap.wait * FIXED_STEP} 秒。按收招键回到刀旁，距离不限。到期由影子冲向你。两者沿途 ${SHADOW_ART_DAMAGE.path * 100}%，环斩 ${SHADOW_ART_DAMAGE.ring * 100}%，两段全中 ${(SHADOW_ART_DAMAGE.path + SHADOW_ART_DAMAGE.ring) * 100}%。`,
+    "收招回身 · 留守召影"),
 ] : [];
 
 function speedCard(n: string, ico: string, d: string, summary: string, ultimate = false): Talent {
@@ -127,7 +127,7 @@ export const SPEED_ADVANCED = [
 ];
 export const SPEED_ULTIMATES = [
   speedCard("神速", "⚡⏱", "4 秒内敌方减速 90%，自身移速与攻速提高 50%。已有吸血与续闪即时生效，收刀时统一结算伤害。", "时缓穿行 · 收刀结算", true),
-  speedCard("千刃", "🗡✧", "6 秒内攻击留刃。再按或到期时，等已起手的乱刃和居合连招结束再召回。每 5 枚贯穿同一目标，触发一次爆刃。", "随斩留刃 · 召回贯敌", true),
+  speedCard("千刃", "🗡✧", "6 秒内攻击留刃。按收招键或到期时，等已起手的乱刃和居合连招结束再召回。每 5 枚贯穿同一目标，触发一次爆刃。", "随斩留刃 · 召回贯敌", true),
 ];
 
 export const WARRIOR_TALENTS: Talent[] = [
@@ -306,19 +306,19 @@ export const WARRIOR_TALENTS: Talent[] = [
     warriorStyle: "greatsword",
     mech: 1,
     excludes: ["连闪"],
-    d: `冲刺可连用 3 次。短冲和中冲各接 130° 扇斩（${tri.dmgMul1 * 100}%），远冲接 360° 旋斩（${tri.dmgMul3 * 100}%）。` +
+    d: `武器技三连，与冲刺共用 3 格。冲刺不推进连段。短冲和中冲各接 130° 扇斩（${tri.dmgMul1 * 100}%），远冲接 360° 旋斩（${tri.dmgMul3 * 100}%）。` +
       `学会「跃击」后改为扇斩（${tri.dmgMul1 * 100}%）、旋斩（${tri.dmgMul3 * 100}%）、跃击（${tri.leapDmgMul * 100}%，半径为攻击距离的 ${tri.leapRadiusMul} 倍）。${triLeapEffect}` +
-      `每段独立回充，从 1 级的 ${tri.cdLv1} 秒逐级缩短，到 ${tri.cdFullLevel} 级等于基础冲刺冷却。不影响重斩计数，与「连闪」互斥。`,
+      `每格独立回充，从 1 级的 ${tri.cdLv1} 秒逐级缩短，到 ${tri.cdFullLevel} 级等于基础冲刺冷却。不影响重斩计数，与「连闪」互斥。`,
     dyn: triDashDescription,
     max: 1,
     pv: (p) => {
       const attacks = p.upCounts["跃击"]
         ? `扇斩→旋斩→跃击。末段无敌，晕非首领 ${tri.stunT} 秒。`
         : `前两段扇斩各 ${tri.dmgMul1 * 100}%，末段旋斩 ${tri.dmgMul3 * 100}%。`;
-      return `冲刺三连，${attacks}每段独立回充 ${triSeconds(p)} 秒。与「连闪」互斥。`;
+      return `武器技与冲刺共用 3 格。${attacks}每格独立回充 ${triSeconds(p)} 秒。与「连闪」互斥。`;
     },
     f: () => {},
-    cur: () => "三段独立充能 · 冲刺三段循环",
+    cur: () => "与冲刺共用三格 · 武器技三段循环",
   },
   {
     n: "跃击",
@@ -331,14 +331,14 @@ export const WARRIOR_TALENTS: Talent[] = [
     warriorStyle: "greatsword",
     mech: 1,
     d: `锁定攻击距离 +${WB.leapRange}px 内最密集的敌群，无目标时原地跳。普通跃击蓄力 ${WB.leapWindup} 秒时仍会受伤，下落 ${WB.leapFall} 秒时无敌，落地造成范围伤害并击退。` +
-      `普通冲刺改为 ${WB.leapDamageMul * 100}% 跃击，每格回充多 ${WB.leapRechargeExtra} 秒。学会「三段斩」后，第二段改为旋斩，第三段才跃击（${tri.leapDmgMul * 100}%），各段回充不加时。${triLeapEffect}`,
+      `按武器技发动 ${WB.leapDamageMul * 100}% 跃击，与冲刺共用充能，每格回充多 ${WB.leapRechargeExtra} 秒。学会「三段斩」后，第二段改为旋斩，第三段才跃击（${tri.leapDmgMul * 100}%），各段回充不加时。${triLeapEffect}`,
     dyn: leapDescription,
     max: 1,
     pv: (p) => p.upCounts["三段斩"]
       ? `第 2 段旋斩，第 3 段跃击 ${tri.leapDmgMul * 100}%。跃击无敌，晕非首领 ${tri.stunT} 秒。`
-      : `冲刺改为跃向敌群，落地 ${WB.leapDamageMul * 100}% 伤害。仅下落时无敌，每格回充 ${leapRecharge(p.dashMax)} 秒。`,
+      : `按武器技跃向敌群，与冲刺共用充能。落地 ${WB.leapDamageMul * 100}% 伤害。仅下落时无敌，每格回充 ${leapRecharge(p.dashMax)} 秒。`,
     f: () => {},
-    cur: (p) => p.upCounts["三段斩"] ? "第三段变为跃击" : "冲刺变为跃击",
+    cur: (p) => p.upCounts["三段斩"] ? "第三段变为跃击" : "冲刺与跃击共用充能",
   },
   {
     n: "强袭",
@@ -370,12 +370,12 @@ export const WARRIOR_TALENTS: Talent[] = [
     prof: "warrior",
     mech: 1,
     excludes: ["三段斩"],
-    d: `冲刺可存 2 次，每格回充 ${lianShan.cdTarget} 秒，改为跃击时每格 ${leapRecharge(lianShan.cdTarget)} 秒。` +
+    d: `冲刺可存 2 次，每格回充 ${lianShan.cdTarget} 秒，学会跃击后共用充能，每格 ${leapRecharge(lianShan.cdTarget)} 秒。` +
       `每穿过一个敌人回充 ${lianShan.refundPerHit * 100}%（最多 ${lianShan.refundCap * 100}%），并使其减速 ${lianShan.slowF * 100}% 持续 ${lianShan.slowT} 秒。` +
       `太刀冲刺后 ${lianShan.critWindow} 秒内近战暴击率和暴击伤害 +${lianShan.critBonus * 100}%。大剑冲刺结束或跃击落地后 ${lianShan.critWindow} 秒内，下一刀变为重斩，不影响普攻计数。与「三段斩」互斥。`,
     max: 1,
     pv: (p) => {
-      const action = p.upCounts["跃击"] ? "跃击" : "冲刺";
+      const action = p.upCounts["跃击"] ? "冲刺与跃击共用充能，" : "冲刺";
       const seconds = dashRechargeSeconds(p, Math.min(p.dashMax, lianShan.cdTarget));
       return `${action}可存 2 次，每格回充 ${seconds} 秒。结束后 ${lianShan.critWindow} 秒内下一刀重斩，保留计数。与「三段斩」互斥。`;
     },

@@ -4,7 +4,6 @@ import { katanaIaiCap, katanaLevel, katanaMoveStep } from "../data/katanaGrowth"
 import {
   WARRIOR_BALANCE as WB,
   dashRechargeSeconds,
-  warriorTriDashCd,
 } from "../data/warriorBalance";
 import { leaveKatanaShadow } from "./KatanaShadow";
 import { isKatanaRun, hasKatanaShadow, hasKatanaTechnique, SHADOW_CORE } from "../data/katanaRework";
@@ -12,6 +11,7 @@ import { WORLD, clamp } from "../data/constants";
 import { KNOCK, KNOCK_DAMP } from "../data/knockback";
 import { bossInvulnerable } from "./BossSystem";
 import { isFrostLocked } from "./ElementMath";
+import { canReleaseIai, spendTriCharge } from "./CombatInput";
 import type { GameCore } from "./GameCore";
 import type { Enemy, IaiEventRecord, IaiFlashResult, Point, WarriorIaiRushState } from "./types";
 import type { MeleeSwingOptions } from "./MeleeSystem";
@@ -118,11 +118,6 @@ export function iaiOwned(core: GameCore): boolean {
   return isKatanaRun(core);
 }
 
-/** 势与居合随太刀生效，不占选卡次数。 */
-export function warriorIaiThreshold(core: GameCore): number {
-  return iaiOwned(core) ? WB.iai.cap : 0;
-}
-
 export function warriorIaiCap(core: GameCore): number {
   if (!iaiOwned(core)) return 0;
   return katanaIaiCap(core.katanaXp);
@@ -174,17 +169,7 @@ function warriorBreakoutActive(core: GameCore): boolean {
 
 /** 首段松向时自动瞄准；一闪只读取真实方向输入。 */
 function iaiReleaseDirection(core: GameCore, autoAim = true): { dx: number; dy: number } {
-  const kb = core.keybinds;
-  let mx = core.moveX;
-  let my = core.moveY;
-  if (!mx && !my) {
-    mx =
-      (core.keys[kb.right] || core.keys["arrowright"] ? 1 : 0) -
-      (core.keys[kb.left] || core.keys["arrowleft"] ? 1 : 0);
-    my =
-      (core.keys[kb.down] || core.keys["arrowdown"] ? 1 : 0) -
-      (core.keys[kb.up] || core.keys["arrowup"] ? 1 : 0);
-  }
+  const mx = core.directionX, my = core.directionY;
   if (mx || my || !autoAim) return { dx: mx, dy: my };
   const p = core.player;
   let nearest = Infinity;
@@ -203,11 +188,9 @@ function iaiReleaseDirection(core: GameCore, autoAim = true): { dx: number; dy: 
 }
 
 /**
- * 主动释放居合（M1/M2：冲刺键与「居合」键为同一命令的两个输入别名）。
+ * 武器技主动释放居合，普通冲刺独立。
  *
- * - 势未满、未持有「居合」、非战斗态（暂停/面板/休整）、跃击中、
- *   普通冲刺中或已在居合冲刺中时直接拒绝（未满势的普通冲刺兜底
- *   由 PlayerSystem 的分流处理，不走本命令）；
+ * - 势未满、非战斗态、跃击中、普通冲刺中或已在居合冲刺中时直接拒绝；
  * - 释放成功立即消耗全部势能，方向在此时锁定（移动输入优先的八向，
  *   无输入瞄准最近可命中敌人，无目标沿用朝向，向量归一化），中途不转向；
  * - 攻击快照在释放时固化（伤害/击退/实际势层数），
@@ -217,17 +200,7 @@ function iaiReleaseDirection(core: GameCore, autoAim = true): { dx: number; dy: 
  *   结束回填终点后写入 warriorIaiEvents，供五大流派读取。
  */
 export function warriorIaiRelease(this: GameCore): boolean {
-  if (this.prof !== "warrior" || this.warriorStyle !== "katana") return false;
-  if (
-    this.state !== "play" ||
-    this.bpMode !== null ||
-    this.wavePhase !== "fight"
-  )
-    return false;
-  if (this.warriorLeapState || this.inKatanaMotion) return false;
-  if (this.player.dashT > 0) return false;
-  const threshold = warriorIaiThreshold(this);
-  if (threshold <= 0 || this.warriorIaiStacks < threshold) return false;
+  if (!canReleaseIai(this)) return false;
   const p = this.player;
   const raw = iaiReleaseDirection(this);
   const len = Math.hypot(raw.dx, raw.dy) || 1;
@@ -930,7 +903,7 @@ function warriorTriStage3(core: GameCore): boolean {
  * 跃击（v131 状态机）：锁定落点，起手 + 坠落结束后才结算 AOE。
  *
  * - 普通跃击：消耗一次共享冲刺充能，锁定最密集敌群；无目标时原地起跳。
- * - 三段斩第三段（triStage3）：消费第 3 个独立冲刺槽；无目标时也原地起跳；
+ * - 三段斩第三段（triStage3）：消耗一个可用的共享充能格；无目标时也原地起跳；
  *   落地附带眩晕、推进三段循环，并开启 0.8s 落地无敌。
  */
 export function warriorLeap(
@@ -949,7 +922,7 @@ export function warriorLeap(
     return false;
   if (tri) {
     if (!warriorTriStage3(this)) return false;
-    if (this.warriorTriSlotRe[2] > 0) return false;
+    if (!spendTriCharge(this)) return false;
   } else if (
     (p.upCounts["跃击"] || 0) === 0 ||
     p.dashCharges <= 0
@@ -960,18 +933,12 @@ export function warriorLeap(
   const point = target
     ? { x: target.x, y: target.y }
     : { x: p.x, y: p.y };
-  if (tri) {
-    // 三段斩第三段消费第 3 个独立冲刺槽。
-    this.warriorTriSlotRe[2] = warriorTriDashCd(p.dashMax, p.lvl);
-    p.dashCharges = 0;
-    p.dashRe = 0;
-  } else {
+  if (!tri) {
     const dchMax = 1 + p.dashChargeLv;
     p.dashCharges = Math.max(0, p.dashCharges - 1);
     if (p.dashCharges < dchMax && p.dashRe <= 0)
       p.dashRe = dashRechargeSeconds(p);
   }
-  if (this.tutorialMode) this.tutorialDashed = true;
   const style = WB.styles[this.warriorStyle];
   beginWarriorLeap(
     this,

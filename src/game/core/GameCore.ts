@@ -52,7 +52,8 @@ import {
   normalizeDifficultyTier,
   type DifficultyTier,
 } from "../data/difficulty";
-import { DEFAULT_KEYBINDS, type KeyBindings } from "../data/keybindings";
+import { CombatInput } from "./CombatInput";
+import { DEFAULT_KEYBINDS, FIXED_MOVEMENT, type KeyBindings } from "../data/keybindings";
 import { statBase } from "../data/stats";
 import type { SpecialUpgradeId } from "../data/specialShot";
 import type {
@@ -443,7 +444,7 @@ export class GameCore {
   /**
    * 「居合」的势层数 / 距离余量 / 收刀攻速窗口（太刀专属链）。
    *
-   * 移动和挥砍命中共同积势，满层后按居合键或冲刺键释放并清零。零碎积累不会被
+   * 移动和挥砍命中共同积势，势足后按武器技释放并清零，普通冲刺保留势。零碎积累不会被
    * 单次挥砍浪费（实测两次挥砍之间只移动 27px，若挥砍就倾泻则永远停在 0–1 层）。
    * 与 warriorFlowStacks 一样放 GameCore——recompute 会重建 Player 字段。
    */
@@ -482,10 +483,6 @@ export class GameCore {
   get dashProtected(): boolean {
     return this.player.dashT > 0 || this.inKatanaMotion;
   }
-  // 触屏按住冲刺已释放居合时，松手前不能再追加普通冲刺。
-  warriorIaiDashConsumed = false;
-  /** M1：太刀冲刺输入（被居合替换后）的上一帧按住态，用于触屏上升沿判定。 */
-  warriorIaiDashHeld = false;
   /**
    * M3 居合表现辅助状态（表现层只读，不参与伤害/判定）：
    * 冲刺收尾时固化最后一段真实路径，供路径月弧消散段绘制；随 resetGame 清零。
@@ -559,7 +556,7 @@ export class GameCore {
   }[] = [];
   /** 强袭：跃击落地后的攻速窗口。 */
   warriorLeapHasteT = 0;
-  /** 三段斩：当前冲刺段（0 短冲扇斩 / 1 中冲旋斩 / 2 远冲跃击）。 */
+  /** 三段斩下一段，只有武器技结算推进，与共用充能槽位无关。 */
   warriorTriDashStage = 0;
   /** 本次冲刺是否由三段斩接管（用于结束帧结算末尾攻击）。 */
   warriorTriDashActive = false;
@@ -926,7 +923,15 @@ export class GameCore {
    */
   moveX = 0;
   moveY = 0;
-  /** 触屏或手柄的冲刺按住态，语义等同键盘冲刺键 */
+  readonly combatInput = new CombatInput();
+  /** 八向走位与居合瞄准统一取向。摇杆有输入时不掺入键盘的另一轴。 */
+  get directionX() {
+    return this.moveX || this.moveY ? this.moveX : Number(!!this.keys[FIXED_MOVEMENT.right]) - Number(!!this.keys[FIXED_MOVEMENT.left]);
+  }
+  get directionY() {
+    return this.moveX || this.moveY ? this.moveY : Number(!!this.keys[FIXED_MOVEMENT.down]) - Number(!!this.keys[FIXED_MOVEMENT.up]);
+  }
+  /** 仅用于识别触屏冲刺的按下沿。 */
   dashHeld = false;
   view: GameView = silentView;
   /** 图鉴：旁路观测状态，不参与模拟，也不在 parity 快照的字段白名单内 */
@@ -1219,10 +1224,9 @@ export class GameCore {
     this.iaiAfterblades.length = 0;
     this.clearKatanaShadows();
     this.warriorIaiRush = null;
-    this.warriorIaiDashHeld = false;
+    this.combatInput.clear();
     this.warriorIaiLanded = false;
     this.warriorIaiContactUntil = -1;
-    this.warriorIaiDashConsumed = false;
     this.warriorIaiTrailRelease = null;
     this.warriorIaiHitFx = [];
     this.warriorQi = [];
@@ -1313,8 +1317,9 @@ export class GameCore {
     this.moveX = Math.max(-1, Math.min(1, Math.round(x)));
     this.moveY = Math.max(-1, Math.min(1, Math.round(y)));
   }
-  /** 触屏或手柄冲刺按住/松开 */
+  /** 触屏点按只送一次。松手不撤回两次采样间的短按。 */
   setDashHeld(held: boolean) {
+    if (held && !this.dashHeld) this.combatInput.press(this, "dash");
     this.dashHeld = held;
   }
   /** 清空触屏或手柄输入（沿用原接口） */
@@ -1388,6 +1393,7 @@ export class GameCore {
     this.audio.startCue();
   }
   togglePause() {
+    this.combatInput.clear();
     if (this.state === "play") {
       // 休整仍在回血、积势和回盾，返回主菜单前保留暂停时的进度。
       if (this.wavePhase === "rest") this.saveRunCheckpoint();
@@ -1414,6 +1420,7 @@ export class GameCore {
     }
   }
   toggleStats() {
+    this.combatInput.clear();
     if (this.state === "play") {
       this.statsFrom = "play";
       this.state = "stats";
@@ -1521,10 +1528,9 @@ export class GameCore {
     this.iaiAfterblades.length = 0;
     this.clearKatanaShadows();
     this.warriorIaiRush = null;
-    this.warriorIaiDashHeld = false;
+    this.combatInput.clear();
     this.warriorIaiLanded = false;
     this.warriorIaiContactUntil = -1;
-    this.warriorIaiDashConsumed = false;
     this.warriorIaiTrailRelease = null;
     this.warriorIaiHitFx = [];
     const wave = Math.max(1, this.waveN);
@@ -1638,10 +1644,9 @@ export class GameCore {
     this.iaiAfterblades.length = 0;
     this.clearKatanaShadows();
     this.warriorIaiRush = null;
-    this.warriorIaiDashHeld = false;
+    this.combatInput.clear();
     this.warriorIaiLanded = false;
     this.warriorIaiContactUntil = -1;
-    this.warriorIaiDashConsumed = false;
     this.warriorIaiTrailRelease = null;
     this.warriorIaiHitFx = [];
     this.warriorQi = [];
@@ -2378,6 +2383,7 @@ export class GameCore {
 
   gameOver() {
     this.waveBatches = null;
+    this.combatInput.clear();
     this.ultimate.cancel();
     this.katanaThrusts.length = 0;
     this.iaiStar = null;

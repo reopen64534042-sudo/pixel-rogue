@@ -106,6 +106,35 @@ function refresh(root: HTMLElement, current: HTMLElement) {
   if (button && usable(button)) button.click();
 }
 
+function focusFirst(root: HTMLElement) {
+  const first = Array.from(root.querySelectorAll<HTMLElement>(FIRST)).find(usable)
+    ?? Array.from(root.querySelectorAll<HTMLElement>(ACTION)).find(usable);
+  if (first) focus(first);
+}
+
+/** 仅局内底板接管方向键。其他菜单保留表单、滚动区与原生快捷键。 */
+export function handleChoiceKey(root: HTMLElement, key: string, event: KeyboardEvent): boolean {
+  const dx = Number(key === "arrowright") - Number(key === "arrowleft");
+  const dy = Number(key === "arrowdown") - Number(key === "arrowup");
+  if (!dx && !dy && key !== "enter" && key !== "y") return false;
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active.matches("input,select,textarea,[contenteditable]")) return false;
+  if (key === "enter" && active instanceof HTMLElement && active.matches(ACTION) && !root.contains(active)) return false;
+  event.preventDefault();
+  if (event.repeat) return true;
+  if (key === "y" && root.id === "bp-attr") {
+    refresh(root, root);
+    return true;
+  }
+  if (!(active instanceof HTMLElement) || !root.contains(active) || !usable(active)) focusFirst(root);
+  else if (dx || dy) move(root, active, dx, dy);
+  else if (!revealIfClipped(active, root)) {
+    if (key === "y") refresh(root, active);
+    else if (active.matches(ACTION)) active.click();
+  }
+  return true;
+}
+
 /** 复用已有菜单的原生点击和输入事件，不合成键盘事件，也不直接调用战斗命令。 */
 export class ControllerNavigation {
   private readonly select = new ControllerSelect();
@@ -139,11 +168,7 @@ export class ControllerNavigation {
       !active.matches(":disabled") && !active.closest(".hidden,[inert],[hidden]");
     if (!inPanel || changed) {
       this.cancelEdit();
-      if (!inPanel) {
-        const first = Array.from(root.querySelectorAll<HTMLElement>(FIRST)).find(usable)
-          ?? Array.from(root.querySelectorAll<HTMLElement>(ACTION)).find(usable);
-        if (first) focus(first);
-      }
+      if (!inPanel) focusFirst(root);
       // 新面板和移除后重建的控件只接收焦点。长按方向、确认或刷新不会跨页连用。
       this.waitForCenter(pad);
       return;

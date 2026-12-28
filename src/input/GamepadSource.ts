@@ -49,15 +49,17 @@ class PadState implements PadFrame {
     this.family = family(id);
   }
 
-  update(pad: Gamepad) {
+  update(pad: Gamepad, combat: boolean) {
+    // 战斗从采样源排除十字键与右杆，不能覆盖左杆方向或抢走键盘。
+    const mask = combat ? BUTTONS & ~DPAD : BUTTONS;
     let held = 0;
     for (let i = 0; i < 16; i++) {
-      if ((BUTTONS & (1 << i)) && pad.buttons[i]?.pressed) held |= 1 << i;
+      if ((mask & (1 << i)) && pad.buttons[i]?.pressed) held |= 1 << i;
     }
     // 启动死区大于回中死区。沿用触屏的八向分区与角度迟滞。
     const stick = snapAxis(axis(pad.axes[0]), axis(pad.axes[1]), 1, this.octant, this.octant === null ? 0.32 : 0.23);
     this.octant = stick.octant;
-    const rightY = axis(pad.axes[3]);
+    const rightY = combat ? 0 : axis(pad.axes[3]);
     const scroll = Math.abs(rightY) >= 0.45 ? Math.sign(rightY) : 0;
     const neutral = held === 0 && !stick.axis && !scroll;
     const wasIdle = !this.held && !this.x && !this.y && !this.scroll;
@@ -100,7 +102,7 @@ export class GamepadSource {
     this.onLost();
   }
 
-  poll(): PadFrame | null {
+  poll(combat: boolean): PadFrame | null {
     if (this.denied || !navigator.getGamepads) return null;
     let devices: (Gamepad | null)[];
     try {
@@ -125,7 +127,7 @@ export class GamepadSource {
         pad = new PadState(device.index, device.id);
         this.pads.set(device.index, pad);
       }
-      pad.update(device);
+      pad.update(device, combat);
       if (pad.engaged && !candidate) candidate = pad;
     }
     const current = this.active;

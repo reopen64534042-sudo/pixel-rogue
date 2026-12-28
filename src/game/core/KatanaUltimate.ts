@@ -3,6 +3,7 @@ import { ShadowUltimate } from "./ShadowUltimate";
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { applyEnemyHpDamage } from "./EnemyDamageApplication";
 import { syncBossPhase } from "./BossSystem";
+import { fighting } from "./CombatInput";
 import { BladeField } from "./KatanaBlades";
 import type { GameCore } from "./GameCore";
 import type { DamageSource, Enemy, Point } from "./types";
@@ -95,7 +96,6 @@ export class TimeCut {
 export class KatanaUltimate {
   readonly charge = new UltimateCharge();
   private readonly arts: Record<UltimateSlot, KatanaArt | null> = { primary: null, secondary: null };
-  private readonly pending = new Set<UltimateSlot>();
   get art() { return this.arts.primary; }
   get secondaryArt() { return this.arts.secondary; }
   shadow: ShadowUltimate | null = null;
@@ -140,7 +140,6 @@ export class KatanaUltimate {
   }
 
   cancel() {
-    this.clearInput();
     this.shadow = null;
     this.cut = this.blades = null;
     this.charge.cancel();
@@ -149,43 +148,30 @@ export class KatanaUltimate {
     this.bladeFinish = null;
   }
 
-  private acceptsInput(core: GameCore) {
-    return isKatanaRun(core) && core.state === "play" && core.wavePhase === "fight" &&
-      !core.startTalentPending && !core.bpMode;
-  }
-
-  /** 双槽按下沿只保留到下一个固定步。单修与专项练习沿用即时操作。 */
-  press(core: GameCore, slot: UltimateSlot) {
-    if (!this.secondaryArt) return this.activate(core, slot);
-    if (!this.acceptsInput(core)) return false;
-    this.pending.add(slot);
-    return true;
-  }
-
-  clearInput() { this.pending.clear(); }
-
-  consumeInput(core: GameCore) {
-    if (!this.pending.size) return;
-    // 同步输入主槽优先。两种二按均不花能量，余额不足也要分别检查。
-    if (this.pending.delete("primary")) this.activate(core, "primary");
-    if (this.pending.delete("secondary")) this.activate(core, "secondary");
-  }
-
-  private activate(core: GameCore, slot: UltimateSlot) {
+  private availableArt(core: GameCore, slot: UltimateSlot) {
     const art = this.arts[slot];
-    if (!art || !this.acceptsInput(core) || slotForArt(art, core.player.picks) !== slot) return false;
+    if (!art || !isKatanaRun(core) || !fighting(core) || slotForArt(art, core.player.picks) !== slot) return false;
     if (slot === "secondary" && (!KATANA_BRANCHING_ENABLED || !this.art || core.tutorialMode ||
         (core.katanaRoute !== "branch" && core.devKatanaUltimate !== this))) return false;
     const shadowArt = isShadowArt(art);
     if ((core.tutorialMode && !shadowArt) || (shadowArt && !SHADOW_ENABLED)) return false;
 
-    // 二按只交给本槽，先于能量检查。另一个槽即便正在回身或归鞘也可独立开启。
-    if (this.shadow?.slot === slot && this.shadow.active) return this.shadow.requestReturn(core);
-    if (this.blades?.slot === slot) {
-      if (this.blades.requested) return false;
-      this.blades.requestRecall(core);
-      return true;
-    }
+    return art;
+  }
+
+  /** 收招不要求余量，只能作用于已发动且允许主动结束的本槽。 */
+  finish(core: GameCore, slot: UltimateSlot) {
+    if (!this.availableArt(core, slot) || !this.charge.isRunning(slot)) return false;
+    if (this.shadow?.slot === slot && this.shadow.waiting) return this.shadow.requestReturn(core);
+    if (this.blades?.slot !== slot || this.blades.requested) return false;
+    this.blades.requestRecall(core);
+    return true;
+  }
+
+  activate(core: GameCore, slot: UltimateSlot) {
+    const art = this.availableArt(core, slot);
+    if (!art) return false;
+    const shadowArt = isShadowArt(art);
     if (!this.charge.start(slot)) return false;
     if (shadowArt) {
       this.shadow = new ShadowUltimate(core, art, slot);

@@ -341,7 +341,7 @@
   }
 }
 @keyframes choice-deal {
-  from { opacity: .3; translate: 0 6px; }
+  from { opacity: .3; translate: 0 var(--deal-rise, 6px); }
   to { opacity: 1; translate: 0; }
 }
 @keyframes choice-spark {
@@ -926,6 +926,7 @@
   #bp-attr.level-panel, #bp-level.level-panel {
     --choice-icon: 32px;
     --choice-lift: -1px;
+    --deal-rise: 2px;
     --corner-size: 22px;
     --badge-size: 18px;
     --symbol-height: 38px;
@@ -1040,6 +1041,21 @@
   .talent-card .ds { line-height: 1.26; }
   .chain-row { gap: 1px 4px; padding: 2px; }
   .chain-dots { display: none; }
+}
+@container stage (450px < width <= 620px) and (height > 300px) {
+  /* 两排属性卡同屏优先，存档警告仍按原高度留位。 */
+  #bp-attr.level-panel.safe-choice:has(~ #choice-save-warning:empty) { --choice-clearance: 38px; }
+  #bp-attr.level-panel.safe-choice { gap: 3px; }
+  #bp-attr.safe-choice .attr-card .choice-face { padding-block: 4px; }
+  #bp-attr.safe-choice #attr-cards .attr-card:nth-child(n + 3) { margin-top: 8px; }
+  #bp-attr.safe-choice:has(#attr-tax:not(.hidden)) { --gain-size: 20px; }
+  #bp-attr.safe-choice .choice-face:has(.attr-tax-change) { padding-block: 3px; }
+  #bp-attr.safe-choice .choice-face:has(.attr-tax-change) .choice-name { min-height: 18px; line-height: 1.2; }
+  #bp-attr.safe-choice .attr-compare { line-height: 1.15; }
+  #bp-attr.safe-choice .attr-note { column-gap: 4px; }
+}
+@container stage (520px <= width <= 620px) and (height > 300px) {
+  #bp-attr.safe-choice #attr-hint:not(:has(.attr-boost-rule)) { order: 0; flex: 0 1 auto; }
 }
 @container stage (max-width: 620px) and (max-height: 300px) {
   /* 选卡时保留顶栏暂停键，存档异常时另留警告区域。 */

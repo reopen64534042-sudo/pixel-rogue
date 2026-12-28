@@ -21,7 +21,9 @@ import {
 } from "../game/data/difficulty";
 import { DOMAIN, DOMAIN_UNLOCK_LEVELS } from "../game/data/domain";
 import { DOMAIN_TUTORIAL_STEPS as DS } from "../game/data/domainTutorial";
-import { keyLabel } from "../game/data/keybindings";
+import { currentInput, actionLabel, keycap } from "./inputHints";
+import { isPad } from "../input/controls";
+import { PAD } from "../input/GamepadSource";
 import { LASER } from "../game/data/laser";
 import { MAGE_BALANCE } from "../game/data/mageBalance";
 import { MISSILE } from "../game/data/missile";
@@ -1084,14 +1086,8 @@ export class StartMenuUI {
     this.completeTutorial();
   }
 
-  private tutorialKeyAvailable(key: string): boolean {
-    const kb = this.core.keybinds;
-    return ![kb.up, kb.down, kb.left, kb.right, kb.dash, kb.pause, kb.stats, kb.ultimate, kb.iai].includes(key);
-  }
-
   /** F 推进教程，X 跳过。手动练习结束后回主菜单，开局引导结束后正式开局。 */
   handleTutorialKey(key: string): boolean {
-    if (!this.tutorialKeyAvailable(key)) return false;
     if (key === TUTORIAL_NEXT_KEY) return this.tutorialCommand("advance");
     if (key === TUTORIAL_SKIP_KEY) return this.tutorialCommand("skip");
     return false;
@@ -1147,7 +1143,7 @@ export class StartMenuUI {
     hud.classList.toggle("art-running", shadow && !!this.core.ultimate.shadow);
     const progress = shadow ? this.shadowProgress()
       : this.core.tutorialStepReady ? "" : this.lessonHint(prof, step);
-    const sig = `${shadow}:${this.shadowLesson}:${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady}:${this.manualPractice}:${this.touchPractice}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.iai}:${kb.ultimate}:${kb.pause}:${kb.stats}`;
+    const sig = `${shadow}:${this.shadowLesson}:${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady}:${this.manualPractice}:${currentInput()}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.skill}:${kb.ultimate}:${kb.finish}:${kb.pause}:${kb.stats}`;
     // 进度变化只更新标题，保持教程按钮与键盘焦点稳定。
     if (sig === this.tutorialSig && progress === this.lessonProgress) return;
     this.lessonProgress = progress;
@@ -1165,14 +1161,12 @@ export class StartMenuUI {
         ? course
         : `${course} · ${step + 1} / ${total}${this.core.tutorialStepReady ? " · 已达成" : ""}`;
 
-    const keycap = (key: string) => !this.touchPractice && this.tutorialKeyAvailable(key)
-      ? ` <span class="px-keycap">${key.toUpperCase()}</span>` : "";
-    const next = keycap(TUTORIAL_NEXT_KEY);
+    const next = keycap(TUTORIAL_NEXT_KEY.toUpperCase(), PAD.accept);
     element("tutorial-body").textContent = this.manualPractice && step >= total
       ? "返回主菜单后，已有的冒险进度会保留。"
       : content.body;
     element("btn-tutorial-skip").innerHTML =
-      (this.manualPractice ? "结束练习" : "跳过教程") + keycap(TUTORIAL_SKIP_KEY);
+      (this.manualPractice ? "结束练习" : "跳过教程") + keycap(TUTORIAL_SKIP_KEY.toUpperCase(), PAD.back);
     element("btn-tutorial-start").innerHTML =
       (this.manualPractice ? "返回主菜单" : "开始正式战斗") + next;
     element("btn-tutorial-next").innerHTML = (shadow ? "再练一次" : "下一步") + next;
@@ -1215,17 +1209,18 @@ export class StartMenuUI {
   }
 
   private shadowContent() {
-    const key = this.touchPractice ? "冲刺" : keyLabel(this.core.keybinds.iai);
-    const right = this.touchPractice ? "向右走" : "按住 " + keyLabel(this.core.keybinds.right);
+    const key = this.touchPractice ? "「居合」" : actionLabel(this.core.keybinds, "skill");
+    const right = currentInput() === "keyboard" ? "按住 D" : "向右推左摇杆";
     const preview = `${right} 跑过前两桩，看到「现在向右出刀」时按 ${key}，再松开方向。`;
-    const ult = this.touchPractice ? "终极键" : keyLabel(this.core.keybinds.ultimate);
+    const ult = this.touchPractice ? "终极键" : actionLabel(this.core.keybinds, "ultimate");
+    const finish = this.touchPractice ? "「回身」" : actionLabel(this.core.keybinds, "finish");
     const hints: Record<ShadowLesson, string> = {
       core: `松开方向按 ${key}。真身停下后，紫色分身会继续向前斩中远桩。`,
       return: preview + "回斩从脚下直切旧影。",
       sever: `松开方向按 ${key}。分身钩回三道地影，斩断时三只侧桩受伤。`,
       both: preview + "直切旧影，前方钩三只。",
       weave: `按 ${ult} 开阵，移动引导双影。每轮起冲时锁定交点，随后可以冲刺离开。`,
-      swap: `按 ${ult} 留刀，${right}。${WARRIOR_BALANCE.shadow.swap.wait * FIXED_STEP} 秒内再按回身，距离不限。到期未回身，影子会冲到你身边环斩。`,
+      swap: `按 ${ult} 留刀，${right}。${WARRIOR_BALANCE.shadow.swap.wait * FIXED_STEP} 秒内按 ${finish} 回身，距离不限。到期未回身，影子会冲到你身边环斩。`,
     };
     return { title: SHADOW_LESSONS[this.shadowLesson], body: hints[this.shadowLesson] };
   }
@@ -1256,7 +1251,7 @@ export class StartMenuUI {
     return "";
   }
   private get touchPractice(): boolean {
-    return element("stage").classList.contains("touch-mode");
+    return currentInput() === "touch";
   }
 
   private tutorialContent(
@@ -1269,14 +1264,14 @@ export class StartMenuUI {
         title: "移动",
         body: this.touchPractice
           ? "拖动左下角的摇杆移动，松手停下。"
-          : `用 ${keyLabel(kb.up)} / ${keyLabel(kb.left)} / ${keyLabel(kb.down)} / ${keyLabel(kb.right)} 或方向键移动。松开就会停下。`,
+          : isPad(currentInput()) ? "推左摇杆移动，松开停下。十字键用于菜单。" : "按 W / A / S / D 移动，松开停下。方向键用于菜单。",
       };
     if (step === 1)
       return {
         title: "冲刺",
         body: this.touchPractice
           ? "用摇杆选方向，点右侧「冲刺」。冲刺时短暂无敌。"
-          : `按 ${keyLabel(kb.dash)} 沿最近的移动方向冲刺。也可先按住方向选路，冲刺时短暂无敌。`,
+          : `按 ${actionLabel(kb, "dash")} 沿最近的移动方向冲刺。也可先按住方向选路，冲刺时短暂无敌。`,
       };
     if (isDomain(this.core)) {
       if (step === DS.field)
@@ -1302,7 +1297,7 @@ export class StartMenuUI {
       if (step === DS.growth)
         return {
           title: "查看属性 · 领域值",
-          body: `${this.touchPractice ? "" : `按 ${keyLabel(kb.stats)} 或`}点「查看属性」，找到「领域值」后关闭面板。领域值从 ${DOMAIN.valueBase} 起，最高 ${DOMAIN.valueCap}，提高伤害、牵引和控制效果。`,
+          body: `${this.touchPractice ? "" : `按 ${actionLabel(kb, "stats")} 或`}点「查看属性」，找到「领域值」后关闭面板。领域值从 ${DOMAIN.valueBase} 起，最高 ${DOMAIN.valueCap}，提高伤害、牵引和控制效果。`,
         };
       if (step === DS.gems)
         return {
@@ -1362,7 +1357,7 @@ export class StartMenuUI {
       return this.core.warriorStyle === "katana"
         ? {
             title: "势与居合",
-            body: `移动或挥砍命中史莱姆，积满 ${WARRIOR_BALANCE.iai.cap} 层势即可过关。实战中脚下势条开始呼吸时，${this.touchPractice ? "点冲刺" : `按 ${keyLabel(kb.iai)} 或 ${keyLabel(kb.dash)}`}释放居合。`,
+            body: `移动或挥砍命中史莱姆，积满 ${WARRIOR_BALANCE.iai.cap} 层势即可过关。实战中脚下势条开始呼吸时，${this.touchPractice ? "点「居合」" : `按 ${actionLabel(kb, "skill")}`}释放居合。普通冲刺保留势。`,
           }
         : {
             title: "保持近身",

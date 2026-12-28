@@ -91,6 +91,7 @@ function trialTechniques() {
 
 export function clearDevKatanaTrial(core: GameCore) {
   core.devKatanaDual = undefined;
+  core.combatInput.clear();
   core.devKatanaUltimate = undefined;
 }
 
@@ -115,6 +116,7 @@ export function devTryKatanaPair(core: GameCore, speed: string, shadow: string):
   const trial = new KatanaUltimate();
   trial.equipLearned(speed, core.player.picks);
   trial.equipLearned(shadow, core.player.picks);
+  core.combatInput.clear();
   core.learnedUltimate.cancel();
   core.devKatanaDual = trialTechniques();
   core.devKatanaUltimate = trial;

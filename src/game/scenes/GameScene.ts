@@ -226,17 +226,7 @@ export class GameScene extends Phaser.Scene {
       // 倒数期间只接受暂停键，避免 C / 下一波等快捷键绕过倒数
       if (this.ui.isResumeCounting()) return;
       if (key !== "m" && this.ui.hasOverlay()) return;
-      if (key === this.core.keybinds.ultimate || key === this.core.keybinds.secondaryUltimate) {
-        if (!event.repeat && this.core.ultimate.press(this.core, key === this.core.keybinds.ultimate ? "primary" : "secondary"))
-          event.preventDefault();
-        return;
-      }
-      // 先处理弹窗与恢复倒数。未满势时冲刺键继续走原有短按与按住逻辑。
-      if (
-        !this.core.startTalentPending &&
-        (key === this.core.keybinds.iai || key === this.core.keybinds.dash) &&
-        this.core.releaseIai()
-      ) {
+      if (this.controls.handleCombatKey(key, event.code)) {
         event.preventDefault();
         return;
       }
@@ -244,12 +234,6 @@ export class GameScene extends Phaser.Scene {
         event.preventDefault();
         this.core.toggleStats();
         return;
-      }
-      // 只在可操控时记录按住状态。恢复时不补发暂停期间按下的移动与冲刺。
-      const kb = this.core.keybinds;
-      if (this.core.state === "play" && [kb.up, kb.down, kb.left, kb.right, kb.dash,
-          "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
-        this.controls.holdKey(key, event.code);
       }
       // v128：休整面板「下一波」快捷键（默认 F，可在设置中改）。
       if (
@@ -281,15 +265,6 @@ export class GameScene extends Phaser.Scene {
           this.core.chooseAttr(Number(key) - 1);
           return;
         }
-      }
-      if (
-        this.core.state === "play" &&
-        this.core.bpMode === "attr" &&
-        key === "r"
-      ) {
-        event.preventDefault();
-        this.core.refreshAttr();
-        return;
       }
       if (this.core.state === "over" && key === "r" && this.core.canRetry)
         this.core.startGame(
@@ -843,6 +818,7 @@ export class GameScene extends Phaser.Scene {
   update(_now: number, delta: number) {
     if (!this.painter) return;
     this.controls.sample(!this.focused || !!this.orient?.blocked);
+    this.weaponHud.device = this.controls.activeDevice;
     if (this.core.state === "play")
       this.clock.advance(delta / 1000, (dt) => {
         this.core.step(dt);
@@ -860,7 +836,7 @@ export class GameScene extends Phaser.Scene {
       });
     else this.clock.reset();
     if (this.specialTest) this.tickSpecialTest();
-    this.touch?.syncUltimates();
+    this.touch?.syncActions();
     // Also observe UI/DEV resets and paused states on frames without a fixed step.
     this.captureLaserAnimation();
     this.katanaCharacter.capture(this.core);
@@ -933,5 +909,6 @@ export class GameScene extends Phaser.Scene {
     this.ui.syncLowHp();
     // v83：新手教程 HUD（练习场内分步指引）
     this.ui.syncTutorial();
+    this.ui.syncPrompts(this.weaponHud.onRight);
   }
 }
