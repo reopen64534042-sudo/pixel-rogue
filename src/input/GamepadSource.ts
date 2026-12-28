@@ -80,7 +80,8 @@ export class GamepadSource {
 
   constructor(private readonly onLost: () => void) {}
 
-  get family() { return this.active?.family; }
+  /** 同型号也可能有多只。连接期间复用同一份状态，以对象身份识别接管。 */
+  get current(): PadFrame | undefined { return this.active; }
 
   /** 暂停 / 失焦期间仍记得当前设备，以便在倒数中途拔线时取消恢复。 */
   blockHeld() {

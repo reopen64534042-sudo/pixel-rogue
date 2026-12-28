@@ -430,9 +430,9 @@ export class GameUI {
     this.navigation.update(dialog ?? root, pad);
   }
 
-  releaseController(): void {
+  releaseController(): boolean {
     this.navigation.reset();
-    this.cancelConfirmation();
+    return this.cancelConfirmation();
   }
 
   private cancelConfirmation(): boolean {

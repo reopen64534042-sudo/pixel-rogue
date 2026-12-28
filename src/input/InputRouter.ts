@@ -60,7 +60,7 @@ export class InputRouter {
   private useKeyboard = () => this.useLocal("keyboard");
 
   private useLocal(device: "touch" | "keyboard") {
-    if (this.gamepad.family) {
+    if (this.gamepad.current) {
       this.gamepad.release();
       this.ui.releaseController();
       this.clearMotion();
@@ -129,16 +129,25 @@ export class InputRouter {
       this.clearPadMotion();
       this.gamepad.blockHeld();
     }
+    const previous = this.gamepad.current;
     const pad = this.gamepad.poll();
     if (!pad) {
-      if (touch && !this.gamepad.family) {
+      if (touch && !this.gamepad.current) {
         core.setMoveAxis(touch.x, touch.y);
         core.setDashHeld(touch.dash);
       }
       return;
     }
-    if (this.device === "keyboard" || this.device === "touch") this.clearMotion();
-    this.setDevice(pad.family);
+    if (previous !== pad) {
+      this.clearMotion();
+      this.setDevice(pad.family);
+      const disarmed = ui.releaseController();
+      // 换手柄或撤销上一来源的二次确认时，首按只定位。战斗走位和倒数取消仍立即响应。
+      if ((previous || disarmed) && !combat && !ui.isResumeCounting()) {
+        ui.handleController(pad);
+        return;
+      }
+    }
     if (ui.isResumeCounting()) {
       if (pad.pressed & (PAD.menu | PAD.back)) ui.cancelResumeCountdown();
       return;
