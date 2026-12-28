@@ -364,10 +364,13 @@ export class TouchControls {
       button.classList.toggle("on", on);
       button.setAttribute("aria-pressed", on ? "true" : "false");
     }
-    this.modeDesc.textContent =
+    const description =
       this.joy.mode === "float"
         ? "浮动：左半屏任意位置按下即在该处生成摇杆中心（推荐）"
         : "固定：摇杆固定显示在左下角，按住该区域拖动";
+    this.modeDesc.textContent = this.settings.lastError === null
+      ? description
+      : `摇杆设置未保存，仅本次有效。${description}`;
   }
 
   private openSettings() {

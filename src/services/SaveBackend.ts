@@ -9,6 +9,7 @@
  * - `DisplaySettings`：`pixelrogue_display_v1`
  * - `CodexStore`：`pixelrogue_codex`
  * - `keybindings`：`pixelrogue_keys`
+ * - `JoypadSettings`：`pixelrogue_joypad`（触屏摇杆）
  * - `AudioSettings`：`pixelrogue_audio`
  * - `tutorialState`：`pixelrogue_tutorial_v1`
  *

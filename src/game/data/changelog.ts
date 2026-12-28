@@ -8,6 +8,14 @@ export interface ChangelogEntry {
 /** 更新日志（最新在前）。约定：功能 PR 合并时递增版本号，且每条按【加强】【削弱】【调整】【新增】【清理】【修复】【说明】分类开头。 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v310",
+    date: "2026-12-28",
+    title: "触屏摇杆偏好保护",
+    items: [
+      "【修复】触屏摇杆设置异常时保留原数据。切换浮动或固定摇杆仍然生效，无法保存时会提示仅本次有效。",
+    ],
+  },
+  {
     version: "v309",
     date: "2026-12-28",
     title: "冒险生涯与构筑回看",
