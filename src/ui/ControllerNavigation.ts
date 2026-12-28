@@ -1,4 +1,5 @@
 import { PAD, type PadFrame } from "../input/GamepadSource";
+import { ControllerSelect, LISTS, listLink, previewSelection } from "./controllerLists";
 
 const ACTION = "button,input,select,summary,[role=button],a[href]";
 const READABLE = "#over-details,#rest-details,#stat-grid,#stat-weapon,#talent-detail-slot,#codex-detail,.paper,.achievement-card,.modal-content";
@@ -16,7 +17,8 @@ function usable(node: HTMLElement): boolean {
 
 function focus(node: HTMLElement) {
   node.focus({ preventScroll: true });
-  (node.closest(".talent-card,.diff-fate-toggle") ?? node).scrollIntoView({ block: "nearest", inline: "nearest" });
+  (node.closest(".talent-card,.diff-fate-toggle,.audio-row,.display-row,.keybind-row") ?? node)
+    .scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 function bounds(node: HTMLElement) {
@@ -51,6 +53,10 @@ function neighbor(root: HTMLElement, current: HTMLElement, dx: number, dy: numbe
   const cx = origin.left + origin.width / 2, cy = origin.top + origin.height / 2;
   let best: HTMLElement | undefined;
   let score = Infinity;
+  // 设置行可能同时包含全宽滑条与靠边的开关。纵向只比行序，同一行再按横向距离选按钮。
+  const byRow = dy && root.matches(".audio-controls,.display-controls");
+  const row = (node: HTMLElement) => node.closest(".audio-row,.display-row,.audio-preview-actions") ?? node;
+  const rowTop = byRow ? row(current).getBoundingClientRect().top : 0;
   for (const node of root.querySelectorAll<HTMLElement>(ACTION + "," + READABLE)) {
     if (node === current || !usable(node)) continue;
     if (!node.matches(ACTION) && (node.tabIndex < 0 || node.querySelector(ACTION))) continue;
@@ -65,13 +71,24 @@ function neighbor(root: HTMLElement, current: HTMLElement, dx: number, dy: numbe
     // 左右留在同一行，避免大职业卡下方的窄难度按钮抢走横向焦点。
     if (dx && gap >= 0) continue;
     // 上下允许行宽不同，先找有重叠的列，再找最接近的错列项。
-    const distance = edge + offset * 0.5 + Math.max(0, gap) * 2;
+    const distance = byRow
+      ? dy * (row(node).getBoundingClientRect().top - rowTop) + offset / root.clientWidth
+      : edge + offset * 0.5 + Math.max(0, gap) * 2;
     if (distance < score) {
       score = distance;
       best = node;
     }
   }
   return best;
+}
+
+function move(root: HTMLElement, current: HTMLElement, dx: number, dy: number) {
+  const list = current.closest<HTMLElement>(LISTS);
+  const sibling = list && neighbor(list, current, dx, dy);
+  const target = sibling ?? listLink(root, current, dx, dy);
+  if (!target && (list?.matches(".settings-actions") || current.id === "btn-statclose")) return;
+  const next = target && usable(target) ? target : neighbor(root, current, dx, dy);
+  if (next && !previewSelection(next)) focus(next);
 }
 
 function switchTab(root: HTMLElement, step: number) {
@@ -88,6 +105,7 @@ function refresh(root: HTMLElement, current: HTMLElement) {
 
 /** 复用已有菜单的原生点击和输入事件，不合成键盘事件，也不直接调用战斗命令。 */
 export class ControllerNavigation {
+  private readonly select = new ControllerSelect();
   private root: HTMLElement | null = null;
   private x = 0;
   private y = 0;
@@ -95,8 +113,15 @@ export class ControllerNavigation {
   private scrollAt = 0;
 
   reset() {
+    this.cancelEdit();
     this.root = null;
     this.x = this.y = this.repeatAt = this.scrollAt = 0;
+  }
+
+  cancelEdit() {
+    if (!this.select.finish()) return false;
+    this.repeatAt = Infinity;
+    return true;
   }
 
   update(root: HTMLElement, pad: PadFrame) {
@@ -110,6 +135,7 @@ export class ControllerNavigation {
     const inPanel = active instanceof HTMLElement && root.contains(active) &&
       !active.matches(":disabled") && !active.closest(".hidden,[inert],[hidden]");
     if (!inPanel || changed) {
+      this.cancelEdit();
       if (!inPanel) {
         const first = Array.from(root.querySelectorAll<HTMLElement>(FIRST)).find(usable)
           ?? Array.from(root.querySelectorAll<HTMLElement>(ACTION)).find(usable);
@@ -121,18 +147,21 @@ export class ControllerNavigation {
     }
 
     const { pressed } = pad;
+    if (this.select.active && !active.matches("select[data-editing]")) this.cancelEdit();
     if (pressed & (PAD.accept | PAD.refresh | PAD.leftBumper | PAD.rightBumper)) {
       this.waitForCenter(pad);
       if (!usable(active)) return;
+      if (this.select.active && !(pressed & PAD.accept)) return;
       if ((pressed & (PAD.accept | PAD.refresh)) && revealIfClipped(active, root)) return;
       if (pressed & PAD.accept) {
-        if (active.matches(ACTION)) active.click();
+        if (active instanceof HTMLSelectElement) this.select.toggle(active);
+        else if (active.matches(ACTION)) active.click();
       } else if (pressed & PAD.refresh) refresh(root, active);
       else switchTab(root, pressed & PAD.leftBumper ? -1 : 1);
       return;
     }
 
-    if (pad.scroll) this.scroll(root, active, pad.scroll, now);
+    if (pad.scroll && !this.select.active) this.scroll(root, active, pad.scroll, now);
     else this.scrollAt = 0;
     if (!pad.x && !pad.y) {
       this.x = this.y = this.repeatAt = 0;
@@ -147,14 +176,21 @@ export class ControllerNavigation {
     this.x = dx;
     this.y = dy;
     this.repeatAt = now + (initial ? REPEAT_DELAY : REPEAT_INTERVAL);
+    if (this.select.active) {
+      this.select.move(dx || dy);
+      return;
+    }
     if (dx && active instanceof HTMLInputElement && active.type === "range") {
+      if (revealIfClipped(active, root)) {
+        this.waitForCenter(pad);
+        return;
+      }
       const previous = active.value;
       active.stepUp(dx * 5);
       if (active.value !== previous) active.dispatchEvent(new Event("input", { bubbles: true }));
       return;
     }
-    const next = neighbor(root, active, dx, dy);
-    if (next) focus(next);
+    move(root, active, dx, dy);
   }
 
   private waitForCenter(pad: PadFrame) {
@@ -168,11 +204,15 @@ export class ControllerNavigation {
     this.scrollAt = now;
     const canScroll = (node: HTMLElement) => node.scrollHeight > node.clientHeight + 1 &&
       /auto|scroll/.test(getComputedStyle(node).overflowY);
-    let target: HTMLElement | null = active;
+    // 有独立详情时，方向键选条目，右摇杆只读详情，不让条目滚出视野。
+    const detail = root.querySelector<HTMLElement>(active.closest("#talent-list")
+      ? "#talent-detail-slot:not([hidden])"
+      : "#codex-detail:not(.hidden),.paper,.achievement-card,.weapon-data,.modal-content,.katana-growth[open] ol,#tech-body");
+    let target: HTMLElement | null = detail ?? active;
     while (target && target !== root && !canScroll(target)) target = target.parentElement;
     if (!target || (target === root && !canScroll(root))) {
       target = Array.from(root.querySelectorAll<HTMLElement>(
-        "#rest-details,#over-details,#changelog-list,#codex-detail,.paper,.modal-content,.pick-panel,#tech-body,.stats-container,.stats-col",
+        "#rest-details,#over-details,#changelog-list,.pick-panel,#tech-body,.stats-container,.stats-col,#career-content",
       )).find(node => usable(node) && canScroll(node)) ?? null;
     }
     if (target) target.scrollTop += direction * dt * Math.max(0.2, Math.min(0.7, target.clientHeight / 800));

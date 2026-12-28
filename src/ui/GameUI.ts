@@ -444,7 +444,7 @@ export class GameUI {
   }
 
   controllerBack(): boolean {
-    if (this.cancelConfirmation() || this.dismissOverlay()) return true;
+    if (this.navigation.cancelEdit() || this.cancelConfirmation() || this.dismissOverlay()) return true;
     if (this.core.state === "over") {
       // 通关时直接退出会失去无尽入口。返回只定位按钮，仍需明确确认。
       element("btn-over-home").focus();

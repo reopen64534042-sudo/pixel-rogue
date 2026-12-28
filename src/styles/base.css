@@ -260,6 +260,10 @@ p {
   outline: 2px solid var(--px-text-primary);
   outline-offset: -2px;
 }
+#stage select[data-editing]:focus {
+  outline: 2px dashed var(--px-accent-gold);
+  outline-offset: -3px;
+}
 .btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
