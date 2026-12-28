@@ -6,6 +6,7 @@
 ## 实际结构
 - src/main.ts：入口、缩放和 Phaser 配置。
 - src/game/scenes/GameScene.ts：唯一场景及其输入/更新/清理生命周期。
+- src/input/：InputRouter 在场景更新前合成键盘、触屏与标准手柄输入。GamepadSource 按设备识别按下沿，接入、失焦和恢复时先回中。触屏摇杆偏好由 JoypadSettings 经 SaveBackend 读写原键 pixelrogue_joypad。手柄复用八向移动与技能命令，不模拟键盘事件，不另开帧循环。
 - src/game/core/：GameCore 状态与命令，Simulation 按原顺序调度规则；Player/Combat/Attack/Projectile/Enemy/Wave/Progression/Talent/Effects 各有实际职责，BossSystem 管理三首巨兽的入场、三阶段、预警招式、危险区与随从（data/boss.ts 配置；每 10 波替代普通/精英）；LaserSystem 管理射手激光照射/回充、焦点与时间预算；MissileSystem 管理导弹装填/制导/扫掠，MissileCombat 经统一管线结算爆破/电弧/余烬。Mage/MageProgression/Element（元素法师 v2：法杖等级 1–12、每 4 次成功施法轮盘、Lv1/3/6 元素、A/B 套装、六反应与棱镜/分影/终章；ElementMath 为纯计算层）随职业池接入，Damage/CombatSystem 构成 Combat Foundation 统一伤害管线（S1 纯计算 + S2 全路径接入），CombatStats 为实体属性适配层（S3-A 接线 + S3-B 方案甲数值），StatModel / StatKeyedMap 已用于玩家属性投影与敌人生成的运行时解析，StatSheets 仍为只读 shadow 对照工具，FixedClock 固定步长。
 - src/game/data/：常量、初始属性、射手/法师/战士职业池与通用卡（talents/ 分文件；旧表已于 v165 删除）、元素法师 v2 规则（elementalMage.ts）、首领配置（boss.ts）、敌人配置及伤害类型注册与战斗基准。
 - src/game/rendering/：像素纹理、Phaser绘制和对象复用；MonsterAnimation采样17套204帧，MonsterVfx使用MonsterFxRecipes，只读真实enemyVisualEvents及AI阶段。BossArt 载入三阶段八姿态、地面序列和旧技能图集。BossVfx / ImpactFloor 分开采样前摇和实发，Battlefield 按波次切换三章。WebVfx 仅读取 core/WebSystem 的飞网与缠身时间。动态预览见docs/monster-animation-and-vfx.md。vfx/laser桥接器与播放器由Scene按固定步采集；MissileRenderer只读飞行和引爆，复用PixelPainter深度与对象池。

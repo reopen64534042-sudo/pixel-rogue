@@ -1083,27 +1083,30 @@ export class StartMenuUI {
 
   /** F 推进教程，X 跳过。手动练习结束后回主菜单，开局引导结束后正式开局。 */
   handleTutorialKey(key: string): boolean {
-    if (!this.core.tutorialMode || this.core.state !== "play" || !this.tutorialKeyAvailable(key))
-      return false;
+    if (!this.tutorialKeyAvailable(key)) return false;
+    if (key === TUTORIAL_NEXT_KEY) return this.tutorialCommand("advance");
+    if (key === TUTORIAL_SKIP_KEY) return this.tutorialCommand("skip");
+    return false;
+  }
+
+  tutorialCommand(action: "advance" | "skip"): boolean {
+    if (!this.core.tutorialMode || this.core.state !== "play") return false;
     const prof = this.core.tutorialProf ?? this.core.prof;
     const total = tutorialTotalSteps(prof, this.core.mageWeapon);
     // 最后一步的去向与 HUD 按钮一致。
     if (this.core.tutorialStep >= total) {
-      if (key === TUTORIAL_NEXT_KEY) {
+      if (action === "advance") {
         this.finishTutorialRun();
         return true;
       }
       return false;
     }
-    if (key === TUTORIAL_NEXT_KEY) {
+    if (action === "advance") {
       if (!this.core.tutorialStepReady && !hasKatanaShadow(this.core)) return false;
       return this.nextLesson();
     }
-    if (key === TUTORIAL_SKIP_KEY) {
-      this.skipTutorial();
-      return true;
-    }
-    return false;
+    this.skipTutorial();
+    return true;
   }
 
   private completeTutorial(): void {

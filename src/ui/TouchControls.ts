@@ -10,8 +10,7 @@ import { element } from "./dom";
  * 分层原则：
  * - **纯逻辑**在 `src/input/joystick.ts`（可 Vitest 覆盖）；
  * - 本文件只做 DOM 绑定、坐标换算与每帧同步，不实现任何游戏规则；
- * - 移动结果一律通过 `core.setMoveAxis / setDashHeld` 写入，绝不直接改 `core.keys`
- *   （与物理键盘同表会互相覆盖，症状是松手后角色仍在走）。
+ * - 只返回本层采样值。由 InputRouter 在模拟前合成，触屏的空输入不会覆盖手柄。
  *
  * 非触屏设备（判定见 `touchDevice.ts`）整个层不启用：不绑事件、不渲染控件。
  */
@@ -202,7 +201,6 @@ export class TouchControls {
     this.capture(this.canvas, event.pointerId);
     this.showBase(this.joy.center);
     this.centerKnob();
-    this.applyAxis();
   };
 
   /**
@@ -223,7 +221,6 @@ export class TouchControls {
     const point = this.toLocal(event);
     this.joy.move(event.pointerId, point.x, point.y);
     if (this.joy.active) this.paintKnob();
-    this.applyAxis();
   };
 
   private onJoystickUp = (event: PointerEvent) => {
@@ -237,17 +234,12 @@ export class TouchControls {
   };
 
   private releaseJoystickArtifacts() {
-    this.applyAxis();
     if (this.joy.mode === "fixed") this.paintBase();
     else this.hideBase();
   }
 
-  private applyAxis() {
-    this.core.setMoveAxis(this.joy.axis.x, this.joy.axis.y);
-  }
-
   private onDashDown = (event: PointerEvent) => {
-    if (event.pointerType === "mouse") return;
+    if (event.pointerType === "mouse" || this.core.state !== "play" || this.dashPointer !== null) return;
     event.preventDefault();
     this.dashPointer = event.pointerId;
     this.capture(this.dash, event.pointerId);
@@ -255,7 +247,6 @@ export class TouchControls {
     // 极短点击也要能被 60Hz 模拟捕捉到，保底 80ms
     this.dashPulseUntil = performance.now() + 80;
     this.dash.classList.add("pressed");
-    this.core.setDashHeld(true);
   };
 
   private onDashUp = (event: PointerEvent) => {
@@ -263,7 +254,6 @@ export class TouchControls {
     this.dashPointer = null;
     this.dashHold = false;
     this.dash.classList.remove("pressed");
-    this.core.setDashHeld(performance.now() < this.dashPulseUntil);
   };
 
   private onUltimateDown = (event: PointerEvent) => {
@@ -298,27 +288,16 @@ export class TouchControls {
   }
 
   /** 每帧同步：状态门控 + 冲刺键显隐/充能显示。必须在模拟推进前调用。 */
-  sync() {
-    if (!this.enabled) return;
+  sync(): { x: number; y: number; dash: boolean } | null {
+    if (!this.enabled) return null;
     this.syncShadowButton();
     if (this.core.state !== "play") {
-      if (this.joy.active) this.joy.reset();
-      this.dashHold = false;
-      this.dashPulseUntil = 0;
-      this.dash.classList.remove("pressed");
-      this.core.clearTouchInput();
-      if (this.joy.mode === "fixed") this.paintBase();
-      else this.hideBase();
-      return;
+      if (this.joy.active || this.dashHold || this.dashPulseUntil) this.reset();
+      return null;
     }
-    this.core.setMoveAxis(this.joy.axis.x, this.joy.axis.y);
     if (this.joy.active) this.paintKnob();
-    // 每帧无条件写入冲刺按住态：只置 true 不置 false 会让按钮「一按到底」，
-    // 松手后角色会一直冲刺（脉冲窗口结束后必须回落）。
-    this.core.setDashHeld(
-      this.dashHold || performance.now() < this.dashPulseUntil,
-    );
     this.paintDash();
+    return { ...this.joy.axis, dash: this.dashHold || performance.now() < this.dashPulseUntil };
   }
 
   private paintDash() {
@@ -339,7 +318,6 @@ export class TouchControls {
     this.dashHold = false;
     this.dashPulseUntil = 0;
     this.dashPointer = null;
-    this.core.clearTouchInput();
     this.dash.classList.remove("pressed");
     if (this.joy.mode === "fixed") this.paintBase();
     else this.hideBase();
@@ -348,13 +326,8 @@ export class TouchControls {
   private setMode(mode: JoypadMode) {
     this.joy.mode = mode;
     this.settings.write(mode);
-    this.joy.reset();
-    this.core.clearTouchInput();
+    this.reset();
     this.renderMode();
-    if (mode === "fixed") {
-      this.showBase(this.joy.anchor);
-      this.centerKnob();
-    } else this.hideBase();
   }
 
   private renderMode() {
@@ -406,6 +379,5 @@ export class TouchControls {
     document.getElementById("stage")?.classList.remove("touch-mode");
     const hints = document.querySelector("#ov-start .keys");
     if (hints && this.hintsBackup !== null) hints.innerHTML = this.hintsBackup;
-    this.core.clearTouchInput();
   }
 }

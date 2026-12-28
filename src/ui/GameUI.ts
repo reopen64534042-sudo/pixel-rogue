@@ -400,6 +400,10 @@ export class GameUI {
     return this.startMenu.handleTutorialKey(key);
   }
 
+  tutorialCommand(action: "advance" | "skip"): boolean {
+    return this.startMenu.tutorialCommand(action);
+  }
+
   syncTutorial(): void {
     this.startMenu.syncTutorial();
   }
