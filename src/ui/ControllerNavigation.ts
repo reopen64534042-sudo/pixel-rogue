@@ -22,8 +22,8 @@ function focus(node: HTMLElement) {
 }
 
 function bounds(node: HTMLElement) {
-  // 天赋正文是独立按钮，移动时按整张选卡区域和下方的「换一张」分行。
-  return (node.closest(".talent-select,.diff-fate-toggle") ?? node).getBoundingClientRect();
+  // 换卡按钮嵌在卡面底部。按实际的正文按钮定位，避免整张卡与换卡行重叠。
+  return (node.closest(".diff-fate-toggle") ?? node).getBoundingClientRect();
 }
 
 /** 右摇杆翻过当前按钮后，第一次确认只把它找回来，不能盲选屏外的卡或退出按钮。 */
@@ -55,10 +55,13 @@ function neighbor(root: HTMLElement, current: HTMLElement, dx: number, dy: numbe
   let score = Infinity;
   // 设置行可能同时包含全宽滑条与靠边的开关。纵向只比行序，同一行再按横向距离选按钮。
   const byRow = dy && root.matches(".audio-controls,.display-controls");
+  const talent = dy > 0 && current.matches(".talent-pick") ? current.closest(".talent-card") : null;
   const row = (node: HTMLElement) => node.closest(".audio-row,.display-row,.audio-preview-actions") ?? node;
   const rowTop = byRow ? row(current).getBoundingClientRect().top : 0;
   for (const node of root.querySelectorAll<HTMLElement>(ACTION + "," + READABLE)) {
     if (node === current || !usable(node)) continue;
+    // 本槽已换过时，向下不能误选相邻卡的「换一张」。
+    if (talent && node.matches(".refr") && !talent.contains(node)) continue;
     if (!node.matches(ACTION) && (node.tabIndex < 0 || node.querySelector(ACTION))) continue;
     const rect = bounds(node);
     const x = rect.left + rect.width / 2 - cx, y = rect.top + rect.height / 2 - cy;

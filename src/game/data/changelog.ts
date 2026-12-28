@@ -8,6 +8,14 @@ export interface ChangelogEntry {
 /** 更新日志（最新在前）。约定：功能 PR 合并时递增版本号，且每条按【加强】【削弱】【调整】【新增】【清理】【修复】【说明】分类开头。 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v314",
+    date: "2026-12-28",
+    title: "手柄定位天赋换卡按钮",
+    items: [
+      "【修复】从天赋向下可选中同一张卡的「换一张」，按 A 更换后回到新卡。已用过的位置不会误选旁边的换卡按钮，仍可按 Y 直接更换当前卡。",
+    ],
+  },
+  {
     version: "v313",
     date: "2026-12-28",
     title: "手柄浏览设置、图鉴与生涯",
