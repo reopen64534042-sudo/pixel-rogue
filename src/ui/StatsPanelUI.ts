@@ -101,7 +101,7 @@ import {
 import { WARRIOR_BALANCE, dashRechargeSeconds, warriorTriDashCd } from "../game/data/warriorBalance";
 import { buildDomainStats } from "./DomainStats";
 import { bindKatanaGrowth, centerKatanaGrowth, katanaGrowthMarkup } from "./KatanaGrowth";
-import { element } from "./dom";
+import { element, hasNavigationFocus } from "./dom";
 import {
   WEAPON_ICON_ID,
   esc,
@@ -2275,7 +2275,7 @@ export class StatsPanelUI {
 
     tl.onmouseleave = () => {
       const focused = tagOf(document.activeElement);
-      if (focused?.dataset.n && tl.contains(focused) && focused.matches(":focus-visible")) {
+      if (focused?.dataset.n && tl.contains(focused) && hasNavigationFocus(focused)) {
         setActiveBadge(focused);
         this.renderTalentDetail(focused.dataset.n);
       } else showPinned();

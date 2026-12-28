@@ -60,7 +60,7 @@ import {
 } from "../game/data/talents";
 import { SHARD_MILESTONES, shardReward } from "../game/meta/techTree";
 import { CHOICE_SIGIL, choiceFrame } from "./choiceArt";
-import { element } from "./dom";
+import { element, hasNavigationFocus } from "./dom";
 import {
   esc,
   renderIcon,
@@ -988,9 +988,9 @@ export class RestAndLevelUI {
     }
     this.ensureStructure();
     const g = this.core;
-    // 刷新和连选都会替换整组 DOM。只在键盘操作后恢复原卡位。
+    // 刷新和连选都会替换整组 DOM。键盘和手柄都应回到原卡位。
     const focus = document.activeElement;
-    const focusIndex = !focus?.matches(":focus-visible") ? -1
+    const focusIndex = !focus || !hasNavigationFocus(focus) ? -1
       : focus.id === "attr-refresh" ? 0 : Array.from(element("attr-cards").children).indexOf(focus);
     const title = document.querySelector<HTMLElement>("#attr-title");
     if (title) {

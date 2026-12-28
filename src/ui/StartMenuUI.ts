@@ -270,11 +270,13 @@ export class StartMenuUI {
     };
     element("btn-changelog-close").onclick = () => this.closeChangelog();
     element("btn-start-settings").onclick = () => this.onOpenSettings();
+    element("btn-start").onblur = () => this.cancelNewGame();
     this.enableStartButtons();
     this.refreshContinueButton();
   }
 
   dispose(): void {
+    element("btn-start").onblur = null;
     this.techTree.dispose();
     this.career.dispose();
     this.illustration.dispose();
@@ -479,6 +481,12 @@ export class StartMenuUI {
     btn.classList.add("armed");
     window.clearTimeout(this.newGameTimer);
     this.newGameTimer = window.setTimeout(() => this.disarmNewGame(), 4000);
+  }
+
+  cancelNewGame(): boolean {
+    if (!this.newGameArmed) return false;
+    this.disarmNewGame();
+    return true;
   }
 
   private disarmNewGame(): void {

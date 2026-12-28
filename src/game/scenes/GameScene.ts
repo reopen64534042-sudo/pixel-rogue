@@ -183,7 +183,6 @@ export class GameScene extends Phaser.Scene {
         if (activate || key === "tab" || key === "escape") event.preventDefault();
         return;
       }
-      if (!event.repeat) this.controls.useKeyboard();
       if (this.ui.handleMenuKey(event)) return;
       // 聚焦按钮时优先让浏览器激活它，不能同时冲刺、推进教程或开波。
       if (control) return;

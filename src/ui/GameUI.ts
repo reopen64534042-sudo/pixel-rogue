@@ -6,8 +6,10 @@ import { CURRENT_VERSION } from "../game/data/changelog";
 import { fmtTime } from "../game/data/constants";
 import { SHADOW_PRACTICE_ENABLED } from "../game/data/katanaRework";
 import { keyLabel, loadKeyBindings } from "../game/data/keybindings";
+import type { PadFrame } from "../input/GamepadSource";
 import { getDisplayPreferences } from "../services/DisplaySettings";
 import { CodexUI } from "./CodexUI";
+import { ControllerNavigation } from "./ControllerNavigation";
 import { element, trapTabFocus } from "./dom";
 import { GameOverUI } from "./GameOverUI";
 import { esc, ICON_IDS, renderIcon, type IconId } from "./icons";
@@ -78,6 +80,8 @@ export class GameUI {
   private readonly statsPanel: StatsPanelUI;
   private readonly gameOver: GameOverUI;
   private readonly settings: SettingsUI;
+  private readonly navigation = new ControllerNavigation();
+  private topOverlay: HTMLElement | null = null;
   /** 重新开始的二次确认态（Issue #81） */
   private restartArmed = false;
   private restartTimer: number | undefined;
@@ -146,6 +150,8 @@ export class GameUI {
           clearInput();
           this.renderPause();
           show("ov-pause");
+          this.statsOrigin?.focus({ preventScroll: true });
+          this.statsOrigin = null;
         } else {
           if (this.core.wavePhase === "rest") this.restAndLevel.syncCheckpoint();
           // 防御：恢复游戏时若图鉴/设置仍开着，一并收起，避免盖住战斗画面
@@ -158,12 +164,13 @@ export class GameUI {
       stats: (open) => {
         if (open) {
           clearInput();
-          this.statsOrigin = document.activeElement instanceof HTMLElement
+          this.statsOrigin = this.core.statsFrom === "pause" ? element("btn-pause-stats")
+            : document.activeElement instanceof HTMLElement
             ? document.activeElement : null;
           this.statsPanel.open();
         } else this.statsPanel.close();
         this.syncModalState();
-        if (!open) {
+        if (!open && this.core.statsFrom !== "pause") {
           // 等底部卡片重新可见后再回焦，保留短屏原有阅读位置。
           this.statsOrigin?.focus({ preventScroll: true });
           this.statsOrigin = null;
@@ -193,6 +200,9 @@ export class GameUI {
     // Issue #100：触屏没有 C 键，属性面板从暂停界面进入
     element("btn-pause-stats").onclick = () => this.core.openStatsFromPause();
     this.settings.bind();
+    element("btn-restart").onblur = () => {
+      if (this.restartArmed) this.disarmRestart();
+    };
     element("btn-restart").onclick = () => {
       if (!this.restartArmed) {
         this.armRestart();
@@ -264,11 +274,12 @@ export class GameUI {
   private syncModalState(): void {
     const stage = document.getElementById("stage");
     if (!stage) return;
-    const anyOpen = MODAL_OVERLAY_IDS.some((id) => {
+    this.topOverlay = null;
+    for (const id of MODAL_OVERLAY_IDS) {
       const el = document.getElementById(id);
-      return !!el && !el.classList.contains("hidden");
-    });
-    stage.classList.toggle("modal-open", anyOpen);
+      if (el && !el.classList.contains("hidden")) this.topOverlay = el;
+    }
+    stage.classList.toggle("modal-open", !!this.topOverlay);
   }
 
   /**
@@ -338,6 +349,8 @@ export class GameUI {
     this.modalObserver = null;
     this.panelObserver?.disconnect();
     this.panelObserver = null;
+    this.navigation.reset();
+    element("btn-restart").onblur = null;
     this.disarmRestart();
     this.startMenu.dispose();
     this.gameOver.hide();
@@ -406,6 +419,38 @@ export class GameUI {
 
   syncTutorial(): void {
     this.startMenu.syncTutorial();
+  }
+
+  handleController(pad: PadFrame): void {
+    if (this.settings.isCapturing) return;
+    const mode = this.core.bpMode;
+    const root = this.topOverlay ?? (mode ? element("bp-" + (mode === "box" ? "level" : mode)) : null);
+    if (!root || root.classList.contains("hidden") || root.inert) return;
+    const dialog = root.id === "ov-career" ? root.querySelector<HTMLElement>("dialog[open]") : null;
+    this.navigation.update(dialog ?? root, pad);
+  }
+
+  releaseController(): void {
+    this.navigation.reset();
+    this.cancelConfirmation();
+  }
+
+  private cancelConfirmation(): boolean {
+    if (this.restartArmed) {
+      this.disarmRestart();
+      return true;
+    }
+    return this.startMenu.cancelNewGame();
+  }
+
+  controllerBack(): boolean {
+    if (this.cancelConfirmation() || this.dismissOverlay()) return true;
+    if (this.core.state === "over") {
+      // 通关时直接退出会失去无尽入口。返回只定位按钮，仍需明确确认。
+      element("btn-over-home").focus();
+      return true;
+    }
+    return false;
   }
 
   handleMenuKey(event: KeyboardEvent): boolean {

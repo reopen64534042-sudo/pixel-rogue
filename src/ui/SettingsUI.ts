@@ -40,6 +40,10 @@ export class SettingsUI {
     return this.keybindsOpen;
   }
 
+  get isCapturing(): boolean {
+    return this.captureAction !== null;
+  }
+
   bind(): void {
     element("btn-pause-settings").onclick = () => this.open();
     element("btn-settings-audio").onclick = () => this.audioSettings.open();
@@ -113,6 +117,17 @@ export class SettingsUI {
   }
 
   dismissWindow(): boolean {
+    if (this.captureAction) {
+      this.captureAction = null;
+      this.settingsHint = "已取消";
+      this.renderKeybindings();
+      return true;
+    }
+    if (this.settingsOpen && !element("ov-input").classList.contains("hidden")) {
+      hide("ov-input");
+      element("btn-settings-input").focus();
+      return true;
+    }
     if (this.keybindsOpen) {
       this.closeKeybinds();
       return true;
@@ -139,8 +154,7 @@ export class SettingsUI {
     if (this.settingsOpen && !element("ov-input").classList.contains("hidden")) {
       if (event.key === "Escape") {
         event.preventDefault();
-        hide("ov-input");
-        element("btn-settings-input").focus();
+        this.dismissWindow();
       }
       trapTabFocus(event, element("ov-input"));
       return true;
@@ -152,9 +166,7 @@ export class SettingsUI {
       event.stopPropagation();
       if (event.repeat) return true;
       if (event.key === "Escape") {
-        this.captureAction = null;
-        this.settingsHint = "已取消";
-        this.renderKeybindings();
+        this.dismissWindow();
         return true;
       }
       const key = keyForEvent(event);
@@ -191,8 +203,7 @@ export class SettingsUI {
     trapTabFocus(event, element(this.keybindsOpen ? "ov-keybinds" : "ov-settings"));
     if (event.key === "Escape") {
       event.preventDefault();
-      if (this.keybindsOpen) this.closeKeybinds();
-      else this.close();
+      this.dismissWindow();
     }
     return true;
   }

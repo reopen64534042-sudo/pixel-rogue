@@ -27,12 +27,14 @@ export class InputRouter {
   ) {
     this.device = touch.active ? "touch" : "keyboard";
     this.stage.dataset.input = this.device;
+    window.addEventListener("keydown", this.onKey, true);
     window.addEventListener("pointerdown", this.onPointer, true);
     window.addEventListener("wheel", this.useKeyboard, { capture: true, passive: true });
     window.addEventListener("gamepaddisconnected", this.onDisconnect);
   }
 
   dispose() {
+    window.removeEventListener("keydown", this.onKey, true);
     window.removeEventListener("pointerdown", this.onPointer, true);
     window.removeEventListener("wheel", this.useKeyboard, true);
     window.removeEventListener("gamepaddisconnected", this.onDisconnect);
@@ -50,11 +52,17 @@ export class InputRouter {
     this.useLocal(event.pointerType === "mouse" ? "keyboard" : "touch");
   };
 
-  useKeyboard = () => this.useLocal("keyboard");
+  // 属性卷轴等原生控件会拦截冒泡。这里只切来源，具体操作仍交给当前控件和场景。
+  private onKey = (event: KeyboardEvent) => {
+    if (!event.repeat && !event.isComposing) this.useKeyboard();
+  };
+
+  private useKeyboard = () => this.useLocal("keyboard");
 
   private useLocal(device: "touch" | "keyboard") {
     if (this.gamepad.family) {
       this.gamepad.release();
+      this.ui.releaseController();
       this.clearMotion();
     }
     this.setDevice(device);
@@ -87,6 +95,7 @@ export class InputRouter {
   clear() {
     this.clearMotion();
     this.gamepad.blockHeld();
+    this.ui.releaseController();
   }
 
   holdKey(key: string, code: string) {
@@ -135,7 +144,7 @@ export class InputRouter {
       return;
     }
     if (pad.pressed & PAD.menu) {
-      if (ui.dismissOverlay()) return;
+      if (ui.controllerBack()) return;
       if (core.state === "pause") ui.startResumeCountdown();
       else if (core.state === "stats") core.toggleStats();
       else if (core.state === "play") core.togglePause();
@@ -150,10 +159,10 @@ export class InputRouter {
     }
     if (combat) this.play(pad);
     else if (pad.pressed & PAD.back) {
-      if (ui.dismissOverlay()) return;
+      if (ui.controllerBack()) return;
       if (core.state === "stats") core.toggleStats();
       else if (core.state === "pause") ui.startResumeCountdown();
-    }
+    } else ui.handleController(pad);
   }
 
   private play(pad: PadFrame) {
