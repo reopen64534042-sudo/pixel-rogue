@@ -39,6 +39,7 @@ import { hasKatanaShadow, isKatanaRun, KATANA_ENTRY_PAUSED, KATANA_PAUSE_LABEL, 
 import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
 import { FIXED_STEP } from "../game/core/FixedClock";
 import {
+  checkpointIdentity,
   formatRunBuildLabel,
   type ActiveRunSummary,
 } from "../services/RunSaveService";
@@ -153,6 +154,7 @@ export class StartMenuUI {
   private readonly syncPreviewVisibility = () => this.syncPreviewLoop();
   private savedSummary: ActiveRunSummary | null = null;
   private pendingReplacementRisk = false;
+  private recordConflict = false;
   private recordPending = false;
   private newGameArmed = false;
   private newGameTimer: number | undefined;
@@ -368,23 +370,27 @@ export class StartMenuUI {
     const latest = runSave.refreshMenuSummary();
     // 补记成功也会清掉暂存，只在重新读取原槽后、重试之前判断是否换档。
     const changed = conflicted || (wasHeld && !runSave.hasHeldVictory && !runSave.hasHeldDefeat);
-    const settled = latest ? this.core.storage.isSettled(latest.runId) : false;
+    const status = latest ? this.core.storage.checkRun(checkpointIdentity(latest)) : "missing";
+    const settled = status === "settled";
     // 结算状态未知时保留旧局摘要和新局二次确认。继续按钮只重试核对，通过后才恢复。
-    const summary = settled === true ? null : latest;
-    const recovered = this.core.recoverShardClaims(summary);
+    const summary = settled ? null : latest;
+    const recovered = this.core.recoverShardClaims(latest);
+    this.recordConflict = status === "conflict" || recovered.conflict;
     this.pendingReplacementRisk = !recovered.checkpoint;
     const historyUnverified = !recovered.history && !!this.core.storage.lastError;
     const heldVictory = !settled && this.core.runSave.hasHeldVictory;
     // 刷新窗口后只剩已写入的通关断点。点击继续才会按原构筑重建战绩。
-    const resumeToVerify = !!summary?.checkVictory && !recovered.recordPending && !historyUnverified &&
+    const resumeToVerify = !this.recordConflict && !!summary?.checkVictory && !recovered.recordPending && !historyUnverified &&
       !this.core.storage.read().some(row => row.runId === summary.runId && row.victory);
     this.recordPending = recovered.recordPending || resumeToVerify;
     this.savedSummary = summary;
     this.disarmNewGame();
     const notice = element("run-notice");
-    notice.textContent = this.core.runSave.hasHeldDefeat
+    notice.textContent = this.recordConflict
+      ? "断点与战绩不一致，已保留原档。请重新核对，或开始不保存断点的新局。"
+      : this.core.runSave.hasHeldDefeat
       ? "结算暂存于本窗口，关闭窗口可能丢失。"
-      : settled === null ? "战绩暂不可读，原冒险断点已保留。选择「继续冒险」重试核对结算状态。"
+      : status === "unavailable" ? "战绩暂不可读，原冒险断点已保留。选择「继续冒险」重试核对结算状态。"
       : heldVictory ? ""
       : this.core.runSave.lastError ? "存档读写异常，已保留原数据。新进度可能无法保存。"
       : settled ? "上一局已结算，未能清理的旧断点已停用。"
@@ -400,7 +406,7 @@ export class StartMenuUI {
     if (recovered.recordPending) issues.push(heldVictory || summary?.victory ? "通关战绩待补记。" : "上一局已结束，战绩待补记。");
     else if (historyUnverified) issues.push("暂时无法核对战绩中的残片补发记录。");
     this.techTree.syncMenu(summary, issues.join(""));
-    if (issues.length) notice.textContent += issues.join("") + "可在星渊科技树中重试。";
+    if (!this.recordConflict && issues.length) notice.textContent += issues.join("") + "可在星渊科技树中重试。";
     notice.hidden = !notice.textContent;
     // 结算补发与断点检查完成后，再静默核对旧战绩。独立成就档的错误由生涯页处理。
     this.core.storage.syncCareer();
@@ -466,6 +472,7 @@ export class StartMenuUI {
       return;
     }
     this.disarmNewGame();
+    if (this.recordConflict) this.core.runSave.protectRun();
     this.openProfessionPick();
   }
 
@@ -477,7 +484,8 @@ export class StartMenuUI {
       this.pendingReplacementRisk ? "待发残片" : "",
     ].filter(Boolean);
     if (waveN) pending.unshift(`W${waveN} 存档`);
-    btn.textContent = pending.length
+    btn.textContent = this.recordConflict ? "保留旧档，新局不保存断点 · 再点确认"
+      : pending.length
       ? `新局将放弃${pending.join("、")} · 再点确认`
       : "存档状态异常，可能丢失进度 · 再点确认";
     btn.classList.add("armed");

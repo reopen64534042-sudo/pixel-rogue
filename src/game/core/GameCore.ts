@@ -17,7 +17,9 @@ import { AudioService } from "../../services/AudioService";
 import {
   ACTIVE_RUN_VERSION,
   RunSaveService,
+  checkpointIdentity,
   checkpointRunId,
+  runIdentity,
   cloneCleanRecord,
   cloneDamageTotals,
   cloneMageDamage,
@@ -34,9 +36,9 @@ import {
   StorageService,
   createRunId,
   isPendingDefeat,
+  recordIdentity,
   type PendingDefeat,
   type RunRecord,
-  type RunRecordWeapon,
 } from "../../services/StorageService";
 import type { Achievement } from "../meta/achievements";
 import { CodexStore, type CodexStorage } from "../codex/CodexStore";
@@ -990,6 +992,7 @@ export class GameCore {
       return runSave.lastError ? null : storage.pendingShardRunIds(checkpointId);
     }),
   ) {
+    runSave.bindHistory(storage);
     this.codex = new CodexSystem(new CodexStore(codexStore));
     this.codex.load();
     this.resetGame();
@@ -1357,14 +1360,19 @@ export class GameCore {
     if (this.state === "over" && !this.canRetry) return;
     // 选人或自动引导期间存储可能恢复，替换断点前再尝试一次未到账的残片和通关战绩。
     const previous = this.runSave.getSummary();
-    if (previous) {
+    const defeat = previous ? null : this.runSave.getPendingDefeat();
+    const status = previous ? this.storage.checkRun(checkpointIdentity(previous))
+      : defeat ? this.storage.checkRun(recordIdentity(defeat)) : "missing";
+    if (this.runSave.protectedSlot || status === "conflict" || status === "unavailable") {
+      this.runSave.protectRun();
+    } else if (previous) {
       if (previous.tech?.pending.length) this.creditSavedShards(previous);
       if (this.state !== "over") this.retryPendingVictory(previous);
-    } else this.retryPendingDefeat();
+    } else this.retryPendingDefeat(defeat);
     if (this.state === "over" && this.victory && !this.endlessMode) {
       this.leaveVictory();
-    } else {
-      this.clearSavedRun();
+    } else if (!this.runSave.protectedSlot) {
+      if (!this.clearSavedRun() && !this.runSave.conflicted) this.runSave.protectRun();
     }
     if (this.runSave.conflicted) {
       this.view.checkpointChanged?.();
@@ -1717,9 +1725,14 @@ export class GameCore {
   private runStatus(): "active" | "changed" | "unverified" {
     if (this.runSave.hasChanged()) return "changed";
     if (!this.runId) return "active";
-    const settled = this.storage.isSettled(this.runId);
-    if (settled === null) return "unverified";
-    if (!settled) return "active";
+    const status = this.storage.checkRun(runIdentity(this, this.runId, this.runRecordTimestamp));
+    if (status === "unavailable") return "unverified";
+    if (status === "conflict") {
+      this.runSave.protectRun();
+      this.lastRunSaveError = this.runSave.lastError;
+      return "changed";
+    }
+    if (status !== "settled") return "active";
     this.runSave.markSettled();
     return "changed";
   }
@@ -1747,7 +1760,8 @@ export class GameCore {
   private creditSavedShards(summary: ActiveRunSummary): boolean {
     if (!summary.tech?.pending.length) return true;
     if (this.runSave.hasChanged() || this.runSave.lastError) return false;
-    if (this.storage.isSettled(summary.runId) !== false) return false;
+    const status = this.storage.checkRun(checkpointIdentity(summary));
+    if (status !== "missing" && status !== "active") return false;
     return this.techStore.claim(summary.runId, {
       waves: summary.tech.pending, fateTax: summary.fateTax,
     });
@@ -1767,6 +1781,10 @@ export class GameCore {
     if (!record) return {
       checkpoint: !this.runSave.hasHeldShards, recordPending: this.runSave.hasHeldDefeat,
     };
+    const status = this.storage.checkRun(recordIdentity(record));
+    if (status === "conflict" || status === "unavailable") {
+      return { checkpoint: !record.pendingShards, recordPending: true };
+    }
     const paid = !record.pendingShards || this.techStore.claim(record.runId, record.pendingShards);
     const result: PendingDefeat = { ...record };
     if (paid) delete result.pendingShards;
@@ -1787,18 +1805,15 @@ export class GameCore {
     const snap = this.runSave.load();
     if (!snap || !snap.victory || snap.endlessMode || checkpointRunId(snap) !== summary.runId ||
         snap.savedAt !== summary.savedAt) return false;
-    const settled = this.storage.isSettled(summary.runId);
-    if (settled !== false) return settled === null && snap.runRecordTimestamp === null;
+    const status = this.storage.checkRun(checkpointIdentity(snap));
+    if (status !== "active" && status !== "missing") return status !== "settled" && snap.runRecordTimestamp === null;
     const record = this.runSave.pendingVictory;
     if (record && record.runId !== summary.runId) return false;
     // 战绩与断点分别重试。更新登记时间失败不能把原本可读的通关断点判成丢失。
     const held = this.runSave.hasHeldVictory;
     const timestamp = snap.runRecordTimestamp ?? (record ? this.persistRunRecord(record) : null);
     if (held || timestamp !== snap.runRecordTimestamp) {
-      const saved = this.runSave.save(
-        { ...snap, runId: summary.runId, runRecordTimestamp: timestamp },
-        this.storage.isSettled(summary.runId),
-      );
+      const saved = this.saveVerifiedSnapshot({ ...snap, runId: summary.runId, runRecordTimestamp: timestamp });
       if (record && timestamp === null) this.runSave.rememberVictory(record);
       this.hasSavedCheckpoint = saved || (!held && !this.runSave.conflicted);
       this.lastRunSaveError = this.runSave.lastError;
@@ -1808,27 +1823,35 @@ export class GameCore {
 
   /** 主菜单只重放已校验的凭据，不从战绩波数、死亡或旧档推测已达阶段。 */
   recoverShardClaims(summary: ActiveRunSummary | null) {
-    if (this.state !== "start") return { history: false, checkpoint: false, recordPending: false };
+    if (this.state !== "start") return { history: false, checkpoint: false, recordPending: false, conflict: false };
     const slot = summary ? null : this.runSave.getRecoverySlot();
     const checkpointId = summary?.runId ?? slot?.runId;
     const unknownSlot = !checkpointId && !!this.runSave.lastError;
-    const recovery = summary
+    const identity = summary ? checkpointIdentity(summary) : slot;
+    const status = identity && this.storage.checkRun(identity);
+    const conflict = status === "conflict";
+    const recovery = conflict
+      ? { checkpoint: false, recordPending: !!slot?.defeat }
+      : summary && status === "settled"
+      ? { checkpoint: true, recordPending: false }
+      : summary
       ? { checkpoint: this.creditSavedShards(summary), recordPending: this.retryPendingVictory(summary) }
       : unknownSlot && this.runSave.hasHeldVictory
       ? { checkpoint: !this.runSave.hasHeldShards, recordPending: this.runSave.hasHeldUnregisteredVictory }
       : this.retryPendingDefeat(slot?.defeat ?? null);
     let credited = false;
     const history = this.storage.retryShardClaims((id, claim, retain) => {
+      if (id === checkpointId && conflict) return false;
       const paid = this.techStore.claim(id, claim, unknownSlot ? null : retain);
       if (paid) credited = true;
       return paid;
-    }, checkpointId);
+    }, checkpointId, identity ?? undefined);
     // 63 局积压时，第 64 局战绩可能因归档已满而暂存。腾出位置后在本次菜单内补齐。
     if (!unknownSlot && history && credited && recovery.recordPending && recovery.checkpoint) {
-      if (summary) return { history, checkpoint: true, recordPending: this.retryPendingVictory(summary) };
-      return { history, ...this.retryPendingDefeat() };
+      if (summary) return { history, checkpoint: true, recordPending: this.retryPendingVictory(summary), conflict };
+      return { history, ...this.retryPendingDefeat(), conflict };
     }
-    return { history, ...recovery };
+    return { history, ...recovery, conflict };
   }
 
   /** 正式局才写入图鉴。仅同步天赋时不消费包含在旧断点中的待记击杀。 */
@@ -1846,17 +1869,11 @@ export class GameCore {
     this.retryRunShards();
     // 战绩读取失败时仍构建终局凭据。saveRunResult 会重读并去重，失败则进入待补流程。
     if (this.runStatus() === "changed") return;
-    const weapon: RunRecordWeapon | undefined =
-      this.prof === "shooter"
-        ? this.shooterWeapon
-        : this.prof === "mage"
-          ? this.mageWeapon
-          : this.prof === "warrior"
-            ? this.warriorStyle
-            : undefined;
+    const runId = this.runId ??= createRunId();
+    const { weapon } = runIdentity(this, runId, this.runRecordTimestamp);
     const record: RunRecord & { runId: string } = {
       v: RUN_RECORD_VERSION,
-      runId: this.runId ??= createRunId(),
+      runId,
       ...(settled ? { settled: true } : {}),
       ...(this.runTech.pending.length ? {
         pendingShards: { waves: [...this.runTech.pending], fateTax: this.fateTax },
@@ -1884,7 +1901,7 @@ export class GameCore {
   }
 
   private persistRunRecord(record: RunRecord & { runId: string }): number | null {
-    const savedAt = this.storage.saveRunResult(record);
+    const savedAt = this.storage.saveRunResult(record, this.runId === record.runId ? this.runRecordTimestamp : null);
     this.lastRunRecordError = this.storage.lastError;
     // 手动练习返回时，补记的是进入练习之前的冒险，不能把它当作当前角色的战绩。
     if (this.runId !== record.runId) return savedAt;
@@ -1900,12 +1917,15 @@ export class GameCore {
   /** 只有通关战绩已经落盘才清理胜利断点。未能清理时标记已结算，避免恢复旧局。 */
   leaveVictory(): void {
     if (this.state !== "over" || !this.victory || this.endlessMode || this.runSave.conflicted) return;
+    const status = this.runStatus();
+    if (status === "changed") return;
     if (this.victoryRecordPending) {
       if (!this.hasSavedCheckpoint && !this.runSave.hasHeldVictory) this.persistCheckpoint();
       const summary = this.runSave.getSummary();
       if (summary) this.retryPendingVictory(summary);
       return;
     }
+    if (status !== "active") return;
     if (!this.clearSavedRun() && !this.runSave.conflicted && this.runSummary) {
       this.writeRunRecord(this.runSummary, true);
     }
@@ -2119,13 +2139,22 @@ export class GameCore {
     }
     const snapshot = this.buildActiveRunSnapshot();
     if (!snapshot) return false;
-    const saved = this.runSave.save(snapshot, this.storage.isSettled(snapshot.runId));
+    const saved = this.saveVerifiedSnapshot(snapshot);
     if (this.pendingVictoryRecord && (saved || this.runSave.hasHeldVictory)) {
       this.runSave.rememberVictory(this.pendingVictoryRecord);
     }
     this.hasSavedCheckpoint = saved;
     this.lastRunSaveError = this.runSave.lastError;
     return saved;
+  }
+
+  private saveVerifiedSnapshot(snapshot: ActiveRunSnapshot): boolean {
+    const status = this.storage.checkRun(checkpointIdentity(snapshot));
+    if (status === "conflict") {
+      this.runSave.protectRun();
+      return false;
+    }
+    return this.runSave.save(snapshot, status === "unavailable" ? null : status === "settled");
   }
 
   /** WP-08：清理断点存档（开新局、死亡、W30 胜利离开本局）。 */
@@ -2146,12 +2175,16 @@ export class GameCore {
     const katana = isKatanaRun(snap);
     if (katana && KATANA_ENTRY_PAUSED) return false;
     const runId = checkpointRunId(snap);
-    const settled = this.storage.isSettled(runId);
-    if (settled === null) {
+    const status = this.storage.checkRun(checkpointIdentity(snap));
+    if (status === "conflict") {
+      this.lastRunSaveError = "断点与战绩冲突，已保留原档";
+      return false;
+    }
+    if (status === "unavailable") {
       this.lastRunSaveError = "战绩暂不可读，无法核对结算状态，已保留原断点";
       return false;
     }
-    if (settled) {
+    if (status === "settled") {
       this.runSave.markSettled();
       this.lastRunSaveError = this.runSave.lastError;
       return false;

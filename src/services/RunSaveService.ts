@@ -76,7 +76,10 @@ import {
   saveErrorMessage,
   type SyncSaveStore,
 } from "./SaveBackend";
-import { isPendingDefeat, isRunId, type PendingDefeat, type RunRecord } from "./StorageService";
+import {
+  isPendingDefeat, isRunId, recordIdentity, type PendingDefeat, type RunIdentity, type RunRecord,
+  type StorageService,
+} from "./StorageService";
 import { copyRunTech, isRunTech, type RunTech } from "../game/meta/techTree";
 
 export const ACTIVE_RUN_KEY = "pixelrogue_active_run_v1";
@@ -263,6 +266,7 @@ export function checkpointRunId(snapshot: ActiveRunSnapshot): string {
 export interface ActiveRunSummary {
   tech?: RunTech;
   runId: string;
+  runRecordTimestamp: number | null;
   savedAt: number;
   waveN: number;
   lvl: number;
@@ -276,6 +280,22 @@ export interface ActiveRunSummary {
   victory: boolean;
   /** 只有通关断点缺登记时间时才需要核对，不能据此推断战绩一定不存在。 */
   checkVictory?: true;
+}
+
+type RunBuild = Pick<ActiveRunSnapshot, "warriorStyle" | "shooterWeapon" | "mageWeapon" | "difficultyTier" | "fateTax">;
+
+export function runIdentity(build: RunBuild & { prof: Profession }, runId: string, registeredAt: number | null): RunIdentity {
+  const weapon = build.prof === "shooter" ? build.shooterWeapon : build.prof === "mage" ? build.mageWeapon
+    : build.prof === "warrior" ? build.warriorStyle : undefined;
+  return { runId, registeredAt, prof: build.prof, weapon, difficulty: build.difficultyTier, fateTax: build.fateTax };
+}
+
+export function checkpointIdentity(data: ActiveRunSnapshot | ActiveRunSummary): RunIdentity {
+  return runIdentity(data, "player" in data ? checkpointRunId(data) : data.runId, data.runRecordTimestamp);
+}
+
+function slotIdentity(slot: RunSlot): RunIdentity {
+  return "kind" in slot ? recordIdentity(slot.record) : checkpointIdentity(slot);
 }
 
 const VALID_PLAYABLE_PROFESSIONS: Record<PlayableProfession, true> = {
@@ -1014,6 +1034,8 @@ export class RunSaveService {
   /** 与已读原文绑定，避免正常选卡保存时重复解析整个断点。 */
   private legacyRaw?: string;
   private stale = false;
+  private history?: StorageService;
+  private protectedRun = false;
   // 本窗口在写入被拒绝时仍保留终局。其他窗口替换原文后不得据此遮住新冒险。
   private heldSlot: { original: string | null; slot: RunSlot } | null = null;
   private retryVictory?: { original: string | null; record: RunRecord & { runId: string } };
@@ -1023,6 +1045,29 @@ export class RunSaveService {
   }
 
   constructor(private readonly store?: SyncSaveStore) {}
+
+  /** 战绩和断点可能使用各自的后端。临写要与本局读取同一份战绩。 */
+  bindHistory(history: StorageService): void {
+    this.history = history;
+  }
+
+  /** 允许开新局，但在下次重回菜单前，不得用它替换尚未核实的旧局。 */
+  protectRun(): void {
+    this.protectedRun = true;
+    this.lastError = "旧断点与战绩无法核对，已保留原档，本局暂不保存断点";
+  }
+
+  get protectedSlot(): boolean { return this.protectedRun; }
+
+  private verifySlot(slot: RunSlot, action: "save" | "clear"): void {
+    if (this.protectedRun) throw new Error("旧断点已保留，本局暂不保存断点");
+    const status = this.history?.checkRun(slotIdentity(slot));
+    if (status === "conflict") throw new Error("断点与战绩冲突，已保留原档");
+    if (status === "unavailable" && this.expectedRaw && (action === "clear" || !("kind" in slot)))
+      throw new Error("暂时无法核对结算状态，保留原断点");
+    if (status === "settled" && action === "save" && !("kind" in slot))
+      throw new Error("本局已结算，旧断点不可继续");
+  }
 
   /** 同局终局记录仍在，但断点清理失败时，也不能再写这局。 */
   markSettled(): void {
@@ -1108,6 +1153,7 @@ export class RunSaveService {
   /** 只有回到主菜单、重新展示断点并撤销新局确认时，才允许接受别处的新进度。 */
   refreshMenuSummary(): ActiveRunSummary | null {
     this.stale = false;
+    this.protectedRun = false;
     this.expectedRaw = undefined;
     if (!this.heldSlot) this.legacyRaw = undefined;
     return this.getSummary();
@@ -1118,6 +1164,7 @@ export class RunSaveService {
     if (!data) return null;
     return {
       runId: checkpointRunId(data),
+      runRecordTimestamp: data.runRecordTimestamp,
       ...(data.tech ? { tech: copyRunTech(data.tech) } : {}),
       savedAt: data.savedAt,
       waveN: data.waveN,
@@ -1188,22 +1235,23 @@ export class RunSaveService {
   }
 
   /** 清档被拒时，不可续玩的旧断点也必须参与残片去重。读取失败由 lastError 区分。 */
-  getRecoverySlot(): { runId: string; defeat?: PendingDefeat } | null {
+  getRecoverySlot(): (RunIdentity & { defeat?: PendingDefeat }) | null {
     const slot = this.loadSlot();
     if (!slot) return null;
-    return "kind" in slot
-      ? { runId: slot.record.runId, defeat: slot.record }
-      : { runId: checkpointRunId(slot) };
+    return "kind" in slot ? { ...recordIdentity(slot.record), defeat: slot.record } : checkpointIdentity(slot);
   }
 
   /** 只允许暂存本局终局。恢复读取后仍需逐字核对原槽，不能遮住其他冒险或损坏数据。 */
   private holdResult(slot: RunSlot, runId: string): void {
+    if (this.protectedRun) throw new Error("旧断点已保留，本局暂不保存断点");
     const original = this.expectedRaw === undefined ? this.readRaw() : this.expectedRaw;
     const previous = original ? this.parseSlot(original) : null;
     if (previous && ("kind" in previous ? previous.record.runId : checkpointRunId(previous)) !== runId) {
       throw new Error("存档槽属于其他冒险，已保留原数据");
     }
     if (previous && "kind" in previous && !("kind" in slot)) throw new Error("仍有待补发的终局记录");
+    if (previous && this.history?.checkRun(slotIdentity(previous)) === "conflict")
+      throw new Error("断点与战绩冲突，已保留原档");
     this.heldSlot = { original, slot };
   }
 
@@ -1241,11 +1289,13 @@ export class RunSaveService {
   private writeSlot(slot: RunSlot): void {
     const raw = JSON.stringify(slot);
     const original = this.readRaw();
+    this.verifySlot(slot, "save");
     const upgrading = original !== null && original === this.legacyRaw;
     if (upgrading) {
       this.backupLegacy(original);
-      this.readRaw();
+      this.verifySlot(slot, "save");
     }
+    this.readRaw();
     this.storage.setItem(ACTIVE_RUN_KEY, raw);
     if (upgrading && this.storage.getItem(ACTIVE_RUN_KEY) !== raw) {
       throw new Error("升级断点写入校验失败，已保留旧档备份");
@@ -1296,6 +1346,8 @@ export class RunSaveService {
       } else {
         const current = this.readCurrent();
         if (current && "kind" in current) throw new Error("仍有待补发的终局记录");
+        if (current && checkpointRunId(current) !== checkpointRunId(snapshot))
+          throw new Error("存档槽属于其他冒险，已保留原数据");
       }
       // 未核实前不覆盖既有断点。战绩与断点同时不可读时，通关凭据仍可保留在本窗口。
       if (settled === null && this.expectedRaw) throw new Error("暂时无法核对结算状态，保留原断点");
@@ -1309,11 +1361,19 @@ export class RunSaveService {
 
   /** 未存档时无需写入。读失败时保留原始数据和错误信息。 */
   clearIfValid(): boolean {
-    if (!this.loadSlot()) return this.lastError === null;
+    const slot = this.loadSlot();
+    if (!slot) return this.lastError === null;
+    try {
+      this.verifySlot(slot, "clear");
+    } catch (error) {
+      this.lastError = saveErrorMessage(error);
+      return false;
+    }
     if (this.clear(true)) return true;
     // 部分后端拒绝 removeItem 却允许写空值。只在旧档仍完全一致时使用兼容退路。
     if (typeof this.storage.removeItem !== "function" || !this.loadSlot()) return false;
     try {
+      this.verifySlot(slot, "clear");
       this.readRaw();
       this.storage.setItem(ACTIVE_RUN_KEY, "");
       this.acceptWrite("");
