@@ -8,7 +8,7 @@ import { ATTRIBUTE_POINTS_PER_LEVEL, CHEST_BLESSING_CAP, OVERFLOW_REWARD_XP } fr
 import { waveTheme } from "../game/data/enemies";
 import { UPGRADES, chainDisplayLayer, displayTalentTier } from "../game/data/talents";
 import { WARRIOR_BALANCE, dashRechargeSeconds } from "../game/data/warriorBalance";
-import { HEAVY_HIT_TARGET } from "../game/meta/achievements";
+import { HEAVY_HIT_TARGET, highestHitProgress } from "../game/meta/achievements";
 import { element } from "./dom";
 import { esc, renderSourceIcon, renderTalentIcon, type IconId } from "./icons";
 
@@ -36,7 +36,7 @@ export function displayProgress(value: number, cap: number, digits = 2): number 
 /** 结算和回看使用同一显示精度，在成就门槛前不提前进位。 */
 export function formatHighestHit(amount: number): string {
   if (amount > 0 && amount < 0.01) return "＜0.01";
-  const value = amount < HEAVY_HIT_TARGET ? displayProgress(amount, HEAVY_HIT_TARGET) : amount;
+  const value = amount < HEAVY_HIT_TARGET ? displayProgress(highestHitProgress(amount), HEAVY_HIT_TARGET) : amount;
   return value.toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
 
@@ -89,7 +89,6 @@ export const DMG_NAMES: Record<string, string> = {
   fissure: "裂地",
   tri: "三段斩",
   // S3 法师池：法阵爆裂与元素 DoT 的分项（types.DamageSource 的 cast/element）。
-  // 缺这两项时报告按 DMG_NAMES 的键遍历，法师的主要伤害会整行消失。
   cast: "法阵",
   element: "元素",
   reaction: "反应",

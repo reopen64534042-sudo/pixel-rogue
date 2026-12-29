@@ -3,9 +3,10 @@ import { BLADE_DAMAGE, BOSS_DAMAGE, SHADOW_DAMAGE_RATIO, SHADOW_ART_DAMAGE } fro
 import { ELITE_XP_STEP } from "../data/constants";
 import type { DamageTypeId } from "../data/damageTypes";
 import type { LaserLane } from "../data/laser";
-import type { Enemy, Player, Point } from "./types";
+import type { AttackFeature, CombatStatsSnapshot, DamageRequest, Enemy, MaterialBonuses, Player, Point } from "./types";
+import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
 import { LASER_DAMAGE as LD, MISSILE_DAMAGE as MD } from "../data/combatBalance";
-import { COMBAT_BALANCE as CB } from "../data/combatBalance";
+import { COMBAT_BALANCE as CB, WEAKNESS_CAP } from "../data/combatBalance";
 import { ENEMY_SKILL_DAMAGE } from "../data/combatBalance";
 import { CONDITIONAL_DAMAGE as CD } from "../data/combatBalance";
 import { WARRIOR_BALANCE } from "../data/warriorBalance";
@@ -17,6 +18,108 @@ import {
   LASER_DAMAGE_MUL, MISSILE_DAMAGE_MUL, MISSILE_BURN_DPS_MUL, FISSION_DAMAGE_MUL,
   ENHANCED_NORMAL_DAMAGE_FRACTION, OVERLOAD_DAMAGE_MUL,
 } from "../data/specialShot";
+
+/** 仅修正同量级运算积累的舍入误差，不用显示精度或固定绝对值抹去小额生命。 */
+export function reachesDamageThreshold(amount: number, threshold: number): boolean {
+  return amount >= threshold || (amount > 0 && Number.isFinite(threshold) &&
+    threshold - amount <= 8 * Number.EPSILON * threshold);
+}
+
+/** 最终修正和留血已由上层结清，溢出不算实际损血。 */
+export function effectiveEnemyDamage(availableHp: number, settled: number): number {
+  return Math.max(0, Math.min(availableHp, settled));
+}
+
+/** Kahan 补偿只在下一笔正伤害中使用。加数、结算值、门槛均不作显示取整。 */
+export function accumulateDamage(before: number, amount: number, error = 0) {
+  if (amount === 0) return { value: before, delta: 0, error };
+  const delta = amount - error;
+  const value = before + delta;
+  return { value, delta, error: (value - before) - delta };
+}
+
+/** 防御变更一律和原值比较，穿透只作用于剩余的正值。 */
+export function enemyDefenseAfterPenetration(enemy?: Enemy, armorPen = 0, resistancePen = 0) {
+  const base = enemy?.defense ?? 0;
+  const resistances = { ...enemy?.resistances };
+  let defense = base;
+  for (const debuff of enemy?.defenseReductions ?? []) {
+    if (debuff.remaining <= 0) continue;
+    if (debuff.kind === "resistance") {
+      const key = debuff.type;
+      const reduced = (enemy?.resistances?.[key] ?? 0) - debuff.points;
+      resistances[key] = Math.min(resistances[key] ?? 0, reduced);
+    } else if (debuff.kind === "armor") {
+      defense = Math.min(defense, base - debuff.flat);
+    } else if (base > 0) {
+      defense = Math.min(defense, base * (1 - Math.min(1, debuff.ratio)));
+    }
+  }
+  if (defense > 0) defense *= 1 - Math.max(0, Math.min(1, armorPen));
+  if (resistancePen > 0) {
+    for (const key of Object.keys(resistances) as DamageTypeId[]) {
+      const value = resistances[key];
+      if (value !== undefined && value > 0) resistances[key] = Math.max(0, value - Math.min(1, resistancePen));
+    }
+  }
+  return { defense, resistances };
+}
+
+function readBonus<K extends string>(
+  map: Readonly<Partial<Record<K, number>>> | undefined, key: K, field: string,
+): number {
+  const bonus = map && Object.hasOwn(map, key) ? map[key] ?? 0 : 0;
+  return checkedBonus(bonus, `attackerStats.${field}[${key}]`);
+}
+
+function checkedBonus(value: number, field: string): number {
+  if (!Number.isFinite(value) || value < -1)
+    throw new RangeError(`DamageSystem: ${field} 非法（须为有限数字且 ≥ -1），得到 ${value}`);
+  return value;
+}
+
+/** 择强与正式结算使用同一组进攻倍率。配对元素只参与增伤，不改变防御。 */
+export function damageBeforeCritical<T extends string>(
+  raw: number, stats: Readonly<CombatStatsSnapshot<T>>,
+  attack: Pick<DamageRequest<T>, "type" | "form" | "skillId" | "features" | "pairedType">,
+): number {
+  const { type, form, skillId, pairedType, features } = attack;
+  const global = checkedBonus(stats.globalDamageBonus, "attackerStats.globalDamageBonus");
+  let bonus = readBonus(stats.typeDamageBonus, type, "typeDamageBonus") +
+    readBonus(stats.formDamageBonus, form, "formDamageBonus");
+  if (pairedType !== undefined && pairedType !== type)
+    bonus += readBonus(stats.typeDamageBonus, pairedType, "typeDamageBonus");
+  if (skillId !== undefined) bonus += readBonus(stats.skillDamageBonus, skillId, "skillDamageBonus");
+  for (const entry of stats.damageBonusEntries ?? []) {
+    const matches = "features" in entry
+      ? entry.features.some(feature => features?.includes(feature))
+      : entry.types.some(key => key === type || key === pairedType);
+    if (matches) bonus += checkedBonus(entry.bonus, "attackerStats.damageBonusEntries");
+  }
+  return raw * (1 + global) * (1 + checkedBonus(bonus, "specializationBonus"));
+}
+
+/** 材质只奖励最高一个匹配项。真实伤害不经这一步。 */
+export function materialBonus(material?: MaterialBonuses, features?: readonly AttackFeature[]): number {
+  if (!material || !features) return 0;
+  let bonus = 0;
+  for (const feature of features) {
+    if (Object.hasOwn(material, feature)) bonus = Math.max(bonus, material[feature] ?? 0);
+  }
+  return Math.min(WEAKNESS_CAP.material, bonus);
+}
+
+export function armorFactor(defense: number, k: number, material: number): number {
+  return defense < 0
+    ? 1 + Math.min(WEAKNESS_CAP.armor, -defense / (k - defense)) + material
+    : k / (k + defense) * (1 + material);
+}
+
+export function resistanceFactor(resistance: number, floor: number, cap: number, material: number): number {
+  return resistance < 0
+    ? 1 - Math.max(floor, resistance) + material
+    : (1 - Math.min(cap, resistance)) * (1 + material);
+}
 
 export function pointSegmentDistance(
   px: number,
@@ -87,10 +190,8 @@ export const mageElementDamageBase = (attack: number) => attack * MB.elementBase
 export const mageDirectHitDamage = (base: number, upgrade: number, element: MageElement, fraction = 1) =>
   base * MB.directDamageMul * upgrade * MAGE_ELEMENTS[element].damageMul * fraction;
 export function mageReactionRawDamage(base: number, multiplier: number, state: number, upgrades: number,
-  pairedBonus: number | undefined, cardMul = 1): number {
-  let amount = base * multiplier * state * upgrades;
-  if (pairedBonus !== undefined) amount *= pairedBonus;
-  return amount * cardMul;
+  cardMul = 1): number {
+  return base * multiplier * state * upgrades * cardMul;
 }
 export const mageChainDamage = (base: number, mul = 1) => base * ELEMENTAL_MAGE.chain.damageMul * mul;
 export const mageBurnDamage = (base: number, layers: number) => layers * ELEMENTAL_MAGE.burn.damagePerLayer * base;
@@ -154,23 +255,15 @@ export const markedShotDamage = (damage: number, stacks: number) =>
 export const armorBreakBurstDamage = (damage: number) => damage * CD.armorBreakBurstMul;
 export const gambleIncomingDamage = (damage: number) => damage * CD.gambleIncoming;
 
-/** 离散命中按主/真实分组取整，连续命中不取整；保持旧乘法分组与保底规则。 */
+/** 同击分量已分别过防御，全量与其中的附真共用同一份最终倍率，不逐项取整。 */
 export function enemyHitTakenDamage(
   damage: number,
   trueDamage: number,
   enemyMultiplier: number,
   bossMultiplier: number,
-  continuous: boolean,
 ): { settledDamage: number; trueDamage: number } {
   const multiplier = enemyMultiplier * bossMultiplier;
-  if (multiplier === 1) return { settledDamage: damage, trueDamage };
-  const mainPart = trueDamage > 0 ? Math.max(0, damage - trueDamage) : damage;
-  const taken = (value: number) => value <= 0 ? 0 : continuous
-    ? value * multiplier
-    : Math.max(1, Math.round(value * multiplier));
-  const main = taken(mainPart);
-  const extra = taken(trueDamage);
-  return { settledDamage: main + extra, trueDamage: extra };
+  return { settledDamage: damage * multiplier, trueDamage: trueDamage * multiplier };
 }
 
 /** 旧 DoT 使用左结合浮点乘法，不能折叠为预乘倍率而改变浮点结果。 */
@@ -316,24 +409,9 @@ export const missileDotAmount = (dps: number, seconds: number) => dps * seconds;
 export const missileHealing = (loss: number, lifesteal: number) => loss * lifesteal * MD.lifesteal;
 export const missileIncomingDamage = (damage: number) => damage * MD.armor;
 
-/**
- * 第二元素的进攻增伤倍率。
- *
- * 反应伤害仍以触发元素走统一受击管线（抗性/克制方向由触发元素决定）；
- * 该倍率把配对的另一元素的 typeDamageBonus 也计入，避免“双元素反应只吃
- * 单一元素加成”。globalDamageBonus 仍由 hurtEnemy 只乘一次。
- */
-export function typeBonusMultiplier(
-  bonus: Partial<Record<DamageTypeId, number>> | undefined,
-  type: DamageTypeId,
-): number {
-  return 1 + (bonus?.[type] ?? 0);
-}
 /** All overlapping grounds have the same defender/fire mitigation; compare offensive power only. */
-export function missileGroundPower(dps: number, stats: import("./types").CombatStatsSnapshot) {
-  const fire = Object.hasOwn(stats.typeDamageBonus, "fire") ? stats.typeDamageBonus.fire ?? 0 : 0;
-  const ranged = Object.hasOwn(stats.formDamageBonus, "ranged") ? stats.formDamageBonus.ranged ?? 0 : 0;
-  return dps * (1 + stats.globalDamageBonus) * (1 + fire) * (1 + ranged);
+export function missileGroundPower(dps: number, stats: CombatStatsSnapshot) {
+  return damageBeforeCritical(dps, stats, PA.missileBurn);
 }
 
 /** Boss 技能只在纯计算层形成 rawAmount；调用方仍走统一受击管线。 */
@@ -364,7 +442,7 @@ export const domainStasisMultiplier=(s:DomainSnapshot,stunned:boolean)=>stunned 
 export function domainFieldDamage(s:DomainSnapshot,stunned=false) {
   return s.damage*s.power*s.M*(DD.field+(domainUpgrade(s,'void')?DD.information:0))*domainProjectionMultiplier(s)*domainStasisMultiplier(s,stunned);
 }
-export function domainDamage(s:DomainSnapshot,kind:'birth'|'true'|'holeTick'|'fieldSlash'|'holeSlash'|'terminal',boss=false,stunned=false) {
+export function domainDamage(s:DomainSnapshot,kind:'birth'|'holeTick'|'fieldSlash'|'holeSlash'|'terminal',boss=false,stunned=false) {
   const bonus=kind==='fieldSlash'?domainProjectionMultiplier(s):s.B*(boss && domainHas(s,'绝对引力')?DD.boss:1);
   const slash=(kind==='fieldSlash'||kind==='holeSlash') && domainHas(s,'裂界增幅')?DD.slashEnhance:1;
   const coefficient=kind==='fieldSlash'?DD.fieldSlashDps*DOMAIN.fieldSlash
@@ -380,11 +458,10 @@ export function domainTickDamage(s:DomainSnapshot,seconds:number,boss=false,remn
   return remnant?domainEmberDamage(raw):raw;
 }
 export function domainFieldPower(s:DomainSnapshot,stunned=false) {
-  return domainAttackPower(s,domainFieldDamage(s,stunned));
+  return damageBeforeCritical(domainFieldDamage(s,stunned),s.attacker,PA.domainField);
 }
-export function domainAttackPower(s:DomainSnapshot,raw:number) {
-  return raw*(1+s.attacker.globalDamageBonus)*(1+(s.attacker.typeDamageBonus.gravity??0))
-    *(1+(s.attacker.formDamageBonus.other??0));
+export function domainFieldSlashPower(s:DomainSnapshot,raw:number) {
+  return damageBeforeCritical(raw,s.attacker,PA.domainFieldSlash);
 }
 export const domainPrimaryHealing=(loss:number,lifesteal:number,maxhp:number)=>Math.min(loss*lifesteal*DD.lifesteal,maxhp*DD.lifestealCap);
 export const domainSiphonHealing=(s:DomainSnapshot,count:number,maxhp:number)=>Math.min(DD.healingCap,DD.siphonBase+DD.siphonTarget*count)*s.M*maxhp;

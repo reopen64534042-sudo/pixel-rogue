@@ -16,6 +16,7 @@ import {
 } from "../game/meta/career";
 import { isRunDetails, type RunDetails } from "../game/meta/runDetails";
 import { STANDARD_VICTORY_WAVE } from "../game/data/difficulty";
+import { reachesDamageThreshold } from "../game/core/DamageMath";
 import type { Achievement } from "../game/meta/achievements";
 import { syncAchievements, type AchievementProgress } from "./AchievementStore";
 
@@ -45,6 +46,8 @@ export interface RunRecord {
   w: number;
   up: Record<string, number>;
   dmg: Record<string, number>;
+  /** 仅保存从第一波开始的有效伤害。旧战绩的 dmg 和 totalDamage 始终含溢出。 */
+  effectiveDmg?: Record<string, number>;
   v?: typeof RUN_RECORD_VERSION;
   /** 新局稳定标识。旧版仍按原格式读取。 */
   runId?: string;
@@ -132,6 +135,15 @@ function isRecord(value: unknown): value is RunRecord {
   }
   if (v.totalDamage !== undefined && !isNonNegativeNumber(v.totalDamage))
     return false;
+  if (v.effectiveDmg !== undefined) {
+    if (v.v !== RUN_RECORD_VERSION || !numericMap(v.effectiveDmg)) return false;
+    const settled = v.dmg, effective = v.effectiveDmg;
+    if (Object.keys(effective).length !== Object.keys(settled).length) return false;
+    for (const [key, amount] of Object.entries(effective)) {
+      if (!Object.hasOwn(settled, key) || amount < 0 || !reachesDamageThreshold(settled[key], amount)) return false;
+    }
+    if (!Number.isFinite(Object.values(settled).reduce((sum, n) => sum + n, 0))) return false;
+  }
   if (v.eliteKills !== undefined && !isNonNegativeNumber(v.eliteKills))
     return false;
   if (v.bossKills !== undefined && !isNonNegativeNumber(v.bossKills))
@@ -296,7 +308,8 @@ export class StorageService {
     return history && { ...history, achievements: syncAchievements(this.storage, history.totals) };
   }
 
-  isSettled(runId: string): boolean {
+  /** null 表示战绩不可读，不能据此放行旧断点或断言已结算。 */
+  isSettled(runId: string): boolean | null {
     this.lastError = null;
     try {
       // 休整期每次选卡都要核对。每次读原文以发现换档，仅复用完全相同的单局查询。
@@ -309,7 +322,7 @@ export class StorageService {
       return settled;
     } catch (error) {
       this.lastError = saveErrorMessage(error);
-      return false;
+      return null;
     }
   }
 

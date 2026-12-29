@@ -22,7 +22,7 @@ export const BLADE_DAMAGE = {
 
 export interface CombatBalance {
   /** —— Combat Foundation S1（§3.2 减伤公式） —— */
-  /** 物理护甲系数：减伤系数 = K / (K + max(0, DEF)) */
+  /** 物理、能量和引力共用的护甲系数。 */
   armorK: number;
   /** 元素抗性减伤上限（比例） */
   resistanceCap: number;
@@ -64,6 +64,9 @@ export const COMBAT_BALANCE: CombatBalance = {
   spreadDetectRadius: 110,
 };
 
+/** 只限制负甲和材质收益。负抗沿用 resistanceFloor，二者均不限制整击。 */
+export const WEAKNESS_CAP = { armor: 0.5, material: 0.15 } as const;
+
 /** v132 激光首版系数，集中留待自然试玩校准。 */
 export const LASER_DAMAGE = {
   // v137：先提升单束基本盘，三联与聚焦在此基础上成长。
@@ -90,7 +93,7 @@ export const LASER_DAMAGE = {
 
 /** Domain: original formation baseline plus 2026-11-01 field/level rework; W and M each apply once. */
 export const DOMAIN_DAMAGE = {
-  field:.3, information:.08, levelGain:.12, overlap:.6, confluenceOverlap:.8, birth:2, true:.4, currentHp:.04, currentHpCap:1,
+  field:.3, information:.08, levelGain:.12, overlap:.6, confluenceOverlap:.8, birth:2, currentHp:.04, currentHpCap:1,
   earlyPowerPenalty:.2, earlyPowerRecoveryLevel:5,
   holeTick:.12, fieldSlashDps:1.4, holeSlashDps:7/6, terminal:1.2, ember:.4,
   coreBase:.08, corePerTarget:.02, coreCap:.30, projection:1.2,
@@ -104,7 +107,7 @@ export const MISSILE_DAMAGE = {
   base: 3.6, perLevel: 0.06, liner: 1.12, twin: 0.65, pressure: 1.35,
   pressureRadius: 1.15, radiusUpgrade: 1.2, rangeUpgrade: 1.2, vector: 1.35,
   motor: 1.25, reload: 0.85, fastEject: 0.08,
-  beacon: 1.2, edgeLoss: 0.4, decode: 0.3, pursuit: 0.5, pursuitRadius: 0.7,
+  beacon: 1.1, edgeLoss: 0.4, decode: 0.15, pursuit: 0.5, pursuitRadius: 0.7,
   swarm: 0.35, recovered: 0.25, arc: 0.35, relay: 0.6, resonance: 0.4,
   burn: 0.12, lifesteal: 0.3, armor: 0.75,
 } as const;

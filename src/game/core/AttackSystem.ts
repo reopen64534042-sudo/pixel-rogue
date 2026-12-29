@@ -179,7 +179,8 @@ export function updateAttacks(this: GameCore, dt: number) {
       this.burnZones.splice(i, 1);
       continue;
     }
-    for (const e of this.enemies) {
+    for (let j = 0, count = this.enemies.length; j < count; j++) {
+      const e = this.enemies[j];
       if (e.dead) continue;
       const dx = e.x - z.x,
         dy = e.y - z.y;

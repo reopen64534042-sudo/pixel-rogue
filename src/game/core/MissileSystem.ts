@@ -7,6 +7,7 @@ import { WORLD } from "../data/constants";
 import { moveOnGround } from "./EnemyMovement";
 import { statBase } from "../data/stats";
 import { getPlayerCombatStats } from "./CombatStats";
+import { bossInvulnerable } from "./BossSystem";
 import { laserOutputRate, missileBaseDamage } from "./DamageMath";
 import { detonateMissile, updateMissileGround } from "./MissileCombat";
 import type { GameCore } from "./GameCore";
@@ -192,8 +193,14 @@ export function updateMissile(this: GameCore, dt: number) {
   s.arcs = s.arcs.filter(e => this.time - e.at < MISSILE_VFX.arcLife);
   s.escapes = s.escapes.filter(e => this.time - e.at < 0.25);
   s.heals = s.heals.filter(h => this.time - h.at < 1);
-  for (const [enemy, charge] of s.charges) if (enemy.dead || charge.until <= this.time) s.charges.delete(enemy);
-  if (s.beacon?.dead || s.beaconUntil <= this.time) { s.beacon = null; s.decode = 0; }
+  // 只暂停本步开始前仍有效的首领标记，不复活已到期的标记，也不触发续标表现。
+  const previous = this.time - dt + 1e-9, now = this.time + 1e-9;
+  for (const [enemy, charge] of s.charges) {
+    if (!enemy.dead && charge.until > previous && bossInvulnerable(this, enemy)) charge.until += dt;
+    if (enemy.dead || charge.until <= now) s.charges.delete(enemy);
+  }
+  if (s.beacon && !s.beacon.dead && s.beaconUntil > previous && bossInvulnerable(this, s.beacon)) s.beaconUntil += dt;
+  if (s.beacon?.dead || s.beaconUntil <= now) { s.beacon = null; s.decode = 0; }
   if (!this.tutorialMode && this.wavePhase !== "fight") return;
   s.reload = Math.max(0, s.reload - dt);
   if (s.reload <= 1e-9) {

@@ -28,7 +28,7 @@ function validateKey(family: KeyedStatFamily, key: string): void {
     throw new TypeError(`未注册的伤害属性键：${key}`);
   if (family === "resistance" && !RESISTANCE_TYPES.some((type) => type === key))
     throw new TypeError(`该属性不使用独立抗性：${key}`);
-  if (family === "formDamageBonus" && key !== "melee" && key !== "ranged" && key !== "other")
+  if (family === "formDamageBonus" && key !== "melee" && key !== "ranged" && key !== "spell" && key !== "other")
     throw new TypeError(`未注册的攻击形式键：${key}`);
 }
 

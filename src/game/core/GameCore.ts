@@ -4,6 +4,7 @@ import { KatanaUltimate } from "./KatanaUltimate";
 import { clearDevKatanaTrial } from "./KatanaProgression";
 import { isKatanaRun, isKatanaArt, KATANA_ENTRY_PAUSED, KATANA_BRANCHING_ENABLED, type KatanaRoute } from "../data/katanaRework";
 import { clearBossTransient } from "./BossSystem";
+import { accumulateDamage, reachesDamageThreshold } from "./DamageMath";
 import { createLaserState, type LaserUpgradeId } from "../data/laser";
 import { createMissileState } from "../data/missile";
 import { createDomainState } from '../data/domain';
@@ -26,6 +27,7 @@ import {
   serializeSlots,
   type ActiveRunSnapshot,
   type ActiveRunSummary,
+  type ProgressionSource,
 } from "../../services/RunSaveService";
 import {
   RUN_RECORD_VERSION,
@@ -175,6 +177,30 @@ import type {
 import { silentView } from "./types";
 import type { WaveBatches } from "./WaveBatches";
 import { enterRest, startNextWave, waveQuota } from "./WaveSystem";
+
+function emptyDamageTotals(): DamageTotals {
+  return {
+    bullet: 0, orbit: 0, chain: 0, meteor: 0, explode: 0, shock: 0, reflect: 0,
+    thorns: 0, burn: 0, melee: 0, iai: 0, blades: 0, qi: 0, fissure: 0, tri: 0,
+    cast: 0, element: 0, reaction: 0, laser: 0,
+    missileMain: 0, missileSwarm: 0, missileArc: 0, missileBurn: 0,
+  };
+}
+
+// 同波反复加小数时，两账的基数可能相差很大。补偿舍入尾差，避免报告和断点把它误判为溢出。
+function addDamage(total: DamageTotals, errors: Partial<DamageTotals>, source: DamageSource, amount: number) {
+  const change = accumulateDamage(total[source] ?? 0, amount, errors[source]);
+  errors[source] = change.error;
+  total[source] = change.value;
+}
+
+function damageSince(total: DamageTotals, start: DamageTotals): DamageTotals {
+  const result = { ...total };
+  for (const source of Object.keys(result) as DamageSource[])
+    result[source] = Math.max(0, (result[source] ?? 0) - (start[source] ?? 0));
+  return result;
+}
+
 function emptyMageDamage() {
   return {
     body: 0,
@@ -343,6 +369,7 @@ export class GameCore {
   endlessMode = false;
   /** 局标识独立于登记时间。即使断点或战绩只有一个写入成功，重试也能识别同一局。 */
   private runId: string | undefined;
+  private progressionSource: ProgressionSource = "v317";
   runTech = createRunTech();
   readonly arena = new ArenaObjectSystem();
 
@@ -819,50 +846,20 @@ export class GameCore {
   eliteBoxPointsThisWave = 0;
   /** 已拾取、待开启的宝箱数 */
   boxPicks = 0;
-  dmgBy: DamageTotals = {
-    bullet: 0,
-    orbit: 0,
-    chain: 0,
-    meteor: 0,
-    explode: 0,
-    thorns: 0,
-    burn: 0,
-    shock: 0,
-    melee: 0,
-    iai: 0,
-    blades: 0,
-    qi: 0,
-    fissure: 0,
-    tri: 0,
-    reflect: 0,
-    cast: 0,
-    element: 0,
-    reaction: 0,
-    laser: 0,
-    missileMain: 0, missileSwarm: 0, missileArc: 0, missileBurn: 0,
-  };
-  private waveStartDamage: DamageTotals = {
-    bullet: 0,
-    orbit: 0,
-    chain: 0,
-    meteor: 0,
-    explode: 0,
-    thorns: 0,
-    burn: 0,
-    shock: 0,
-    melee: 0,
-    iai: 0,
-    blades: 0,
-    qi: 0,
-    fissure: 0,
-    tri: 0,
-    reflect: 0,
-    cast: 0,
-    element: 0,
-    reaction: 0,
-    laser: 0,
-    missileMain: 0, missileSwarm: 0, missileArc: 0, missileBurn: 0,
-  };
+  /** 旧口径包含溢出。新账只记实际扣血，旧断点的缺口不得补零。 */
+  dmgBy = emptyDamageTotals();
+  private waveStartDamage = emptyDamageTotals();
+  effectiveDmgBy: DamageTotals | null = emptyDamageTotals();
+  private waveStartEffectiveDamage: DamageTotals | null = emptyDamageTotals();
+  effectiveFromWave: number | null = 1;
+  private damageErrors: Partial<DamageTotals> = {};
+  private effectiveErrors: Partial<DamageTotals> = {};
+
+  recordDamage(source: DamageSource, settled: number, effective: number) {
+    addDamage(this.dmgBy, this.damageErrors, source, settled);
+    if (this.effectiveDmgBy)
+      addDamage(this.effectiveDmgBy, this.effectiveErrors, source, effective);
+  }
   private waveStartTotals = { time: 0, kills: 0, damageTaken: 0 };
   waveResult: ActiveRunSnapshot["stats"]["waveResult"];
   /** 按实际拾取记账，未拾取时不能推断徽记会增加额度还是触发满额补偿。 */
@@ -879,6 +876,18 @@ export class GameCore {
     this.mageGroundZones = [];
     this.mageBridgeFx = null;
     this.waveStartDamage = { ...this.dmgBy };
+    this.damageErrors = {};
+    this.effectiveErrors = {};
+    // 续玩重读、选卡及从胜利页进入无尽休整均不经过此处。
+    if (import.meta.env.DEV && this.waveN === 1 && this.effectiveFromWave !== 1) {
+      // 旧局通过开发面板跳回第一波，仍然无法补齐历史。下个完整波再单独起算。
+      this.effectiveFromWave = null;
+      this.effectiveDmgBy = null;
+    } else {
+      this.effectiveFromWave = Math.min(this.effectiveFromWave ?? this.waveN, this.waveN);
+      this.effectiveDmgBy ??= emptyDamageTotals();
+    }
+    this.waveStartEffectiveDamage = this.effectiveDmgBy && { ...this.effectiveDmgBy };
     this.mageWaveStartDmgBy = {
       ...this.mageDmgBy,
       reaction: { ...this.mageDmgBy.reaction },
@@ -895,10 +904,22 @@ export class GameCore {
     };
   }
   waveDamage(): DamageTotals {
-    const result = { ...this.dmgBy };
-    for (const source of Object.keys(result) as (keyof DamageTotals)[])
-      result[source] = (result[source] ?? 0) - (this.waveStartDamage[source] ?? 0);
+    const result = damageSince(this.dmgBy, this.waveStartDamage);
+    if (this.effectiveDmgBy && this.waveStartEffectiveDamage) {
+      // 两账的累计基数不同。仅在原累计精度内对齐差值，避免无溢出的来源显示微量溢出。
+      for (const key of Object.keys(result) as DamageSource[]) {
+        const total = this.dmgBy[key] ?? 0;
+        const effective = (this.effectiveDmgBy[key] ?? 0) - (this.waveStartEffectiveDamage[key] ?? 0);
+        const expected = (this.waveStartDamage[key] ?? 0) + effective;
+        if (effective > 0 && reachesDamageThreshold(total, expected) && reachesDamageThreshold(expected, total))
+          result[key] = effective;
+      }
+    }
     return result;
+  }
+  waveEffectiveDamage(): DamageTotals | null {
+    return this.effectiveDmgBy && this.waveStartEffectiveDamage &&
+      damageSince(this.effectiveDmgBy, this.waveStartEffectiveDamage);
   }
   waveMageDamage() {
     const result = emptyMageDamage();
@@ -1060,6 +1081,7 @@ export class GameCore {
     this.victory = false;
     this.endlessMode = false;
     this.runId = undefined;
+    this.progressionSource = "v317";
     this.arena.clearOnRest(this);
     this.runTech = createRunTech();
     this.pendingVictoryRecord = null;
@@ -1276,28 +1298,9 @@ export class GameCore {
     this.boxDropsThisWave = 0;
     this.eliteBoxPointsThisWave = 0;
     this.boxPicks = 0;
-    this.dmgBy = {
-      bullet: 0,
-      orbit: 0,
-      chain: 0,
-      meteor: 0,
-      explode: 0,
-      shock: 0,
-      reflect: 0,
-      thorns: 0,
-      burn: 0,
-      melee: 0,
-    iai: 0,
-    blades: 0,
-    qi: 0,
-    fissure: 0,
-    tri: 0,
-      cast: 0,
-      element: 0,
-      reaction: 0,
-      laser: 0,
-      missileMain: 0, missileSwarm: 0, missileArc: 0, missileBurn: 0,
-    };
+    this.dmgBy = emptyDamageTotals();
+    this.effectiveDmgBy = emptyDamageTotals();
+    this.effectiveFromWave = 1;
     this.mageDmgBy = emptyMageDamage();
     this.beginWaveReport();
     this.bpMode = null;
@@ -1687,6 +1690,9 @@ export class GameCore {
       kills: this.kills,
       totalDamage,
       damageBySource: { ...this.dmgBy },
+      ...(this.effectiveFromWave === 1 && this.effectiveDmgBy && {
+        effectiveDamageBySource: { ...this.effectiveDmgBy },
+      }),
       damageTaken: this.runDamageTaken,
       damageTakenByCause: { ...this.runDamageTakenByCause },
       recentHits: this.runRecentHits.slice(),
@@ -1708,11 +1714,14 @@ export class GameCore {
     };
   }
 
-  private runChanged(): boolean {
-    if (this.runSave.hasChanged()) return true;
-    if (!this.runId || !this.storage.isSettled(this.runId)) return false;
+  private runStatus(): "active" | "changed" | "unverified" {
+    if (this.runSave.hasChanged()) return "changed";
+    if (!this.runId) return "active";
+    const settled = this.storage.isSettled(this.runId);
+    if (settled === null) return "unverified";
+    if (!settled) return "active";
     this.runSave.markSettled();
-    return true;
+    return "changed";
   }
 
   /** 只有自然收球完毕才产生凭据。W30 进入无尽再次 enterRest 不经过这里。 */
@@ -1727,7 +1736,7 @@ export class GameCore {
   /** 先落科技账，再将凭据从待发移到已领。断点写失败时靠同一 runId + 实际波次去重。 */
   private retryRunShards(): void {
     const tech = this.runTech;
-    if (!tech.pending.length || this.tutorialMode || this.runChanged() || this.runSave.lastError) return;
+    if (!tech.pending.length || this.tutorialMode || this.runStatus() !== "active" || this.runSave.lastError) return;
     this.runId ??= createRunId();
     if (this.techStore.claim(this.runId, { waves: tech.pending, fateTax: this.fateTax })) {
       tech.paid.push(...tech.pending);
@@ -1738,6 +1747,7 @@ export class GameCore {
   private creditSavedShards(summary: ActiveRunSummary): boolean {
     if (!summary.tech?.pending.length) return true;
     if (this.runSave.hasChanged() || this.runSave.lastError) return false;
+    if (this.storage.isSettled(summary.runId) !== false) return false;
     return this.techStore.claim(summary.runId, {
       waves: summary.tech.pending, fateTax: summary.fateTax,
     });
@@ -1776,14 +1786,19 @@ export class GameCore {
     if (!this.runSave.pendingVictory && !this.runSave.hasHeldVictory) return false;
     const snap = this.runSave.load();
     if (!snap || !snap.victory || snap.endlessMode || checkpointRunId(snap) !== summary.runId ||
-        snap.savedAt !== summary.savedAt || this.storage.isSettled(summary.runId)) return false;
+        snap.savedAt !== summary.savedAt) return false;
+    const settled = this.storage.isSettled(summary.runId);
+    if (settled !== false) return settled === null && snap.runRecordTimestamp === null;
     const record = this.runSave.pendingVictory;
     if (record && record.runId !== summary.runId) return false;
     // 战绩与断点分别重试。更新登记时间失败不能把原本可读的通关断点判成丢失。
     const held = this.runSave.hasHeldVictory;
     const timestamp = snap.runRecordTimestamp ?? (record ? this.persistRunRecord(record) : null);
     if (held || timestamp !== snap.runRecordTimestamp) {
-      const saved = this.runSave.save({ ...snap, runId: summary.runId, runRecordTimestamp: timestamp });
+      const saved = this.runSave.save(
+        { ...snap, runId: summary.runId, runRecordTimestamp: timestamp },
+        this.storage.isSettled(summary.runId),
+      );
       if (record && timestamp === null) this.runSave.rememberVictory(record);
       this.hasSavedCheckpoint = saved || (!held && !this.runSave.conflicted);
       this.lastRunSaveError = this.runSave.lastError;
@@ -1818,7 +1833,7 @@ export class GameCore {
 
   /** 正式局才写入图鉴。仅同步天赋时不消费包含在旧断点中的待记击杀。 */
   syncRunCodex(scope: "all" | "talents" = "all"): void {
-    if (this.tutorialMode || this.runChanged()) return;
+    if (this.tutorialMode || this.runStatus() !== "active") return;
     if (scope === "all" && this.codex.syncEnemies(this.killLog)) this.killLog = {};
     this.codex.syncTalents(this.player.upCounts);
   }
@@ -1829,7 +1844,8 @@ export class GameCore {
     this.runUnlocks = [];
     if (this.tutorialMode) return;
     this.retryRunShards();
-    if (this.runChanged()) return;
+    // 战绩读取失败时仍构建终局凭据。saveRunResult 会重读并去重，失败则进入待补流程。
+    if (this.runStatus() === "changed") return;
     const weapon: RunRecordWeapon | undefined =
       this.prof === "shooter"
         ? this.shooterWeapon
@@ -1852,6 +1868,7 @@ export class GameCore {
       w: summary.wave,
       up: { ...summary.upCounts },
       dmg: { ...summary.damageBySource },
+      ...(summary.effectiveDamageBySource && { effectiveDmg: { ...summary.effectiveDamageBySource } }),
       prof: this.prof,
       ...(weapon !== undefined ? { weapon, details: captureRunDetails(this, weapon, summary) } : {}),
       difficulty: this.difficultyTier,
@@ -1923,7 +1940,8 @@ export class GameCore {
   /** WP-07：从 W30 胜利结算无缝进入 W31 无尽休整流程，保留本次已达成的通关认证。 */
   continueEndless(): boolean {
     if (this.state !== "over" || !this.victory || this.endlessMode) return false;
-    if (this.runChanged()) {
+    // 当前窗口的胜利可继续挑战。战绩未核实时，persistCheckpoint 不会覆盖已有通关断点。
+    if (this.runStatus() === "changed") {
       this.view.checkpointChanged?.();
       return false;
     }
@@ -1946,6 +1964,7 @@ export class GameCore {
     }
     return {
       v: ACTIVE_RUN_VERSION,
+      progressionSource: this.progressionSource,
       runId: this.runId ??= createRunId(),
       tech: copyRunTech(this.runTech),
       savedAt: this.pendingVictoryRecord?.d ?? Date.now(),
@@ -2060,6 +2079,9 @@ export class GameCore {
         ...(this.waveResult && { waveResult: { ...this.waveResult } }),
         dmgBy: cloneDamageTotals(this.dmgBy),
         waveStartDamage: cloneDamageTotals(this.waveStartDamage),
+        effectiveDmgBy: this.effectiveDmgBy && cloneDamageTotals(this.effectiveDmgBy),
+        waveStartEffectiveDamage: this.waveStartEffectiveDamage && cloneDamageTotals(this.waveStartEffectiveDamage),
+        effectiveFromWave: this.effectiveFromWave,
         mageDmgBy: cloneMageDamage(this.mageDmgBy),
         mageWaveStartDmgBy: cloneMageDamage(this.mageWaveStartDmgBy),
         runDamageTaken: this.runDamageTaken,
@@ -2087,7 +2109,7 @@ export class GameCore {
 
   private persistCheckpoint(): boolean {
     this.retryRunShards();
-    if (this.endlessMode && this.pendingVictoryRecord && !this.runChanged()) {
+    if (this.endlessMode && this.pendingVictoryRecord && this.runStatus() !== "changed") {
       // 战绩库不可用也能挑战无尽。先重试原始 W30 成绩，成功前保留通关断点。
       this.persistRunRecord(this.pendingVictoryRecord);
       if (this.victoryRecordPending) {
@@ -2097,8 +2119,7 @@ export class GameCore {
     }
     const snapshot = this.buildActiveRunSnapshot();
     if (!snapshot) return false;
-    if (this.storage.isSettled(snapshot.runId)) this.runSave.markSettled();
-    const saved = this.runSave.save(snapshot);
+    const saved = this.runSave.save(snapshot, this.storage.isSettled(snapshot.runId));
     if (this.pendingVictoryRecord && (saved || this.runSave.hasHeldVictory)) {
       this.runSave.rememberVictory(this.pendingVictoryRecord);
     }
@@ -2125,7 +2146,12 @@ export class GameCore {
     const katana = isKatanaRun(snap);
     if (katana && KATANA_ENTRY_PAUSED) return false;
     const runId = checkpointRunId(snap);
-    if (this.storage.isSettled(runId)) {
+    const settled = this.storage.isSettled(runId);
+    if (settled === null) {
+      this.lastRunSaveError = "战绩暂不可读，无法核对结算状态，已保留原断点";
+      return false;
+    }
+    if (settled) {
       this.runSave.markSettled();
       this.lastRunSaveError = this.runSave.lastError;
       return false;
@@ -2163,6 +2189,7 @@ export class GameCore {
     this.victory = snap.victory;
     this.endlessMode = snap.endlessMode;
     this.runId = runId;
+    this.progressionSource = snap.progressionSource;
     this.runTech = snap.tech ? copyRunTech(snap.tech) : createRunTech();
     this.runRecordTimestamp = snap.runRecordTimestamp;
     this.waveN = snap.waveN;
@@ -2243,6 +2270,10 @@ export class GameCore {
     this.obeliskReward = this.waveResult?.obeliskReward;
     this.dmgBy = cloneDamageTotals(snap.stats.dmgBy);
     this.waveStartDamage = cloneDamageTotals(snap.stats.waveStartDamage);
+    this.effectiveDmgBy = snap.stats.effectiveDmgBy && cloneDamageTotals(snap.stats.effectiveDmgBy);
+    this.waveStartEffectiveDamage = snap.stats.waveStartEffectiveDamage &&
+      cloneDamageTotals(snap.stats.waveStartEffectiveDamage);
+    this.effectiveFromWave = snap.stats.effectiveFromWave;
     this.mageDmgBy = cloneMageDamage(snap.stats.mageDmgBy);
     this.mageWaveStartDmgBy = cloneMageDamage(snap.stats.mageWaveStartDmgBy);
     this.runDamageTaken = snap.stats.runDamageTaken;

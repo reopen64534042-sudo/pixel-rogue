@@ -7,10 +7,10 @@ const percent = (ratio: number) => Math.round(ratio * 100) + "%";
 type MissileCard = Omit<Talent, "t" | "max" | "f"> & { n: MissileTalentName };
 const cards: MissileCard[] = [
   { n: "猎杀信标", ico: "🎯", cat: "猎杀", slot: "导弹猎杀", layer: 1,
-    d: `每轮首次直击给存活的敌人标上 ${M.beaconLife} 秒信标。后续主弹优先追踪射程内的信标目标，对它的伤害 +${percent(MD.beacon - 1)}`,
-    pv: () => `每轮首次直击标记 ${M.beaconLife} 秒。主弹优先追踪，对标记目标增伤 ${percent(MD.beacon - 1)}` },
+    d: `每轮首次有效直击给存活的敌人标上 ${M.beaconLife} 秒信标。撞上无敌目标或仅波及敌人不占用这次机会。后续主弹优先追踪射程内的信标目标，对它的伤害 +${percent(MD.beacon - 1)}`,
+    pv: () => `每轮首次有效直击标记 ${M.beaconLife} 秒。主弹优先追踪，对标记目标增伤 ${percent(MD.beacon - 1)}` },
   { n: "弱点破译", ico: "🔍", cat: "猎杀", slot: "导弹猎杀", layer: 2, requires: "猎杀信标",
-    d: `从标上信标算起，直击同一目标 ${M.decodeThreshold} 轮，追加主弹基准伤害 ${percent(MD.decode)} 的真实伤害。触发后保留 ${M.decodeThreshold - M.decodeCost} 次进度`,
+    d: `从标上信标算起，直击同一目标 ${M.decodeThreshold} 轮，追加主弹基准伤害 ${percent(MD.decode)} 的真实伤害。触发后保留 ${M.decodeThreshold - M.decodeCost} 次进度。若破译被转场无敌挡下，保留此前进度`,
     pv: () => `标记同一目标 ${M.decodeThreshold} 轮，追加主弹基准 ${percent(MD.decode)} 的真伤，保留 ${M.decodeThreshold - M.decodeCost} 次进度` },
   { n: "终结指令", ico: "🔗", cat: "猎杀", slot: "导弹猎杀", layer: 3, requires: "弱点破译",
     d: `主弹或破译击杀信标目标，转移信标并发射追击弹，伤害为主弹基准的 ${percent(MD.pursuit)}。最多保留 1 次破译。冷却 ${M.pursuitCooldown} 秒，追击弹不连锁`,

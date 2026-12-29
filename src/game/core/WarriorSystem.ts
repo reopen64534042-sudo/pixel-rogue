@@ -16,6 +16,7 @@ import type { GameCore } from "./GameCore";
 import type { Enemy, IaiEventRecord, IaiFlashResult, Point, WarriorIaiRushState } from "./types";
 import type { MeleeSwingOptions } from "./MeleeSystem";
 import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
+import { applyDefenseReduction } from "./CombatStats";
 import { pointSegmentDistance, iaiDamageRatio, warriorFlurryDamage, warriorWaveDamage, warriorWaveHitDamage, warriorLeapDamage,
   warriorTriDamage, warriorAfterbladeDamage, warriorFlashDamage, warriorStarDamage, warriorResolvedDamage, warriorEchoDamage,
   warriorGaleDamage, warriorSpinDamage, warriorBladeEdgeDamage, isWarriorBladeEdgeOuter } from "./DamageMath";
@@ -946,7 +947,7 @@ export function warriorLeap(
     {
       kind: "leap",
       impact: {
-        attackProfile: tri ? PA.warriorTri : PA.warriorLeap,
+        attackProfile: tri ? PA.warriorTriLeap : PA.warriorLeap,
         angle: 0,
         spread: Math.PI * 2,
         radius: p.attackRange * (tri ? WB.triDash.leapRadiusMul : 1.2),
@@ -1057,7 +1058,8 @@ function updateWarriorWaves(this: GameCore, dt: number): void {
       )
         continue;
       w.hit.push(e);
-      this.hurtEnemy(e, warriorWaveHitDamage(w.dmg, w.kind === "fissure", (e.armorBreakT ?? 0) > 0), cos * w.knock, sin * w.knock, {
+      const broken = e.defenseReductions?.some(r => r.source === "破甲" && r.remaining > 0) ?? false;
+      this.hurtEnemy(e, warriorWaveHitDamage(w.dmg, w.kind === "fissure", broken), cos * w.knock, sin * w.knock, {
         origin: w,
         src: w.kind === "qi" ? "qi" : "fissure",
         ...(w.kind === "qi" ? PA.qi : PA.fissure),
@@ -1426,8 +1428,8 @@ function resolveWarriorSwing(
       // 破甲：重斩命中后护甲 −40%，持续 4 秒
       if ((p.upCounts["破甲"] || 0) > 0) {
         for (const e of hits) {
-          e.armorBreakT = WB.heavyArmorBreakT;
-          e.armorBreakPct = WB.heavyArmorBreakPct;
+          applyDefenseReduction(e, { source: "破甲", kind: "armorRatio",
+            remaining: WB.heavyArmorBreakT, ratio: WB.heavyArmorBreakPct });
         }
       }
     }

@@ -94,8 +94,7 @@ const icons: Readonly<Record<string, IconId>> = {
   普通敌人首次停滞: "dizzy",
   过载恢复间隔: "hourglass",
   形成主爆发: "explosion",
-  附带真伤: "gem",
-  生命压缩比例: "swirl",
+  "生命压缩（真伤）": "swirl",
   生命压缩上限: "ruler",
   持续跳伤: "repeat",
   黑洞半径: "galaxy",
@@ -330,8 +329,7 @@ export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
 
   const holeRows: Row[] = [
     ["形成主爆发", f(domainDamage(s, "birth"))],
-    ["附带真伤", f(domainDamage(s, "true"))],
-    ["生命压缩比例", pct(DOMAIN_DAMAGE.currentHp * s.M)],
+    ["生命压缩（真伤）", pct(DOMAIN_DAMAGE.currentHp * s.M)],
     ["生命压缩上限", f(domainCurrentHpDamage(s, Number.MAX_VALUE))],
     ["持续跳伤", f(domainDamage(s, "holeTick"))],
     ["跳伤间隔", `${DOMAIN.holeTick} 秒`],
@@ -408,11 +406,11 @@ export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
     ],
     [
       "形成爆发",
-      "黑洞形成时同时造成引力主爆发、附带真伤和生命压缩。主爆发和空间斩可暴击，真伤、生命压缩、持续伤害和结束爆发不暴击。",
+      "黑洞形成时，引力主爆发与生命压缩同时命中一次。主爆发和空间斩可暴击，生命压缩、持续伤害和结束爆发不暴击。",
     ],
     [
       "生命压缩",
-      "按敌人受击前的当前生命计算，最多造成面板所列的压缩上限。属于引力伤害，仍受护甲、减伤与无敌影响。捕获加成、质量聚焦和全局增伤不提高这部分伤害。",
+      "按受击前的当前生命计算，基准伤害不超过面板所列上限。压缩造成真实伤害，无视护甲和普通减伤，仍受无敌、难度与易伤影响。捕获加成、质量聚焦和全局增伤不提高压缩伤害。",
     ],
     [
       "无量空处",

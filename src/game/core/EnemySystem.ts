@@ -17,7 +17,7 @@ import { chase, distanceToWall, keepDistance, moveOnGround, pursuitTarget, separ
 import { emitEnemyVisual } from "./EnemyVisualEvents";
 import { ELEMENTAL_MAGE } from "../data/elementalMage";
 import { resolveDifficulty } from "../data/difficulty";
-import { getEnemyCombatStats, getPlayerCombatStats } from "./CombatStats";
+import { getEnemyCombatStats, getPlayerCombatStats, tickDefenseReductions } from "./CombatStats";
 import { professionPierce } from "./AttributeSources";
 import { counterShotDamage, enemyAttackDamage, enemyContactDamage } from "./DamageMath";
 import { getSpecialLevelStats } from "../data/specialShot";
@@ -136,6 +136,7 @@ export function spawnEnemy(
     ...(defenseStats.defense !== undefined
       ? { defense: defenseStats.defense }
       : {}),
+    ...(T.materialBonuses && { materialBonuses: { ...T.materialBonuses } }),
     ...(defenseStats.resistances !== undefined
       ? { resistances: { ...defenseStats.resistances } }
       : {}),
@@ -209,7 +210,7 @@ export function updateEnemies(this: GameCore, dt: number) {
     if (e.boss || this.ultimate.frozen(e)) continue;
     e.flash -= dt;
     e.slowT -= dt;
-    if (e.armorBreakT) e.armorBreakT = Math.max(0, e.armorBreakT - dt);
+    tickDefenseReductions(e, dt);
     // 击退位移（近战模块写入，先于 AI 移动结算）
     applyKnockback(e, dt);
     // S5：陨星/法阵的落点提前量必须用**敌人真实速度**——旧实现假设
@@ -397,6 +398,8 @@ export function updateEnemies(this: GameCore, dt: number) {
       } else {
         e.fuse -= dt;
         if (e.fuse <= 0) {
+          // 已进入自爆。伤人时的碎盾反震也可能先结死亡，不能因此产生掉落。
+          e.noDrop = true;
           emitEnemyVisual(this, e, "explosion", e, 38 + p.r);
           const d2p = Math.hypot(p.x - e.x, p.y - e.y);
           if (
@@ -427,9 +430,10 @@ export function updateEnemies(this: GameCore, dt: number) {
           }
           this.shake = Math.min(this.shake + 3, 6);
           this.audio.beep(80, 0.3, "sawtooth", 0.08, -30);
-          e.noDrop = true;
-          e.hp = 0;
-          this.killEnemy(e);
+          if (!e.dead) {
+            e.hp = 0;
+            this.killEnemy(e);
+          }
           continue;
         }
       }

@@ -325,6 +325,7 @@
   .damage>span:first-child { display: inline-flex; align-items: center; gap: 8px; }
   .damage .track { --bar: inherit; height: 10px; }
   .damage strong, .damage small { text-align: right; }
+  .damage-detail { grid-column: 1/-1; color: var(--muted); text-align: right; }
   .damage strong { font-size: 17px; }
   .amount b { font-size: 19px; }
   .kv, .point {

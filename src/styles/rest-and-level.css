@@ -1329,6 +1329,14 @@
   text-align: right;
   white-space: nowrap;
 }
+.dmg-row-detail {
+  grid-column: 1 / -1;
+  color: var(--px-text-secondary);
+  font-size: 12px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.dmg-bar-row .dmg-row-detail { margin-top: -3px; }
 
 .mage-sub-row {
   display: flex;

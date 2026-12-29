@@ -19,7 +19,8 @@ import {
 import { element } from "./dom";
 import { achievementIcon } from "./career/achievementArt";
 import { esc, renderIcon, renderTalentIcon } from "./icons";
-import { DMG_NAMES, formatHighestHit, hide, renderDamageLabel, show } from "./uiShared";
+import { formatHighestHit, hide, renderDamageLabel, show } from "./uiShared";
+import { damageReport, reportValue } from "./damageReport";
 
 /** 伤害来源 → 主要解锁它的卡；只用于死亡总结的说明，不反推精确伤害归因。 */
 const SOURCE_TALENT: Record<string, string> = {
@@ -166,10 +167,7 @@ export class GameOverUI {
         `存活时间 ${fmtTime(core.time)} ｜ 击杀 ${core.kills} ｜ 等级 ${core.player.lvl}`;
       return;
     }
-    const pct = (value: number) =>
-      summary.totalDamage > 0
-        ? ((value / summary.totalDamage) * 100).toFixed(0) + "%"
-        : "0%";
+    const report = damageReport(summary.damageBySource, summary.effectiveDamageBySource, summary.totalDamage);
     const num = (value: number) => value > 0 && value < 1 ? "＜1" : Math.round(value).toLocaleString();
     const profLabel =
       core.prof === "warrior"
@@ -257,7 +255,7 @@ export class GameOverUI {
       const fatal = hitInfo(cause);
       const typeLabel = esc(DAMAGE_TYPES[cause.type]?.label ?? "未知");
       const formLabel =
-        cause.form === "melee" ? "近战" : cause.form === "ranged" ? "远程" : "其他";
+        cause.form === "melee" ? "近战" : cause.form === "ranged" ? "远程" : cause.form === "spell" ? "法术" : "其他";
       element("over-cause").innerHTML =
         `<div class="over-cause-main">致命一击 · ${esc(fatal.label)}</div>` +
         `<div class="over-cause-detail">受到 <b>${hitValue(cause.amount)}</b> 伤害 · ${typeLabel} · ${formLabel}` +
@@ -284,7 +282,7 @@ export class GameOverUI {
 
     const metrics: [Parameters<typeof renderIcon>[0], string, string][] = [
       ["skull", "击杀", num(summary.kills)],
-      ["sword", "总伤害（含溢出）", num(summary.totalDamage)],
+      ["sword", report.label, reportValue(report.total)],
       ["heart", "承受伤害", num(summary.damageTaken)],
       ["crown", "精英 / 首领", `${summary.eliteKills} / ${summary.bossKills}`],
       ["diamond", "属性选择", `${summary.attributePicks.length} 次`],
@@ -313,24 +311,15 @@ export class GameOverUI {
       `<div class="over-hit"><span title="不计难度带来的敌人减伤、首领易伤和为反应保留的生命">最高一击（最终修正前）</span><span>${formatHighestHit(summary.highestHit.amount)}</span><span>${renderDamageLabel(summary.highestHit.source)}</span></div>` : "";
 
 
-    const dmgEntries = Object.keys(DMG_NAMES)
-      .map((key) => ({
-        key,
-        value: summary.damageBySource[key as keyof typeof summary.damageBySource] ?? 0,
-      }))
-      .filter((entry) => entry.value > 0)
-      .sort((a, b) => b.value - a.value);
-    const maxDamage = dmgEntries[0]?.value ?? 1;
-    element("over-damage").innerHTML = dmgEntries.length
-      ? dmgEntries
-          .map(
-            (entry) =>
-              `<div class="over-dmg-row"><div class="over-dmg-head"><span>${renderDamageLabel(entry.key)}</span><span>${num(entry.value)} <i>${pct(entry.value)}</i></span></div>` +
-              `<div class="over-dmg-track"><i style="width:${Math.max(2, Math.round((entry.value / maxDamage) * 100))}%"></i></div>` +
-              `<small>${esc(SOURCE_TALENT[entry.key] ?? "")}</small></div>`,
-          )
-          .join("")
-      : '<div class="over-empty">本局没有造成伤害</div>';
+    const damageRows = report.rows.map((entry) => {
+      const detail = [entry.detail, SOURCE_TALENT[entry.key]].filter(Boolean).join(" · ");
+      return `<div class="over-dmg-row"><div class="over-dmg-head"><span>${renderDamageLabel(entry.key)}</span><span>${reportValue(entry.value)} <i>${entry.percent}</i></span></div>` +
+        `<div class="over-dmg-track"><i style="width:${entry.ratio}%"></i></div>` +
+        (detail ? `<small>${esc(detail)}</small>` : "") + "</div>";
+    }).join("");
+    element("over-damage").innerHTML =
+      `<div class="over-dmg-row">${report.label} ${reportValue(report.total)}<small>${report.detail}</small></div>` +
+      (damageRows || '<div class="over-empty">本局没有造成伤害</div>');
 
     const owned: { u: (typeof UPGRADES)[number]; lv: number }[] = [];
     for (const [name, lv] of Object.entries(summary.upCounts)) {

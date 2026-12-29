@@ -2,6 +2,7 @@ import { DIFFICULTY_TIERS, STANDARD_VICTORY_WAVE } from "../../game/data/difficu
 import { HISTORY_LIMIT } from "../../game/meta/career";
 import { TECH_NODES } from "../../game/meta/techTree";
 import type { RunRecord } from "../../services/StorageService";
+import { damageReport, reportValue } from "../damageReport";
 import { hitInfo } from "../hitInfo";
 import { DMG_SOURCE_ICON, esc } from "../icons";
 import { DMG_NAMES, formatHighestHit } from "../uiShared";
@@ -102,14 +103,13 @@ const damageColors = ["#57e6ff", "#bf96ff", "#ffd24a", "#7cefaa", "#ff9393"];
 
 function report(r: RunRecord): string {
   const d = r.details;
-  const entries = Object.entries(r.dmg).filter(([, value]) => value > 0).sort((a, b) => b[1] - a[1]);
-  const sum = r.totalDamage ?? entries.reduce((s, [, v]) => s + v, 0);
-  const lines = entries.map(([id, value], i) => {
+  const stats = damageReport(r.dmg, r.effectiveDmg, r.totalDamage);
+  const lines = stats.rows.map(({ key: id, value, percent, detail }, i) => {
     const image = Object.hasOwn(DMG_SOURCE_ICON, id) ? DMG_SOURCE_ICON[id] : "scroll";
-    const ratio = sum ? (100 * (value / sum)).toFixed(1) + "%" : "—";
     return `<div class="damage" style="--bar:${damageColors[i % damageColors.length]}">
-      <span>${icon(image)}${sourceName(id)}</span>${bar(value, sum || 1)}
-      <strong>${damage(value)}</strong><small>${ratio}</small></div>`;
+      <span>${icon(image)}${sourceName(id)}</span>${stats.total ? bar(value, stats.total) : '<span class="track"></span>'}
+      <strong>${reportValue(value)}</strong><small>${percent}</small>
+      ${detail ? `<small class="damage-detail">${detail}</small>` : ""}</div>`;
   }).join("");
   const cause = d?.death;
   const finish = cause ? esc(hitInfo(cause).label) + " · " + damage(cause.amount) + " 点伤害" :
@@ -121,7 +121,8 @@ function report(r: RunRecord): string {
     <div class="four">${metric("clock", "战斗时长", duration(r.t))}${metric("star", "角色等级", "Lv." + r.lv)}
       ${metric("skull", "击杀", number(r.k))}${metric("shield", "承受伤害", d ? damage(d.damageTaken) : "—")}</div>
     ${d ? "" : notice("旧版只显示已保存的数据，未记录的项目用「—」表示。")}
-    ${section("chart", "伤害来源", `<span class="amount">总计 <b>${damage(sum)}</b> <small>含溢出</small></span>`)}
+    ${section("chart", "伤害来源", `<span class="amount">${stats.label} <b>${reportValue(stats.total)}</b></span>`)}
+    <div class="damage-detail">${stats.detail}</div>
     <div class="damage-list">${lines || "<p>未记录到伤害</p>"}</div>
     <div class="pairs">
       ${row("精英 / 首领击杀", (r.eliteKills ?? "—") + " / " + (r.bossKills ?? "—"))}

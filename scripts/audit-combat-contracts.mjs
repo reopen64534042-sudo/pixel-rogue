@@ -129,13 +129,14 @@ for (const statement of profileFile.statements) {
         if (!fields.has(field)) errors.push(`${row.table}.${name}: missing ${field}`);
         row[field] = value(fields.get(field), 'MISSING');
       }
+      row.features = value(fields.get('features'), '—');
       profiles.push(row);
     }
   }
 }
 for (const row of profiles) {
   if (!damageTypes.has(row.type)) errors.push(`Unregistered profile type: ${row.table}.${row.name} -> ${row.type}`);
-  if (!['melee', 'ranged', 'other'].includes(row.form)) errors.push(`Unknown profile form: ${row.table}.${row.name} -> ${row.form}`);
+  if (!['melee', 'ranged', 'spell', 'other'].includes(row.form)) errors.push(`Unknown profile form: ${row.table}.${row.name} -> ${row.form}`);
 }
 const monsters = [...properties(variable(source('src/game/data/enemies.ts'), 'ETYPES'))].map(([id, node]) => {
   const cfg = properties(node);
@@ -175,12 +176,12 @@ else if (write) {
     `共 ${profiles.length} 个攻击声明、${calls.length} 个明确分类的受击调用点、${monsters.length} 份怪物配置，对应 ${codex.length} 条图鉴；HP 扣除收口为 ${hpWrites.length} 处。`,
     '## 1. 攻击声明目录',
     '元素使模板的 type 在实际调用处由当前元素覆盖；离子弹头和真伤升级同样显式覆盖 type，form 与技能身份保持独立。领域生命压缩声明身份但不继承增伤。共享一个结算预算的附属束/脉冲/反应使用对应组的技能键，不额外拆分命中。',
-    table(['声明表', '攻击', '默认 type', 'form', 'skillId'], profiles.map(row => [row.table, row.name, row.type, row.form, row.skillId])),
+    table(['声明表', '攻击', '默认 type', 'form', '特征', 'skillId'], profiles.map(row => [row.table, row.name, row.type, row.form, row.features, row.skillId])),
     '## 2. 实际受击调用点',
     '直接入口必须提供非可选的 type / form / skillId；表中的联合类型表示当前路径的合法变体。包装入口的兼容缺省不作为新增攻击的声明。',
     table(['源码', '入口', 'type', 'form', 'skillId'], calls.map(row => [at(row), row.name, row.type, row.form, row.skillId])),
     '## 3. 全部怪物基础防御',
-    '值来自 ETYPES 及其引用配置，尚未乘生成波次/精英/难度；缺省明确按 0 展示，工具不向配置写入中性字段。物理/引力共用护甲；抗性只列注册表中 resistance 策略类型。控制免疫/递减由独立系统拥有，不能由抗性数值推导。',
+    '值来自 ETYPES 及其引用配置，尚未乘生成波次/精英/难度。缺省明确按 0 展示，工具不向配置写入中性字段。物理、能量和引力共用护甲。抗性只列注册表中 resistance 策略类型。控制免疫和递减由独立系统拥有，不能由抗性数值推导。',
     table(['类型', '基础HP', '基础攻击', '护甲', '通用减伤', ...resistanceTypes, '来源'],
       monsters.map(row => [row.id, row.hp, row.damage, row.defense, row.tough, ...row.resistances, at(row)])),
     ...monsters.filter(monster => codex.filter(entry => entry.link === monster.id).length > 1).map(monster =>
@@ -193,7 +194,7 @@ else if (write) {
     '- 快照：弹丸按发射时，旧燃烧 DPS 按施加时而增伤按跳取，元素 DoT 按跳实时，导弹按齐射，领域按场/洞快照；不重排 RNG。',
     '- 触发：普通命中、连续 hit 与 dot 分开；各武器继续拥有暴击、吸血、XP 和派生共享预算，纯 DoT 不获得普通命中特效。',
     '- 防守：护甲/元素抗性/tough 在纯计算层；盾/闪避/无敌、最终难度与 Boss 状态在编排/应用层；控制规则独立。',
-    '- 历史：连锁继承上一击已应用伤害、最高命中记录时点、领域主分量吸血与各调用侧死亡顺序保留；不借整理改平衡。',
+    '- 精度与计量：同击分量分别过防御后相加，实扣保留小数。最高一击在最终修正前取同击总量，纯持续不参评。领域形成时只有引力主爆的实际扣血参与普通吸血。',
     '- 本工具只检查实际入口的显式字段与 HP 扣除位置，不证明每项机制的运行时结果；编译与构建另行执行。',
   ].join('\n\n') + '\n';
   fs.writeFileSync(path.join(root, 'docs/combat-coverage.md'), report, 'utf8');

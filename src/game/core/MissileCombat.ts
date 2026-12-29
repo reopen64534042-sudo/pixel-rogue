@@ -4,6 +4,7 @@ import { MISSILE_DAMAGE as MD } from "../data/combatBalance";
 import { missileArcDamage, missileBlastDamage, missileBurnDps, missileDecodeDamage,
   missileDotAmount, missileGroundPower, missileHealing, missileResonanceDamage } from "./DamageMath";
 import { currentHealingEfficiency } from "./CombatSystem";
+import { bossInvulnerable } from "./BossSystem";
 import type { GameCore } from "./GameCore";
 import { showReward } from "./ProgressNotices";
 import type { AttackProfile, CombatStatsSnapshot, DamageSource, Enemy, Point } from "./types";
@@ -65,7 +66,7 @@ function charge(core: GameCore, e: Enemy, v: MissileVolley, bursts: { x: number;
 function arcs(core: GameCore, x: number, y: number, hits: readonly Enemy[], v: MissileVolley,
   bursts: { x: number; y: number }[]) {
   for (const e of hits) v.arcVisited.add(e);
-  const next = (px: number, py: number) => core.enemies.filter(e => !e.dead && !v.arcVisited.has(e) &&
+  const next = (px: number, py: number) => core.enemies.filter(e => !e.dead && !bossInvulnerable(core, e) && !v.arcVisited.has(e) &&
     Math.hypot(e.x - px, e.y - py) <= v.range * M.arcRange)
     .sort((a, b) => Math.hypot(a.x - px, a.y - py) - Math.hypot(b.x - px, b.y - py))[0];
   // Reserve both roots before relaying, so a relay cannot consume the other branch's root.
@@ -87,6 +88,18 @@ function arcs(core: GameCore, x: number, y: number, hits: readonly Enemy[], v: M
 
 export interface MissilePursuit { x: number; y: number; target: Enemy; volley: MissileVolley; }
 
+/** 同标续时沿用进度。换标后回到原目标也是新标，不恢复旧进度。 */
+function setBeacon(core: GameCore, target: Enemy, transfer = false) {
+  const s = core.missile;
+  if (s.beacon !== target || s.beaconUntil <= core.time) {
+    s.beaconId++;
+    s.decode = transfer ? Math.min(1, s.decode) : 0;
+  }
+  s.beacon = target;
+  s.beaconAppliedAt = core.time;
+  s.beaconUntil = core.time + M.beaconLife;
+}
+
 /** Sole entry for one projectile's detonation. Every hit still goes through CombatSystem. */
 export function detonateMissile(core: GameCore, p: GuidedMissile, direct: Enemy): MissilePursuit | null {
   const s = core.missile, v = p.volley, main = p.source === "main";
@@ -96,8 +109,9 @@ export function detonateMissile(core: GameCore, p: GuidedMissile, direct: Enemy)
   const hits = core.enemies.filter(e => !e.dead && (e === direct || Math.hypot(e.x - p.x, e.y - p.y) <= p.radius + e.r))
     .sort((a, b) => a === b ? 0 : a === direct ? -1 : b === direct ? 1 : Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
   const fraction = main ? v.twin ? MD.twin : 1 : p.source === "swarm" ? MD.swarm : p.source === "recovered" ? MD.recovered : MD.pursuit;
+  // 撞击仍会引爆，只有通过受击资格的主弹直击才消耗齐射首击。
   const firstContact = main && !v.contactUsed;
-  if (firstContact) v.contactUsed = true;
+  let directAccepted = false;
   let killedBeacon = false, killedAny = false, effective = false;
   const bursts: { x: number; y: number }[] = [];
   impact(core, p.x, p.y, p.radius, ion, micro);
@@ -118,30 +132,34 @@ export function detonateMissile(core: GameCore, p: GuidedMissile, direct: Enemy)
         noLifesteal: true, fromExplode: true, attackerStats: v.stats,
       });
     if (!result) continue;
+    if (main && e === direct) {
+      directAccepted = true;
+      v.contactUsed = true;
+    }
     if (result.effectiveHpLoss > 0) { effective = true; if (main) { gainXp(core, v); heal(core, result.effectiveHpLoss, v); } }
     killedAny ||= result.killed;
     if (e === beacon && result.killed) killedBeacon = true;
   }
   // Read the pre-impact beacon above; establish/refresh after damage, never retroactively boost it.
-  if (firstContact && v.traits["猎杀信标"] && !direct.dead) {
-    if (s.beacon !== direct || s.beaconUntil <= core.time) s.decode = 0;
-    s.beacon = direct; s.beaconUntil = core.time + M.beaconLife;
+  if (firstContact && directAccepted && v.traits["猎杀信标"] && !direct.dead) {
+    setBeacon(core, direct);
     if (v.traits["弱点破译"]) {
-      s.decode++;
-      if (s.decode >= M.decodeThreshold) {
-        s.decode -= M.decodeCost;
+      const next = s.decode + 1;
+      if (next >= M.decodeThreshold) {
         const result = auxiliary(core, direct, missileDecodeDamage(v.damage), v, PA.missileDecode, "missileMain");
+        // 直击可刚好跨过转场血线。此时独立破译无效，保留原进度。
+        if (result) s.decode = next - M.decodeCost;
         if (result?.killed) { killedAny = true; killedBeacon = true; }
-      }
+      } else s.decode = next;
     }
   }
   if (main && ion && effective) {
-    charge(core, direct, v, bursts);
+    if (directAccepted) charge(core, direct, v, bursts);
     if (!v.arcUsed) { v.arcUsed = true; arcs(core, p.x, p.y, hits, v, bursts); }
   }
   for (const burst of bursts) {
     impact(core, burst.x, burst.y, v.resonanceRadius, true, false, true);
-    for (const e of core.enemies) {
+    for (const e of core.enemies.slice()) {
       if (e.dead) continue;
       const d = Math.max(0, Math.hypot(e.x - burst.x, e.y - burst.y) - e.r);
       if (d <= v.resonanceRadius) auxiliary(core, e,
@@ -159,11 +177,11 @@ export function detonateMissile(core: GameCore, p: GuidedMissile, direct: Enemy)
   }
   if (p.source === "swarm" && killedAny && v.traits["蜂群回收"]) s.ammo = Math.min(M.ammoCap, s.ammo + 1);
   if (main && killedBeacon && v.traits["终结指令"] && !v.chaseUsed && core.time >= s.chaseUntil) {
-    const target = core.enemies.filter(e => !e.dead && Math.hypot(e.x - p.x, e.y - p.y) <= v.range)
+    const target = core.enemies.filter(e => !e.dead && !bossInvulnerable(core, e) && Math.hypot(e.x - p.x, e.y - p.y) <= v.range)
       .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
     if (target) {
       v.chaseUsed = true; s.chaseUntil = core.time + M.pursuitCooldown;
-      s.beacon = target; s.beaconUntil = core.time + M.beaconLife; s.decode = Math.min(1, s.decode);
+      setBeacon(core, target, true);
       return { x: p.x, y: p.y, target, volley: v };
     }
   }
@@ -174,7 +192,7 @@ export function detonateMissile(core: GameCore, p: GuidedMissile, direct: Enemy)
 export function updateMissileGround(core: GameCore, dt: number) {
   const s = core.missile;
   for (const e of core.enemies) {
-    if (e.dead) continue;
+    if (e.dead || bossInvulnerable(core, e)) continue;
     let best: (typeof s.grounds)[number] | null = null, amount = 0, power = -Infinity;
     for (const ground of s.grounds) {
       const active = Math.max(0, Math.min(core.time, ground.until) - Math.max(core.time - dt, ground.born));

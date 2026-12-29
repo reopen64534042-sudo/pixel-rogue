@@ -368,9 +368,9 @@ export class StartMenuUI {
     const latest = runSave.refreshMenuSummary();
     // 补记成功也会清掉暂存，只在重新读取原槽后、重试之前判断是否换档。
     const changed = conflicted || (wasHeld && !runSave.hasHeldVictory && !runSave.hasHeldDefeat);
-    const settled = latest && this.core.storage.isSettled(latest.runId);
-    const summary = settled ? null : latest;
-    const historyUnavailable = !!this.core.storage.lastError;
+    const settled = latest ? this.core.storage.isSettled(latest.runId) : false;
+    // 结算状态未知时保留旧局摘要和新局二次确认。继续按钮只重试核对，通过后才恢复。
+    const summary = settled === true ? null : latest;
     const recovered = this.core.recoverShardClaims(summary);
     this.pendingReplacementRisk = !recovered.checkpoint;
     const historyUnverified = !recovered.history && !!this.core.storage.lastError;
@@ -384,10 +384,10 @@ export class StartMenuUI {
     const notice = element("run-notice");
     notice.textContent = this.core.runSave.hasHeldDefeat
       ? "结算暂存于本窗口，关闭窗口可能丢失。"
+      : settled === null ? "战绩暂不可读，原冒险断点已保留。选择「继续冒险」重试核对结算状态。"
       : heldVictory ? ""
       : this.core.runSave.lastError ? "存档读写异常，已保留原数据。新进度可能无法保存。"
       : settled ? "上一局已结算，未能清理的旧断点已停用。"
-      : latest && historyUnavailable ? "战绩暂不可读，无法核对结算状态。原冒险断点已保留。"
       : resumeToVerify ? "选择「继续冒险」核对通关战绩。"
       : changed ? "另一窗口已更改存档。已刷新，请重新选择。"
       : latest && this.core.lastRunSaveError && this.core.lastRunRecordError

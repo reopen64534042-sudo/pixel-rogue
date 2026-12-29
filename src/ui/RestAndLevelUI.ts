@@ -72,6 +72,7 @@ import {
 } from "./icons";
 import { formatTalentDesc } from "./talentText";
 import { DMG_NAMES, hide, obeliskRewardLabel, talentDescription } from "./uiShared";
+import { damageReport, reportValue } from "./damageReport";
 
 const ATTR_STAT_ICON: Readonly<Partial<Record<StatId, IconId>>> = {
   attack: "sword",
@@ -159,11 +160,6 @@ function activateCard(event: KeyboardEvent): boolean {
   if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return false;
   event.preventDefault();
   return !event.repeat && !event.isComposing && !event.ctrlKey && !event.altKey && !event.metaKey;
-}
-
-function clampPct(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(100, value));
 }
 
 function clonePlayerForPreview(p: Player): Player {
@@ -1236,37 +1232,24 @@ export class RestAndLevelUI {
     }
 
     // 中部：横向可视化伤害柱状占比条
-    const damage = g.waveDamage();
-    const reportValue = (n: number) => n > 0 && n < 1 ? "＜1" : String(Math.round(n));
-    const total = Object.values(damage).reduce((a, b) => a + (b ?? 0), 0);
+    const report = damageReport(g.waveDamage(), g.waveEffectiveDamage());
     const totalBadge = document.getElementById("rest-total-dmg");
-    if (totalBadge) {
-      totalBadge.textContent = `本波 ${reportValue(total)}（含溢出）`;
-    }
-    const items = Object.keys(DMG_NAMES)
-      .map((k) => ({
-        k,
-        v: damage[k as keyof typeof damage] || 0,
-      }))
-      .filter((x) => x.v > 0);
-    items.sort((a, b) => b.v - a.v);
-
-    let html = "";
-    if (total <= 0 || items.length === 0) {
-      html = '<div class="dmg-empty">本波没有造成伤害</div>';
+    if (totalBadge) totalBadge.textContent = `${report.label} ${reportValue(report.total)}`;
+    let html = `<div class="dmg-row-detail">${report.detail}</div>`;
+    if (!report.rows.length) {
+      html += '<div class="dmg-empty">本波没有造成伤害</div>';
     } else {
       html += '<div class="dmg-bars">';
-      for (const it of items) {
-        const pct = (it.v / total) * 100;
-        const pctText = pct < 1 ? "<1%" : `${Math.round(pct)}%`;
-        const color = DMG_BAR_COLOR[it.k] ?? "#57e6ff";
-        const name = DMG_NAMES[it.k] ?? it.k;
+      for (const it of report.rows) {
+        const color = DMG_BAR_COLOR[it.key] ?? "#57e6ff";
+        const name = DMG_NAMES[it.key] ?? it.key;
         html +=
           `<div class="dmg-bar-row">` +
-          `<div class="dmg-src">${renderSourceIcon(it.k, 16)}<span class="dmg-name">${esc(name)}</span></div>` +
-          `<div class="dmg-track" aria-hidden="true"><div class="dmg-fill" style="width:${clampPct(pct).toFixed(1)}%;background-color:${color}"></div></div>` +
-          `<div class="dmg-val">${reportValue(it.v)}</div>` +
-          `<div class="dmg-pct">${pctText}</div>` +
+          `<div class="dmg-src">${renderSourceIcon(it.key, 16)}<span class="dmg-name">${esc(name)}</span></div>` +
+          `<div class="dmg-track" aria-hidden="true">${it.value > 0 ? `<div class="dmg-fill" style="width:${it.ratio.toFixed(1)}%;background-color:${color}"></div>` : ""}</div>` +
+          `<div class="dmg-val">${reportValue(it.value)}</div>` +
+          `<div class="dmg-pct">${it.percent}</div>` +
+          (it.detail ? `<div class="dmg-row-detail">${it.detail}</div>` : "") +
           `</div>`;
       }
       html += "</div>";

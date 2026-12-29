@@ -2,6 +2,7 @@ import { katanaDraft, katanaSchools } from "../game/data/katanaDraft";
 import { KATANA_BRANCHING_ENABLED, type KatanaRoute, KATANA_TALENT_RENAMES, SHADOW_ADVANCED_NAMES, SHADOW_CORE, SHADOW_ARTS, shadowChoiceNames, SHADOW_ENABLED } from "../game/data/katanaRework";
 import { KATANA_MAX_XP, katanaIaiCap, secondaryRoundSettled } from "../game/data/katanaGrowth";
 import type { AttributePoint } from "../game/core/AttributeSources";
+import { reachesDamageThreshold } from "../game/core/DamageMath";
 import {
   ATTR_DEFS,
   type AttrChoice,
@@ -79,7 +80,11 @@ import { isPendingDefeat, isRunId, type PendingDefeat, type RunRecord } from "./
 import { copyRunTech, isRunTech, type RunTech } from "../game/meta/techTree";
 
 export const ACTIVE_RUN_KEY = "pixelrogue_active_run_v1";
-export const ACTIVE_RUN_VERSION = 1 as const;
+export const ACTIVE_RUN_VERSION = 2 as const;
+/** 只留一份迁移前的完整原文，供人工恢复。游戏不从此键续玩或补发。 */
+export const LEGACY_RUN_BACKUP_KEY = "pixelrogue_active_run_v1_backup";
+/** 断点格式与成长表分别演进。v1 没有卡表或经验表版本，不能推定为 v317。 */
+export type ProgressionSource = "v1-unknown" | "v317";
 
 /** 同一存档槽在结算失败时只保留终局凭据。此类型不含可供继续冒险的玩家状态。 */
 interface DefeatSlot {
@@ -122,6 +127,7 @@ export interface SavedSlot {
 
 export interface ActiveRunSnapshot {
   v: typeof ACTIVE_RUN_VERSION;
+  progressionSource: ProgressionSource;
   runId?: string;
   /** 旧断点缺省时禁用机关，不推算过去阶段的残片。 */
   tech?: RunTech;
@@ -231,6 +237,10 @@ export interface ActiveRunSnapshot {
     waveResult?: { elapsed: number; kills: number; damageTaken: number; obeliskReward?: ObeliskReward };
     dmgBy: DamageTotals;
     waveStartDamage: DamageTotals;
+    /** 旧断点恢复当波三项均为 null。只有从第一波起算才有整局有效扣血。 */
+    effectiveDmgBy: DamageTotals | null;
+    waveStartEffectiveDamage: DamageTotals | null;
+    effectiveFromWave: number | null;
     mageDmgBy: SavedMageDamage;
     mageWaveStartDmgBy: SavedMageDamage;
     runDamageTaken: number;
@@ -477,9 +487,40 @@ function isUniqueStringArrayInSet(value: unknown, set: ReadonlySet<string>, maxL
 
 function isValidDamageTotals(value: unknown): value is DamageTotals {
   if (!isPlainObject(value)) return false;
+  if (!Object.keys(value).every(key => hasKey(DAMAGE_SOURCE_MAP, key))) return false;
+  let total = 0;
   for (const key of DAMAGE_SOURCES) {
-    if (value[key] === undefined && OPTIONAL_DAMAGE_SOURCES.has(key)) continue;
-    if (!isNonNegNumber(value[key])) return false;
+    const amount = value[key];
+    if (amount === undefined && OPTIONAL_DAMAGE_SOURCES.has(key)) continue;
+    if (!isNonNegNumber(amount)) return false;
+    total += amount;
+  }
+  return Number.isFinite(total);
+}
+
+function isValidDamageReport(stats: Record<string, unknown>, wave: unknown): boolean {
+  const { dmgBy, waveStartDamage, effectiveDmgBy, waveStartEffectiveDamage, effectiveFromWave } = stats;
+  if (!isValidDamageTotals(dmgBy) || !isValidDamageTotals(waveStartDamage)) return false;
+  for (const key of DAMAGE_SOURCES) {
+    if (!reachesDamageThreshold(dmgBy[key] ?? 0, waveStartDamage[key] ?? 0)) return false;
+  }
+  if (effectiveFromWave === null)
+    return effectiveDmgBy === null && waveStartEffectiveDamage === null;
+  if (!isIntInRange(wave, 1) || !isIntInRange(effectiveFromWave, 1, wave) ||
+      !isValidDamageTotals(effectiveDmgBy) || !isValidDamageTotals(waveStartEffectiveDamage)) return false;
+  for (const key of DAMAGE_SOURCES) {
+    const settled = dmgBy[key] ?? 0, start = waveStartDamage[key] ?? 0;
+    const effective = effectiveDmgBy[key] ?? 0, before = waveStartEffectiveDamage[key] ?? 0;
+    // DEV 复活或回跳起算波时保留本局累计，波初可能已有扣血。
+    if (!import.meta.env.DEV && effectiveFromWave === wave && before > 0) return false;
+    // 只有从第一波就开始记录时，旧来源的键才一定成对存在，且会写入整局战绩。
+    if (effectiveFromWave === 1 &&
+        (Object.hasOwn(dmgBy, key) !== Object.hasOwn(effectiveDmgBy, key) ||
+         Object.hasOwn(waveStartDamage, key) !== Object.hasOwn(waveStartEffectiveDamage, key))) return false;
+    if (!reachesDamageThreshold(effective, before) || !reachesDamageThreshold(settled, effective) ||
+        !reachesDamageThreshold(start, before)) return false;
+    // 以原累计值的精度比较本波差额，避免两个大数相减放大舍入误差。
+    if (!reachesDamageThreshold(settled, start + (effective - before))) return false;
   }
   return true;
 }
@@ -512,7 +553,7 @@ function isValidRecentHits(value: unknown, time: number, wave: number): value is
     if (!isNonNegNumber(hit.amount) || !isPosNumber(hit.hpBefore)) return false;
     if (!hasKey(VALID_DAMAGE_CAUSES, hit.cause)) return false;
     if (typeof hit.type !== "string" || !Object.hasOwn(DAMAGE_TYPES, hit.type)) return false;
-    if (hit.form !== "melee" && hit.form !== "ranged" && hit.form !== "other") return false;
+    if (hit.form !== "melee" && hit.form !== "ranged" && hit.form !== "spell" && hit.form !== "other") return false;
     if (hit.sourceType !== undefined &&
         (typeof hit.sourceType !== "string" || !Object.hasOwn(ETYPES, hit.sourceType))) return false;
     if (hit.sourceElite !== undefined && typeof hit.sourceElite !== "boolean") return false;
@@ -624,6 +665,8 @@ function isValidSummaryFields(data: Record<string, unknown>): data is Record<str
 export function isActiveRunSnapshot(value: unknown, readLegacy = false): value is ActiveRunSnapshot {
   if (!isPlainObject(value)) return false;
   if (!isValidSummaryFields(value)) return false;
+  if (value.progressionSource !== "v1-unknown" && value.progressionSource !== "v317") return false;
+  if (!readLegacy && !isRunId(value.runId)) return false;
   // 只有通关后续玩才允许更新同一条战绩，普通局不应引用过往记录。
   if (value.runRecordTimestamp !== null &&
       (!value.victory || !isIntInRange(value.runRecordTimestamp, 1))) return false;
@@ -852,8 +895,9 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
       (result.obeliskReward !== "choice" && result.obeliskReward !== "overflow")
     ))
   )) return false;
-  if (!isValidDamageTotals(stats.dmgBy)) return false;
-  if (!isValidDamageTotals(stats.waveStartDamage)) return false;
+  // 当前 v2 入口只有两种来源。读档时核对身份，不靠成长表版本补造旧局缺失的伤害。
+  if ((value.progressionSource === "v317") !== (stats.effectiveFromWave === 1)) return false;
+  if (!isValidDamageReport(stats, value.waveN)) return false;
   if (!isValidMageDamage(stats.mageDmgBy)) return false;
   if (!isValidMageDamage(stats.mageWaveStartDmgBy)) return false;
   if (!isNonNegNumber(stats.runDamageTaken)) return false;
@@ -958,7 +1002,7 @@ export function formatRunBuildLabel(
  * 波次休整断点续玩存档服务（WP-08）。
  *
  * 契约：
- * - 经由 SaveBackend 持久化（键名 pixelrogue_active_run_v1，格式版本 v: 1）；
+ * - 经由 SaveBackend 持久化，沿用原键。v1 只在副本上升级，首次写回前保留原文；
  * - load / getSummary 严格校验结构，遇到损坏或不兼容数据时记录 lastError 且绝不覆写/删除原数据；
  * - save 和 clearIfValid 均保护无法解析的旧数据。局内生命周期不得直接调用无条件 clear()。
  */
@@ -967,6 +1011,8 @@ export class RunSaveService {
   // 每个窗口只认领自己看到或成功写入的原文，同毫秒、同波次换档也能识别。
   // undefined 表示尚未读取，null 表示空槽。SyncSaveStore 没有跨窗口原子比较写入。
   private expectedRaw: string | null | undefined;
+  /** 与已读原文绑定，避免正常选卡保存时重复解析整个断点。 */
+  private legacyRaw?: string;
   private stale = false;
   // 本窗口在写入被拒绝时仍保留终局。其他窗口替换原文后不得据此遮住新冒险。
   private heldSlot: { original: string | null; slot: RunSlot } | null = null;
@@ -990,15 +1036,32 @@ export class RunSaveService {
 
   private parseSlot(raw: string): RunSlot {
     const parsed: unknown = JSON.parse(raw);
-    if (isPlainObject(parsed) && "kind" in parsed) {
-      if (parsed.kind !== "pending-defeat" || parsed.v !== ACTIVE_RUN_VERSION ||
-          Object.keys(parsed).length !== 3 || !isPendingDefeat(parsed.record)) {
+    if (!isPlainObject(parsed) || (parsed.v !== 1 && parsed.v !== ACTIVE_RUN_VERSION)) {
+      throw new Error("断点版本不兼容，保留原数据");
+    }
+    if (parsed.v === 1) this.legacyRaw = raw;
+    if ("kind" in parsed) {
+      if (parsed.kind !== "pending-defeat" ||
+          Object.keys(parsed).length !== 3 || !isPendingDefeat(parsed.record) ||
+          (parsed.v === 1 && parsed.record.effectiveDmg !== undefined)) {
         throw new Error("待补发结算记录损坏或不兼容，保留原数据");
       }
       return { v: ACTIVE_RUN_VERSION, kind: "pending-defeat", record: parsed.record };
     }
+    const legacy = parsed.v === 1;
+    if (legacy) {
+      if ("progressionSource" in parsed) throw new Error("旧断点的版本标记冲突，保留原数据");
+      if (!isPlainObject(parsed.stats) || "effectiveDmgBy" in parsed.stats ||
+          "waveStartEffectiveDamage" in parsed.stats || "effectiveFromWave" in parsed.stats)
+        throw new Error("旧断点的伤害记录缺失或版本冲突，保留原数据");
+      parsed.v = ACTIVE_RUN_VERSION;
+      parsed.progressionSource = "v1-unknown";
+      parsed.stats.effectiveDmgBy = null;
+      parsed.stats.waveStartEffectiveDamage = null;
+      parsed.stats.effectiveFromWave = null;
+    }
     // 仅在解析副本上归并旧别名，再统一校验和补选。
-    if (isPlainObject(parsed) && parsed.prof === "warrior" && parsed.warriorStyle === "katana") {
+    if (legacy && parsed.prof === "warrior" && parsed.warriorStyle === "katana") {
       const { player, rest } = parsed;
       for (const [old, next] of Object.entries(KATANA_TALENT_RENAMES)) {
         if (isPlainObject(player) && Array.isArray(player.picks) && isPlainObject(player.upCounts)) {
@@ -1016,11 +1079,15 @@ export class RunSaveService {
         }
       }
     }
-    if (!isActiveRunSnapshot(parsed, true)) {
+    if (!isActiveRunSnapshot(parsed, legacy)) {
       throw new Error("断点存档格式损坏或不兼容，保留原数据");
     }
+    if (legacy) {
+      parsed.runId = checkpointRunId(parsed);
+      if (!isRunId(parsed.runId)) throw new Error("旧断点的局标识无效，保留原数据");
+    }
     // 仅迁移解析后的副本。由正常断点保存流程写回，保留并发保护。
-    if (parsed.prof === "warrior" && parsed.warriorStyle === "katana" && parsed.weapons.warrior?.ultimateEnergy === undefined) {
+    if (legacy && parsed.prof === "warrior" && parsed.warriorStyle === "katana" && parsed.weapons.warrior?.ultimateEnergy === undefined) {
       const { player, rest, weapons } = parsed;
       const kept = player.picks.filter(name => !isRetiredKatanaTalent(name));
       rest.pendingLevels += player.picks.length - kept.length;
@@ -1042,6 +1109,7 @@ export class RunSaveService {
   refreshMenuSummary(): ActiveRunSummary | null {
     this.stale = false;
     this.expectedRaw = undefined;
+    if (!this.heldSlot) this.legacyRaw = undefined;
     return this.getSummary();
   }
 
@@ -1067,7 +1135,8 @@ export class RunSaveService {
   }
 
   private readRaw(): string | null {
-    const raw = this.storage.getItem(ACTIVE_RUN_KEY) || null;
+    // 空串与缺键都不含进度，但在临写核对时仍须区分两种原文。
+    const raw = this.storage.getItem(ACTIVE_RUN_KEY);
     if (this.stale || (this.expectedRaw !== undefined && raw !== this.expectedRaw)) {
       this.stale = true;
       throw new Error("另一窗口已更改存档，本窗口不会覆盖它");
@@ -1171,13 +1240,34 @@ export class RunSaveService {
 
   private writeSlot(slot: RunSlot): void {
     const raw = JSON.stringify(slot);
-    this.readRaw();
+    const original = this.readRaw();
+    const upgrading = original !== null && original === this.legacyRaw;
+    if (upgrading) {
+      this.backupLegacy(original);
+      this.readRaw();
+    }
     this.storage.setItem(ACTIVE_RUN_KEY, raw);
+    if (upgrading && this.storage.getItem(ACTIVE_RUN_KEY) !== raw) {
+      throw new Error("升级断点写入校验失败，已保留旧档备份");
+    }
     this.acceptWrite(raw);
+  }
+
+  /** 只在已校验旧槽确需写回时调用。备份不参与主菜单、残片或战绩的读取。 */
+  private backupLegacy(original: string): void {
+    const store = this.storage;
+    const existing = store.getItem(LEGACY_RUN_BACKUP_KEY);
+    if (existing === original) return;
+    if (existing !== null) throw new Error("已有不同的旧断点备份，保留原存档");
+    store.setItem(LEGACY_RUN_BACKUP_KEY, original);
+    if (store.getItem(LEGACY_RUN_BACKUP_KEY) !== original) {
+      throw new Error("旧断点备份校验失败，保留原存档");
+    }
   }
 
   private acceptWrite(raw: string | null): void {
     this.expectedRaw = raw;
+    this.legacyRaw = undefined;
     this.retryVictory = undefined;
     this.heldSlot = null;
   }
@@ -1188,9 +1278,13 @@ export class RunSaveService {
     return this.stale;
   }
 
-  save(snapshot: ActiveRunSnapshot): boolean {
+  save(snapshot: ActiveRunSnapshot, settled: boolean | null = false): boolean {
     this.lastError = null;
     try {
+      if (settled) {
+        this.markSettled();
+        return false;
+      }
       if (!isActiveRunSnapshot(snapshot)) {
         throw new Error("待保存的断点存档校验未通过");
       }
@@ -1203,6 +1297,8 @@ export class RunSaveService {
         const current = this.readCurrent();
         if (current && "kind" in current) throw new Error("仍有待补发的终局记录");
       }
+      // 未核实前不覆盖既有断点。战绩与断点同时不可读时，通关凭据仍可保留在本窗口。
+      if (settled === null && this.expectedRaw) throw new Error("暂时无法核对结算状态，保留原断点");
       this.writeSlot(snapshot);
       return true;
     } catch (error) {
@@ -1214,12 +1310,13 @@ export class RunSaveService {
   /** 未存档时无需写入。读失败时保留原始数据和错误信息。 */
   clearIfValid(): boolean {
     if (!this.loadSlot()) return this.lastError === null;
-    if (this.clear()) return true;
+    if (this.clear(true)) return true;
     // 部分后端拒绝 removeItem 却允许写空值。只在旧档仍完全一致时使用兼容退路。
     if (typeof this.storage.removeItem !== "function" || !this.loadSlot()) return false;
     try {
+      this.readRaw();
       this.storage.setItem(ACTIVE_RUN_KEY, "");
-      this.acceptWrite(null);
+      this.acceptWrite("");
       return true;
     } catch (error) {
       this.lastError = saveErrorMessage(error);
@@ -1227,15 +1324,17 @@ export class RunSaveService {
     }
   }
 
-  clear(): boolean {
+  clear(checkOriginal = false): boolean {
     this.lastError = null;
     try {
+      if (checkOriginal) this.readRaw();
       if (typeof this.storage.removeItem === "function") {
         this.storage.removeItem(ACTIVE_RUN_KEY);
+        this.acceptWrite(null);
       } else {
         this.storage.setItem(ACTIVE_RUN_KEY, "");
+        this.acceptWrite("");
       }
-      this.acceptWrite(null);
       this.stale = false;
       return true;
     } catch (error) {

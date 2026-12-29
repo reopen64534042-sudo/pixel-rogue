@@ -32,7 +32,7 @@ import {
 } from "../data/warriorBalance";
 
 import { calculateDamage } from "./DamageSystem";
-import { getEnemyCombatStats, getPlayerCombatStats } from "./CombatStats";
+import { applyDefenseReduction, getEnemyCombatStats, getPlayerCombatStats } from "./CombatStats";
 import { extendFrostLock, isFrostLocked } from "./ElementMath";
 import { moveOnGround } from "./EnemyMovement";
 import { mageSpellPen, spreadMageAuraOnDeath } from "./ElementSystem";
@@ -60,6 +60,8 @@ import {
   markedShotDamage,
   armorBreakBurstDamage,
   gambleIncomingDamage,
+  effectiveEnemyDamage,
+  reachesDamageThreshold,
   fissionDamage,
   thornsDamage,
 } from "./DamageMath";
@@ -134,8 +136,10 @@ export function hurtEnemy(
   ky = 0,
   opts: HitOptions = {},
 ): DamageResult | undefined {
-  if (e.dead || this.ultimate.frozen(e) || this.state !== "play" || bossInvulnerable(this, e)) return undefined;
+  if (e.dead || e.hp <= 0 || this.ultimate.frozen(e) || this.state !== "play" || bossInvulnerable(this, e)) return undefined;
   const p = this.player;
+  const isHit = opts.kind !== "dot";
+  const onHit = isHit && !opts.noOnHit;
   const shadowHit = opts.src === "shadowRush" || opts.src === "shadowReturn" || opts.src === "shadowSever" ||
     opts.src === "shadowWeave" || opts.src === "shadowSwap";
   if (this.tutorialMode) this.tutorialHit = true;
@@ -145,7 +149,7 @@ export function hurtEnemy(
   // S2：必暴来源统一在这里裁决——冷读（闪避后一次性）、赌命（闪避后窗口内全部）、
   // 处决（低血标记目标）。三者都只把 critChance 抬到 1，**掷骰次数不变**，
   // 因此不改变随机序列（parity 的种子 LCG 依赖调用次数恒定）。
-  const coldRead = opts.specialHit === true && this.dodgeNextCrit;
+  const coldRead = onHit && opts.specialHit === true && this.dodgeNextCrit;
   const forcedByDodge = coldRead || this.dodgeProcT > 0;
   const executing =
     opts.specialHit === true &&
@@ -168,7 +172,7 @@ export function hurtEnemy(
             (ruiShi ? WARRIOR_BALANCE.lianShan.critBonus : 0),
         );
   let crit = false;
-  if (!opts.noCrit && (opts.critical ?? (Math.random() < critChance))) {
+  if (isHit && !opts.noCrit && (opts.critical ?? (Math.random() < critChance))) {
     crit = true;
   }
   // 居合残影与残影终极各用自身起手快照，不重复读取血偿或触发旧裂甲。
@@ -184,12 +188,13 @@ export function hurtEnemy(
   // 「贯穿标记」/「深痕」：标记只放大强化弹直接命中，每层 +15%。
   if (opts.specialHit && e.markStacks > 0) dmg = markedShotDamage(dmg, e.markStacks);
   // 「余韵」：闪避后的一次性强化弹伤害加成，命中强化弹时消费
-  if (opts.specialHit && this.dodgeNextDmg > 1) {
+  if (onHit && opts.specialHit && this.dodgeNextDmg > 1) {
     dmg *= this.dodgeNextDmg;
     this.dodgeNextDmg = 1;
   }
   // 裂甲：本次命中是第 3 层时，本次伤害 +80%，随后破甲并清空层数。
   const lieJiaOwned =
+    onHit &&
     !shadowHit &&
     opts.form === "melee" &&
     dmg > 0 &&
@@ -223,45 +228,52 @@ export function hurtEnemy(
   const resistancePen =
     opts.resistancePen ??
     (this.prof === "mage" ? mageSpellPen(this) : 0);
-  // §3.4 步骤 4：数值交给 DamageSystem。敌方离散命中用 round-min-one，
-  // 与旧 Math.max(1, Math.round(dmg × 暴击倍率（含 #41 觉醒）× 易伤)) 一致
+  // 所有分量先完成计算，再一次性应用。计算期间不扣血、不改防御和朝向。
+  const defenderStats = getEnemyCombatStats(e, armorPen, resistancePen);
   const calc = calculateDamage(DAMAGE_TYPES, {
     rawAmount: dmg * enemyGuardMultiplier(e, opts.origin ?? p, opts.type ?? "physical", opts.kind ?? "hit"),
     type: opts.type ?? "physical",
     form: opts.form ?? "other",
     origin: opts.src ?? "hit",
     skillId: opts.skillId,
+    features: opts.features,
+    pairedType: opts.pairedType,
     kind: opts.kind ?? "hit",
-    precision: opts.continuous ? "preserve-float" : "round-min-one",
+    precision: "preserve-float",
     isCritical: crit,
     attackerStats: effectiveAttackerStats,
-    defenderStats: getEnemyCombatStats(e, armorPen, resistancePen),
+    defenderStats,
   });
   let settled = calc.settledDamage;
   const primarySettled = settled;
   let trueDamage = 0;
   for (const component of opts.components ?? []) {
+    // 只有同一攻击形式可以复用主段的专属穿透。独立声明的 0 也有效。
+    const form = component.form ?? opts.form ?? "other";
+    const sharedForm = form === (opts.form ?? "other");
+    const componentArmorPen = component.armorPen ?? (sharedForm ? armorPen
+      : this.prof === "warrior" && form === "melee" ? WARRIOR_BALANCE.armorPen : 0);
+    const componentResistancePen = component.resistancePen ?? (sharedForm ? resistancePen
+      : this.prof === "mage" && form === "spell" ? mageSpellPen(this) : 0);
     const extra = calculateDamage(DAMAGE_TYPES, {
       rawAmount: component.rawAmount * enemyGuardMultiplier(e, opts.origin ?? p, component.type, opts.kind ?? "hit"),
       type: component.type,
-      form: opts.form ?? "other",
+      form,
       origin: opts.src ?? "hit",
-      skillId: component.inheritBonuses ? component.skillId ?? opts.skillId : undefined,
+      skillId: component.skillId ?? opts.skillId,
+      features: component.features,
+      pairedType: component.pairedType,
+      skipBonuses: !component.inheritBonuses,
       kind: opts.kind ?? "hit",
       precision: "preserve-float",
-      isCritical: false,
-      attackerStats: component.inheritBonuses ? effectiveAttackerStats : {
-        ...effectiveAttackerStats,
-        globalDamageBonus: 0,
-        typeDamageBonus: {},
-        formDamageBonus: {},
-        skillDamageBonus: undefined,
-      },
-      defenderStats: getEnemyCombatStats(e, armorPen, resistancePen),
+      isCritical: component.shareCritical === true && crit,
+      attackerStats: component.attackerStats ?? effectiveAttackerStats,
+      defenderStats: componentArmorPen === armorPen && componentResistancePen === resistancePen
+        ? defenderStats
+        : getEnemyCombatStats(e, componentArmorPen, componentResistancePen),
     });
-    const amount=extra.settledDamage;
-    settled+=amount;
-    if (component.type==='true') trueDamage+=amount;
+    settled += extra.settledDamage;
+    if (component.type === "true") trueDamage += extra.settledDamage;
   }
   if (opts.trueFraction && opts.trueFraction > 0) {
     // 附带真实伤害是额外一层，不替换主伤害；同样吃暴击与增伤，但绕过减伤。
@@ -271,42 +283,39 @@ export function hurtEnemy(
       form: opts.form ?? "other",
       origin: opts.src ?? "hit",
       skillId: opts.skillId,
+      features: opts.features,
       kind: opts.kind ?? "hit",
-      precision: opts.continuous ? "preserve-float" : "round-min-one",
+      precision: "preserve-float",
       isCritical: crit,
       attackerStats: effectiveAttackerStats,
-      defenderStats: getEnemyCombatStats(e, armorPen, resistancePen),
+      defenderStats,
     });
     trueDamage += trueCalc.settledDamage;
     settled += trueCalc.settledDamage;
   }
-  dmg = settled;
   const cut = this.ultimate.cut;
-  const rawHit = dmg;
-  if (!cut && dmg > this.runHighestHit.amount)
-    this.runHighestHit = { amount: dmg, source: opts.src ?? "melee" };
-  // 动态难度：最终伤害层，连 true / 百分比生命伤害一起压。
-  // 放在所有伤害修正之后、lethalCap 之前；主伤害与 +真实伤害分别按同一乘区取整。
-  const finalDamage = resolveEnemyHitDamage(this, e, dmg, trueDamage, opts.continuous === true);
+  // 神速同样按单击登记。收刀汇总和纯持续扣血都不参评。
+  const source = opts.src ?? "melee";
+  if (isHit && settled > this.runHighestHit.amount)
+    this.runHighestHit = { amount: settled, source };
+  const finalDamage = resolveEnemyHitDamage(this, e, settled, trueDamage);
   dmg = finalDamage.settledDamage;
   trueDamage = finalDamage.trueDamage;
-  // v76 法师反应保护：目标满足反应条件、且这一发会击杀时，直伤最多留
-  // 1 HP，让随后结算的反应完成击杀。只压低实际应用值；反应基数由调用方
-  // 另行传入，不受本处影响（反应/连锁不得使用 lethalCap）。
-  // 敌人 HP 被灼烧/残域按 preserve-float 扣成小数时，e.hp - 1 会把小数
-  // 带进飘字；向上取整保证整数伤害，且 ceil(e.hp - 1) 恒小于 e.hp，不会击杀。
-  if (opts.lethalCap && e.hp > 1 && dmg >= e.hp) {
+  // v76 反应保护是唯一保留的专用向上取整。目标生命为小数时可剩不足 1。
+  // 反应基数由调用方另传，反应/连锁不得使用 lethalCap。
+  const protectedHit = opts.lethalCap === true && e.hp > 1 && reachesDamageThreshold(dmg, e.hp);
+  if (protectedHit) {
     dmg = Math.ceil(e.hp - 1);
+    trueDamage *= dmg / finalDamage.settledDamage;
   }
   // 主伤害和附带的真实伤害分开显示：主数字保持原样式，真实部分用小号 +N 紧跟右侧。
-  const mainIsTrue = opts.type === "true";
+  const mainIsTrue = opts.type === "true" || (trueDamage > 0 && trueDamage >= dmg);
   const mainSpecial = opts.specialHit === true && !mainIsTrue;
-  const mainDamage = trueDamage > 0 ? Math.max(0, dmg - trueDamage) : dmg;
-  // Missile ground retains float settlement; quantize only its visible damage label.
-  const mainDamageLabel = opts.src === "missileBurn" && mainDamage > 0
-    ? Math.max(1, Math.round(mainDamage))
-    : mainDamage;
-  if (!cut && !opts.silent) {
+  // 先给整击取显示值，再从中分配附伤，不把两笔小数都显示成 1。
+  const totalLabel = Math.max(1, Math.round(dmg));
+  const trueLabel = mainIsTrue ? 0 : Math.min(totalLabel - 1, Math.round(trueDamage));
+  const mainDamageLabel = totalLabel - trueLabel;
+  if (!cut && !opts.silent && dmg > 0) {
     const mainText = this.addText(
       e.x,
       e.y - e.r - 2,
@@ -344,10 +353,10 @@ export function hurtEnemy(
     }
     if (opts.domainHit) {
       mainText.domainDmg=opts.domainHit;
-      mainText.domainTrue=trueDamage;
+      mainText.domainTrue=trueLabel;
       mainText.life=opts.domainHit==='collapse'?(crit?.82:.68):opts.domainHit==='slash'?.32:.48;
       mainText.domainMaxLife=mainText.life;
-      mainText.s=String(Math.max(1,Math.round(mainDamage)));
+      mainText.s=String(mainDamageLabel);
     }
     if (opts.reactionId) {
       mainText.reactionId = opts.reactionId;
@@ -388,8 +397,8 @@ export function hurtEnemy(
       this.warriorIaiHitFx.push({ x: e.x, y: e.y, born: this.time });
       this.audio.beep(1250, 0.06, "square", 0.035, -500);
     }
-    if (trueDamage > 0 && !opts.domainHit) {
-      const subLabel = `+${trueDamage}`;
+    if (trueLabel > 0 && !opts.domainHit) {
+      const subLabel = `+${trueLabel}`;
       // Press Start 2P 近似等宽：按字号估宽，给主数字和 +N 之间留 3px 空隙。
       const mainCharW = mainIsTrue ? (crit ? 16 : 12) : mainSpecial ? 9 : 8;
       const mainW = Math.max(8, String(mainDamageLabel).length * mainCharW);
@@ -407,18 +416,18 @@ export function hurtEnemy(
   }
   // 「贯穿标记」：只有强化弹直接命中才叠层，普通命中不叠。
   // 上限由「深痕」决定；标记常驻，不因换目标清空。
-  if (opts.specialHit && (p.upCounts["贯穿标记"] || 0) > 0) {
+  if (onHit && opts.specialHit && (p.upCounts["贯穿标记"] || 0) > 0) {
     const cap = (p.upCounts["深痕"] || 0) > 0 ? 2 : 1;
     e.markStacks = Math.min(cap, e.markStacks + 1);
     e.markHits = 0;
   }
-  const hpBefore = cut ? cut.record(this, e, dmg, rawHit, opts.src) : applyEnemyHpDamage(e, dmg);
+  const hpBefore = cut ? cut.record(this, e, dmg, source) : applyEnemyHpDamage(e, dmg, protectedHit);
   // v148：吸血按目标实际损失的生命结算，溢出伤害不回血。
-  const dealtHpLoss = Math.max(0, Math.min(hpBefore, dmg));
+  const dealtHpLoss = effectiveEnemyDamage(hpBefore, dmg);
   if (dmg > 0 && opts.kind !== "dot" && e.action?.kind === "tether") interruptEnemyAction(e);
   // 霜牢：受到直接伤害延长 0.4 秒（0.2 秒内最多一次，总时长至多 4.5 秒）。
   // DoT 不是直接伤害，不延长。
-  if (e.hp > 0 && (opts.kind ?? "hit") !== "dot" && isFrostLocked(e))
+  if (onHit && e.hp > 0 && isFrostLocked(e))
     extendFrostLock(e, this.time);
   if (!cut) syncBossPhase(this, e);
   if (opts.kind !== 'dot' && !opts.noFlash) e.flash = 0.08;
@@ -426,8 +435,8 @@ export function hurtEnemy(
   if (lieJiaOwned) {
     if (lieJiaBurst) {
       e.lieJiaStacks = 0;
-      e.armorBreakT = CD.armorBreakDuration;
-      e.armorBreakPct = CD.armorBreakPct;
+      applyDefenseReduction(e, { source: "裂甲", kind: "armorRatio",
+        remaining: CD.armorBreakDuration, ratio: CD.armorBreakPct });
       this.addText(
         e.x,
         e.y - e.r - 12,
@@ -441,8 +450,8 @@ export function hurtEnemy(
       e.lieJiaStacks = lieJiaNext;
     }
   }
-  if (!cut && opts.src) this.dmgBy[opts.src] = (this.dmgBy[opts.src] || 0) + dmg;
-  if (this.player.lifesteal && !opts.noLifesteal)
+  if (!cut) this.recordDamage(source, dmg, dealtHpLoss);
+  if (isHit && this.player.lifesteal && !opts.noLifesteal)
     this.player.hp = Math.min(
       this.player.maxhp,
       this.player.hp +
@@ -463,7 +472,7 @@ export function hurtEnemy(
   }
   if (e.hp <= 0) {
     // 「裂变」：强化弹击杀时向附近敌人发射碎片；碎片是普通弹，不再触发裂变。
-    if (opts.specialHit && this.specialUpgrades.includes("fission")) {
+    if (isHit && !opts.noChain && opts.specialHit && this.specialUpgrades.includes("fission")) {
       const targets = this.enemies
         .filter(
           (o) =>

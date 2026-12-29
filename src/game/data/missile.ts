@@ -59,6 +59,8 @@ export interface MissileWeaponState {
   reload: number; reloadTotal: number; armorUntil: number; dashUsed: boolean;
   ammo: number; reservedAmmo: number; chaseUntil: number; escapeUntil: number;
   beacon: Enemy | null; beaconUntil: number; decode: number;
+  /** 换标或到期重挂才更换身份，实际命中续时才更新挂标时刻。 */
+  beaconId: number; beaconAppliedAt: number;
   charges: Map<Enemy, { count: number; until: number }>;
   flights: GuidedMissile[]; pending: PendingMissile[]; grounds: MissileGround[];
   groundTick: number; groundDamage: Map<Enemy, Map<Readonly<CombatStatsSnapshot>, number>>;
@@ -71,6 +73,7 @@ export interface MissileWeaponState {
 export function createMissileState(): MissileWeaponState {
   return { level: 1, xp: 0, upgrades: [], rounds: 0, nextId: 0, reload: 0, reloadTotal: MISSILE.reload,
     armorUntil: 0, dashUsed: false, ammo: 0, reservedAmmo: 0, chaseUntil: 0, escapeUntil: 0,
-    beacon: null, beaconUntil: 0, decode: 0, charges: new Map(), flights: [], pending: [], grounds: [],
+    beacon: null, beaconUntil: 0, beaconId: 0, beaconAppliedAt: 0, decode: 0,
+    charges: new Map(), flights: [], pending: [], grounds: [],
     groundTick: 0, groundDamage: new Map(), heals: [], lastVolley: null, launches: [], impacts: [], arcs: [], escapes: [] };
 }

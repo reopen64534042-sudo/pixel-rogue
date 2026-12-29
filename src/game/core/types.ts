@@ -71,6 +71,8 @@ export interface RunSummary {
   kills: number;
   totalDamage: number;
   damageBySource: DamageTotals;
+  /** 仅在整局可核实时提供。上面两个旧字段始终包含溢出。 */
+  effectiveDamageBySource?: DamageTotals;
   damageTaken: number;
   damageTakenByCause: Record<DamageCause, number>;
   recentHits: DamageTakenEvent[];
@@ -89,21 +91,31 @@ export interface RunSummary {
 }
 /* ---------- Combat Foundation：运行时共用的伤害契约 ---------- */
 /** 攻击方式：决定近战/远程增伤乘区适用范围；由技能显式指定，不按距离推断 */
-export type AttackForm = "melee" | "ranged" | "other";
+export type AttackForm = "melee" | "ranged" | "spell" | "other";
+/** 攻击特征由招式明确声明，不从伤害属性、弹道或范围反推。 */
+export type AttackFeature = "slash" | "pierce" | "impact" | "beam" | "explosion";
+/** 每条只加一次，任一候选匹配即可。两条独立词条可以分别命中。 */
+export type DamageBonusEntry<T extends string = DamageTypeId> =
+  | { readonly features: readonly AttackFeature[]; readonly bonus: number }
+  | { readonly types: readonly T[]; readonly bonus: number };
+export type MaterialBonuses = Readonly<Partial<Record<AttackFeature, number>>>;
+/** 一个来源的同类减防只保留最新时长，所有效果均从基础防御独立计算。 */
+export type DefenseReduction = { readonly source: string; remaining: number } & (
+  | { readonly kind: "armor"; readonly flat: number }
+  | { readonly kind: "armorRatio"; readonly ratio: number }
+  | { readonly kind: "resistance"; readonly type: DamageTypeId; readonly points: number }
+);
 /** 技能明确声明属性、形式及技能增伤键，三个维度不能相互推断。 */
 export interface AttackProfile {
   readonly type: DamageTypeId;
   readonly form: AttackForm;
   readonly skillId: string;
+  readonly features?: readonly AttackFeature[];
 }
 /** 结算方式：hit=离散命中；dot=持续伤害（固定 preserve-float 且不得暴击，运行时校验） */
 export type DamageKind = "hit" | "dot";
 /**
- * 结算精度（§3.3）。与 kind 正交：现有规则对敌方命中与玩家受击不同
- * （hurtEnemy 取整保底 1 点，damagePlayer 保留浮点），必须由调用方显式声明，
- * 不设默认值正是为了避免 S2 接入时静默选错语义。
- * round-min-one：末尾一次取整且正伤害保底 1 点（对齐 hurtEnemy 现行规则）。
- * preserve-float：保留浮点（玩家受击的浮点 HP 扣除习惯，UI 取整仅用于显示；dot 固定此值）。
+ * 正式命中与持续扣血均保留小数。round-min-one 只供旧计算契约对照。
  */
 export type DamagePrecision = "round-min-one" | "preserve-float";
 /** 按伤害属性索引的抗性映射，未声明视为 0；T 支持扩展注册表（如 frost） */
@@ -114,7 +126,7 @@ export type ResistanceMap<T extends string = DamageTypeId> = Partial<
 export interface CombatStatsSnapshot<T extends string = DamageTypeId> {
   /** 统一攻击力。S1 计算不消费：rawAmount 已含技能系数，禁止再叠 ATK */
   attack: number;
-  /** 护甲（physical / gravity 的 armor 策略使用） */
+  /** 护甲（physical / energy / gravity 的 armor 策略使用） */
   defense: number;
   /** 暴击率与暴伤倍率由编排层判定使用；纯计算只按 isCritical 应用 critMultiplier */
   critChance: number;
@@ -122,12 +134,14 @@ export interface CombatStatsSnapshot<T extends string = DamageTypeId> {
   /** 通用减伤：所有非 none 策略生效，true 无视；与控制抗性无关 */
   tough: number;
   resistances: ResistanceMap<T>;
-  /** 增伤乘区（§3.1 同乘区加算、跨乘区乘算）：适配器先把同区来源聚合为单一数值，默认 0 */
+  /** 全局单独相乘，属性、形式、技能及多选词条共同加算。 */
   globalDamageBonus: number;
   typeDamageBonus: Partial<Record<T, number>>;
   formDamageBonus: Partial<Record<AttackForm, number>>;
   /** 技能额外增伤（不是技能自身系数），按 skillId 查找 */
   skillDamageBonus?: Readonly<Record<string, number>>;
+  damageBonusEntries?: readonly DamageBonusEntry<T>[];
+  materialBonuses?: MaterialBonuses;
 }
 /**
  * 伤害计算请求。泛型 T 绑定到所用注册表的属性 ID，扩展注册表（如 frost）
@@ -144,6 +158,11 @@ export interface DamageRequest<T extends string = DamageTypeId> {
   /** 结算精度（§3.3）：hit 两种可选；dot 固定 preserve-float（运行时校验） */
   precision: DamagePrecision;
   skillId?: string;
+  features?: readonly AttackFeature[];
+  /** 反应中的旧附着元素，只参与增伤匹配，防御仍按 type。 */
+  pairedType?: T;
+  /** 独立的生命压缩等分量不使用普通增伤。 */
+  skipBonuses?: boolean;
   /** 机制元数据标签（area/projectile/dot 等），只表达事实，不自动参与乘伤 */
   tags?: readonly string[];
   attackerStats: Readonly<CombatStatsSnapshot<T>>;
@@ -292,6 +311,7 @@ export interface Player extends Point, LegacyTalentFields {
   typeDamageBonus?: Partial<Record<DamageTypeId, number>>;
   formDamageBonus?: Partial<Record<AttackForm, number>>;
   skillDamageBonus?: Readonly<Record<string, number>>;
+  damageBonusEntries?: readonly DamageBonusEntry[];
 }
 export interface Talent {
   hidden?: number;
@@ -454,6 +474,8 @@ export interface Enemy extends Point {
   type: string;
   spr: string;
   hp: number;
+  /** 本目标逐次扣血的浮点尾差，仅在战斗中保留。 */
+  hpDamageError?: number;
   maxhp: number;
   speed: number;
   dmg: number;
@@ -582,9 +604,8 @@ export interface Enemy extends Point {
   noKnock?: boolean;
   /** 练习场木桩不触发接触伤害、受击冷却或施法打断。 */
   tutorialDummy?: true;
-  /** 战士重斩「破甲」：剩余护甲削减时间与比例。 */
-  armorBreakT?: number;
-  armorBreakPct?: number;
+  defenseReductions?: DefenseReduction[];
+  materialBonuses?: MaterialBonuses;
   /** 战士「裂甲」：近战命中叠层（0-2；第 3 层引爆后清空）。 */
   lieJiaStacks?: number;
   dead?: boolean;
@@ -704,6 +725,7 @@ export interface EnemyConfig {
   wt: number;
   /* —— Combat Foundation S3-A：可选战斗属性，spawnEnemy 在存在时拷贝到实体 —— */
   defense?: number;
+  materialBonuses?: MaterialBonuses;
   resistances?: ResistanceMap;
   tough?: number;
   globalDamageBonus?: number;
@@ -903,6 +925,14 @@ export interface DamageComponent {
   readonly rawAmount: number;
   readonly type: DamageTypeId;
   readonly inheritBonuses: boolean;
+  /** 默认为独立附伤，不共用主伤暴击，也不自动继承主伤特征。 */
+  readonly shareCritical?: boolean;
+  readonly features?: readonly AttackFeature[];
+  readonly pairedType?: DamageTypeId;
+  readonly form?: AttackForm;
+  readonly armorPen?: number;
+  readonly resistancePen?: number;
+  readonly attackerStats?: Readonly<CombatStatsSnapshot>;
   /** 继承增伤时可覆盖主攻击的技能键；否则不应用技能增伤。 */
   readonly skillId?: string;
 }
@@ -911,6 +941,8 @@ export interface HitOptions {
   origin?: Readonly<Point>;
   /** Extra components settle atomically with the primary hit, never as recursive hits. */
   components?: readonly DamageComponent[];
+  features?: readonly AttackFeature[];
+  pairedType?: DamageTypeId;
   armorPen?: number;
   /** 元素抗性穿透（0–1）：只削正抗性，负抗性不放大；缺省按玩家破法来源。 */
   resistancePen?: number;
@@ -956,7 +988,7 @@ export interface HitOptions {
   attackerStats?: Readonly<CombatStatsSnapshot>;
   /**
    * v74 法师反应保护：目标满足反应条件、且这一发会击杀时，直伤最多
-   * 留 1 HP（整数伤害），让后续反应完成击杀。只允许法阵/陨星直伤使用；
+   * 留 1 HP，让后续反应完成击杀。只允许法阵/陨星直伤使用；
    * 反应、连锁、灼烧等伤害不得传本选项（否则反应永远收不了尾）。
    */
   lethalCap?: boolean;

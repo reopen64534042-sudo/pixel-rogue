@@ -23,6 +23,7 @@ import {
   applyFrost,
   applyLightningStatus,
   applyElementalBodyHit,
+  canReceiveElement,
   mageReactionAvailableForHit,
 } from "./ElementSystem";
 import type { GameCore } from "./GameCore";
@@ -149,12 +150,11 @@ function explodeCircle(
     radius: R,
   });
   let hits = 0;
-  for (const e of core.enemies) {
+  for (const e of core.enemies.slice()) {
     if (e.dead) continue;
     const dx = e.x - x;
     const dy = e.y - y;
     if (dx * dx + dy * dy > R * R) continue;
-    hits++;
     const hit = core.hurtEnemy(e, dmg, 0, 0, {
       origin: { x, y },
       noChain: true,
@@ -163,9 +163,11 @@ function explodeCircle(
       // 有会造成伤害的已领悟反应时，直伤最多留 1 HP，让反应完成击杀。
       lethalCap: mageReactionAvailableForHit(core, e, el, reactionBudget),
     });
-    if (hit) core.mageDmgBy.body += hit.effectiveHpLoss;
+    if (!hit) continue;
+    hits++;
+    core.mageDmgBy.body += hit.effectiveHpLoss;
     if (e.dead) continue;
-    applyElementalBodyHit(core, e, el, base, { reactionBudget });
+    applyElementalBodyHit(core, e, el, base, { directHitAccepted: true, reactionBudget });
   }
   if (hits) {
     core.shake = Math.min(core.shake + 1.5, 5);
@@ -211,7 +213,7 @@ function prismTargets(
   const near = core.enemies
     .filter(
       (e) =>
-        !e.dead &&
+        canReceiveElement(core, e) &&
         e.burrowState === undefined &&
         Math.hypot(e.x - prism.x, e.y - prism.y) <= p.searchRange,
     )
@@ -284,12 +286,11 @@ function refractPrism(
     });
   let hits = 0;
   for (const point of targets) {
-    for (const e of core.enemies) {
+    for (const e of core.enemies.slice()) {
       if (e.dead) continue;
       const dx = e.x - point.x;
       const dy = e.y - point.y;
       if (dx * dx + dy * dy > R * R) continue;
-      hits++;
       const hit = core.hurtEnemy(e, dmg, 0, 0, {
         origin: point,
         noChain: true,
@@ -303,9 +304,12 @@ function refractPrism(
           reactionBudget,
         ),
       });
-      if (hit) core.mageDmgBy.refract += hit.effectiveHpLoss;
+      if (!hit) continue;
+      hits++;
+      core.mageDmgBy.refract += hit.effectiveHpLoss;
       if (e.dead) continue;
       applyElementalBodyHit(core, e, element, refractedBase, {
+        directHitAccepted: true,
         reactionBudget,
         allowChain: false,
         noLifesteal: true,
@@ -329,7 +333,7 @@ function splitShadowTargets(core: GameCore): { x: number; y: number }[] {
   const near = core.enemies
     .filter(
       (e) =>
-        !e.dead &&
+        canReceiveElement(core, e) &&
         e.burrowState === undefined &&
         Math.hypot(e.x - point.x, e.y - point.y) <= p.searchRange,
     )
@@ -439,7 +443,7 @@ function resolveGrandmasterBlast(
     y: blast.y,
     radius: blast.R,
   });
-  for (const e of core.enemies) {
+  for (const e of core.enemies.slice()) {
     if (e.dead) continue;
     const dx = e.x - blast.x;
     const dy = e.y - blast.y;
@@ -450,9 +454,10 @@ function resolveGrandmasterBlast(
       noChain: true,
       noLifesteal: true,
       src: "cast",
-      ...withDamageType(PA.mageBody, blast.element),
+      ...withDamageType(blast.kind === "meteor" ? PA.mageMeteor : PA.mageBody, blast.element),
     });
-    if (hit) core.mageDmgBy.body += hit.effectiveHpLoss;
+    if (!hit) continue;
+    core.mageDmgBy.body += hit.effectiveHpLoss;
     if (e.dead) continue;
     if (blast.kind === "meteor") {
       applyBurn(core, e);
@@ -540,7 +545,7 @@ function triggerGrandmasterForm(
   const cfg = forms.lightning;
   const targets = core.enemies
     .filter((e) => {
-      if (e.dead) return false;
+      if (!canReceiveElement(core, e)) return false;
       const dx = e.x - x;
       const dy = e.y - y;
       return dx * dx + dy * dy <= (R * cfg.radiusMul) ** 2;
@@ -560,7 +565,8 @@ function triggerGrandmasterForm(
       src: "cast",
       ...withDamageType(PA.mageBody, "lightning"),
     });
-    if (hit) core.mageDmgBy.body += hit.effectiveHpLoss;
+    if (!hit) continue;
+    core.mageDmgBy.body += hit.effectiveHpLoss;
     core.mageVisualEvents.push({
       kind: "burst",
       at: core.time,
@@ -603,13 +609,14 @@ function updateGrandmasterFields(core: GameCore, dt: number): void {
     zone.tickT -= dt;
     if (zone.tickT <= 0) {
       zone.tickT += zone.kind === "burn" ? forms.fire.ground.tick : 0.25;
-      for (const e of core.enemies) {
-        if (e.dead) continue;
+      // 本跳击杀裂胶或分裂精英后追加的子体，要等下一次独立覆盖。
+      for (const e of core.enemies.slice()) {
+        if (!canReceiveElement(core, e)) continue;
         const dx = e.x - zone.x;
         const dy = e.y - zone.y;
         if (dx * dx + dy * dy > zone.R * zone.R) continue;
         if (zone.kind === "burn") {
-          applyDotDamage(core, e, zone.damage, "fire");
+          applyDotDamage(core, e, zone.damage, "fire", PA.mageGround);
         } else {
           e.slowT = Math.max(e.slowT, forms.frost.field.slowT);
           e.slowF = Math.max(e.slowF, forms.frost.field.slowF);

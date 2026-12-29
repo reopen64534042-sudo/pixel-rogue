@@ -7,7 +7,7 @@ import { WORLD, clamp } from '../data/constants';
 import { currentHealingEfficiency } from './CombatSystem';
 import { getPlayerCombatStats } from './CombatStats';
 import { bossInvulnerable } from './BossSystem';
-import { domainBlackHoleMultiplier, domainCurrentHpDamage, domainDamage, domainTickDamage, domainFieldDamage, domainFieldPower, domainWeaponMultiplier, domainAttackPower,
+import { domainBlackHoleMultiplier, domainCurrentHpDamage, domainDamage, domainTickDamage, domainFieldDamage, domainFieldPower, domainWeaponMultiplier, domainFieldSlashPower,
   domainHealingCap, domainOverlapDamage, domainPrimaryHealing, domainSiphonHealing } from './DamageMath';
 import type { GameCore } from './GameCore';
 import { showReward } from './ProgressNotices';
@@ -251,7 +251,7 @@ function fieldSlashVolley(c:GameCore) {
   for (const f of c.domain.fields) if (domainUpgrade(f.stats,'slash')) {
     const radius=domainFieldRadius(c,f);
     for (const e of c.enemies) if (valid(e) && near(e,f,radius)) {
-      const power=domainAttackPower(f.stats,domainDamage(f.stats,'fieldSlash',!!e.boss,domainStunned(c,e)));
+      const power=domainFieldSlashPower(f.stats,domainDamage(f.stats,'fieldSlash',!!e.boss,domainStunned(c,e)));
       const old=selected.get(e);
       if (!old || power>old.power) selected.set(e,{stats:f.stats,power,origin:f});
     }
@@ -284,13 +284,13 @@ function birth(c:GameCore) {
   const h:DomainHole={x:collapse.x,y:collapse.y,id:d.nextId++,age:0,life:s.holeLife,tick:0,slash:0,pulse:0,extension:0,stats:s};
   d.fields=[];d.collapse=null;d.blackHole=h;
   let primaryLoss=0,count=0,critical=false,bossHit=false;
-  for (const e of c.enemies) {
-    if (!valid(e) || !near(e,h,s.holeR) || bossInvulnerable(c,e)) continue;
+  // 固定本次形成爆发的目标。主爆击杀后分裂的新对象不追加进同一击。
+  for (const e of c.enemies.filter(target=>valid(target) && near(target,h,s.holeR))) {
+    if (!valid(e) || bossInvulnerable(c,e)) continue;
     const stunned=domainStunned(c,e);
     const result=c.hurtEnemy(e,domainDamage(s,'birth',!!e.boss,stunned),0,0,{src:'domain',...PA.domainBirth,continuous:true,
       attackerStats:s.attacker,noOnHit:true,noChain:true,noLifesteal:true,silentSound:true,armorPen:s.armorPen,domainHit:'collapse',origin:h,
-      components:[{rawAmount:domainDamage(s,'true',!!e.boss,stunned),type:PA.domainTrue.type,skillId:PA.domainTrue.skillId,inheritBonuses:true},
-        {rawAmount:domainCurrentHpDamage(s,e.hp),type:PA.domainCompression.type,skillId:PA.domainCompression.skillId,inheritBonuses:false}]});
+      components:[{rawAmount:domainCurrentHpDamage(s,e.hp),...PA.domainCompression,inheritBonuses:false}]});
     if (!result) continue;
     if (c.domain!==d || c.state!=='play') return;
     primaryLoss+=result.primaryHpLoss??0;if (result.effectiveHpLoss>0) count++;

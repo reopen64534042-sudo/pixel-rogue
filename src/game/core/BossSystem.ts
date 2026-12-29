@@ -1,8 +1,9 @@
 import { BOSS, BOSS_ATTACKS, BOSS_PHASES, BOSS_STOMP_RADIUS, THREE_HEADED_BEAST } from "../data/boss";
 import { WORLD, clamp } from "../data/constants";
 import { BOSS_ATTACK_PROFILES } from "../data/attackProfiles";
-import { bossAttackDamage, bossGroundTickDamage, bossRewardXp } from "./DamageMath";
+import { bossAttackDamage, bossGroundTickDamage, bossRewardXp, reachesDamageThreshold } from "./DamageMath";
 import { frostSlowFactor } from "./ElementMath";
+import { tickDefenseReductions } from "./CombatStats";
 import { distanceToWall } from "./EnemyMovement";
 import { addHostileHazard } from "./HostileHazards";
 import type { GameCore } from "./GameCore";
@@ -55,7 +56,8 @@ export function syncBossPhase(core: GameCore, e: Enemy): void {
   const s = core.bossState;
   if (!e.boss || !s || s.enemy !== e || e.dead || e.hp <= 0) return;
   const ratio = e.hp / e.maxhp;
-  const phase: BossPhase = ratio <= BOSS.thresholds[1] ? 3 : ratio <= BOSS.thresholds[0] ? 2 : 1;
+  const phase: BossPhase = reachesDamageThreshold(BOSS.thresholds[1], ratio) ? 3
+    : reachesDamageThreshold(BOSS.thresholds[0], ratio) ? 2 : 1;
   if (phase <= s.phase) return;
   s.phase = phase;
   s.action = "transition";
@@ -335,7 +337,7 @@ export function updateBosses(core: GameCore, dt: number): boolean {
   if (core.bossState !== s || core.state !== "play") return true;
   e.flash = Math.max(0, e.flash - dt);
   e.slowT = Math.max(0, e.slowT - dt);
-  if (e.armorBreakT) e.armorBreakT = Math.max(0, e.armorBreakT - dt);
+  if (s.action !== "transition") tickDefenseReductions(e, dt);
   for (const id of Object.keys(s.cooldowns) as BossAttackId[]) s.cooldowns[id] = Math.max(0, s.cooldowns[id] - dt);
   const distance = Math.hypot(core.hostileTarget.x - e.x, core.hostileTarget.y - e.y);
   const moveX = e.x, moveY = e.y;
