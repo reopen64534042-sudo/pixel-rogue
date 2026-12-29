@@ -9,7 +9,7 @@ description: 新增或修改 Pixel Rogue 的职业、武器、怪物、伤害、
 
 ## 开始时
 
-按问题选读。解释现行伤害、复算一击或核对战报看[伤害系统解读](../pixel-rogue-damage-trace/SKILL.md)。讨论新属性、攻击特征、材质克制与构筑取舍看[伤害设计](../pixel-rogue-damage-design/SKILL.md)。设计方向与当前实现分开说明，实际接入沿用下文契约。
+按问题选读。解释现行伤害、复算一击或核对战报看[伤害系统解读](../pixel-rogue-damage-trace/SKILL.md)。讨论伤害属性、攻击特征、材质克制和增伤适用范围看[伤害设计](../pixel-rogue-damage-design/SKILL.md)。评审触发顺序、武器循环、成长与构筑、难度、反击或旧局接续看[战斗与成长设计](../pixel-rogue-combat-design/SKILL.md)。区分当前实现、已定规则与试值，实际接入沿用下文契约。
 
 1. 确认仓库根目录和工作区；代码路径以仓库根解析，Markdown 链接相对所在文件。保留他人修改，在本任务分支或独立 worktree 工作。
 2. 首次用于当前任务时读 [当前系统总览](../../../docs/combat-system-current.md)，再从 [现有覆盖清单](../../../docs/combat-coverage.md) 找到相近攻击/怪物；按 [Agent 指南](../../../docs/combat-numerics-agent-guide.md) §2 和任务对应 §3 小节打开拥有者/消费者。

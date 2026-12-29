@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pixel Rogue 战斗与成长设计"
+  short_description: "评审战斗触发、武器循环、天赋成长与难度，核对收益、代价和旧局接续"
+  default_prompt: "用 $pixel-rogue-combat-design 评审这条武器进阶路线，比较改动前后的出手、收益与代价，并举一个不会触发的反例。"
