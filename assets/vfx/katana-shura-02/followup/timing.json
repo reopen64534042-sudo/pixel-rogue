@@ -1,0 +1,91 @@
+{
+  "fps": 60,
+  "total": 142,
+  "firstContact": 29,
+  "dashStart": 35,
+  "dashEnd": 45,
+  "firstCut": 46,
+  "aligned": 51,
+  "impact": 61,
+  "pressFrames": 2,
+  "crackStart": 63,
+  "crackFull": 66,
+  "returnTiming": {
+    "begin": 71,
+    "hidden": 101,
+    "done": 133
+  },
+  "settings": {
+    "gap": 15,
+    "depth": 16,
+    "span": 73,
+    "height": 70,
+    "at": 6,
+    "gather": 3,
+    "sweep": 5,
+    "thick": 9,
+    "pause": 2,
+    "slow": 3,
+    "stay": 5,
+    "wash": 62,
+    "fade": 24,
+    "reach": 128,
+    "pull": 40,
+    "density": 40,
+    "pressure": 9
+  },
+  "layers": [
+    {
+      "file": "spirit.png",
+      "cell": [
+        112,
+        88
+      ],
+      "columns": 10,
+      "offset": [
+        -80,
+        -92
+      ],
+      "firstFrame": 29,
+      "lastFrame": 133,
+      "empty": [
+        101
+      ]
+    },
+    {
+      "file": "blade.png",
+      "cell": [
+        208,
+        144
+      ],
+      "columns": 8,
+      "offset": [
+        -48,
+        -112
+      ],
+      "firstFrame": 54,
+      "lastFrame": 89,
+      "empty": [
+        86,
+        87,
+        88,
+        89
+      ]
+    },
+    {
+      "file": "fracture.png",
+      "cell": [
+        160,
+        72
+      ],
+      "columns": 8,
+      "offset": [
+        -16,
+        -32
+      ],
+      "firstFrame": 63,
+      "lastFrame": 105,
+      "empty": []
+    }
+  ]
+}
