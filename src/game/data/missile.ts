@@ -28,9 +28,9 @@ export const MISSILE_UPGRADES = [
   { id: "pressure", name: "重型增压弹", minLevel: 11, desc: `每 ${MISSILE.cycle} 轮增压一次，主弹伤害 ×${MISSILE_DAMAGE.pressure}，爆炸半径 ×${MISSILE_DAMAGE.pressureRadius}。小弹、电弧和余烬伤害不变` },
 ] as const;
 export type MissileUpgradeId = (typeof MISSILE_UPGRADES)[number]["id"];
-export const MISSILE_TALENT_NAMES = ["猎杀信标", "弱点破译", "终结指令", "蜂巢弹舱", "分导协同", "蜂群回收", "离子战斗部", "电弧接力", "过载共振", "惯性装填", "近炸保险", "弹幕掩护", "余烬滞留", "应急装甲"] as const;
+export const MISSILE_TALENT_NAMES = ["猎杀信标", "弱点破译", "终结指令", "持续追击", "蜂巢弹舱", "分导协同", "蜂群回收", "离子战斗部", "电弧接力", "过载共振", "雷爆攻坚", "惯性装填", "近炸保险", "弹幕掩护", "余烬滞留", "应急装甲"] as const;
 export type MissileTalentName = (typeof MISSILE_TALENT_NAMES)[number];
-export type MissileSource = "main" | "swarm" | "recovered" | "pursuit";
+export type MissileSource = "main" | "swarm" | "recovered" | "pursuit" | "sustained";
 export type MissileVisual = "heavy" | "micro" | "ion";
 
 /** Shared mutable bookkeeping belongs to one volley; all offensive values are launch snapshots. */
@@ -39,6 +39,9 @@ export interface MissileVolley {
   traits: Readonly<Record<MissileTalentName, boolean>>;
   range: number; mainRadius: number; microRadius: number; resonanceRadius: number;
   speed: number; turn: number; eject: number; twin: boolean; ion: boolean; pressure: boolean;
+  /** 电弧轮、整段转雷和旧局全额转雷分开判断。 */
+  arcRound: boolean; legacyIon: boolean;
+  lockedBeacon: Enemy | null; lockedBeaconId: number; beaconUsed: boolean;
   critical: boolean; xpGiven: boolean; contactUsed: boolean; arcUsed: boolean; chaseUsed: boolean;
   cleared: number; charged: Set<Enemy>; arcVisited: Set<Enemy>; roots: Enemy[];
 }

@@ -2,9 +2,10 @@ import { MISSILE as M, MISSILE_UPGRADES, MISSILE_XP } from "../data/missile";
 import type { GuidedMissile, MissileVolley } from "../data/missile";
 import { MISSILE_DAMAGE as MD } from "../data/combatBalance";
 import { missileArcDamage, missileBlastDamage, missileBurnDps, missileDecodeDamage,
-  missileDotAmount, missileGroundPower, missileHealing, missileResonanceDamage } from "./DamageMath";
+  missileDotAmount, missileGroundPower, missileHealing, missileMainFraction, missileResonanceDamage } from "./DamageMath";
 import { currentHealingEfficiency } from "./CombatSystem";
-import { bossInvulnerable } from "./BossSystem";
+import { canCollideWithEnemy, canHitEnemy, canTargetEnemy } from "./EnemyDamageApplication";
+import { shooterUpgradePool } from "./ShooterUpgrades";
 import type { GameCore } from "./GameCore";
 import { showReward } from "./ProgressNotices";
 import type { AttackProfile, CombatStatsSnapshot, DamageSource, Enemy, Point } from "./types";
@@ -30,9 +31,9 @@ function gainXp(core: GameCore, volley: MissileVolley) {
   if (need === null || s.xp < need) return;
   s.xp -= need; s.level++;
   if (s.level >= 4) {
-    const pool = MISSILE_UPGRADES.filter(u => u.minLevel <= s.level && !s.upgrades.includes(u.id));
+    const pool = shooterUpgradePool(MISSILE_UPGRADES, s.upgrades, s.level, "twin", "reload");
     if (!pool.length) throw new Error(`Missile upgrade pool empty at level ${s.level}`);
-    const upgrade = pool[Math.floor(Math.random() * pool.length)];
+    const upgrade = pool.length === 1 ? pool[0] : pool[Math.floor(Math.random() * pool.length)];
     s.upgrades.push(upgrade.id);
     showReward(core, upgrade.name);
   } else showReward(core, "导弹升级");
@@ -53,9 +54,9 @@ function impact(core: GameCore, x: number, y: number, radius: number, ion: boole
     ...(resonance ? { kind: "resonance" as const } : {}) });
 }
 
-/** Charge only direct ion contacts/arc targets, once per target/volley. Discharges are terminal. */
+/** 电弧轮的主弹直击与电弧共用每敌一次叠电，放电不递归。 */
 function charge(core: GameCore, e: Enemy, v: MissileVolley, bursts: { x: number; y: number }[]) {
-  if (!v.traits["过载共振"] || v.charged.has(e) || e.dead) return;
+  if (!v.traits["过载共振"] || v.charged.has(e) || !canCollideWithEnemy(core, e)) return;
   v.charged.add(e);
   const old = core.missile.charges.get(e);
   let count = (old && old.until > core.time ? old.count : 0) + 1;
@@ -66,7 +67,7 @@ function charge(core: GameCore, e: Enemy, v: MissileVolley, bursts: { x: number;
 function arcs(core: GameCore, x: number, y: number, hits: readonly Enemy[], v: MissileVolley,
   bursts: { x: number; y: number }[]) {
   for (const e of hits) v.arcVisited.add(e);
-  const next = (px: number, py: number) => core.enemies.filter(e => !e.dead && !bossInvulnerable(core, e) && !v.arcVisited.has(e) &&
+  const next = (px: number, py: number) => core.enemies.filter(e => canTargetEnemy(core, e) && !v.arcVisited.has(e) &&
     Math.hypot(e.x - px, e.y - py) <= v.range * M.arcRange)
     .sort((a, b) => Math.hypot(a.x - px, a.y - py) - Math.hypot(b.x - px, b.y - py))[0];
   // Reserve both roots before relaying, so a relay cannot consume the other branch's root.
@@ -74,19 +75,21 @@ function arcs(core: GameCore, x: number, y: number, hits: readonly Enemy[], v: M
   for (let i = 0; i < M.arcRoots; i++) { const e = next(x, y); if (!e) break; v.arcVisited.add(e); roots.push(e); }
   const hit = (px: number, py: number, e: Enemy, relay: boolean) => {
     const result = auxiliary(core, e, missileArcDamage(v.damage, relay), v, PA.missileArc, "missileArc", { x: px, y: py });
-    if (!result || result.effectiveHpLoss <= 0) return;
+    if (!result) return false;
     core.missile.arcs.push({ x: px, y: py, x2: e.x, y2: e.y, at: core.time, ...(relay ? { relay: true } : {}) });
     charge(core, e, v, bursts);
+    return true;
   };
   for (const e of roots) {
-    hit(x, y, e, false);
-    if (!v.traits["电弧接力"]) continue;
+    if (!hit(x, y, e, false) || !v.traits["电弧接力"]) continue;
     const target = next(e.x, e.y);
     if (target) { v.arcVisited.add(target); hit(e.x, e.y, target, true); }
   }
 }
 
-export interface MissilePursuit { x: number; y: number; target: Enemy; volley: MissileVolley; }
+export interface MissilePursuit {
+  x: number; y: number; target: Enemy; volley: MissileVolley; source: "pursuit" | "sustained";
+}
 
 /** 同标续时沿用进度。换标后回到原目标也是新标，不恢复旧进度。 */
 function setBeacon(core: GameCore, target: Enemy, transfer = false) {
@@ -106,12 +109,20 @@ export function detonateMissile(core: GameCore, p: GuidedMissile, direct: Enemy)
   const micro = p.source === "swarm" || p.source === "recovered";
   const ion = main && v.ion;
   const beacon = s.beaconUntil > core.time ? s.beacon : null;
-  const hits = core.enemies.filter(e => !e.dead && (e === direct || Math.hypot(e.x - p.x, e.y - p.y) <= p.radius + e.r))
+  const sustained = p.source === "sustained";
+  const hits = core.enemies.filter(e => canCollideWithEnemy(core, e) && (e === direct || (!sustained && Math.hypot(e.x - p.x, e.y - p.y) <= p.radius + e.r)))
     .sort((a, b) => a === b ? 0 : a === direct ? -1 : b === direct ? 1 : Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
-  const fraction = main ? v.twin ? MD.twin : 1 : p.source === "swarm" ? MD.swarm : p.source === "recovered" ? MD.recovered : MD.pursuit;
+  const fraction = main ? missileMainFraction(v.twin, ion && !v.legacyIon)
+    : p.source === "swarm" ? MD.swarm : p.source === "recovered" ? MD.recovered : sustained ? MD.sustained : MD.pursuit;
+  const profile = main ? withDamageType(PA.missileMain, ion ? "lightning" : "physical")
+    : micro ? PA.missileSwarm : PA.missilePursuit;
   // 撞击仍会引爆，只有通过受击资格的主弹直击才消耗齐射首击。
   const firstContact = main && !v.contactUsed;
+  const reserved = beacon && beacon === v.lockedBeacon && s.beaconId === v.lockedBeaconId &&
+    canCollideWithEnemy(core, beacon) && core.enemies.includes(beacon);
+  const markContact = main && !v.beaconUsed && v.traits["猎杀信标"] && (reserved ? direct === beacon : firstContact);
   let directAccepted = false;
+  let pursuit: MissilePursuit | null = null;
   let killedBeacon = false, killedAny = false, effective = false;
   const bursts: { x: number; y: number }[] = [];
   impact(core, p.x, p.y, p.radius, ion, micro);
@@ -125,7 +136,7 @@ export function detonateMissile(core: GameCore, p: GuidedMissile, direct: Enemy)
     const result = core.hurtEnemy(e, raw, distance ? (e.x - p.x) / distance * knock : 0,
       distance ? (e.y - p.y) / distance * knock : 0, {
         src: micro ? "missileSwarm" : "missileMain",
-        ...withDamageType(micro ? PA.missileSwarm : PA.missileMain, ion ? "lightning" : "physical"),
+        ...profile,
         origin: p,
         noCrit: !main, critical: main ? v.critical : undefined,
         noOnHit: !(firstContact && e === direct), noChain: !(firstContact && e === direct),
@@ -141,21 +152,28 @@ export function detonateMissile(core: GameCore, p: GuidedMissile, direct: Enemy)
     if (e === beacon && result.killed) killedBeacon = true;
   }
   // Read the pre-impact beacon above; establish/refresh after damage, never retroactively boost it.
-  if (firstContact && directAccepted && v.traits["猎杀信标"] && !direct.dead) {
+  if (markContact && directAccepted && canCollideWithEnemy(core, direct)) {
+    v.beaconUsed = true;
     setBeacon(core, direct);
     if (v.traits["弱点破译"]) {
       const next = s.decode + 1;
       if (next >= M.decodeThreshold) {
         const result = auxiliary(core, direct, missileDecodeDamage(v.damage), v, PA.missileDecode, "missileMain");
         // 直击可刚好跨过转场血线。此时独立破译无效，保留原进度。
-        if (result) s.decode = next - M.decodeCost;
+        if (result) {
+          s.decode = next - M.decodeCost;
+          if (v.traits["持续追击"] && !v.chaseUsed && canHitEnemy(core, direct)) {
+            v.chaseUsed = true;
+            pursuit = { source: "sustained", x: p.x, y: p.y, target: direct, volley: v };
+          }
+        }
         if (result?.killed) { killedAny = true; killedBeacon = true; }
       } else s.decode = next;
     }
   }
-  if (main && ion && effective) {
+  if (main && v.arcRound) {
     if (directAccepted) charge(core, direct, v, bursts);
-    if (!v.arcUsed) { v.arcUsed = true; arcs(core, p.x, p.y, hits, v, bursts); }
+    if (effective && !v.arcUsed) { v.arcUsed = true; arcs(core, p.x, p.y, hits, v, bursts); }
   }
   for (const burst of bursts) {
     impact(core, burst.x, burst.y, v.resonanceRadius, true, false, true);
@@ -177,36 +195,48 @@ export function detonateMissile(core: GameCore, p: GuidedMissile, direct: Enemy)
   }
   if (p.source === "swarm" && killedAny && v.traits["蜂群回收"]) s.ammo = Math.min(M.ammoCap, s.ammo + 1);
   if (main && killedBeacon && v.traits["终结指令"] && !v.chaseUsed && core.time >= s.chaseUntil) {
-    const target = core.enemies.filter(e => !e.dead && !bossInvulnerable(core, e) && Math.hypot(e.x - p.x, e.y - p.y) <= v.range)
+    const target = core.enemies.filter(e => canTargetEnemy(core, e) && Math.hypot(e.x - p.x, e.y - p.y) <= v.range)
       .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
     if (target) {
       v.chaseUsed = true; s.chaseUntil = core.time + M.pursuitCooldown;
       setBeacon(core, target, true);
-      return { x: p.x, y: p.y, target, volley: v };
+      return { source: "pursuit", x: p.x, y: p.y, target, volley: v };
     }
   }
-  return null;
+  return pursuit;
 }
 
 /** Integrate highest overlapping offensive ground power; settle float damage on shared ticks. */
 export function updateMissileGround(core: GameCore, dt: number) {
   const s = core.missile;
-  for (const e of core.enemies) {
-    if (e.dead || bossInvulnerable(core, e)) continue;
-    let best: (typeof s.grounds)[number] | null = null, amount = 0, power = -Infinity;
-    for (const ground of s.grounds) {
-      const active = Math.max(0, Math.min(core.time, ground.until) - Math.max(core.time - dt, ground.born));
-      if (active <= 0 || Math.hypot(e.x - ground.x, e.y - ground.y) > ground.radius + e.r) continue;
-      const candidate = missileGroundPower(missileDotAmount(ground.dps, active), ground.stats);
-      if (candidate > power) { best = ground; power = candidate; amount = missileDotAmount(ground.dps, active); }
-    }
-    if (best) {
-      const byStats = s.groundDamage.get(e) ?? new Map<Readonly<CombatStatsSnapshot>, number>();
-      byStats.set(best.stats, (byStats.get(best.stats) ?? 0) + amount); s.groundDamage.set(e, byStats);
+  const start = core.time - dt;
+  // 只在覆盖变化处分段。先比每秒速率，再按有效时长累计，不能用整步总伤替代强度。
+  const cuts = [start, core.time];
+  for (const g of s.grounds) for (const t of [g.born, g.until]) {
+    if (t > start && t < core.time) cuts.push(t);
+  }
+  cuts.sort((a, b) => a - b);
+  for (let i = 1; i < cuts.length && s.grounds.length; i++) {
+    const seconds = cuts[i] - cuts[i - 1];
+    if (seconds <= 1e-9) continue;
+    for (const e of core.enemies) {
+      if (!canHitEnemy(core, e)) continue;
+      let best: (typeof s.grounds)[number] | null = null, power = -Infinity;
+      for (const ground of s.grounds) {
+        if (ground.born >= cuts[i] || ground.until <= cuts[i - 1] ||
+            Math.hypot(e.x - ground.x, e.y - ground.y) > ground.radius + e.r) continue;
+        const candidate = missileGroundPower(ground.dps, ground.stats);
+        if (candidate > power) { best = ground; power = candidate; }
+      }
+      if (best) {
+        const byStats = s.groundDamage.get(e) ?? new Map<Readonly<CombatStatsSnapshot>, number>();
+        byStats.set(best.stats, (byStats.get(best.stats) ?? 0) + missileDotAmount(best.dps, seconds));
+        s.groundDamage.set(e, byStats);
+      }
     }
   }
-  const expired = s.grounds.some(g => g.until <= core.time);
-  s.grounds = s.grounds.filter(g => g.until > core.time);
+  const expired = s.grounds.some(g => g.until <= core.time + 1e-9);
+  if (expired) s.grounds = s.grounds.filter(g => g.until > core.time + 1e-9);
   s.groundTick += dt;
   if (s.groundTick + 1e-9 < M.groundTick && !expired) return;
   s.groundTick = 0;

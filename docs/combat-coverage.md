@@ -2,7 +2,7 @@
 
 > 由 node scripts/audit-combat-contracts.mjs --write 从当前 TypeScript 源码生成；静态声明与接线检查，不是运行时或平衡验收。
 
-共 83 个攻击声明、42 个明确分类的受击调用点、17 份怪物配置，对应 18 条图鉴；HP 扣除收口为 2 处。
+共 84 个攻击声明、42 个明确分类的受击调用点、17 份怪物配置，对应 18 条图鉴；HP 扣除收口为 2 处。
 
 ## 1. 攻击声明目录
 
@@ -39,6 +39,7 @@
 | PLAYER_ATTACK_PROFILES | laserPulse | energy | ranged | ["beam"] | laser:pulse |
 | PLAYER_ATTACK_PROFILES | laserScatter | energy | ranged | ["beam"] | laser:scatter |
 | PLAYER_ATTACK_PROFILES | missileMain | physical | ranged | ["explosion"] | missile:main |
+| PLAYER_ATTACK_PROFILES | missilePursuit | physical | ranged | ["explosion"] | missile:pursuit |
 | PLAYER_ATTACK_PROFILES | missileSwarm | physical | ranged | ["explosion"] | missile:swarm |
 | PLAYER_ATTACK_PROFILES | missileArc | lightning | ranged | — | missile:arc |
 | PLAYER_ATTACK_PROFILES | missileDecode | true | ranged | — | missile:decode |
@@ -123,9 +124,9 @@
 | [src/game/core/CombatSystem.ts:936](../src/game/core/CombatSystem.ts) | applyEnemyDotDamage | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
 | [src/game/core/DomainSystem.ts:209](../src/game/core/DomainSystem.ts) | hurtEnemy | "gravity" | "spell" | "domain:field" \| "domain:hole" \| "domain:fieldSlash" \| "domain:holeSlash" \| "domain:terminal" |
 | [src/game/core/DomainSystem.ts:291](../src/game/core/DomainSystem.ts) | hurtEnemy | "gravity" | "spell" | "domain:birth" |
-| [src/game/core/MissileCombat.ts:15](../src/game/core/MissileCombat.ts) | hurtEnemy | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
-| [src/game/core/MissileCombat.ts:125](../src/game/core/MissileCombat.ts) | hurtEnemy | "physical" \| "lightning" | "ranged" | "missile:main" \| "missile:swarm" |
-| [src/game/core/MissileCombat.ts:215](../src/game/core/MissileCombat.ts) | hurtEnemy | "fire" | "ranged" | "missile:burn" |
+| [src/game/core/MissileCombat.ts:16](../src/game/core/MissileCombat.ts) | hurtEnemy | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
+| [src/game/core/MissileCombat.ts:136](../src/game/core/MissileCombat.ts) | hurtEnemy | "physical" \| "lightning" | "ranged" | "missile:main" \| "missile:pursuit" \| "missile:swarm" |
+| [src/game/core/MissileCombat.ts:245](../src/game/core/MissileCombat.ts) | hurtEnemy | "fire" | "ranged" | "missile:burn" |
 | [src/game/core/LaserSystem.ts:133](../src/game/core/LaserSystem.ts) | hurtEnemy | "energy" | "ranged" | "laser:main" |
 | [src/game/core/LaserSystem.ts:160](../src/game/core/LaserSystem.ts) | hurtEnemy | "energy" | "ranged" | "laser:auxiliary" |
 | [src/game/core/LaserSystem.ts:231](../src/game/core/LaserSystem.ts) | hurtEnemy | "energy" | "ranged" | "laser:pulse" |

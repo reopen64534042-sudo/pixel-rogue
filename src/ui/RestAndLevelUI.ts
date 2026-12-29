@@ -1,5 +1,6 @@
 import { katanaLevel } from "../game/data/katanaGrowth";
-import { activeKatanaDraft } from "../game/core/TalentSystem";
+import { activeKatanaDraft, branchChoices } from "../game/core/TalentSystem";
+import { canTakeRouteCard, isLegacyOffer } from "../game/core/TalentRoutes";
 import { hasKatanaShadow, isKatanaRun, KATANA_OPENING_PLACEHOLDERS, SHADOW_CORE } from "../game/data/katanaRework";
 import { ENEMY_ENTRIES, ENEMY_ID_PREFIX } from "../game/codex/codexData";
 import { attributeStatSources } from "../game/core/AttributeSources";
@@ -71,6 +72,7 @@ import {
   type IconId,
 } from "./icons";
 import { formatTalentDesc } from "./talentText";
+import { branchLabel, drawRouteFooter, finalCount, finalOffer, focusTalent, syncRouteBack } from "./talentRoutes";
 import { DMG_NAMES, hide, obeliskRewardLabel, talentDescription } from "./uiShared";
 import { damageReport, reportValue } from "./damageReport";
 
@@ -556,8 +558,9 @@ function katanaPlaceholder(school?: string, name?: string): HTMLButtonElement {
   return card;
 }
 
-function renderChainBar(u: Talent, meta: ReturnType<typeof talentChain>, requirement: string): string {
-  const req = requirement ? `<span class="chain-req">${esc(requirement)}</span>` : "";
+function renderChainBar(u: Talent, meta: ReturnType<typeof talentChain>, requirement: string, next: string, expand: boolean): string {
+  const req = expand ? `<span class="chain-req route-expand">展开二选一${renderIcon("play", 12)}</span>`
+    : requirement ? `<span class="chain-req">${esc(requirement)}</span>` : "";
   if (meta) {
     const dots: string[] = [];
     for (let step = 1; step <= meta.max; step++) {
@@ -570,7 +573,6 @@ function renderChainBar(u: Talent, meta: ReturnType<typeof talentChain>, require
             : "is-next";
       dots.push(`<span class="chain-dot ${cls}"></span>`);
     }
-    const next = meta.steps[meta.current]?.map((card) => card.n).join(" / ");
     const preview = next ? `<span class="chain-req">→ ${esc(next)}</span>` : "";
     return `<span class="chain-row"><span class="chain-dots" aria-hidden="true">${dots.join("")}</span><span class="chain-label">L${meta.current}/${meta.max}</span>${req}${preview}</span>`;
   }
@@ -698,6 +700,7 @@ export class RestAndLevelUI {
   }
 
   syncKeyLabel(): void {
+    syncRouteBack(this.core);
     const nextKey = keyLabel(this.core.keybinds.nextWave);
     const statsKey = keyLabel(this.core.keybinds.stats);
     const nextBtn = document.getElementById("bp-next");
@@ -735,7 +738,7 @@ export class RestAndLevelUI {
   }
 
   choose(index: number): void {
-    this.core.chooseSlot(index);
+    if (this.core.chooseSlot(index) && this.core.branchIndex !== null) focusTalent(0);
   }
 
   drawCards(hasReplacement = this.core.hasTalentReplacement()): void {
@@ -760,29 +763,38 @@ export class RestAndLevelUI {
     }
     const firstPick = this.core.player.picks.length === 0;
     const isElementPick = this.core.mageElementPickPending !== null;
-    this.core.slots.forEach((s, i) => {
+    const branch = this.core.branchIndex;
+    const cards = branch === null ? this.core.slots : branchChoices(this.core, branch).map(u => ({ u, used: false }));
+    cards.forEach((s, i) => {
       const u = s.u;
+      const offer = branch === null && branchChoices(this.core, i).length ? finalOffer(u.n) : undefined;
+      const name = offer?.name ?? u.n;
+      const oldIon = u.n === "离子战斗部" && isLegacyOffer(this.core.talentRoute, i, u.n, s.used);
       const lv = this.core.player.upCounts[u.n] || 0;
       // 选卡先说明触发、收益和代价，完整细节保留在已学天赋与图鉴。
       const greatsword = u.prof === "warrior" && this.core.prof === "warrior" && this.core.warriorStyle === "greatsword";
-      const desc = u.max === 1 && (greatsword || (!u.dyn && (u.prof === "shooter" || u.mageWeapon === "domain")))
+      const desc = offer?.desc ?? (oldIon ? `旧局每 ${MISSILE.cycle} 轮主爆全额转雷。${u.pv(this.core.player)}`
+        : u.max === 1 && (greatsword || (!u.dyn && (u.prof === "shooter" || u.mageWeapon === "domain")))
         ? u.pv(this.core.player)
-        : talentDescription(u, this.core);
+        : talentDescription(u, this.core));
       const displayTier = displayTalentTier(u, UPGRADES);
       const chain = isElementPick ? null : talentChain(u, UPGRADES);
       const requirement = isElementPick ? "" : talentRequirement(u);
-      const next = chain?.steps[chain.current]?.map((card) => card.n).join(" 或 ");
+      const next = chain?.steps[chain.current]
+        ?.filter(card => canTakeRouteCard(this.core.talentRoute, this.core.player.picks, card.n))
+        .map(card => card.n).join(" / ") ?? "";
       const isNew = lv === 0 && (u.mech || firstPick) && !isElementPick;
       const joinCore = joining && u === draft.other.core;
-      const categoryName = joining ? (joinCore ? `副修 · ${draft.other.name}` : `主修 · ${draft.primary.name}`)
+      const categoryName = branch !== null && branchLabel[u.n] ? u.cat + " · " + branchLabel[u.n]
+        : joining ? (joinCore ? `副修 · ${draft.other.name}` : `主修 · ${draft.primary.name}`)
         : opening ? (u.n === SHADOW_CORE ? u.pv(this.core.player) : "极速流") : isElementPick ? u.pv(this.core.player) : u.cat;
       const catColor = joining ? (joinCore ? "#93daff" : "#ffda80") : CAT_COLOR[u.cat] ?? "#eef1fb";
       const el = document.createElement("div");
       el.className =
         `card px-card px-card-r${displayTier} talent-card` +
         (isNew ? " new" : "");
-      el.dataset.talent = u.n;
-      el.classList.toggle("dealing", previous[i] !== u.n);
+      el.dataset.talent = name;
+      el.classList.toggle("dealing", previous[i] !== name);
       // 让可滚动的正文自身成为选卡按钮，避免浏览器把长说明当成额外的 Tab 停靠点。
       // 标签覆盖整个卡面，换卡是标签外的独立按钮，已用过的换卡键也不会选中天赋。
       const label = document.createElement("label");
@@ -795,13 +807,13 @@ export class RestAndLevelUI {
       if (!isElementPick && desc.length <= 46 && !desc.includes("\n")) pick.classList.add("brief");
       pick.setAttribute(
         "aria-label",
-        [`第 ${i + 1} 项：${u.n}`, categoryName, TIERS[displayTier], chain && `第 ${chain.current} 层，共 ${chain.max} 层`, requirement, next && `后续可选 ${next}`, desc].filter(Boolean).join("，"),
+        [`第 ${i + 1} 项：${name}`, categoryName, TIERS[displayTier], chain && `第 ${chain.current} 层，共 ${chain.max} 层`, requirement, next && `后续可选 ${next}`, desc, offer && "展开二选一，返回不消耗次数"].filter(Boolean).join("，"),
       );
       const category = `<span class="talent-category" style="--category:${esc(catColor)}">${renderTalentIcon(CAT_ICO[u.cat] ?? "", 16)} ${esc(categoryName)}</span>`;
       const newBadge = !joining && isNew && !firstPick ? `<span class="new-badge">${renderIcon("star", 16)} 新</span>` : "";
-      const chainHtml = isElementPick ? "" : renderChainBar(u, chain, requirement);
+      const chainHtml = isElementPick ? "" : renderChainBar(u, chain, requirement, next, !!offer);
       face.innerHTML = choiceFrame(displayTier) +
-        choiceHeading(u.n, renderTalentIcon(u.ico, "var(--choice-icon)")) +
+        choiceHeading(name, renderTalentIcon(offer?.icon ?? u.ico, "var(--choice-icon)")) +
         `<span class="talent-meta">${category}${newBadge}</span>`;
       const paragraphs = isElementPick ? desc.split("\n") : [desc];
       pick.innerHTML = paragraphs
@@ -867,6 +879,8 @@ export class RestAndLevelUI {
     element("bp-boxskip").classList.toggle("hidden", mode !== "box");
     const box = mode === "box";
     const pending = this.core.mageElementPickPending;
+    const branch = this.core.branchIndex === null ? undefined : finalOffer(this.core.slots[this.core.branchIndex].u.n);
+    const editing = this.core.priorityDraft !== null;
     const title = document.querySelector<HTMLElement>("#bp-level .bp-title");
     if (title) {
       const katanaTitle = route ? route.title : katanaStage === "核心" ? "太刀 · 选择流派核心"
@@ -881,7 +895,7 @@ export class RestAndLevelUI {
           ? `${renderIcon("crown", "1.1em")} <span>元素大法师觉醒</span>`
           : pending
             ? `${renderIcon("orb", "1.1em")} <span>法杖 Lv.${this.core.mageStaffLevel}</span>`
-            : `${renderIcon("arrowUp", "1.1em")} <span>天赋强化</span>`;
+            : `${renderIcon("arrowUp", "1.1em")} <span>${esc(branch?.name ?? "天赋强化")}</span>`;
     }
     const pills = document.getElementById("level-pills");
     if (pills) {
@@ -896,7 +910,7 @@ export class RestAndLevelUI {
       } else {
         const opening = this.core.startTalentPending
           ? `<span class="choice-resource is-special">${renderIcon("star", 16)} 开局首卡</span>` : "";
-        pills.innerHTML = opening + choiceCount(this.core.pendingLevels);
+        pills.innerHTML = finalCount(this.core) + opening + choiceCount(this.core.pendingLevels);
       }
     }
     const hasReplacement = this.core.hasTalentReplacement();
@@ -943,7 +957,7 @@ export class RestAndLevelUI {
             ? "按顺序击中同一敌人"
             : `每施法 ${MAGE_CASTS_PER_ELEMENT} 次切换元素`;
         hint.classList.remove("hidden");
-      } else if (!box && !hasReplacement) {
+      } else if (!box && !hasReplacement && !branch && !editing) {
         hint.textContent = "当前可选天赋已全部列出";
         hint.classList.remove("hidden");
       } else {
@@ -953,7 +967,8 @@ export class RestAndLevelUI {
     }
     this.syncKeyLabel();
     this.syncChoiceWarning();
-    this.drawCards(hasReplacement);
+    if (!editing) this.drawCards(hasReplacement);
+    drawRouteFooter(this.core);
     element("bp-attr").classList.add("hidden");
     element("bp-level").classList.toggle("safe-choice", this.core.startTalentPending || this.core.wavePhase === "rest");
     element("bp-level").classList.remove("hidden");

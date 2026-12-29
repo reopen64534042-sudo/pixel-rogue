@@ -6,6 +6,7 @@ import { BOSS, isBossWave, THREE_HEADED_BEAST } from "../game/data/boss";
 import { ABYSS_START_WAVE, difficultyEffects, difficultyPercent, resolveDifficulty } from "../game/data/difficulty";
 import { ATTRIBUTE_POINTS_PER_LEVEL, CHEST_BLESSING_CAP, OVERFLOW_REWARD_XP } from "../game/data/constants";
 import { waveTheme } from "../game/data/enemies";
+import { MISSILE } from "../game/data/missile";
 import { UPGRADES, chainDisplayLayer, displayTalentTier } from "../game/data/talents";
 import { WARRIOR_BALANCE, dashRechargeSeconds } from "../game/data/warriorBalance";
 import { HEAVY_HIT_TARGET, highestHitProgress } from "../game/meta/achievements";
@@ -178,6 +179,8 @@ export function greatswordHeavyHint(core: GameCore): string {
 /** 已学详情按当前构筑说明。共享卡「连闪」还要区分战士流派。 */
 export function talentDescription(u: Talent, core: GameCore): string {
   const p = core.player;
+  if (u.n === "离子战斗部" && core.talentRoute.legacyIon)
+    return `旧局保留每 ${MISSILE.cycle} 轮主爆全额转雷。${u.pv(p)}。终阶仅有过载共振。`;
   if (u.n !== "连闪") return u.dyn?.(p) ?? u.d;
 
   const cfg = WARRIOR_BALANCE.lianShan;

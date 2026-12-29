@@ -17,6 +17,7 @@ import { element, trapTabFocus } from "./dom";
 import { GameOverUI } from "./GameOverUI";
 import { ICON_IDS, renderIcon, type IconId } from "./icons";
 import { RestAndLevelUI } from "./RestAndLevelUI";
+import { closeTalentPanelDetail } from "./talentRoutes";
 import { SettingsUI } from "./SettingsUI";
 import { StartMenuUI } from "./StartMenuUI";
 import { StatsPanelUI } from "./StatsPanelUI";
@@ -458,6 +459,7 @@ export class GameUI {
 
   controllerBack(): boolean {
     if (this.navigation.cancelEdit() || this.cancelConfirmation() || this.dismissOverlay()) return true;
+    if (!this.hasOverlay() && !this.isResumeCounting() && closeTalentPanelDetail(this.core)) return true;
     if (this.core.state === "over") {
       // 通关时直接退出会失去无尽入口。返回只定位按钮，仍需明确确认。
       element("btn-over-home").focus();
@@ -473,6 +475,10 @@ export class GameUI {
     const mode = this.core.bpMode;
     if (mode && this.core.state === "play" && !this.hasOverlay() && !this.isResumeCounting()) {
       const root = element("bp-" + (mode === "box" ? "level" : mode));
+      if (event.key === "Escape" && !root.inert && !root.classList.contains("hidden") && closeTalentPanelDetail(this.core)) {
+        event.preventDefault();
+        return true;
+      }
       if (!root.inert && !root.classList.contains("hidden") &&
           handleChoiceKey(root, keyForEvent(event, this.core.keybinds), event)) return true;
     }

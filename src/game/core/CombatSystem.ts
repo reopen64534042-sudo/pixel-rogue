@@ -68,7 +68,7 @@ export const TRUE_DAMAGE_OUTLINE = "#38bdf8";
 const GROUPED_ATTACK_SOUNDS: ReadonlySet<string> = new Set([
   PA.bullet, PA.chargedBullet, PA.fission, PA.mageBody, PA.mageChain, PA.greatswordSwing,
   PA.laserMain, PA.laserAux, PA.laserPulse, PA.laserScatter,
-  PA.missileMain, PA.missileSwarm, PA.missileArc, PA.missileDecode, PA.missileResonance, PA.missileBurn,
+  PA.missileMain, PA.missilePursuit, PA.missileSwarm, PA.missileArc, PA.missileDecode, PA.missileResonance, PA.missileBurn,
 ].map(profile => profile.skillId));
 
 /** WP-07：当前波次与难度阶层下的有效治疗/吸血效率（1.0 → 0.70，高难最低 0.50）。 */

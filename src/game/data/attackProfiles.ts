@@ -39,6 +39,7 @@ export const PLAYER_ATTACK_PROFILES = {
   laserPulse: { type: "energy", form: "ranged", features: ["beam"], skillId: "laser:pulse" },
   laserScatter: { type: "energy", form: "ranged", features: ["beam"], skillId: "laser:scatter" },
   missileMain: { type: "physical", form: "ranged", features: ["explosion"], skillId: "missile:main" },
+  missilePursuit: { type: "physical", form: "ranged", features: ["explosion"], skillId: "missile:pursuit" },
   missileSwarm: { type: "physical", form: "ranged", features: ["explosion"], skillId: "missile:swarm" },
   missileArc: { type: "lightning", form: "ranged", skillId: "missile:arc" },
   missileDecode: { type: "true", form: "ranged", skillId: "missile:decode" },

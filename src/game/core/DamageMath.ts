@@ -411,6 +411,8 @@ export function missileBlastDamage(base: number, fraction: number, distance: num
   return base * fraction * (pressure ? MD.pressure : 1) * (beacon ? MD.beacon : 1) * falloff;
 }
 export const missileDecodeDamage = (base: number) => base * MD.decode;
+export const missileMainFraction = (twin: boolean, convert: boolean) =>
+  (twin ? MD.twin : 1) * (convert ? MD.thunder : 1);
 export const missileArcDamage = (base: number, relay: boolean) => base * MD.arc * (relay ? MD.relay : 1);
 export const missileResonanceDamage = (base: number) => base * MD.resonance;
 export const missileBurnDps = (base: number) => base * MD.burn;

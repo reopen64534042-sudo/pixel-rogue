@@ -120,6 +120,9 @@ import {
   availTalents,
   canOffer,
   hasTalentReplacement,
+  closeTalentDetail,
+  editTalentPriority,
+  confirmTalentPriority,
   chooseSlot,
   learnTalent,
   openBoxPanel,
@@ -132,6 +135,7 @@ import {
   rollPicks,
   tierWeights,
 } from "./TalentSystem";
+import { copyTalentRoute, createTalentRouteState, findTalentRoute } from "./TalentRoutes";
 import type {
   BossState,
   BossHazard,
@@ -937,6 +941,10 @@ export class GameCore {
   }
   bpMode: Panel = null;
   slots: Slot[] = [];
+  talentRoute = createTalentRouteState();
+  /** 只影响本次展开，返回和读档始终复用原 slots。 */
+  branchIndex: number | null = null;
+  priorityDraft: string | null = null;
   keys: Record<string, boolean> = {};
   /** 键位设置（v79）：GameUI 启动时从 localStorage 载入；resetGame 不重置。 */
   keybinds: KeyBindings = { ...DEFAULT_KEYBINDS };
@@ -1018,6 +1026,9 @@ export class GameCore {
   chooseAttr = chooseAttr.bind(this);
   refreshSlot = refreshSlot.bind(this);
   chooseSlot = chooseSlot.bind(this);
+  closeTalentDetail = closeTalentDetail.bind(this);
+  editTalentPriority = editTalentPriority.bind(this);
+  confirmTalentPriority = confirmTalentPriority.bind(this);
   spawnEnemy = spawnEnemy.bind(this);
   nearestEnemy = nearestEnemy.bind(this);
   hurtEnemy = hurtEnemy.bind(this);
@@ -1311,6 +1322,9 @@ export class GameCore {
     this.beginWaveReport();
     this.bpMode = null;
     this.slots = [];
+    this.talentRoute = createTalentRouteState();
+    this.branchIndex = null;
+    this.priorityDraft = null;
     this.keys = {};
     this.moveX = 0;
     this.moveY = 0;
@@ -1434,6 +1448,7 @@ export class GameCore {
     }
   }
   toggleStats() {
+    if (this.state === "play" && this.priorityDraft !== null) return;
     this.combatInput.clear();
     if (this.state === "play") {
       this.statsFrom = "play";
@@ -1617,6 +1632,9 @@ export class GameCore {
     // 原地清空，避免任何持有 upCounts/picks 引用的系统读到旧对象。
     for (const key of Object.keys(p.upCounts)) delete p.upCounts[key];
     p.picks.length = 0;
+    this.talentRoute = createTalentRouteState();
+    this.branchIndex = null;
+    this.priorityDraft = null;
     p.shield = 0;
     p.shieldCd = 0;
     this.dashFireBoostT = 0;
@@ -1680,10 +1698,10 @@ export class GameCore {
     this.warriorBloodDebtStacks = 0;
     this.warriorBloodDebtT = 0;
     this.recompute();
-    // 清空天赋后，终极候选已不满足前置，按剩余次数重建当前太刀选卡页。
-    if (isKatanaRun(this) && this.bpMode === "level") {
-      this.slots = this.rollPicks().map(u => ({ u, used: false }));
-      this.view.level();
+    // 清空天赋后，终阶与太刀终极候选可能已不满足前置，按剩余次数重新开组。
+    if (this.bpMode === "level" && !this.mageElementPickPending) {
+      this.bpMode = null;
+      this.openLevelPanel();
     }
     this.addText(p.x, p.y - 26, "已清空天赋", "#ffd24a", true);
   }
@@ -1988,6 +2006,8 @@ export class GameCore {
     return {
       v: ACTIVE_RUN_VERSION,
       progressionSource: this.progressionSource,
+      ...(this.talentRoute.round || this.player.picks.some(findTalentRoute)
+        ? { talentRoute: copyTalentRoute(this.talentRoute) } : {}),
       runId: this.runId ??= createRunId(),
       tech: copyRunTech(this.runTech),
       savedAt: this.pendingVictoryRecord?.d ?? Date.now(),
@@ -2226,6 +2246,7 @@ export class GameCore {
     this.endlessMode = snap.endlessMode;
     this.runId = runId;
     this.progressionSource = snap.progressionSource;
+    this.talentRoute = snap.talentRoute ? copyTalentRoute(snap.talentRoute) : createTalentRouteState();
     this.runTech = snap.tech ? copyRunTech(snap.tech) : createRunTech();
     this.runRecordTimestamp = snap.runRecordTimestamp;
     this.waveN = snap.waveN;
@@ -2393,7 +2414,7 @@ export class GameCore {
       this.view.attr();
       return true;
     }
-    if (this.attributePoints > 0 && this.attrPicks > 0) {
+    if (this.attributePoints > 0 && this.attrPicks > 0 && !this.talentRoute.round) {
       this.advanceRestChoices();
       return true;
     }

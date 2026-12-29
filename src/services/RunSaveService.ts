@@ -4,6 +4,10 @@ import { KATANA_MAX_XP, katanaIaiCap, secondaryRoundSettled } from "../game/data
 import type { AttributePoint } from "../game/core/AttributeSources";
 import { reachesDamageThreshold } from "../game/core/DamageMath";
 import {
+  canTakeRouteCard, findTalentRoute, learnedFinals, legacyTalentRoute, nextRouteStep,
+  progressingRoutes, TALENT_FINAL_LIMIT, talentSlotKey, type TalentRouteState,
+} from "../game/core/TalentRoutes";
+import {
   ATTR_DEFS,
   type AttrChoice,
   type AttrDef,
@@ -70,7 +74,7 @@ import {
   SPECIAL_UPGRADES,
   type SpecialUpgradeId,
 } from "../game/data/specialShot";
-import { UPGRADES } from "../game/data/talents";
+import { talentMatchesBuild, UPGRADES } from "../game/data/talents";
 import {
   getSaveBackend,
   saveErrorMessage,
@@ -83,9 +87,10 @@ import {
 import { copyRunTech, isRunTech, type RunTech } from "../game/meta/techTree";
 
 export const ACTIVE_RUN_KEY = "pixelrogue_active_run_v1";
-export const ACTIVE_RUN_VERSION = 2 as const;
-/** 只留一份迁移前的完整原文，供人工恢复。游戏不从此键续玩或补发。 */
+export const ACTIVE_RUN_VERSION = 3 as const;
+/** 每个旧格式只留一份迁移前的完整原文，供人工恢复。游戏不从备份续玩或补发。 */
 export const LEGACY_RUN_BACKUP_KEY = "pixelrogue_active_run_v1_backup";
+export const V2_RUN_BACKUP_KEY = "pixelrogue_active_run_v2_backup";
 /** 断点格式与成长表分别演进。v1 没有卡表或经验表版本，不能推定为 v317。 */
 export type ProgressionSource = "v1-unknown" | "v317";
 
@@ -131,6 +136,8 @@ export interface SavedSlot {
 export interface ActiveRunSnapshot {
   v: typeof ACTIVE_RUN_VERSION;
   progressionSource: ProgressionSource;
+  /** 没学过主路线且没有打开普通天赋候选时省略。比较页和改选草稿不写入。 */
+  talentRoute?: TalentRouteState;
   runId?: string;
   /** 旧断点缺省时禁用机关，不推算过去阶段的残片。 */
   tech?: RunTech;
@@ -494,7 +501,7 @@ function isIntInRange(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER
   return isFiniteNumber(value) && Number.isInteger(value) && value >= min && value <= max;
 }
 
-function isUniqueStringArrayInSet(value: unknown, set: ReadonlySet<string>, maxLen?: number): boolean {
+function isUniqueStringArrayInSet(value: unknown, set: ReadonlySet<string>, maxLen?: number): value is string[] {
   if (!Array.isArray(value)) return false;
   if (maxLen !== undefined && value.length > maxLen) return false;
   const seen = new Set<string>();
@@ -661,7 +668,9 @@ function isValidUpCounts(value: unknown): value is Record<string, number> {
   return true;
 }
 
-function isValidSummaryFields(data: Record<string, unknown>): data is Record<string, unknown> & { tech?: RunTech } {
+type SavedBuild = Pick<ActiveRunSnapshot, "prof" | "warriorStyle" | "shooterWeapon" | "mageWeapon">;
+
+function isValidSummaryFields(data: Record<string, unknown>): data is Record<string, unknown> & SavedBuild & { tech?: RunTech } {
   if (data.v !== ACTIVE_RUN_VERSION) return false;
   if (data.runId !== undefined && !isRunId(data.runId)) return false;
   if (!isPosNumber(data.savedAt)) return false;
@@ -680,6 +689,83 @@ function isValidSummaryFields(data: Record<string, unknown>): data is Record<str
   if (data.victory && data.waveN < STANDARD_VICTORY_WAVE) return false;
   if (!isPlainObject(data.player) || !isIntInRange(data.player.lvl, 1)) return false;
   return true;
+}
+
+type SavedTalentBuild = SavedBuild & {
+  domainUpgrades: readonly string[];
+  mageElements: readonly string[];
+  mageReactionIds: readonly string[];
+};
+
+/** 只核对可由持久来源证明的前置与互斥，不回放获得效果或因本次读档再抽卡。 */
+function validTalentHistory(build: SavedTalentBuild, picks: readonly string[], name: string): boolean {
+  const u = TALENT_BY_NAME.get(name);
+  if (!u || !talentMatchesBuild(u, build) || u.hidden || u.retired) return false;
+  if (u.requiresDomainUpgrade && !build.domainUpgrades.includes(u.requiresDomainUpgrade)) return false;
+  if (u.mageMinElements && build.mageElements.length < u.mageMinElements) return false;
+  if (u.mageRequiresReaction && !build.mageReactionIds.includes(u.mageRequiresReaction)) return false;
+  if (u.requires && !picks.includes(u.requires)) return false;
+  if (u.chainAlternatives && !u.chainAlternatives.some(n => picks.includes(n))) return false;
+  const bypass = u.variant && picks.some(n => TALENT_BY_NAME.get(n)?.variantBypass === u.variant);
+  return !picks.some(n => {
+    const previous = TALENT_BY_NAME.get(n);
+    return previous?.excludes?.includes(name) || u.excludes?.includes(n) ||
+      (u.variant && !bypass && previous?.variant === u.variant);
+  });
+}
+
+function validTalentRoutes(
+  build: SavedTalentBuild, state: unknown, picks: readonly string[], group: readonly SavedSlot[] | null,
+): boolean {
+  if (build.prof === "warrior" && build.warriorStyle === "katana") return state === undefined;
+  for (const [index, name] of picks.entries())
+    if (!validTalentHistory(build, picks.slice(0, index), name)) return false;
+  if (state === undefined) return !group && !picks.some(findTalentRoute);
+  if (!isPlainObject(state) || typeof state.legacyIon !== "boolean") return false;
+  if (state.legacyIon && (!picks.includes("离子战斗部") || picks.includes("雷爆攻坚"))) return false;
+  const extra = learnedFinals(picks).slice(TALENT_FINAL_LIMIT);
+  if (extra.length ? !Array.isArray(state.legacyFinals) || state.legacyFinals.length !== extra.length ||
+      state.legacyFinals.some((n, i) => n !== extra[i] || n === "持续追击" || n === "雷爆攻坚") :
+      state.legacyFinals !== undefined) return false;
+  const routes = progressingRoutes(picks);
+  const priority = routes.find(route => route.first[0] === state.priority);
+  if (routes.length ? !priority : state.priority !== null) return false;
+  if (state.guarantee !== null &&
+      (group || !priority || state.guarantee !== nextRouteStep(priority, picks))) return false;
+  const round = state.round;
+  // 有旧原组时所有已学都来自旧版。超额终阶也不可能与新增终阶共存。
+  const oldGroup = isPlainObject(round) && round.complete === false;
+  if ((oldGroup || extra.length) && (picks.includes("持续追击") || picks.includes("雷爆攻坚"))) return false;
+  if (oldGroup && picks.includes("离子战斗部") && !state.legacyIon) return false;
+  if (!group) return round === null;
+  if (!group.length || group.length > 3 || new Set(group.map(slot => slot.name)).size !== group.length ||
+      !isPlainObject(round) || typeof round.complete !== "boolean" || !Array.isArray(round.legacySlots)) return false;
+  const legacy = new Set<number>();
+  for (const original of round.legacySlots) {
+    if (round.complete || !isPlainObject(original) || !isIntInRange(original.index, 0, group.length - 1) ||
+        legacy.has(original.index) || original.name !== group[original.index].name || original.used !== group[original.index].used ||
+        original.name === "持续追击" || original.name === "雷爆攻坚") return false;
+    legacy.add(original.index);
+  }
+  const eligible = new Set(round.complete ? routes.map(route => nextRouteStep(route, picks)) : []);
+  if (!Array.isArray(round.eligible) || round.eligible.length !== eligible.size ||
+      !isUniqueStringArrayInSet(round.eligible, eligible) || !Array.isArray(round.seen) ||
+      !isUniqueStringArrayInSet(round.seen, eligible)) return false;
+  const seen = new Set(round.seen);
+  const slots = new Map<string, boolean>();
+  const current = new Set<string>();
+  for (const [i, { name, used }] of group.entries()) {
+    const key = talentSlotKey(name), old = legacy.has(i);
+    if (!validTalentHistory(build, picks, name) || picks.includes(name) ||
+        !canTakeRouteCard({ legacyIon: state.legacyIon }, picks, name, old)) return false;
+    // 旧组可以同时保有「贯穿轨迹」和「齐射」，换出后不再生成两个同路线格。
+    if (!old && ((!round.complete && !used) || name !== key)) return false;
+    if (slots.has(key) && (!old || !slots.get(key))) return false;
+    slots.set(key, old);
+    if (eligible.has(key)) current.add(key);
+  }
+  for (const key of current) if (!seen.has(key)) return false;
+  return seen.size - current.size <= group.filter(slot => slot.used).length;
 }
 
 export function isActiveRunSnapshot(value: unknown, readLegacy = false): value is ActiveRunSnapshot {
@@ -710,6 +796,10 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   const legacyKatana = readLegacy && katana && !currentKatana;
   if (!Array.isArray(player.picks) || !player.picks.every((n) =>
     typeof n === "string" && (TALENT_BY_NAME.has(n) || (legacyKatana && isRetiredKatanaTalent(n))))) return false;
+  if (katana && player.picks.some(n => {
+    const card = TALENT_BY_NAME.get(n);
+    return card && !talentMatchesBuild(card, value);
+  })) return false;
   if (legacyKatana && isPlainObject(player.upCounts)) {
     const current = { ...player.upCounts };
     for (const name of RETIRED_KATANA_TALENTS) {
@@ -721,6 +811,10 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   } else if (!isValidUpCounts(player.upCounts)) return false;
   if (currentKatana && !katana) return false;
   if (!isPlainObject(player.upCounts)) return false;
+  const counts = new Map<string, number>();
+  for (const name of player.picks) counts.set(name, (counts.get(name) ?? 0) + 1);
+  for (const [name, count] of counts) if (player.upCounts[name] !== count) return false;
+  for (const [name, count] of Object.entries(player.upCounts)) if ((counts.get(name) ?? 0) !== count) return false;
   for (const name of [SHADOW_CORE, ...SHADOW_ADVANCED_NAMES, ...SHADOW_ARTS, "雷光一闪", "居合·折返", "居合·残刃", "神速", "千刃"]) {
     const count = player.picks.filter(pick => pick === name).length;
     if (count > 1 || count !== (player.upCounts[name] ?? 0) || (count && !katana)) return false;
@@ -881,6 +975,23 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
     return false;
   }
 
+  const ordinary = !katana && !allowElementSlot && rest.bpMode === "level";
+  if (ordinary && !rest.pendingLevels) return false;
+  if (rest.bpMode === "box") {
+    if (katana || !rest.boxPicks || !rest.slots.length || rest.slots.length > 3 ||
+        new Set(rest.slots.map(s => s.name)).size !== rest.slots.length) return false;
+    for (const slot of rest.slots) {
+      const card = TALENT_BY_NAME.get(slot.name), level = counts.get(slot.name);
+      if (slot.used || !card || !level || level >= card.max || !talentMatchesBuild(card, value)) return false;
+    }
+  } else if (rest.bpMode !== "level" && rest.slots.length) return false;
+  if (katana && rest.slots.some(slot => {
+    const card = TALENT_BY_NAME.get(slot.name);
+    return card && !talentMatchesBuild(card, value);
+  })) return false;
+  const build = { ...value, domainUpgrades: domain.upgrades, mageElements: mage.elements, mageReactionIds: mage.reactionIds };
+  if (!validTalentRoutes(build, value.talentRoute, player.picks, ordinary ? rest.slots : null)) return false;
+
   // 老局已跳过的空轮没有槽位；有槽位的局必须与本轮所有合法候选逐张一致。
   if (katanaRoute) {
     if (rest.bpMode === "level") {
@@ -915,7 +1026,7 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
       (result.obeliskReward !== "choice" && result.obeliskReward !== "overflow")
     ))
   )) return false;
-  // 当前 v2 入口只有两种来源。读档时核对身份，不靠成长表版本补造旧局缺失的伤害。
+  // 当前成长表只有两种来源。读档时核对身份，不靠成长表版本补造旧局缺失的伤害。
   if ((value.progressionSource === "v317") !== (stats.effectiveFromWave === 1)) return false;
   if (!isValidDamageReport(stats, value.waveN)) return false;
   if (!isValidMageDamage(stats.mageDmgBy)) return false;
@@ -1022,7 +1133,7 @@ export function formatRunBuildLabel(
  * 波次休整断点续玩存档服务（WP-08）。
  *
  * 契约：
- * - 经由 SaveBackend 持久化，沿用原键。v1 只在副本上升级，首次写回前保留原文；
+ * - 经由 SaveBackend 持久化，沿用原键。v1、v2 只在副本上升级，首次写回前分别保留原文；
  * - load / getSummary 严格校验结构，遇到损坏或不兼容数据时记录 lastError 且绝不覆写/删除原数据；
  * - save 和 clearIfValid 均保护无法解析的旧数据。局内生命周期不得直接调用无条件 clear()。
  */
@@ -1032,7 +1143,7 @@ export class RunSaveService {
   // undefined 表示尚未读取，null 表示空槽。SyncSaveStore 没有跨窗口原子比较写入。
   private expectedRaw: string | null | undefined;
   /** 与已读原文绑定，避免正常选卡保存时重复解析整个断点。 */
-  private legacyRaw?: string;
+  private legacyRaw?: { raw: string; backupKey: string };
   private stale = false;
   private history?: StorageService;
   private protectedRun = false;
@@ -1081,10 +1192,11 @@ export class RunSaveService {
 
   private parseSlot(raw: string): RunSlot {
     const parsed: unknown = JSON.parse(raw);
-    if (!isPlainObject(parsed) || (parsed.v !== 1 && parsed.v !== ACTIVE_RUN_VERSION)) {
+    if (!isPlainObject(parsed) || (parsed.v !== 1 && parsed.v !== 2 && parsed.v !== ACTIVE_RUN_VERSION)) {
       throw new Error("断点版本不兼容，保留原数据");
     }
-    if (parsed.v === 1) this.legacyRaw = raw;
+    const beforeRoutes = parsed.v !== ACTIVE_RUN_VERSION;
+    if (beforeRoutes) this.legacyRaw = { raw, backupKey: parsed.v === 1 ? LEGACY_RUN_BACKUP_KEY : V2_RUN_BACKUP_KEY };
     if ("kind" in parsed) {
       if (parsed.kind !== "pending-defeat" ||
           Object.keys(parsed).length !== 3 || !isPendingDefeat(parsed.record) ||
@@ -1099,7 +1211,6 @@ export class RunSaveService {
       if (!isPlainObject(parsed.stats) || "effectiveDmgBy" in parsed.stats ||
           "waveStartEffectiveDamage" in parsed.stats || "effectiveFromWave" in parsed.stats)
         throw new Error("旧断点的伤害记录缺失或版本冲突，保留原数据");
-      parsed.v = ACTIVE_RUN_VERSION;
       parsed.progressionSource = "v1-unknown";
       parsed.stats.effectiveDmgBy = null;
       parsed.stats.waveStartEffectiveDamage = null;
@@ -1123,6 +1234,20 @@ export class RunSaveService {
           for (const slot of rest.slots) if (isPlainObject(slot) && slot.name === old) slot.name = next;
         }
       }
+    }
+    if (beforeRoutes) {
+      const { player, rest, weapons } = parsed;
+      if ("talentRoute" in parsed || !isPlainObject(player) || !Array.isArray(player.picks) ||
+          !isPlainObject(rest) || !Array.isArray(rest.slots) || !isPlainObject(weapons) || !isPlainObject(weapons.mage))
+        throw new Error("旧断点的天赋缺失或版本冲突，保留原数据");
+      const newOnly = (name: unknown) => name === "持续追击" || name === "雷爆攻坚";
+      if (player.picks.some(newOnly) || rest.slots.some(slot => !isPlainObject(slot) || newOnly(slot.name)))
+        throw new Error("旧断点含未发布的分支，保留原数据");
+      const ordinary = !(parsed.prof === "warrior" && parsed.warriorStyle === "katana") &&
+        rest.bpMode === "level" && weapons.mage.elementPickPending === null;
+      if (ordinary || player.picks.some(findTalentRoute))
+        parsed.talentRoute = legacyTalentRoute(player.picks, ordinary ? rest.slots : []);
+      parsed.v = ACTIVE_RUN_VERSION;
     }
     if (!isActiveRunSnapshot(parsed, legacy)) {
       throw new Error("断点存档格式损坏或不兼容，保留原数据");
@@ -1290,9 +1415,9 @@ export class RunSaveService {
     const raw = JSON.stringify(slot);
     const original = this.readRaw();
     this.verifySlot(slot, "save");
-    const upgrading = original !== null && original === this.legacyRaw;
+    const upgrading = this.legacyRaw && original === this.legacyRaw.raw ? this.legacyRaw : null;
     if (upgrading) {
-      this.backupLegacy(original);
+      this.backupLegacy(upgrading.raw, upgrading.backupKey);
       this.verifySlot(slot, "save");
     }
     this.readRaw();
@@ -1304,13 +1429,13 @@ export class RunSaveService {
   }
 
   /** 只在已校验旧槽确需写回时调用。备份不参与主菜单、残片或战绩的读取。 */
-  private backupLegacy(original: string): void {
+  private backupLegacy(original: string, key: string): void {
     const store = this.storage;
-    const existing = store.getItem(LEGACY_RUN_BACKUP_KEY);
+    const existing = store.getItem(key);
     if (existing === original) return;
     if (existing !== null) throw new Error("已有不同的旧断点备份，保留原存档");
-    store.setItem(LEGACY_RUN_BACKUP_KEY, original);
-    if (store.getItem(LEGACY_RUN_BACKUP_KEY) !== original) {
+    store.setItem(key, original);
+    if (store.getItem(key) !== original) {
       throw new Error("旧断点备份校验失败，保留原存档");
     }
   }

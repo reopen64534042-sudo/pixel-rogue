@@ -748,6 +748,15 @@
   transition: color 90ms, border-color 90ms;
 }
 .choice-action.hidden { display: none; }
+.choice-resource.route-count { color: #f4d184; }
+.choice-resource.route-count b { color: #fff0ac; }
+#bp-level .route-action { color: var(--px-accent-cyan); }
+#bp-level .route-action[aria-pressed="true"] {
+  --action-edge: var(--px-accent-gold);
+  color: var(--px-accent-gold);
+}
+#bp-level .route-expand { color: #a8f5ff; }
+#bp-level .route-expand .px-icon { margin-left: 2px; }
 .choice-action .px-keycap {
   background: #111932;
   color: #c8deff;
@@ -1024,6 +1033,18 @@
   #bp-level.safe-choice #bp-cards { grid-column: 1 / -1; margin-block: -3px; padding-block: 4px; }
   #bp-level.safe-choice:has(#bp-boxskip.hidden) .bp-footer { grid-area: 1 / 2; }
   #bp-level .bp-footer::before, #bp-level .bp-footer::after { display: none; }
+  #bp-level.level-panel.safe-choice:has(.talent-card:nth-child(2):last-child):has(#route-back) {
+    max-width: min(96%, 560px);
+  }
+  #bp-level:has(#route-back) .bp-footer .choice-action { padding-inline: 6px; gap: 4px; }
+  #bp-level:has(#route-back) .level-header { column-gap: 4px; }
+  #bp-level:has(.talent-card:nth-child(2):last-child):has(#route-back) .chain-row { display: none; }
+}
+@container stage (max-width: 620px) {
+  #bp-level .route-label { display: none; }
+  #bp-level .route-action { padding-inline: 5px; gap: 3px; }
+  #bp-level .route-action > .px-icon { display: none; }
+  #bp-level .route-count { padding-inline: 4px; gap: 2px; }
 }
 @container stage (450px < width <= 620px) {
   #bp-level.level-panel { --talent-gap: 8px; --choice-icon: 24px; --talent-height: 0px; }

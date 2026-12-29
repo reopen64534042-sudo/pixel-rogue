@@ -1748,7 +1748,8 @@ export class StatsPanelUI {
         const thirdEffects = [
           ...(m.upgrades.includes("pressure") ? ["增压"] : []),
           ...(p.upCounts["蜂巢弹舱"] ? ["蜂群"] : []),
-          ...(p.upCounts["离子战斗部"] ? ["离子"] : []),
+          ...(p.upCounts["离子战斗部"] ? ["电弧"] : []),
+          ...(this.core.talentRoute.legacyIon || p.upCounts["雷爆攻坚"] ? ["雷爆"] : []),
         ];
         const rows: [string, string][] = [
           [lbl("repeat", "已发射"), `${m.rounds} 轮`],
@@ -1818,6 +1819,13 @@ export class StatsPanelUI {
         if (rulesList)
           rulesList.innerHTML = renderRows([
             ["武器经验", "主弹爆炸让敌人损失生命，每轮最多 +1。双联打中多个目标也只算一轮。小弹、追击弹、电弧和余烬不计。"],
+            ["武器升级", "新局从 4 级起每级一项。自动装填机最晚 9 级获得，10 级固定获得双联挂架。旧局缺件按双联、装填机的顺序逐级补齐。"],
+            ...(this.core.talentRoute.legacyIon
+              ? [["旧局离子", "保留每三轮主爆全额转雷，可学过载共振，不再提供雷爆攻坚。"]] as [string, string][]
+              : []),
+            ...(p.upCounts["持续追击"]
+              ? [["持续追击", "锁定原信标后，途中被拦不抢破译机会。原标仍有效且本轮直击它，才会推进。成功破译后目标仍可受击，才向它补射。"]] as [string, string][]
+              : []),
             ["强化轮", thirdEffects.length
               ? `每 ${MISSILE.cycle} 轮触发一次${thirdEffects.join("、")}。换波接着计数，未命中也算一轮。`
               : `学会蜂巢弹舱、离子战斗部或重型增压弹后，每 ${MISSILE.cycle} 轮触发一次。换波接着计数。`],
