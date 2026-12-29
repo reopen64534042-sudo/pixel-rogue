@@ -1354,7 +1354,7 @@ export class StartMenuUI {
       if (this.core.shooterWeapon === "laser")
         return {
           title: "激光照射",
-          body: `每照射 ${LASER.duration} 秒回充 ${LASER.recharge} 秒。实战主光束命中每秒得 ${LASER.xpPerSecond} 点武器经验，每轮上限 ${LASER.xpPerCycle} 点。`,
+          body: `初始照射 ${LASER.duration} 秒，回充 ${LASER.recharge} 秒。实战主光束照中敌人每秒得 ${LASER.xpPerSecond} 点武器经验，电容延长的照射也计入。`,
         };
       return {
         title: "强化弹直击",

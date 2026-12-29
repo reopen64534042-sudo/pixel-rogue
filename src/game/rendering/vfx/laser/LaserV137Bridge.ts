@@ -19,6 +19,7 @@ interface LaserV137Line {
 }
 interface LaserV137State extends LaserV137Aim {
   readonly phase: "idle" | "channel" | "recharge";
+  readonly cycleUpgrades?: readonly string[];
   readonly total: number;
   readonly remaining: number;
   readonly sideAims: Readonly<Record<-1 | 1, LaserV137Aim>>;
@@ -70,7 +71,8 @@ export class LaserV137Bridge {
         width: line.width, focus: aim.focus,
         target: target && !target.dead ? { id: this.targetIds.get(target)!, x: target.x, y: target.y, radius: target.r } : null,
         contacts: state.contacts.filter(c => (c.lane ?? 0) === (line.lane ?? 0)).map(c => ({ x: c.x, y: c.y, target: c.target })),
-        expectedPulse: pulse ?? (core.player.upCounts["熔断"] && aim.focus >= 1 ? "meltdown" : core.laserUpgrades.includes("collapse") ? "collapse" : "none") };
+        expectedPulse: pulse ?? (core.player.upCounts["熔断"] && aim.focus >= 1 ? "meltdown" :
+          (state.cycleUpgrades ?? core.laserUpgrades).includes("collapse") ? "collapse" : "none") };
     };
     const frame: LaserVfxFrame = { time: core.time, cycleId: this.cycleId, phase: active ? state.phase : "idle",
       elapsed: state.phase === "channel" ? Math.max(0, state.total - state.remaining) : 0,

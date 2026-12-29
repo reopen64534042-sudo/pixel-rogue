@@ -48,16 +48,18 @@ export const OTHER_WEAPON_ENTRIES: readonly CodexEntry[] = [
     "upgrade", `Lv.${firstSpecialUpgradeLevel + u.minPick - 1} 起进入升级池`)),
 
   reference("laser", "", "激光",
-    `自动锁敌，可边移动边照射。尽量让敌人排成一线。初始每轮照射 ${LASER.duration} 秒，再回充 ${LASER.recharge} 秒。「光束输出」提高单束每秒伤害，「回充效率」缩短两轮之间的等待。学会「锁相」后持续照射锁定目标，${LASER.focusTime} 秒蓄满焦点，对它最多增伤 ${LASER_DAMAGE.focusBonus * 100}%。回充时保留焦点，失去锁定通常会清空。`, "overview", "主武器"),
+    `自动锁敌，可边移动边照射。初始照射 ${LASER.duration} 秒，再回充 ${LASER.recharge} 秒。「光束输出」提高单束每秒伤害，「回充效率」缩短等待。每束照中自己的锁定目标 ${LASER.focusTime} 秒后满焦，对它穿甲 ${LASER_DAMAGE.focusPen * 100}%。学会「锁相」后满焦穿甲提高到 ${LASER_DAMAGE.lockPen * 100}%，主束还增伤 ${LASER_DAMAGE.focusBonus * 100}%。回充保留焦点，失锁通常会清空。`, "overview", "主武器"),
   reference("laser", "growth", "激光成长",
-    `主光束照到敌人才计时，每秒得 ${LASER.xpPerSecond} 点武器经验，每轮最多 ${LASER.xpPerCycle} 点。多束激光或同时打中多个敌人，时间都只计一次。余辉、残像与脉冲不计。Lv.4 起每级随机获得一项不重复的升级。每级所需经验为 ${xpText(LASER_XP)}。`),
-  ...LASER_UPGRADES.map(u => reference("laser", `upgrade-${u.id}`, u.name, u.desc, "upgrade", `Lv.${u.minLevel} 起进入升级池`)),
+    `主束有效照射每秒得 ${LASER.xpPerSecond} 点经验，电容延长的照射也计入。多束、多目标只计一次，余辉、残像与脉冲不计。Lv.4 起每级一项，已开出的光束不变。新局最迟 Lv.9 获得快速回充，本轮收束即生效。Lv.10 获得三联激光，下轮开始用。旧局若已错过，后续升级优先补三联，每级仍只给一项。每级所需经验为 ${xpText(LASER_XP)}。`),
+  ...LASER_UPGRADES.map(u => reference("laser", `upgrade-${u.id}`, u.name, u.desc, "upgrade",
+    u.id === "triple" ? "新局 Lv.10 必得" : u.id === "cooling" ? "新局 Lv.5–9 获得" : `Lv.${u.minLevel} 起进入升级池`)),
 
   reference("missile", "", "导弹",
     `边移动边发射，导弹自动追踪目标。主弹直击伤害最高，爆炸波及的敌人离爆心越远，伤害越低。基础装填 ${MISSILE.reload} 秒，射程内有目标才开火。每 ${MISSILE.cycle} 轮同时触发已获得的蜂巢弹舱、离子战斗部和重型增压弹。换波接着计数。`, "overview", "主武器"),
   reference("missile", "growth", "导弹成长",
-    `主弹爆炸让敌人损失生命，每轮得 1 点武器经验。双联主弹或一次炸中多个目标也只算一轮。小弹、追击弹、电弧和余烬不计。Lv.4 起每级随机获得一项不重复的升级。每级所需伤敌轮数为 ${xpText(MISSILE_XP)}。`),
-  ...MISSILE_UPGRADES.map(u => reference("missile", `upgrade-${u.id}`, u.name, u.desc, "upgrade", `Lv.${u.minLevel} 起进入升级池`)),
+    `主弹爆炸让敌人损失生命，每轮得 1 点武器经验。双联主弹或一次炸中多个目标也只算一轮。小弹、追击弹、电弧和余烬不计。Lv.4 起每级获得一项不重复的升级。新局最迟 Lv.9 获得自动装填机，Lv.10 获得双联挂架。旧局若已错过，后续升级优先补双联，每级仍只给一项。每级所需伤敌轮数为 ${xpText(MISSILE_XP)}。`),
+  ...MISSILE_UPGRADES.map(u => reference("missile", `upgrade-${u.id}`, u.name, u.desc, "upgrade",
+    u.id === "twin" ? "新局 Lv.10 必得" : u.id === "reload" ? "新局 Lv.5–9 获得" : `Lv.${u.minLevel} 起进入升级池`)),
 
   reference("arcane", "", "元素使",
     `边走边对最近的敌人施放法阵。法杖 Lv.1、4、7 依次选择元素，每完成 ${MAGE_CASTS_PER_ELEMENT} 次施法按顺序切换。让同一敌人先灼烧再受冰击，可触发急淬。反过来先冰后火则是融化。要先学会对应反应。${PRISM_TARGETS}`, "overview", "主武器"),

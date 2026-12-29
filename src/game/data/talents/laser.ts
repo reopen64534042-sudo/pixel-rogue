@@ -6,8 +6,8 @@ import { LASER_DAMAGE } from "../combatBalance";
 const LASER_CARDS: Omit<Talent, "t" | "max" | "f">[] = [
   {
     n: "锁相", ico: "🎯", cat: "核心", slot: "核心", layer: 1,
-    d: `持续照射锁定目标，${LASER.focusTime} 秒蓄满焦点，对它最多增伤 ${LASER_DAMAGE.focusBonus * 100}%。回充时保留。通常照偏超过 ${LASER.focusGrace} 秒或失去锁定会清空`,
-    pv: () => `持续照射同一目标，${LASER.focusTime} 秒蓄满焦点，对它最多增伤 ${LASER_DAMAGE.focusBonus * 100}%`,
+    d: `焦点越高，主光束对锁定目标伤害越高。满焦穿甲从 ${LASER_DAMAGE.focusPen * 100}% 提高到 ${LASER_DAMAGE.lockPen * 100}%，主光束增伤 ${LASER_DAMAGE.focusBonus * 100}%。回充保留焦点。通常照偏超过 ${LASER.focusGrace} 秒或失去锁定会清空`,
+    pv: () => `满焦穿甲 ${LASER_DAMAGE.focusPen * 100}% → ${LASER_DAMAGE.lockPen * 100}%，主光束对锁定目标增伤 ${LASER_DAMAGE.focusBonus * 100}%`,
   },
   {
     n: "热穿", ico: "♨️", cat: "核心", slot: "核心", layer: 2, requires: "锁相",
@@ -16,8 +16,8 @@ const LASER_CARDS: Omit<Talent, "t" | "max" | "f">[] = [
   },
   {
     n: "熔断", ico: "💥", cat: "核心", slot: "核心", layer: 3, requires: "热穿",
-    d: "照射结束时，每束满焦点的激光释放 180% 攻击伤害的贯穿脉冲，清空该束焦点。同一束与坍缩脉冲合为 260%。脉冲不暴击、不吸血、不触发命中特效",
-    pv: () => "照射结束时若焦点已满，释放 180% 攻击伤害的贯穿脉冲，清空焦点",
+    d: `照射结束时，满焦的光束释放 ${LASER_DAMAGE.meltdown * 100}% 攻击伤害的贯穿脉冲，保留 ${LASER_DAMAGE.meltdownRetention * 100}% 焦点。与坍缩合为 ${Math.round((LASER_DAMAGE.collapse + LASER_DAMAGE.meltdown) * 100)}%。只对原目标继承聚焦穿甲，不继承锁相增伤。不暴击、不吸血、不触发命中特效`,
+    pv: () => `照射结束时若满焦，释放 ${LASER_DAMAGE.meltdown * 100}% 贯穿脉冲，保留 ${LASER_DAMAGE.meltdownRetention * 100}% 焦点`,
   },
   {
     n: "猎手接力", ico: "🔗", cat: "标记", slot: "标记", layer: 1, requires: "锁相",
@@ -26,7 +26,7 @@ const LASER_CARDS: Omit<Talent, "t" | "max" | "f">[] = [
   },
   {
     n: "折光步", ico: "💠", cat: "机动", slot: "机动", layer: 1,
-    d: `照射时冲刺，在原地沿原方向留下 ${LASER.echoLife} 秒残像，每秒伤害为原束的 ${LASER_DAMAGE.echoDps * 100}%。与余辉重叠只取最高伤害。不暴击、不吸血、不触发命中特效，也不计武器经验`,
+    d: `照射时冲刺，在原地沿原方向留下 ${LASER.echoLife} 秒残像，每秒伤害为冲刺时单束的 ${LASER_DAMAGE.echoDps * 100}%。不享受聚焦，与余辉重叠只取最高伤害。不暴击、不吸血、不触发命中特效，也不计武器经验`,
     pv: () => `照射时冲刺，原地留下 ${LASER.echoLife} 秒光束残像，伤害为原束的 35%`,
   },
   {

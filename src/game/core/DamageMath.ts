@@ -370,6 +370,11 @@ export function laserFocusMultiplier(focus: number) {
   return 1 + Math.max(0, Math.min(1, focus)) * LD.focusBonus;
 }
 
+/** 只传本束对自己锁定目标的焦点。锁相替换基础穿甲，脉冲可继承穿甲但不吃主束直伤。 */
+export function laserFocusPenetration(focus: number, locked: boolean) {
+  return Math.max(0, Math.min(1, focus)) * (locked ? LD.lockPen : LD.focusPen);
+}
+
 export function laserPierceRetention(lens: boolean, polar: boolean) {
   return Math.min(LD.maxPierce, (lens ? LD.lensPierce : LD.pierce) + (polar ? LD.polarBonus : 0));
 }
