@@ -1,0 +1,116 @@
+{
+  "fps": 60,
+  "view": [
+    480,
+    270
+  ],
+  "contact": 29,
+  "dashStart": 35,
+  "dashEnd": 45,
+  "slashStart": 47,
+  "slashBrake": 48,
+  "slashEnd": 61,
+  "fadeStart": 66,
+  "distance": 128,
+  "returnStart": 63,
+  "fullyHidden": 78,
+  "returnEnd": 94,
+  "poseIndices": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    2,
+    3,
+    3,
+    5,
+    6,
+    7,
+    8,
+    9,
+    9,
+    9,
+    10,
+    11,
+    12,
+    12,
+    13,
+    13,
+    14,
+    14,
+    15,
+    15,
+    15,
+    16,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    24,
+    25
+  ],
+  "returnAtlas": {
+    "size": [
+      96,
+      72
+    ],
+    "columns": 8,
+    "offset": [
+      -73,
+      -87
+    ],
+    "frames": 32,
+    "source": [
+      0,
+      14
+    ],
+    "hidden": 15,
+    "destination": [
+      16,
+      31
+    ]
+  },
+  "verdictAtlas": {
+    "size": [
+      176,
+      64
+    ],
+    "columns": 8,
+    "offset": [
+      -20,
+      -42
+    ],
+    "frames": 52
+  }
+}
