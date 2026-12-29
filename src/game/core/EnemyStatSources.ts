@@ -2,7 +2,7 @@ import { BOSS_HP_GROWTH } from "../data/boss";
 import { resolveKeyedMap } from "./StatKeyedMap";
 import { resolveStats, type KeyedStatFamily, type StatId, type StatModifier, type StatSheet } from "./StatModel";
 import type { DamageTypeId } from "../data/damageTypes";
-import type { AttackForm, EnemyConfig } from "./types";
+import type { AttackForm, EnemyConfig, MaterialBonuses } from "./types";
 
 export interface EnemyAttackBonusStats {
   readonly globalDamageBonus?: number;
@@ -144,6 +144,7 @@ export function resolveEnemySpawnStats(
 export interface EnemyDefenseStats {
   readonly defense?: number;
   readonly resistances?: Readonly<Record<string, number>>;
+  readonly materialBonuses?: MaterialBonuses;
   readonly tough?: number;
 }
 
@@ -210,6 +211,7 @@ export function resolveEnemyDefense(
   const out: {
     defense?: number;
     resistances?: Readonly<Record<string, number>>;
+    materialBonuses?: MaterialBonuses;
     tough?: number;
   } = {};
 
@@ -244,6 +246,15 @@ export function resolveEnemyDefense(
       }
     }
     out.resistances = resolveKeyedMap("resistance", base, mods);
+  }
+
+  // 材质按攻击特征匹配，不参与元素减抗和穿透。每次生成独立复制。
+  if (cfg.materialBonuses !== undefined) {
+    for (const [feature, value] of Object.entries(cfg.materialBonuses)) {
+      const field = `EnemyConfig.materialBonuses[${feature}]`;
+      requireNonNegative(bonusValue(value, field), field);
+    }
+    out.materialBonuses = { ...cfg.materialBonuses };
   }
 
   if (cfg.tough !== undefined) {

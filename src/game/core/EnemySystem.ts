@@ -132,17 +132,8 @@ export function spawnEnemy(
     shootCd: 1 + Math.random() * 1.5,
     fuse: 0,
     noDrop: false,
-    // S4-D1：防御侧三项经 StatModel 权威解析；缺省配置仍不物化键。
-    ...(defenseStats.defense !== undefined
-      ? { defense: defenseStats.defense }
-      : {}),
-    ...(T.materialBonuses && { materialBonuses: { ...T.materialBonuses } }),
-    ...(defenseStats.resistances !== undefined
-      ? { resistances: { ...defenseStats.resistances } }
-      : {}),
-    ...(defenseStats.tough !== undefined
-      ? { tough: defenseStats.tough }
-      : {}),
+    // 每只敌人独立解析护甲、抗性、材质与通用减伤，保留未声明字段的缺省语义。
+    ...defenseStats,
     ...(difficulty.damageTakenMul !== 1
       ? { damageTakenMul: difficulty.damageTakenMul }
       : {}),

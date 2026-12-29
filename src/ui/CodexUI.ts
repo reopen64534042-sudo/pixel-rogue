@@ -1,4 +1,6 @@
 import type { GameCore } from "../game/core/GameCore";
+import type { AttackFeature } from "../game/core/types";
+import { armorFactor, materialBonus } from "../game/core/DamageMath";
 import {
   CODEX_ENTRIES,
   ENEMY_ENTRIES,
@@ -46,6 +48,11 @@ function chainMeta(entry: CodexEntry): string {
 }
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
+const FEATURE_LABELS: Record<AttackFeature, string> = {
+  slash: "斩击", pierce: "穿刺", impact: "冲击", beam: "光束", explosion: "爆炸",
+};
+const ARMOR_TYPES = Object.values(DAMAGE_TYPES)
+  .filter((type) => type.mitigation === "armor").map((type) => type.label).join("、");
 
 /**
  * 敌人详情里的属性表。
@@ -58,16 +65,14 @@ function enemyStatsHtml(entry: CodexEntry): string {
   const cfg = ETYPES[entry.link];
   if (!cfg) return "";
   const def = cfg.defense ?? 0;
-  const armorK = COMBAT_BALANCE.armorK;
-  const armorNote =
-    def > 0
-      ? `物理/引力承伤 ${Math.round((armorK / (armorK + def)) * 100)}%（减伤 ${Math.round((def / (armorK + def)) * 100)}%）；元素与真实伤害无视护甲`
-      : "无物理护甲";
+  const taken = armorFactor(def, COMBAT_BALANCE.armorK, 0);
+  const armorNote = `${ARMOR_TYPES}按基础护甲承伤 ${pct(taken)}（减伤 ${pct(1 - taken)}）。元素与真实伤害无视护甲。`;
   const resText = RESISTANCE_TYPES
-    .map((k) => {
-      const v = cfg.resistances?.[k];
-      return `${DAMAGE_TYPES[k].label} ${v !== undefined ? pct(v) : "—"}`;
-    })
+    .map((k) => `${DAMAGE_TYPES[k].label} ${pct(cfg.resistances?.[k] ?? 0)}`)
+    .join(" · ");
+  const weaknesses = (Object.keys(FEATURE_LABELS) as AttackFeature[])
+    .filter((feature) => cfg.materialBonuses?.[feature])
+    .map((feature) => `${FEATURE_LABELS[feature]} +${pct(materialBonus(cfg.materialBonuses, [feature]))}`)
     .join(" · ");
   const rows: [string, string, string][] = [
     ["生命", String(cfg.hp), entry.boss
@@ -78,7 +83,8 @@ function enemyStatsHtml(entry: CodexEntry): string {
     ["半径", String(cfg.r), "碰撞与受击体积"],
     ["经验", entry.boss ? `精英 ×${BOSS.reward.xpMul}` : entry.elite ? `25 + (波次−1) ×${ELITE_XP_STEP}` : String(cfg.xp), entry.boss ? `按当波精英经验×${BOSS.reward.xpMul}，再乘难度经验倍率` : entry.elite ? "再乘难度经验倍率；不是普通物种的基础经验" : "击杀获得的基础经验；无掉落子体除外"],
     ["护甲", def > 0 ? String(def) : "—", armorNote],
-    ["抗性", resText, `正值减伤、负值增伤（弱点）；减伤上限 ${pct(COMBAT_BALANCE.resistanceCap)}、弱点下限 ${pct(COMBAT_BALANCE.resistanceFloor)}；— 表示无抗性`],
+    ["抗性", resText, `0% 为中性，正值减伤，负值为弱点。范围 ${pct(COMBAT_BALANCE.resistanceFloor)} 至 ${pct(COMBAT_BALANCE.resistanceCap)}。`],
+    ["材质弱点", weaknesses || "无", "攻击特征匹配时增加伤害，多项只取最高。真实伤害不享受此加成。"],
     [
       "解锁波次",
       entry.boss ? "10 / 20 / 30…" : entry.spawnWave !== undefined ? String(entry.spawnWave) : cfg.w0 < 999 ? String(cfg.w0) : "特殊生成",

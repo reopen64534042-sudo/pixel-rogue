@@ -130,9 +130,9 @@
 | [src/game/core/LaserSystem.ts:160](../src/game/core/LaserSystem.ts) | hurtEnemy | "energy" | "ranged" | "laser:auxiliary" |
 | [src/game/core/LaserSystem.ts:231](../src/game/core/LaserSystem.ts) | hurtEnemy | "energy" | "ranged" | "laser:pulse" |
 | [src/game/core/LaserSystem.ts:249](../src/game/core/LaserSystem.ts) | hurtEnemy | "energy" | "ranged" | "laser:scatter" |
-| [src/game/core/EnemySystem.ts:310](../src/game/core/EnemySystem.ts) | damagePlayer | "frost" | "other" | "enemy:eliteNova" |
-| [src/game/core/EnemySystem.ts:412](../src/game/core/EnemySystem.ts) | damagePlayer | "fire" | "other" | "enemy:bomber" |
-| [src/game/core/EnemySystem.ts:678](../src/game/core/EnemySystem.ts) | damagePlayer | "physical" | "melee" | "enemy:contact" \| "enemy:chargeContact" |
+| [src/game/core/EnemySystem.ts:301](../src/game/core/EnemySystem.ts) | damagePlayer | "frost" | "other" | "enemy:eliteNova" |
+| [src/game/core/EnemySystem.ts:403](../src/game/core/EnemySystem.ts) | damagePlayer | "fire" | "other" | "enemy:bomber" |
+| [src/game/core/EnemySystem.ts:669](../src/game/core/EnemySystem.ts) | damagePlayer | "physical" | "melee" | "enemy:contact" \| "enemy:chargeContact" |
 | [src/game/core/MageSystem.ts:158](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:body" |
 | [src/game/core/MageSystem.ts:294](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:refract" |
 | [src/game/core/MageSystem.ts:451](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:body" \| "mage:meteor" |
@@ -147,25 +147,27 @@
 
 值来自 ETYPES 及其引用配置，尚未乘生成波次/精英/难度。缺省明确按 0 展示，工具不向配置写入中性字段。物理、能量和引力共用护甲。抗性只列注册表中 resistance 策略类型。控制免疫和递减由独立系统拥有，不能由抗性数值推导。
 
-| 类型 | 基础HP | 基础攻击 | 护甲 | 通用减伤 | fire | frost | lightning | 来源 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| lobber | 30 | 14 | 18 | 0（缺省） | 0.55 | -0.15 | 0（缺省） | [src/game/data/enemies.ts:4](../src/game/data/enemies.ts) |
-| bulwark | 55 | 12 | 45 | 0（缺省） | -0.1 | 0.2 | 0（缺省） | [src/game/data/enemies.ts:6](../src/game/data/enemies.ts) |
-| tether | 24 | 10 | 10 | 0（缺省） | 0（缺省） | -0.1 | 0.4 | [src/game/data/enemies.ts:8](../src/game/data/enemies.ts) |
-| shooter_elite | 32 | 12 | 12 | 0（缺省） | 0.1 | 0.15 | 0.45 | [src/game/data/enemies.ts:10](../src/game/data/enemies.ts) |
-| drummer_elite | 40 | 8 | 12 | 0（缺省） | 0.1 | 0（缺省） | 0.2 | [src/game/data/enemies.ts:13](../src/game/data/enemies.ts) |
-| boss_three | 1600 | 24 | 60 | 0（缺省） | 0.1 | 0.1 | 0.1 | [src/game/data/boss.ts:4](../src/game/data/boss.ts) |
-| slime | 19 | 10 | 25 | 0（缺省） | 0.15 | 0（缺省） | 0.05 | [src/game/data/enemies.ts:17](../src/game/data/enemies.ts) |
-| bat | 13 | 8 | 10 | 0（缺省） | 0.15 | 0（缺省） | 0（缺省） | [src/game/data/enemies.ts:29](../src/game/data/enemies.ts) |
-| brute | 65 | 18 | 60 | 0（缺省） | 0.3 | -0.2 | 0（缺省） | [src/game/data/enemies.ts:30](../src/game/data/enemies.ts) |
-| shooter | 22 | 10 | 15 | 0（缺省） | 0.1 | 0.15 | 0.45 | [src/game/data/enemies.ts:43](../src/game/data/enemies.ts) |
-| bomber | 16 | 20 | 18 | 0（缺省） | 0.55 | -0.2 | 0（缺省） | [src/game/data/enemies.ts:55](../src/game/data/enemies.ts) |
-| splitter | 30 | 9 | 20 | 0（缺省） | 0.2 | -0.1 | 0（缺省） | [src/game/data/enemies.ts:67](../src/game/data/enemies.ts) |
-| splitling | 12 | 5 | 10 | 0（缺省） | 0.2 | -0.1 | 0（缺省） | [src/game/data/enemies.ts:80](../src/game/data/enemies.ts) |
-| charger | 44 | 14 | 30 | 0（缺省） | 0.15 | -0.15 | 0（缺省） | [src/game/data/enemies.ts:92](../src/game/data/enemies.ts) |
-| drummer | 28 | 6 | 10 | 0（缺省） | 0.1 | 0（缺省） | 0.2 | [src/game/data/enemies.ts:104](../src/game/data/enemies.ts) |
-| spinner | 26 | 8 | 12 | 0（缺省） | 0.2 | -0.1 | 0（缺省） | [src/game/data/enemies.ts:116](../src/game/data/enemies.ts) |
-| burrower | 40 | 16 | 20 | 0（缺省） | 0.1 | 0.15 | 0（缺省） | [src/game/data/enemies.ts:128](../src/game/data/enemies.ts) |
+材质按攻击特征匹配，只取最高一项，最多 +15%。真实伤害不参与匹配。
+
+| 类型 | 基础HP | 基础攻击 | 护甲 | 通用减伤 | fire | frost | lightning | 材质弱点 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| lobber | 30 | 14 | 18 | 0（缺省） | 0.35 | -0.15 | 0（缺省） | 无 | [src/game/data/enemies.ts:10](../src/game/data/enemies.ts) |
+| bulwark | 55 | 12 | 45 | 0（缺省） | -0.1 | 0.2 | 0（缺省） | impact +0.15 | [src/game/data/enemies.ts:12](../src/game/data/enemies.ts) |
+| tether | 24 | 10 | 10 | 0（缺省） | 0（缺省） | -0.1 | 0.35 | 无 | [src/game/data/enemies.ts:14](../src/game/data/enemies.ts) |
+| shooter_elite | 32 | 12 | 12 | 0（缺省） | 0（缺省） | 0.15 | 0.25 | pierce +0.15 | [src/game/data/enemies.ts:16](../src/game/data/enemies.ts) |
+| drummer_elite | 40 | 8 | 12 | 0（缺省） | 0（缺省） | 0（缺省） | 0（缺省） | pierce +0.15 | [src/game/data/enemies.ts:19](../src/game/data/enemies.ts) |
+| boss_three | 1600 | 24 | 60 | 0（缺省） | 0.1 | 0.1 | 0.1 | 无 | [src/game/data/boss.ts:4](../src/game/data/boss.ts) |
+| slime | 19 | 10 | 25 | 0（缺省） | 0.05 | 0（缺省） | 0（缺省） | 无 | [src/game/data/enemies.ts:23](../src/game/data/enemies.ts) |
+| bat | 13 | 8 | 10 | 0（缺省） | 0（缺省） | 0（缺省） | 0（缺省） | slash +0.15 | [src/game/data/enemies.ts:35](../src/game/data/enemies.ts) |
+| brute | 65 | 18 | 60 | 0（缺省） | 0.2 | -0.15 | 0（缺省） | impact +0.15 | [src/game/data/enemies.ts:36](../src/game/data/enemies.ts) |
+| shooter | 22 | 10 | 15 | 0（缺省） | 0（缺省） | 0.15 | 0.2 | pierce +0.15 | [src/game/data/enemies.ts:50](../src/game/data/enemies.ts) |
+| bomber | 16 | 20 | 18 | 0（缺省） | 0.35 | -0.15 | 0（缺省） | pierce +0.15 | [src/game/data/enemies.ts:63](../src/game/data/enemies.ts) |
+| splitter | 30 | 9 | 20 | 0（缺省） | 0（缺省） | 0（缺省） | -0.15 | slash +0.15 | [src/game/data/enemies.ts:76](../src/game/data/enemies.ts) |
+| splitling | 12 | 5 | 10 | 0（缺省） | 0（缺省） | 0（缺省） | -0.15 | slash +0.15 | [src/game/data/enemies.ts:90](../src/game/data/enemies.ts) |
+| charger | 44 | 14 | 30 | 0（缺省） | 0（缺省） | 0（缺省） | 0（缺省） | 无 | [src/game/data/enemies.ts:103](../src/game/data/enemies.ts) |
+| drummer | 28 | 6 | 10 | 0（缺省） | 0（缺省） | 0（缺省） | 0（缺省） | pierce +0.15 | [src/game/data/enemies.ts:114](../src/game/data/enemies.ts) |
+| spinner | 26 | 8 | 12 | 0（缺省） | -0.15 | 0（缺省） | 0（缺省） | slash +0.15 | [src/game/data/enemies.ts:126](../src/game/data/enemies.ts) |
+| burrower | 40 | 16 | 20 | 0（缺省） | 0（缺省） | 0.15 | 0（缺省） | impact +0.15 | [src/game/data/enemies.ts:139](../src/game/data/enemies.ts) |
 
 岩石兽（普通/特殊/子体）、岩石巨兽（精英） 共用 brute 基础配置；生成修正单独应用，因此配置数与图鉴条目数不同。
 

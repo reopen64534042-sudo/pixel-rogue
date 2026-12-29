@@ -138,11 +138,20 @@ for (const row of profiles) {
   if (!damageTypes.has(row.type)) errors.push(`Unregistered profile type: ${row.table}.${row.name} -> ${row.type}`);
   if (!['melee', 'ranged', 'spell', 'other'].includes(row.form)) errors.push(`Unknown profile form: ${row.table}.${row.name} -> ${row.form}`);
 }
+const materialCap = Number(value(properties(variable(source('src/game/data/combatBalance.ts'), 'WEAKNESS_CAP')).get('material')));
+if (!Number.isFinite(materialCap) || materialCap <= 0) errors.push('Invalid WEAKNESS_CAP.material');
 const monsters = [...properties(variable(source('src/game/data/enemies.ts'), 'ETYPES'))].map(([id, node]) => {
   const cfg = properties(node);
   const resistance = cfg.has('resistances') ? properties(cfg.get('resistances')) : new Map();
+  const material = cfg.has('materialBonuses') ? properties(cfg.get('materialBonuses')) : new Map();
+  const weaknesses = [...material].map(([feature, amount]) => {
+    const type = checker.getTypeAtLocation(amount);
+    const bonus = type.isNumberLiteral() ? type.value : Number(value(amount));
+    if (!Number.isFinite(bonus) || bonus <= 0 || bonus > materialCap) errors.push(`${id}: invalid material bonus for ${feature}`);
+    return `${feature} +${bonus}`;
+  }).join('、');
   return { id, hp: value(cfg.get('hp')), damage: value(cfg.get('dmg')),
-    defense: value(cfg.get('defense')), tough: value(cfg.get('tough')),
+    defense: value(cfg.get('defense')), tough: value(cfg.get('tough')), weaknesses,
     resistances: resistanceTypes.map(key => value(resistance.get(key))), ...location(object(node)) };
 });
 const enemyEntries = unwrap(variable(source('src/game/codex/codexData.ts'), 'ENEMY_ENTRIES'));
@@ -182,8 +191,9 @@ else if (write) {
     table(['源码', '入口', 'type', 'form', 'skillId'], calls.map(row => [at(row), row.name, row.type, row.form, row.skillId])),
     '## 3. 全部怪物基础防御',
     '值来自 ETYPES 及其引用配置，尚未乘生成波次/精英/难度。缺省明确按 0 展示，工具不向配置写入中性字段。物理、能量和引力共用护甲。抗性只列注册表中 resistance 策略类型。控制免疫和递减由独立系统拥有，不能由抗性数值推导。',
-    table(['类型', '基础HP', '基础攻击', '护甲', '通用减伤', ...resistanceTypes, '来源'],
-      monsters.map(row => [row.id, row.hp, row.damage, row.defense, row.tough, ...row.resistances, at(row)])),
+    `材质按攻击特征匹配，只取最高一项，最多 +${materialCap * 100}%。真实伤害不参与匹配。`,
+    table(['类型', '基础HP', '基础攻击', '护甲', '通用减伤', ...resistanceTypes, '材质弱点', '来源'],
+      monsters.map(row => [row.id, row.hp, row.damage, row.defense, row.tough, ...row.resistances, row.weaknesses || '无', at(row)])),
     ...monsters.filter(monster => codex.filter(entry => entry.link === monster.id).length > 1).map(monster =>
       `${codex.filter(entry => entry.link === monster.id).map(entry => `${entry.name}（${entry.role}）`).join('、')} 共用 ${monster.id} 基础配置；生成修正单独应用，因此配置数与图鉴条目数不同。`),
     table(['图鉴', '角色', '配置'], codex.map(row => [row.name, row.role, row.link])),
