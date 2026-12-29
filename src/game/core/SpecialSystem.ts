@@ -1,4 +1,8 @@
 import {
+  FISSION_FRAGMENTS,
+  FISSION_LIFE,
+  FISSION_RANGE,
+  FISSION_SPEED,
   LASER_RANGE_MUL,
   LASER_WIDTH,
   MISSILE_BURN_DURATION,
@@ -13,8 +17,57 @@ import {
 import { KNOCK } from "../data/knockback";
 import type { GameCore } from "./GameCore";
 import { PLAYER_ATTACK_PROFILES as PA, withDamageType } from "../data/attackProfiles";
-import type { Enemy } from "./types";
-import { legacyLaserDamage, legacyMissileDamage, legacyMissileGroundDps } from "./DamageMath";
+import type { ChargedRound, Enemy } from "./types";
+import { getPlayerCombatStats } from "./CombatStats";
+import { canTargetEnemy } from "./EnemyDamageApplication";
+import { fissionDamage, legacyLaserDamage, legacyMissileDamage, legacyMissileGroundDps } from "./DamageMath";
+
+/** 强化普通弹只继承追踪和弹体转真。穿透、射程、分路与过载已在出膛时写进弹体。 */
+export function snapshotChargedRound(core: GameCore, special: boolean, enhancedNormal = false): ChargedRound {
+  const upgrades = core.specialUpgrades;
+  const talents = core.player.upCounts;
+  return {
+    trueDamage: (special || enhancedNormal) && upgrades.includes("trueDamage"),
+    homing: (special || enhancedNormal) && upgrades.includes("homing"),
+    partialTrue: special && upgrades.includes("partialTrue"),
+    currentHpDamage: special && upgrades.includes("currentHpDamage"),
+    maxHpDamage: special && upgrades.includes("maxHpDamage"),
+    fission: special && upgrades.includes("fission"),
+    execution: special && !!talents["处决"],
+    markCap: special && talents["贯穿标记"] ? (talents["深痕"] ? 2 : 1) : 0,
+  };
+}
+
+export function projectileSnapshot(core: GameCore) {
+  return { stats: getPlayerCombatStats(core.player), gambleAtLaunch: core.dodgeProcT > 0 };
+}
+
+/** 已按母弹出膛资格确认击杀，等死亡和当次经验结清后再选目标、取碎片自己的属性。 */
+export function launchFission(core: GameCore, enemy: Enemy, contactBase: number) {
+  const targets = core.enemies.filter(other => other !== enemy && canTargetEnemy(core, other) &&
+    Math.hypot(other.x - enemy.x, other.y - enemy.y) <= FISSION_RANGE).slice(0, FISSION_FRAGMENTS);
+  if (!targets.length) return;
+  const snapshot = projectileSnapshot(core);
+  for (const target of targets) {
+    const a = Math.atan2(target.y - enemy.y, target.x - enemy.x);
+    core.bullets.push({
+      attackProfile: PA.fission,
+      x: enemy.x, y: enemy.y,
+      vx: Math.cos(a) * FISSION_SPEED, vy: Math.sin(a) * FISSION_SPEED,
+      dmg: fissionDamage(contactBase),
+      pierce: 0, falloff: 1, life: FISSION_LIFE, size: 2, jumps: 0, hitList: [],
+      ...snapshot,
+    });
+  }
+  for (let j = 0; j < 6; j++) {
+    const a = (j / 6) * Math.PI * 2;
+    core.parts.push({
+      x: enemy.x, y: enemy.y,
+      vx: Math.cos(a) * 90, vy: Math.sin(a) * 90,
+      life: 0.25, c: "#ffd24a",
+    });
+  }
+}
 
 function pointSegmentDistance(
   px: number,
@@ -209,7 +262,7 @@ export function updateSpecialMissiles(this: GameCore, dt: number) {
 }
 
 /**
- * 强化弹命中积累经验；升级时按等级表提升伤害/穿透，
+ * 强化弹直击让目标损失生命时积累经验，升级时按等级表提升伤害/穿透，
  * 并在 L4-L12 按「档位 + 权重」随机获得一条尚未拥有的升级：
  * 第 1 抽只出基础形态，第 2 抽解锁过载、两系生命伤害与裂变，
  * 第 8 抽（L11/L12）解锁完全追踪与完全真实伤害。

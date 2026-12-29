@@ -733,6 +733,17 @@ export interface EnemyConfig {
   formDamageBonus?: Partial<Record<AttackForm, number>>;
   skillDamageBonus?: Readonly<Record<string, number>>;
 }
+/** 一次射击只创建一份，齐射与连发共用对象身份。逆矢独立一轮，碎片和轨迹没有此身份。 */
+export interface ChargedRound {
+  readonly trueDamage: boolean;
+  readonly homing: boolean;
+  readonly partialTrue: boolean;
+  readonly currentHpDamage: boolean;
+  readonly maxHpDamage: boolean;
+  readonly fission: boolean;
+  readonly execution: boolean;
+  readonly markCap: 0 | 1 | 2;
+}
 export interface Bullet extends Point {
   /** 发射时保留攻击身份，派生弹与普通弹不混用技能增伤键。 */
   attackProfile?: Readonly<AttackProfile>;
@@ -758,10 +769,8 @@ export interface Bullet extends Point {
   critBonus?: number;
   /** 射手强化弹标记；普通弹不写该键，保持旧对象形状。 */
   special?: boolean;
-  /** 强化普通弹：继承真伤（发射时固化）。 */
-  inheritTrue?: boolean;
-  /** 强化普通弹：继承完全追踪（发射时固化）。 */
-  inheritHoming?: boolean;
+  round?: ChargedRound;
+  gambleAtLaunch?: boolean;
   /**
    * 发射时攻击者快照（Combat Foundation S3-B 定稿接口）：
    * 与 EnemyBullet.stats 对称——增伤等攻击方属性按发射时固化，
@@ -956,6 +965,8 @@ export interface HitOptions {
   continuous?: boolean;
   /** 由持续武器按时间窗复用暴击结果，不额外掷骰。 */
   critical?: boolean;
+  /** 弹体发射、碎片生成或轨迹落下时锁定赌命，不预先消费一次性必暴。 */
+  gambleAtLaunch?: boolean;
   /** 附属光束与非触发时间窗不施加命中特效。 */
   noOnHit?: boolean;
   /** 持续武器合并飘字与音效。 */
@@ -966,10 +977,10 @@ export interface HitOptions {
   noLifesteal?: boolean;
   /** 吸血效率倍率；缺省 1，强化弹直击/轨迹为 0.3 */
   lifestealMul?: number;
-  /** 「附带真实伤害」：按原始伤害的该比例额外结算真实伤害 */
+  /** 「附带真实伤害」：按转真、标记与余韵生效后的弹体计算，不含生命附伤。 */
   trueFraction?: number;
-  /** 强化弹直击：伤害数字用金色，便于和导弹/爆炸区分 */
-  specialHit?: boolean;
+  /** 只有强化弹直击传入这一轮的标记和处决资格。 */
+  specialHit?: ChargedRound;
   /** 太刀「居合斩」：伤害数字用专属大字样式（见 FloatingText.iaiDmg） */
   iaiHit?: boolean;
   /** 大剑三段斩：伤害数字用暗金大字样式（见 FloatingText.triDmg） */

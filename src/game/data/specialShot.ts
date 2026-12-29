@@ -71,11 +71,11 @@ export interface SpecialUpgrade {
 export const DOUBLE_SHOT_DAMAGE_MUL = 0.8;
 /** 强化弹直击与轨迹的吸血效率（普通弹为 100%） */
 export const SPECIAL_LIFESTEAL_MUL = 0.3;
-/** 完全真实伤害的直伤倍率：无视防御，但只造成 80% 伤害 */
+/** 完全真实伤害只转换弹体，两份生命附伤保留物理属性。 */
 export const TRUE_DAMAGE_MUL = 0.8;
 /** 超载装填：穿透后的伤害地板（相对该发强化弹的发射伤害） */
 export const PIERCE_FLOOR_OVERLOAD = 0.3;
-/** 附带真实伤害：额外真实伤害占强化弹原始伤害的比例 */
+/** 附带真实伤害取转换、标记和余韵生效后的弹体，不含生命附伤。 */
 export const PARTIAL_TRUE_FRACTION = 0.3;
 /** 当前生命伤害：目标当前生命的比例 */
 export const CURRENT_HP_DAMAGE_FRACTION = 0.05;
@@ -131,7 +131,7 @@ export const SPECIAL_UPGRADES: readonly SpecialUpgrade[] = [
   {
     id: "partialTrue",
     name: "附带真实伤害",
-    desc: "强化弹额外造成 30% 真实伤害",
+    desc: "额外造成强化弹弹体伤害 30% 的真实伤害。先算转真，与弹体共享暴击，不计生命附伤",
     weight: 2,
     minPick: 1,
   },
@@ -147,21 +147,21 @@ export const SPECIAL_UPGRADES: readonly SpecialUpgrade[] = [
   {
     id: "currentHpDamage",
     name: "当前生命伤害",
-    desc: `强化弹额外造成目标当前生命 5% 的物理伤害，最多不超过强化弹伤害的 ${HP_DAMAGE_CAP_MUL} 倍`,
+    desc: `附加目标当前生命 5% 的物理伤害，上限为本次穿透衰减后、转真前弹体的 ${HP_DAMAGE_CAP_MUL} 倍。不暴击，不吃增伤`,
     weight: 2,
     minPick: 2,
   },
   {
     id: "maxHpDamage",
     name: "最大生命伤害",
-    desc: `强化弹额外造成目标最大生命 2% 的物理伤害，最多不超过强化弹伤害的 ${HP_DAMAGE_CAP_MUL} 倍`,
+    desc: `附加目标最大生命 2% 的物理伤害，上限为本次穿透衰减后、转真前弹体的 ${HP_DAMAGE_CAP_MUL} 倍。不暴击，不吃增伤`,
     weight: 2,
     minPick: 2,
   },
   {
     id: "fission",
     name: "裂变",
-    desc: "强化弹击杀敌人时，向附近最多 2 个敌人发射 50% 伤害的碎片",
+    desc: "强化弹击杀时向附近最多 2 个敌人各发射一枚物理碎片。每片取本次衰减后弹体原伤的 50%，独立暴击，不再裂变",
     weight: 2,
     minPick: 2,
   },
@@ -177,7 +177,7 @@ export const SPECIAL_UPGRADES: readonly SpecialUpgrade[] = [
   {
     id: "trueDamage",
     name: "完全真实伤害",
-    desc: "强化弹直击伤害 ×0.8，无视护甲、抗性和目标自身减伤。难度减伤、穿透衰减仍生效",
+    desc: "强化弹弹体伤害 ×0.8 并转为真实伤害。两种生命附伤仍受护甲影响，难度减伤和穿透衰减照常生效",
     weight: 1,
     minPick: 8,
   },

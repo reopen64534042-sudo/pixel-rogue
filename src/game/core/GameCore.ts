@@ -140,6 +140,7 @@ import type {
   Bolt,
   Box,
   Bullet,
+  CombatStatsSnapshot,
   DamageCause,
   DamageSource,
   DamageTakenEvent,
@@ -263,6 +264,8 @@ export class GameCore {
     t: number;
     dmg: number;
     hit: Enemy[];
+    stats: Readonly<CombatStatsSnapshot>;
+    gambleAtLaunch: boolean;
     lifestealMul?: number;
   }[] = [];
   readonly webs = new WebSystem();
@@ -615,7 +618,7 @@ export class GameCore {
   tutorialDashed = false;
   tutorialHit = false;
   tutorialProfDone = false;
-  /** 射手教程第 3 步：已命中的强化弹次数 */
+  /** 射手教程第 3 步：强化弹直击造成生命损失的次数 */
   tutorialSpecialHits = 0;
   /** 教程第 1 步：按过任意移动键（不再等走满距离） */
   tutorialMoved = false;

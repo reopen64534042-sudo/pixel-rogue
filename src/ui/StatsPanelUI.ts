@@ -2097,27 +2097,27 @@ export class StatsPanelUI {
         const rows: [string, string][] = [
           [lbl("repeat", "定期强化"), untilSpecial === 1 ? "下次射击" : `再射 ${untilSpecial} 次`],
           [lbl("sprout", "武器经验"), this.core.tutorialMode ? "练习不计" :
-            specialStats.xpToNext === null ? "已满级" : "强化弹直击 +1"],
+            specialStats.xpToNext === null ? "已满级" : "强化弹直击扣血 +1"],
           [lbl("trident", "穿透后伤害"), `保留 ${pct(p.pierceFalloff)}`],
           [lbl("bird", "强化弹飞行"), specialStats.infiniteFlight ? "可飞出射程" : "限射程内"],
         ];
         if (this.core.specialLoaded) rows.push([lbl("arrowUp", "已装填"), "下次射击强化"]);
         if (this.core.dodgeProcT > 0)
-          rows.push([lbl("lightning", "赌命"), `剩余 ${this.core.dodgeProcT.toFixed(1)} 秒 · 射击全强化，命中必暴，受伤 +25%`]);
+          rows.push([lbl("lightning", "赌命"), `剩余 ${this.core.dodgeProcT.toFixed(1)} 秒 · 新射击全强化且必暴，受伤 +25%`]);
         if (this.core.specialUpgrades.includes("overload")) {
           const left = OVERLOAD_EVERY - (this.core.specialShotCount % OVERLOAD_EVERY);
           rows.push([lbl("starburst", `过载 ×${OVERLOAD_DAMAGE_MUL}`), left === 1 ? "下次强化" : `再强化 ${left} 次`]);
         }
         const effects = [
-          this.core.dodgeNextCrit ? "必暴" : "",
-          this.core.dodgeNextDmg > 1 ? `伤害 +${pct(this.core.dodgeNextDmg - 1)}` : "",
+          this.core.dodgeNextCrit ? "必暴，已有必暴则保留" : "",
+          this.core.dodgeNextDmg > 1 ? `弹体和附真 +${pct(this.core.dodgeNextDmg - 1)}` : "",
         ].filter(Boolean);
         if (effects.length) rows.push([lbl("lightning", "下次强化弹直击"), effects.join(" · ")]);
         specialEl.innerHTML = renderRows(rows);
         if (rulesList) {
           const rules: [string, string][] = [
             ["定期强化", `每射击 ${SPECIAL_SHOT_EVERY} 次，第 ${SPECIAL_SHOT_EVERY} 次发射强化弹。齐射和连发都只算一次。额外装填不重置计数，碰上定期强化也只触发一次。`],
-            ["武器经验", "每颗强化弹直击一个目标就得 1 点经验。穿透后击中下一个目标还能再得。普通弹、轨迹和碎片不计。"],
+            ["武器经验", "每颗强化弹直击时，每让一个目标损失生命就得 1 点经验。穿透后还能再得。普通弹、轨迹和碎片不计。"],
             ["穿透与射程", "穿透 1 次，可以再打一个目标。Lv.3 起强化弹可飞出射程，索敌距离不变。穿透和弹射用完后命中，或飞出地图，弹丸消失。"],
             ["伤害基准", "按单发计算，不含距离、齐射、连发、过载、命中特效和敌方防御。"],
             ["吸血", `本波普通弹按吸血属性的 ${difficultyPercent(healing)} 生效，强化弹直击和轨迹按 ${difficultyPercent(SPECIAL_LIFESTEAL_MUL * healing)} 生效。`],
@@ -2126,7 +2126,7 @@ export class StatsPanelUI {
             const bullet = charged.enhanced ? "强化弹和普通弹" : "强化弹";
             rules.push(["距离即收益", `开火时目标距离达到射程的 92%，${bullet}额外穿透 ${shooterDistanceBonus(1).pierce} 次。穿透次数栏不含这项加成。`]);
           }
-          if (p.upCounts["逆矢"]) rules.push(["逆矢", "反击弹直击也给经验，不推进定期强化或过载。"]);
+          if (p.upCounts["逆矢"]) rules.push(["逆矢", "反击弹直击扣血也给经验，不推进定期强化或过载。"]);
           rulesList.innerHTML = renderRows(rules);
         }
         if (specialUpgradesTitle)

@@ -41,9 +41,9 @@ const firstSpecialUpgradeLevel = SPECIAL_LEVELS.findIndex(level => level.grantsU
 /** Public reference data; these entries never become collectible talent save keys. */
 export const OTHER_WEAPON_ENTRIES: readonly CodexEntry[] = [
   reference("charged", "", "强化弹",
-    `每射击 ${SPECIAL_SHOT_EVERY} 次强化一次。齐射和连发都只算一次射击。每颗强化弹直击一个目标就得 1 点武器经验，穿透后还能再得。试着让敌人排成一线。天赋额外装填的强化弹不会重置射击计数。`, "overview", "主武器"),
+    `每射击 ${SPECIAL_SHOT_EVERY} 次强化一次。齐射和连发都只算一次射击。每颗强化弹直击时，每让一个目标损失生命就得 1 点武器经验。穿透后还能再得，轨迹和碎片不计。天赋额外装填不会重置射击计数。`, "overview", "主武器"),
   reference("charged", "growth", "强化弹成长",
-    `Lv.3 起强化弹能飞出射程，索敌距离不变。Lv.${firstSpecialUpgradeLevel}–${SPECIAL_LEVELS.length} 每级随机获得一项不重复的升级。Lv.5 起可能获得过载等效果，Lv.11 起才可能获得完全追踪或完全真实伤害。每级所需直击次数为 ${xpText(SPECIAL_LEVELS.map(l => l.xpToNext))}。`),
+    `Lv.3 起强化弹能飞出射程，索敌距离不变。Lv.${firstSpecialUpgradeLevel}–${SPECIAL_LEVELS.length} 每级随机获得一项不重复的升级，在途弹丸保持发射时的效果。Lv.5 起可能获得过载等效果，Lv.11 起才可能获得完全追踪或完全真实伤害。每级所需经验为 ${xpText(SPECIAL_LEVELS.map(l => l.xpToNext))}。`),
   ...SPECIAL_UPGRADES.map(u => reference("charged", `upgrade-${u.id}`, u.name, u.desc,
     "upgrade", `Lv.${firstSpecialUpgradeLevel + u.minPick - 1} 起进入升级池`)),
 

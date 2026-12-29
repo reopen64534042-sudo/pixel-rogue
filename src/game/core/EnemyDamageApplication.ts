@@ -7,6 +7,21 @@ import { calculateDamage } from "./DamageSystem";
 import type { GameCore } from "./GameCore";
 import type { AttackFeature, AttackForm, CombatStatsSnapshot, DamageResult, DamageSource, Enemy } from "./types";
 
+/** 神速已登记致死的敌人等同离场。普通冰冻、转阶段无敌都不移除碰撞体。 */
+export function canCollideWithEnemy(core: GameCore, enemy: Enemy): boolean {
+  return !enemy.dead && enemy.hp > 0 && !core.ultimate.frozen(enemy);
+}
+
+/** 每次独立命中前判断。钻地不会免疫已经覆盖到它的攻击。 */
+export function canHitEnemy(core: GameCore, enemy: Enemy): boolean {
+  return core.state === "play" && canCollideWithEnemy(core, enemy) && !bossInvulnerable(core, enemy);
+}
+
+/** 自动主攻和重新索敌另排除下潜、地下、出土预警。 */
+export function canTargetEnemy(core: GameCore, enemy: Enemy): boolean {
+  return enemy.burrowState === undefined && canHitEnemy(core, enemy);
+}
+
 /** HP 只在这里扣除；调用方在原有副作用时点同步 Boss 阶段、处理死亡。 */
 export function applyEnemyHpDamage(enemy: Enemy, damage: number, protectedHit = false): number {
   const hpBefore = enemy.hp;
@@ -66,7 +81,7 @@ export function applyEnemyDotDamage(
     attackerStats: opts.attackerStats ?? getPlayerCombatStats(core.player),
     defenderStats: getEnemyCombatStats(enemy, 0, opts.resistancePen ?? 0),
   });
-  const taken = enemy.dead || enemy.hp <= 0 || core.ultimate.frozen(enemy) || bossInvulnerable(core, enemy)
+  const taken = !canCollideWithEnemy(core, enemy) || bossInvulnerable(core, enemy)
     ? 0 : enemyDotTakenDamage(
     calc.settledDamage, enemy.damageTakenMul ?? 1, bossDamageTakenMultiplier(core, enemy),
   );

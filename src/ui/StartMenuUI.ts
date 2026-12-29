@@ -1358,7 +1358,7 @@ export class StartMenuUI {
         };
       return {
         title: "强化弹直击",
-        body: `每 ${SPECIAL_SHOT_EVERY} 枪强化一次。实战每直击一只，武器经验 +1，穿透后再命中也算。`,
+        body: `每 ${SPECIAL_SHOT_EVERY} 枪强化一次。强化弹直击每伤到一只敌人，武器经验 +1，穿透后也算。`,
       };
     }
     if (prof === "warrior" && step === 4) {

@@ -7,10 +7,10 @@ import { ARENA_CONTROLS } from "../data/arenaObjects";
 import { enemyGuardMultiplier } from "./DamageMath";
 import { interruptEnemyAction } from "./EnemyBehaviors";
 import { emitEnemyVisual } from "./EnemyVisualEvents";
-import { bossInvulnerable, clearBossTransient, syncBossPhase } from "./BossSystem";
+import { clearBossTransient, syncBossPhase } from "./BossSystem";
 import { CONDITIONAL_DAMAGE as CD } from "../data/combatBalance";
 import { PLAYER_ATTACK_PROFILES as PA, type ARENA_ATTACK_PROFILES } from "../data/attackProfiles";
-import { applyEnemyDotDamage, applyEnemyHpDamage, resolveEnemyHitDamage } from "./EnemyDamageApplication";
+import { applyEnemyDotDamage, applyEnemyHpDamage, canHitEnemy, resolveEnemyHitDamage } from "./EnemyDamageApplication";
 import type { GameCore } from "./GameCore";
 import {
   BOX_DROP_CAP,
@@ -47,12 +47,6 @@ import type {
   Point,
 } from "./types";
 import {
-  FISSION_FRAGMENTS,
-  FISSION_LIFE,
-  FISSION_RANGE,
-  FISSION_SPEED,
-} from "../data/specialShot";
-import {
   laserIncomingDamage,
   missileIncomingDamage,
   shieldShockDamage,
@@ -62,7 +56,6 @@ import {
   gambleIncomingDamage,
   effectiveEnemyDamage,
   reachesDamageThreshold,
-  fissionDamage,
   thornsDamage,
 } from "./DamageMath";
 
@@ -136,24 +129,17 @@ export function hurtEnemy(
   ky = 0,
   opts: HitOptions = {},
 ): DamageResult | undefined {
-  if (e.dead || e.hp <= 0 || this.ultimate.frozen(e) || this.state !== "play" || bossInvulnerable(this, e)) return undefined;
+  if (!canHitEnemy(this, e)) return undefined;
   const p = this.player;
   const isHit = opts.kind !== "dot";
   const onHit = isHit && !opts.noOnHit;
   const shadowHit = opts.src === "shadowRush" || opts.src === "shadowReturn" || opts.src === "shadowSever" ||
     opts.src === "shadowWeave" || opts.src === "shadowSwap";
   if (this.tutorialMode) this.tutorialHit = true;
-  // §3.4 步骤 3：暴击判定留在编排层，掷骰条件与次数与旧路径一致。
-  // PR #4 评审 P2：暴击率与倍率同源——弹丸命中优先读发射时快照的 critChance，
-  // 其余路径读当前玩家；不新增随机调用、不改变命中执行顺序
-  // S2：必暴来源统一在这里裁决——冷读（闪避后一次性）、赌命（闪避后窗口内全部）、
-  // 处决（低血标记目标）。三者都只把 critChance 抬到 1，**掷骰次数不变**，
-  // 因此不改变随机序列（parity 的种子 LCG 依赖调用次数恒定）。
-  const coldRead = onHit && opts.specialHit === true && this.dodgeNextCrit;
-  const forcedByDodge = coldRead || this.dodgeProcT > 0;
+  // 出手时锁定赌命和处决资格。目标的生命与旧标记在每次独立命中时重读。
+  const gamble = opts.gambleAtLaunch ?? (this.dodgeProcT > 0);
   const executing =
-    opts.specialHit === true &&
-    (p.upCounts["处决"] || 0) > 0 &&
+    opts.specialHit?.execution &&
     e.markStacks > 0 &&
     e.hp <= e.maxhp * 0.2;
   // 连闪·锐势：冲刺后 2 秒内，太刀近战暴击率/暴击伤害 +30%。
@@ -163,14 +149,12 @@ export function hurtEnemy(
     this.warriorStyle !== "greatsword" &&
     this.warriorLianShanT > 0 &&
     opts.form === "melee";
-  const critChance =
-    !opts.noCrit && (forcedByDodge || executing)
-      ? 1
-      : Math.min(
-          1,
-          (opts.attackerStats?.critChance ?? p.crit) +
-            (ruiShi ? WARRIOR_BALANCE.lianShan.critBonus : 0),
-        );
+  const naturalChance = (opts.attackerStats?.critChance ?? p.crit) +
+    (ruiShi ? WARRIOR_BALANCE.lianShan.critBonus : 0);
+  // 先判断是否仍可能不暴击，再消耗冷读。保持每次独立直击一次掷骰，不看结果返还。
+  const coldRead = onHit && opts.specialHit && this.dodgeNextCrit && !opts.noCrit &&
+    opts.critical === undefined && !gamble && !executing && naturalChance < 1;
+  const critChance = gamble || executing || coldRead ? 1 : Math.min(1, naturalChance);
   let crit = false;
   if (isHit && !opts.noCrit && (opts.critical ?? (Math.random() < critChance))) {
     crit = true;
@@ -184,7 +168,7 @@ export function hurtEnemy(
   )
     dmg = bloodDebtDamage(dmg, this.warriorBloodDebtStacks);
   // 冷读只消费一次强化弹直击。在途普通弹即使自然暴击也不消耗它。
-  if (crit && coldRead) this.dodgeNextCrit = false;
+  if (coldRead) this.dodgeNextCrit = false;
   // 「贯穿标记」/「深痕」：标记只放大强化弹直接命中，每层 +15%。
   if (opts.specialHit && e.markStacks > 0) dmg = markedShotDamage(dmg, e.markStacks);
   // 「余韵」：闪避后的一次性强化弹伤害加成，命中强化弹时消费
@@ -246,7 +230,7 @@ export function hurtEnemy(
   });
   let settled = calc.settledDamage;
   const primarySettled = settled;
-  let trueDamage = 0;
+  let trueDamage = opts.type === "true" ? primarySettled : 0;
   for (const component of opts.components ?? []) {
     // 只有同一攻击形式可以复用主段的专属穿透。独立声明的 0 也有效。
     const form = component.form ?? opts.form ?? "other";
@@ -309,8 +293,8 @@ export function hurtEnemy(
     trueDamage *= dmg / finalDamage.settledDamage;
   }
   // 主伤害和附带的真实伤害分开显示：主数字保持原样式，真实部分用小号 +N 紧跟右侧。
-  const mainIsTrue = opts.type === "true" || (trueDamage > 0 && trueDamage >= dmg);
-  const mainSpecial = opts.specialHit === true && !mainIsTrue;
+  const mainIsTrue = trueDamage > 0 && trueDamage >= dmg;
+  const mainSpecial = !!opts.specialHit && !mainIsTrue;
   // 先给整击取显示值，再从中分配附伤，不把两笔小数都显示成 1。
   const totalLabel = Math.max(1, Math.round(dmg));
   const trueLabel = mainIsTrue ? 0 : Math.min(totalLabel - 1, Math.round(trueDamage));
@@ -416,9 +400,9 @@ export function hurtEnemy(
   }
   // 「贯穿标记」：只有强化弹直接命中才叠层，普通命中不叠。
   // 上限由「深痕」决定；标记常驻，不因换目标清空。
-  if (onHit && opts.specialHit && (p.upCounts["贯穿标记"] || 0) > 0) {
-    const cap = (p.upCounts["深痕"] || 0) > 0 ? 2 : 1;
-    e.markStacks = Math.min(cap, e.markStacks + 1);
+  if (onHit && opts.specialHit?.markCap) {
+    // 较早出膛的单层标记弹不会抹去后发先至的第二层。
+    if (e.markStacks < opts.specialHit.markCap) e.markStacks++;
     e.markHits = 0;
   }
   const hpBefore = cut ? cut.record(this, e, dmg, source) : applyEnemyHpDamage(e, dmg, protectedHit);
@@ -471,48 +455,6 @@ export function hurtEnemy(
       this.audio.beep(frequency, 0.04, "square", 0.025, -80);
   }
   if (e.hp <= 0) {
-    // 「裂变」：强化弹击杀时向附近敌人发射碎片；碎片是普通弹，不再触发裂变。
-    if (isHit && !opts.noChain && opts.specialHit && this.specialUpgrades.includes("fission")) {
-      const targets = this.enemies
-        .filter(
-          (o) =>
-            o !== e &&
-            !o.dead &&
-            Math.hypot(o.x - e.x, o.y - e.y) <= FISSION_RANGE,
-        )
-        .slice(0, FISSION_FRAGMENTS);
-      for (const target of targets) {
-        const a = Math.atan2(target.y - e.y, target.x - e.x);
-        this.bullets.push({
-          attackProfile: PA.fission,
-          x: e.x,
-          y: e.y,
-          vx: Math.cos(a) * FISSION_SPEED,
-          vy: Math.sin(a) * FISSION_SPEED,
-          dmg: fissionDamage(dmg),
-          pierce: 0,
-          falloff: 1,
-          life: FISSION_LIFE,
-          size: 2,
-          jumps: 0,
-          hitList: [],
-          stats: getPlayerCombatStats(p),
-        });
-      }
-      if (targets.length) {
-        for (let j = 0; j < 6; j++) {
-          const a = (j / 6) * Math.PI * 2;
-          this.parts.push({
-            x: e.x,
-            y: e.y,
-            vx: Math.cos(a) * 90,
-            vy: Math.sin(a) * 90,
-            life: 0.25,
-            c: "#ffd24a",
-          });
-        }
-      }
-    }
     this.killEnemy(e, opts.fromExplode, opts.iaiHit || shadowHit);
   }
   // §3.5：结算伤害与实际生命损失分开，溢出部分不计入 effectiveHpLoss；

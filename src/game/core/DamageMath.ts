@@ -3,7 +3,7 @@ import { BLADE_DAMAGE, BOSS_DAMAGE, SHADOW_DAMAGE_RATIO, SHADOW_ART_DAMAGE } fro
 import { ELITE_XP_STEP } from "../data/constants";
 import type { DamageTypeId } from "../data/damageTypes";
 import type { LaserLane } from "../data/laser";
-import type { AttackFeature, CombatStatsSnapshot, DamageRequest, Enemy, MaterialBonuses, Player, Point } from "./types";
+import type { AttackFeature, ChargedRound, CombatStatsSnapshot, DamageComponent, DamageRequest, Enemy, MaterialBonuses, Player, Point } from "./types";
 import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
 import { LASER_DAMAGE as LD, MISSILE_DAMAGE as MD } from "../data/combatBalance";
 import { COMBAT_BALANCE as CB, WEAKNESS_CAP } from "../data/combatBalance";
@@ -151,13 +151,22 @@ export const projectileTrailDamage = (damage: number) => damage * OLD.trail;
 export const fissionDamage = (damage: number) => damage * FISSION_DAMAGE_MUL;
 export const thornsDamage = (p: Pick<Player, "damage" | "upCounts">) =>
   (p.upCounts["荆棘重铠"] || 0) > 0 ? p.damage * WARRIOR_BALANCE.counterChain.thornsMeleeMul : 0;
-export function projectileHitDamage(base: number, hp: number, maxhp: number,
-  currentHp: boolean, maxHp: boolean, trueDamage: boolean): number {
-  let damage = base;
-  if (currentHp) damage += Math.min(hp * CURRENT_HP_DAMAGE_FRACTION, base * HP_DAMAGE_CAP_MUL);
-  if (maxHp) damage += Math.min(maxhp * MAX_HP_DAMAGE_FRACTION, base * HP_DAMAGE_CAP_MUL);
-  if (trueDamage) damage *= TRUE_DAMAGE_MUL;
-  return damage;
+export const projectileBodyDamage = (base: number, convert: boolean) => convert ? base * TRUE_DAMAGE_MUL : base;
+
+/** 同一接触的两份生命附伤各按贯穿衰减后、转真前的弹体封顶，只过物理防御。 */
+export function projectileHpComponents(
+  base: number, target: Pick<Enemy, "hp" | "maxhp">, round?: ChargedRound,
+): DamageComponent[] | undefined {
+  if (!round?.currentHpDamage && !round?.maxHpDamage) return;
+  const cap = base * HP_DAMAGE_CAP_MUL;
+  const components: DamageComponent[] = [];
+  if (round.currentHpDamage) components.push({
+    type: "physical", form: "ranged", rawAmount: Math.min(target.hp * CURRENT_HP_DAMAGE_FRACTION, cap), inheritBonuses: false,
+  });
+  if (round.maxHpDamage) components.push({
+    type: "physical", form: "ranged", rawAmount: Math.min(target.maxhp * MAX_HP_DAMAGE_FRACTION, cap), inheritBonuses: false,
+  });
+  return components;
 }
 export function projectilePierceDamage(damage: number, falloff: number, launch?: number, floor?: number): number {
   const reduced = damage * falloff;

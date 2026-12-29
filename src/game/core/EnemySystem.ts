@@ -17,7 +17,8 @@ import { chase, distanceToWall, keepDistance, moveOnGround, pursuitTarget, separ
 import { emitEnemyVisual } from "./EnemyVisualEvents";
 import { ELEMENTAL_MAGE } from "../data/elementalMage";
 import { resolveDifficulty } from "../data/difficulty";
-import { getEnemyCombatStats, getPlayerCombatStats, tickDefenseReductions } from "./CombatStats";
+import { getEnemyCombatStats, tickDefenseReductions } from "./CombatStats";
+import { projectileSnapshot, snapshotChargedRound } from "./SpecialSystem";
 import { professionPierce } from "./AttributeSources";
 import { counterShotDamage, enemyAttackDamage, enemyContactDamage } from "./DamageMath";
 import { getSpecialLevelStats } from "../data/specialShot";
@@ -158,17 +159,22 @@ export function spawnEnemy(
   return spawned;
 }
 
+function defaultTarget(core: GameCore, e: Enemy): boolean {
+  return !e.dead && !core.ultimate.frozen(e) && e.burrowState === undefined;
+}
+
 export function nearestEnemy(
   this: GameCore,
   x: number,
   y: number,
   maxD: number,
   exclude?: Enemy,
+  eligible = defaultTarget,
 ) {
   let best = null,
     bd = maxD * maxD;
   for (const e of this.enemies) {
-    if (e.dead || this.ultimate.frozen(e) || e === exclude || e.burrowState !== undefined) continue;
+    if (e === exclude || !eligible(this, e)) continue;
     const dx = e.x - x,
       dy = e.y - y,
       d = dx * dx + dy * dy;
@@ -651,7 +657,8 @@ export function updateEnemies(this: GameCore, dt: number) {
           hitList: [],
           trail: (p.upCounts["贯穿轨迹"] || 0) > 0 ? 0.6 : 0,
           special: true,
-          stats: getPlayerCombatStats(p),
+          round: snapshotChargedRound(this, true),
+          ...projectileSnapshot(this),
         });
         this.counterCd = 3;
         this.addText(p.x, p.y - 12, "逆矢", "#ffd24a");

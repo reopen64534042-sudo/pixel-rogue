@@ -1,10 +1,12 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { updateAttacks } from "../src/game/core/AttackSystem";
 import { spawnBoss } from "../src/game/core/BossSystem";
 import { applyDefenseReduction, tickDefenseReductions } from "../src/game/core/CombatStats";
 import { domainSnapshot, updateDomain } from "../src/game/core/DomainSystem";
 import { GameCore } from "../src/game/core/GameCore";
 import { updateMissile } from "../src/game/core/MissileSystem";
 import { updateProgression } from "../src/game/core/ProgressionSystem";
+import { updateProjectiles } from "../src/game/core/ProjectileSystem";
 import { PLAYER_ATTACK_PROFILES as PA } from "../src/game/data/attackProfiles";
 import { DOMAIN } from "../src/game/data/domain";
 import { earnedAchievements } from "../src/game/meta/achievements";
@@ -75,6 +77,49 @@ it("先减防后穿透，负甲不被穿透放大，材质择高，异源减抗�
   expect(fire()?.settledDamage).toBeCloseTo(100);
   tickDefenseReductions(e, 1);
   expect(fire()?.settledDamage).toBeCloseTo(90);
+});
+
+it.each([false, true])("强化弹两份生命附伤始终走物理，附真只取弹体，转真 %s", convert => {
+  const c = game("shooter", "katana", "charged");
+  const e = enemy(c);
+  e.hp = e.maxhp = 2000;
+  e.defense = 50;
+  Object.assign(c.player, { damage: 100 / 1.5, boltDmgMul: 1, fireCd: 0 });
+  c.specialUpgrades = ["currentHpDamage", "maxHpDamage", "partialTrue"];
+  if (convert) c.specialUpgrades.push("trueDamage");
+  c.specialLoaded = true;
+  updateAttacks.call(c, dt);
+  c.specialUpgrades = [];
+  for (let i = 0; i < 10; i++) updateProjectiles.call(c, dt);
+  expect(e.hp).toBeCloseTo(2000 - (convert ? 174 : 150));
+  expect(c.texts.map(t => t.s)).toEqual(convert ? ["70", "+104"] : ["120", "+30"]);
+  expect(c.specialXp).toBe(1);
+});
+
+it("转场挡住在途强化弹的命中收益，保留衰减和冷读，后排首次有效直击才消耗", () => {
+  const c = game("shooter", "katana", "charged");
+  spawnBoss(c);
+  const boss = c.bossState!;
+  const e = boss.enemy;
+  Object.assign(e, { x: c.player.x + 40, y: c.player.y - 3, hp: 1, markStacks: 1 });
+  const rear = enemy(c, c.player.x + 90, e.y);
+  rear.hp = rear.maxhp = 1000;
+  Object.assign(c.player, { damage: 100 / 1.5, boltDmgMul: 1, critMul: 1.5, fireCd: 0, pierceFalloff: 0.5 });
+  Object.assign(c.player.upCounts, { 贯穿标记: 1, 深痕: 1, 处决: 1 });
+  c.specialLoaded = c.dodgeNextCrit = true;
+  updateAttacks.call(c, dt);
+  boss.action = "transition";
+  const first = c.bullets[0];
+  for (let i = 0; i < 20 && !first.hitList.includes(e); i++) updateProjectiles.call(c, dt);
+  expect(first.dmg).toBeCloseTo(50);
+  expect(e.hp).toBe(1);
+  expect(e.markStacks).toBe(1);
+  expect(c.specialXp).toBe(0);
+  expect(c.dodgeNextCrit).toBe(true);
+  for (let i = 0; i < 30; i++) updateProjectiles.call(c, dt);
+  expect(rear.hp).toBeCloseTo(925);
+  expect(c.specialXp).toBe(1);
+  expect(c.dodgeNextCrit).toBe(false);
 });
 
 it.each([false, true])("双联首枚命中后才挂标，转场不占首击，首枚转场 %s", transition => {

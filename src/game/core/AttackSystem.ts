@@ -9,10 +9,12 @@ import {
   PIERCE_FLOOR_OVERLOAD,
   getSpecialLevelStats,
 } from "../data/specialShot";
-import { getPlayerCombatStats } from "./CombatStats";
+import { canTargetEnemy } from "./EnemyDamageApplication";
 import {
   fireSpecialLaser,
   launchSpecialMissile,
+  projectileSnapshot,
+  snapshotChargedRound,
   updateSpecialMissiles,
 } from "./SpecialSystem";
 import { professionPierce } from "./AttributeSources";
@@ -43,7 +45,7 @@ export function updateAttacks(this: GameCore, dt: number) {
   if (this.prof === "shooter" && this.shooterWeapon === "missile") updateMissile.call(this, dt);
   if (this.prof === "shooter" && this.shooterWeapon === "charged" && p.fireCd <= 0) {
     // S1：射程改为玩家属性（base 130）；索敌半径与弹道 life 共用同一值
-    const tgt = this.nearestEnemy(p.x, p.y, p.attackRange);
+    const tgt = this.nearestEnemy(p.x, p.y, p.attackRange, undefined, canTargetEnemy);
     if (tgt) {
       p.fireCd = 1 / chargedFireRate(this);
       const base = Math.atan2(tgt.y - (p.y - 3), tgt.x - p.x);
@@ -94,13 +96,15 @@ export function updateAttacks(this: GameCore, dt: number) {
         special && this.specialUpgrades.includes("doubleShot") ? 2 : 1;
       const copyDamageMul = copies > 1 ? DOUBLE_SHOT_DAMAGE_MUL : 1;
       const shots = special ? volley : p.multishot;
+      const round = snapshotChargedRound(this, special, enhancedNormal);
+      const snapshot = projectileSnapshot(this);
+      // 同轮各路共用一次目标密度判断，孤立目标近平行。
+      const near = this.enemies.reduce(
+        (n, e) => canTargetEnemy(this, e) &&
+          (e.x - tgt.x) ** 2 + (e.y - tgt.y) ** 2 < 110 * 110 ? n + 1 : n,
+        0,
+      );
       for (let i = 0; i < shots; i++) {
-        // Issue #36 动态散布：目标附近敌人越少，弹道越收拢（孤立目标近平行）
-        const near = this.enemies.reduce(
-          (n, e) =>
-            (e.x - tgt.x) ** 2 + (e.y - tgt.y) ** 2 < 110 * 110 ? n + 1 : n,
-          0,
-        );
         const center = base + (i - (shots - 1) / 2) * multishotSpread(near);
         for (let copy = 0; copy < copies; copy++) {
           const a = center + (copy - (copies - 1) / 2) * 0.05;
@@ -146,14 +150,8 @@ export function updateAttacks(this: GameCore, dt: number) {
                   pierceFloor: PIERCE_FLOOR_OVERLOAD,
                 }
               : {}),
-            ...(enhancedNormal
-              ? {
-                  inheritTrue: this.specialUpgrades.includes("trueDamage"),
-                  inheritHoming: this.specialUpgrades.includes("homing"),
-                }
-              : {}),
-            // S3-B 定稿接口：攻击方属性发射时固化，与敌方弹丸快照对称
-            stats: getPlayerCombatStats(p),
+            round,
+            ...snapshot,
           });
         }
       }
@@ -165,7 +163,7 @@ export function updateAttacks(this: GameCore, dt: number) {
       }
       // 每轮一次枪口和发射声，齐射、连发各弹体仍按实际轨迹绘制。
       this.weaponEvents.push({ kind: "shot", at: this.time, x: p.x, y: p.y, angle: base, special });
-    } else p.fireCd = 0.06;
+    } else p.fireCd = 0;
   }
 
   // 强化弹导弹留下的灼烧区域，伤害在发射时锁定。
