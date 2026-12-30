@@ -1,3 +1,4 @@
+import { keyForEvent, keyLabel, type KeyBindings } from "../game/data/keybindings";
 import type { AudioService } from "../services/AudioService";
 import type { AudioVolumeChannel } from "../services/AudioSettings";
 import { element, trapTabFocus } from "./dom";
@@ -12,7 +13,7 @@ const VOLUME_CONTROLS = [
 export class AudioSettingsUI {
   private readonly overlay = element("ov-audio");
 
-  constructor(private readonly audio: AudioService) {
+  constructor(private readonly audio: AudioService, private readonly bindings: () => KeyBindings) {
     for (const { channel, id } of VOLUME_CONTROLS) {
       const input = element(id) as HTMLInputElement;
       input.oninput = () => {
@@ -49,7 +50,7 @@ export class AudioSettingsUI {
     if (restoreFocus) element("btn-settings-audio").focus();
   }
 
-  private toggleMute(): void {
+  toggleMute(): void {
     this.audio.muted = !this.audio.muted;
     this.render();
   }
@@ -72,7 +73,8 @@ export class AudioSettingsUI {
     const muted = this.audio.muted;
     const sfxSilent = muted || this.audio.masterVolume === 0 || this.audio.sfxVolume === 0;
     const mute = element("btn-audio-mute");
-    mute.innerHTML = `${muted ? "取消静音" : "全部静音"} <span class="px-keycap">M</span>`;
+    mute.innerHTML = `${muted ? "取消静音" : "全部静音"} <span class="px-keycap"></span>`;
+    mute.querySelector(".px-keycap")!.textContent = keyLabel(this.bindings().mute);
     mute.setAttribute("aria-pressed", String(muted));
     (element("btn-audio-preview") as HTMLButtonElement).disabled = sfxSilent;
     element("audio-status").textContent = muted
@@ -97,7 +99,7 @@ export class AudioSettingsUI {
     if (event.key === "Escape") {
       event.preventDefault();
       this.close(true);
-    } else if (event.key.toLowerCase() === "m" && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    } else if (keyForEvent(event, this.bindings()) === this.bindings().mute) {
       event.preventDefault();
       if (!event.repeat) this.toggleMute();
     } else trapTabFocus(event, this.overlay);

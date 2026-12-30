@@ -24,10 +24,6 @@ export function getTutorialStateLastError(): string | null {
   return tutorialLastError;
 }
 
-/** 教程按钮的默认快捷键：F 下一步 / 开始正式战斗，X 跳过；与自定义动作键冲突时动作键优先。 */
-export const TUTORIAL_NEXT_KEY = "f";
-export const TUTORIAL_SKIP_KEY = "x";
-
 function isBooleanMap(value: unknown): value is Record<string, boolean> {
   return (
     typeof value === "object" &&

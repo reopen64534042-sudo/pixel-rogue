@@ -96,15 +96,14 @@
 .action-prompts {
   position: absolute;
   z-index: 3;
-  bottom: 16%;
-  left: 1.6%;
+  bottom: 4%;
+  right: 5.7%;
   display: flex;
   gap: .5cqw;
   font: clamp(12px,1.55cqw,20px)/1 var(--font-pixel);
   pointer-events: none;
 }
-.action-prompts.right { left: auto; right: 5.7%; flex-direction: row-reverse; }
-.action-prompts.high { bottom: 26%; }
+.action-prompts.raised { bottom: 26%; }
 .action-prompts.dodge, .modal-open .action-prompts { visibility: hidden; }
 .action-prompt {
   display: flex;

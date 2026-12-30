@@ -5,6 +5,7 @@ import type { GameCore } from "../game/core/GameCore";
 import {
   DEFAULT_KEYBINDS,
   KEY_ACTIONS,
+  MOUSE_RIGHT,
   findKeyConflict,
   getKeyBindingsLastError,
   isBindableKey,
@@ -32,7 +33,7 @@ export class SettingsUI {
     private readonly core: GameCore,
     private readonly onKeybindsChanged: () => void,
   ) {
-    this.audioSettings = new AudioSettingsUI(core.audio);
+    this.audioSettings = new AudioSettingsUI(core.audio, () => core.keybinds);
     this.displaySettings = new DisplaySettingsUI();
   }
 
@@ -173,35 +174,7 @@ export class SettingsUI {
         this.dismissWindow();
         return true;
       }
-      const key = keyForEvent(event);
-      if (!isBindableKey(key, this.captureAction)) {
-        this.settingsHint = "固定操作或系统保留键，请换一个";
-        this.renderKeybindings();
-        return true;
-      }
-      const conflict = findKeyConflict(
-        this.core.keybinds,
-        key,
-        this.captureAction,
-      );
-      if (conflict) {
-        const name =
-          KEY_ACTIONS.find((item) => item.action === conflict)?.label ??
-          conflict;
-        this.settingsHint = `已被「${name}」使用`;
-        this.renderKeybindings();
-        return true;
-      }
-      this.core.keybinds = {
-        ...this.core.keybinds,
-        [this.captureAction]: key,
-      };
-      const saved = saveKeyBindings(this.core.keybinds);
-      this.captureAction = null;
-      this.settingsHint = saved ? "已保存" : "未能保存，仅本次有效，原设置已保留";
-      this.renderKeybindings();
-      this.onKeybindsChanged();
-      return true;
+      return this.bindInput(this.captureAction, keyForEvent(event));
     }
     // 设置/键位子窗口打开但未捕获：吞掉所有游戏键；Esc 逐层返回。
     trapTabFocus(event, element(this.keybindsOpen ? "ov-keybinds" : "ov-settings"));
@@ -213,6 +186,37 @@ export class SettingsUI {
   }
 
   /** 设置子窗口：键位。 */
+  handleRightClick(): boolean {
+    if (this.captureAction) return this.bindInput(this.captureAction, MOUSE_RIGHT);
+    if (this.audioSettings.isOpen && this.core.keybinds.mute === MOUSE_RIGHT)
+      this.audioSettings.toggleMute();
+    return this.settingsOpen || this.keybindsOpen;
+  }
+
+  private bindInput(action: KeyAction, key: string): boolean {
+    if (!isBindableKey(key)) {
+      this.settingsHint = "固定操作或系统保留键，请换一个";
+      this.renderKeybindings();
+      return true;
+    }
+    const previous = this.core.keybinds[action];
+    const conflict = findKeyConflict(this.core.keybinds, key, action);
+    const updated = { ...this.core.keybinds, [action]: key };
+    let result = "已保存";
+    if (conflict) {
+      updated[conflict] = previous;
+      const name = KEY_ACTIONS.find(item => item.action === conflict)?.label;
+      result = `已换为 ${keyLabel(key)} · ${name} 改用 ${keyLabel(previous)}`;
+    }
+    this.core.keybinds = updated;
+    const saved = saveKeyBindings(updated);
+    this.captureAction = null;
+    this.settingsHint = saved ? result : "未能保存，仅本次有效，原设置已保留";
+    this.renderKeybindings();
+    this.onKeybindsChanged();
+    return true;
+  }
+
   private openKeybinds(): void {
     if (!this.settingsOpen) return;
     this.keybindsOpen = true;
@@ -235,14 +239,15 @@ export class SettingsUI {
     if (!this.keybindsOpen) return;
     const device = currentInput();
     const cancel = isPad(device) ? padLabel(device, PAD.back) : "Esc";
-    const prompt = this.captureAction ? `按下键盘新键 · ${cancel} 取消`
-      : isPad(device) ? "手柄按键固定 · 右侧可改键盘按键" : "选择动作后按下新键 · Esc 取消";
+    const prompt = this.captureAction ? `按键或单击鼠标右键 · 已占用则互换 · ${cancel} 取消`
+      : isPad(device) ? "手柄按键固定 · 右侧可改键鼠按键" : "选择动作后按键或单击鼠标右键 · 已占用则互换";
     element("keybind-hint").textContent = this.settingsHint || prompt;
     for (const node of element("keybind-list").querySelectorAll<HTMLElement>("[data-pad-action]")) {
       const action = KEY_ACTIONS.find(item => item.action === node.dataset.padAction)?.action;
       if (!action) continue;
-      const bit = action === "nextWave" ? PAD.accept : BATTLE_BUTTONS[action];
-      node.innerHTML = isPad(device) ? padCap(device, bit) : "";
+      const bit = action === "nextWave" ? PAD.accept :
+        action === "skipTutorial" ? PAD.back : action === "mute" ? null : BATTLE_BUTTONS[action];
+      node.innerHTML = isPad(device) && bit !== null ? padCap(device, bit) : "";
     }
   }
 

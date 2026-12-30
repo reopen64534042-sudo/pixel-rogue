@@ -40,7 +40,7 @@ import { KatanaCharacter, KATANA_CHARACTER, registerKatanaCharacter } from "../r
 import { GreatswordCharacter, GREATSWORD_CHARACTER, registerGreatswordCharacter } from "../rendering/characters/GreatswordCharacter";
 import { ShooterCharacter, SHOOTER_CHARACTER, registerShooterCharacter } from "../rendering/characters/ShooterCharacter";
 import { BACKDROP_HEIGHT, W, H, WORLD, SHAKE_MAX, clamp } from "../data/constants";
-import { keyForEvent } from "../data/keybindings";
+import { keyForEvent, MOUSE_RIGHT } from "../data/keybindings";
 import { UPGRADES } from "../data/talents";
 import { LEVEL_GROWTH } from "../data/levelGrowth";
 import { SPECIAL_LEVELS, SPECIAL_UPGRADES } from "../data/specialShot";
@@ -189,7 +189,10 @@ export class GameScene extends Phaser.Scene {
       if (this.core.state === "play" && [" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key))
         event.preventDefault();
       if (event.repeat) return;
-      // 教程快捷键优先于普通输入；F 下一步 / 开始正式战斗，X 跳过。
+      press(key, event.code, event);
+    };
+    const press = (key: string, code: string, event: Event) => {
+      // 教程快捷键优先于普通输入；下一波键推进，跳过键退出。
       if (this.ui.handleTutorialKey(key)) {
         event.preventDefault();
         return;
@@ -212,6 +215,17 @@ export class GameScene extends Phaser.Scene {
         event.preventDefault();
         return;
       }
+      if (this.core.state === "over" && key === "r" && this.core.canRetry && !this.ui.hasOverlay()) {
+        this.core.startGame(
+          this.core.prof,
+          this.core.warriorStyle,
+          this.core.shooterWeapon,
+          this.core.mageWeapon,
+          this.core.difficultyTier,
+          this.core.fateTax,
+        );
+        return;
+      }
       // 覆盖层优先：图鉴打开时暂停键 / Esc 只关闭图鉴，不恢复游戏（Issue #78 / #81）
       if (key === this.core.keybinds.pause || key === "escape") {
         event.preventDefault();
@@ -225,8 +239,8 @@ export class GameScene extends Phaser.Scene {
       }
       // 倒数期间只接受暂停键，避免 C / 下一波等快捷键绕过倒数
       if (this.ui.isResumeCounting()) return;
-      if (key !== "m" && this.ui.hasOverlay()) return;
-      if (this.controls.handleCombatKey(key, event.code)) {
+      if (key !== this.core.keybinds.mute && this.ui.hasOverlay()) return;
+      if (this.controls.handleCombatKey(key, code)) {
         event.preventDefault();
         return;
       }
@@ -244,7 +258,8 @@ export class GameScene extends Phaser.Scene {
         this.ui.nextWave();
         return;
       }
-      if (key === "m") {
+      if (key === this.core.keybinds.mute) {
+        event.preventDefault();
         this.core.audio.muted = !this.core.audio.muted;
         this.core.addText(
           this.core.player.x,
@@ -253,33 +268,22 @@ export class GameScene extends Phaser.Scene {
           "#9aa3c7",
         );
       }
-      // 一次按键只选择当前面板。天赋耗尽后可能立即切到属性面板。
-      if (this.core.state === "play") {
-        if (this.core.bpMode === "level" && ["1", "2", "3"].includes(key)) {
-          event.preventDefault();
-          this.ui.choose(Number(key) - 1);
-          return;
-        }
-        if (this.core.bpMode === "attr" && ["1", "2", "3", "4"].includes(key)) {
-          event.preventDefault();
-          this.core.chooseAttr(Number(key) - 1);
-          return;
-        }
-      }
-      if (this.core.state === "over" && key === "r" && this.core.canRetry)
-        this.core.startGame(
-          this.core.prof,
-          this.core.warriorStyle,
-          this.core.shooterWeapon,
-          this.core.mageWeapon,
-          this.core.difficultyTier,
-          this.core.fateTax,
-        );
     };
     const up = (event: KeyboardEvent) => {
       if (handled.has(event)) return;
       handled.add(event);
       this.controls.releaseKey(event);
+    };
+    // 只在按下时触发动作，contextmenu 在不同系统上可能到松开时才发生。
+    const blockMenu = (event: MouseEvent) => event.preventDefault();
+    const mouseDown = (event: MouseEvent) => {
+      if (event.button !== 2 || event.defaultPrevented || this.orient?.blocked) return;
+      event.preventDefault();
+      if (this.ui.handleRightClick()) return;
+      press(MOUSE_RIGHT, MOUSE_RIGHT, event);
+    };
+    const mouseUp = (event: MouseEvent) => {
+      if (event.button === 2) this.controls.releaseKey({ code: MOUSE_RIGHT, key: MOUSE_RIGHT });
     };
     const onBlur = () => {
       this.focused = false;
@@ -298,6 +302,9 @@ export class GameScene extends Phaser.Scene {
       else onFocus();
     };
     this.input.keyboard?.on("keydown", down).on("keyup", up);
+    document.addEventListener("contextmenu", blockMenu, true);
+    window.addEventListener("mousedown", mouseDown, true);
+    window.addEventListener("mouseup", mouseUp, true);
     window.addEventListener("blur", onBlur);
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", hidden);
@@ -307,6 +314,9 @@ export class GameScene extends Phaser.Scene {
       this.weaponHud.dispose();
       this.weaponEffects.dispose();
       this.input.keyboard?.off("keydown", down).off("keyup", up);
+      document.removeEventListener("contextmenu", blockMenu, true);
+      window.removeEventListener("mousedown", mouseDown, true);
+      window.removeEventListener("mouseup", mouseUp, true);
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", hidden);
