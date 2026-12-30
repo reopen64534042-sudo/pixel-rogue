@@ -1,8 +1,9 @@
+import { isEn } from "../i18n";
 import { esc, renderIcon, replaceEmojisWithIcons } from "./icons";
 
 const SVG_SPLIT_RE = /(<svg\b[\s\S]*?<\/svg>)/gi;
 const NUM_HIGHLIGHT_RE =
-  /(?:&[a-zA-Z0-9#]+;)|(?<![A-Za-z_])([+\-−×]?\d+(?:\.\d+)?(?:\s*(?:%|px|秒|次|层|发|把|道|格|段|只|点|倍))?)/g;
+  /(?:&[a-zA-Z0-9#]+;)|(?<![A-Za-z_])([+\-−×]?\d+(?:\.\d+)?(?:\s*(?:%|px|s\b|×|秒|次|层|发|把|道|格|段|只|点|倍))?)/g;
 
 export function formatTalentDesc(text: string): string {
   const iconHtml = replaceEmojisWithIcons(text, "1.05em");
@@ -32,12 +33,22 @@ const TERMS = new Map<string, string>([
   ["积势", "太刀通过移动或普攻命中积累势。势攒够后可以发动居合。"],
   ["重斩", "大剑每三刀触发一次，左下角剑身显示进度。「连闪」带来的额外重斩保留原计数。"],
 ]);
+const englishTerms = new Map(Object.entries({
+  "focus charge": "Time spent hitting the locked target builds focus for that beam.",
+  focus: "Each beam pierces more armor while hitting its locked target. Phase Lock also boosts damage.",
+  recharge: "Restores dash charges or prepares the laser for its next cycle.",
+  "hunt beacon": "The first valid direct hit per volley marks a surviving foe. Main missiles prefer that foe in range.",
+  beacon: "A marked target takes priority for main missiles while in range.",
+  "main missile": "Fired after reloading. Minis and follow-up missiles count separately.",
+  "charged shot": "A periodic or talent-triggered shot. Direct hits that remove HP earn weapon XP outside practice.",
+}));
+const EN_TERM_PATTERN = /\b(focus charge|focus|recharge|hunt beacon|beacon|main missiles?|charged shots?)\b/gi;
 const TERM_PATTERN = new RegExp(`(${[...TERMS.keys()].join("|")})`, "g");
 
 export function explainableDescription(text: string): string {
   const linked = new Set<string>();
   return text
-    .split(TERM_PATTERN)
+    .split(isEn() ? EN_TERM_PATTERN : TERM_PATTERN)
     .map((part, index) => {
       if (index % 2 === 0 || linked.has(part)) return formatTalentDesc(part);
       linked.add(part);
@@ -53,7 +64,7 @@ export function bindTalentTerms(slot: HTMLElement): void {
   for (const term of terms) {
     term.onclick = () => {
       const word = term.dataset.term ?? "";
-      const definition = TERMS.get(word);
+      const definition = TERMS.get(word) ?? englishTerms.get(word.toLowerCase().replace(/(missile|shot)s$/, "$1"));
       const expand = !!definition && term.getAttribute("aria-expanded") !== "true";
       for (const other of terms) other.setAttribute("aria-expanded", String(expand && other === term));
       note.hidden = !expand;

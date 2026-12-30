@@ -1,3 +1,4 @@
+import { pickText } from "../../i18n";
 import type { CombatAction } from "../core/CombatInput";
 import {
   getSaveBackend,
@@ -74,9 +75,9 @@ export function isBindableKey(key: string, action?: KeyAction): boolean {
 
 export function keyLabel(key: string): string {
   const k = normalizeKey(key);
-  if (k === " ") return "空格";
-  if (k === "shiftleft") return "左 Shift";
-  if (k === "shiftright") return "右 Shift";
+  if (k === " ") return pickText("空格", "Space");
+  if (k === "shiftleft") return pickText("左 Shift", "L-Shift");
+  if (k === "shiftright") return pickText("右 Shift", "R-Shift");
   if (k === "escape") return "Esc";
   if (k === "arrowup") return "↑";
   if (k === "arrowdown") return "↓";

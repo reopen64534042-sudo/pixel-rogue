@@ -1,3 +1,6 @@
+import { pickText } from "../../i18n";
+import { IS_DEMO, isWeaponAvailable, isAchievementAvailable } from "../../config/edition";
+import { isEn } from "../../i18n";
 import type { GameCore } from "../../game/core/GameCore";
 import { DIFFICULTY_TIERS, FATE_TAX_REWARD_BONUS, STANDARD_VICTORY_WAVE, difficultyPercent } from "../../game/data/difficulty";
 import { ACHIEVEMENTS } from "../../game/meta/achievements";
@@ -10,11 +13,11 @@ import { badge, overview, weaponPage } from "./badges";
 import { action, blank, button, help, icon, number, row, weapons } from "./elements";
 import { HistoryView } from "./history";
 
-const pages = [
-  ["overview", "生涯总览", "compass"], ["history", "历次战绩", "scroll"],
-  ["weapons", "武器徽章", "shieldBadge"], ["achieve", "成就", "trophy"],
+const pages = () => [
+  ["overview", pickText("生涯总览", "Career Overview"), "compass"], ["history", pickText("历次战绩", "Run History"), "scroll"],
+  ["weapons", pickText("武器徽章", "Weapon Badges"), "shieldBadge"], ["achieve", pickText("成就", "Achievements"), "trophy"],
 ] as const;
-type Page = typeof pages[number][0];
+type Page = ReturnType<typeof pages>[number][0];
 type Snapshot = ReturnType<StorageService["syncCareer"]>;
 const currentTab = "#career-tabs .active";
 
@@ -43,7 +46,7 @@ export class CareerUI {
       this.awards = new AwardsView();
       this.page = "overview";
       this.read();
-      this.weapon = this.snapshot?.records[0]?.weapon ?? weapons[0];
+      this.weapon = this.snapshot?.records.find(r => r.weapon && isWeaponAvailable(r.weapon))?.weapon ?? weapons[0];
       hide("ov-start");
       show("ov-career");
       this.render();
@@ -117,7 +120,7 @@ export class CareerUI {
     const target = `[data-do="${act}"][data-v="${CSS.escape(value)}"]`;
     switch (act) {
       case "go": {
-        const page = pages.find(([id]) => id === value);
+        const page = pages().find(([id]) => id === value);
         if (page) this.go(page[0]);
         break;
       }
@@ -131,7 +134,7 @@ export class CareerUI {
       }
       case "help": this.explain(value); break;
       case "weapon":
-        if (isRecordWeapon(value)) {
+        if (isRecordWeapon(value) && isWeaponAvailable(value)) {
           this.weapon = value;
           this.go("weapons", target);
         }
@@ -188,11 +191,11 @@ export class CareerUI {
     const group = event.target.closest(horizontal ? ".subtabs,.lineup,.award-list" : ".entries,.award-list");
     if (horizontal && !group) {
       event.preventDefault();
-      const index = pages.findIndex(([id]) => id === this.page);
-      this.go(pages[(index + horizontal + pages.length) % pages.length][0]);
+      const index = pages().findIndex(([id]) => id === this.page);
+      this.go(pages()[(index + horizontal + pages().length) % pages().length][0]);
     } else if (group) {
       event.preventDefault();
-      const buttons = Array.from(group.querySelectorAll("button"));
+      const buttons = Array.from(group.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
       const index = buttons.findIndex(b => b === document.activeElement);
       if (!buttons.length) return true;
       const cols = group.matches(".award-list") ? getComputedStyle(group).gridTemplateColumns.split(" ").length : 1;
@@ -203,11 +206,11 @@ export class CareerUI {
   }
 
   private content(): string {
-    if (!this.snapshot) return blank("warning", "无法读取战绩",
-      "存储暂不可用，或战绩损坏、版本不兼容。原数据已保留。", action("retry", "", "重新读取"));
+    if (!this.snapshot) return blank("warning", pickText("无法读取战绩", "Cannot load records"),
+      pickText("存储暂不可用，或战绩损坏、版本不兼容。原数据已保留。", "Storage unavailable or incompatible. Records kept."), action("retry", "", pickText("重新读取", "Reload")));
     const { totals, records, achievements } = this.snapshot;
     switch (this.page) {
-      case "overview": return overview(totals, records[0], achievements.unlocked.size);
+      case "overview": return overview(totals, records[0], ACHIEVEMENTS.filter(a => isAchievementAvailable(a.id) && achievements.unlocked.has(a.id)).length);
       case "history": return this.history.render(records);
       case "weapons": return weaponPage(totals, records, this.weapon);
       case "achieve": return this.awards.render(totals, achievements);
@@ -215,21 +218,21 @@ export class CareerUI {
   }
 
   private footer(): string {
-    if (!this.snapshot) return "<span>读取失败时保留原档。</span>";
+    if (!this.snapshot) return `<span>${pickText("读取失败时保留原档。", "Original save kept on read failure.")}</span>`;
     const { totals, records, achievements } = this.snapshot;
     if (achievements.error && (this.page === "overview" || this.page === "achieve"))
-      return `<span class="warn">${icon("warning", 18)} 成就未能同步，仅显示可核实的进度。</span>${action("retry", "", "重试", "line")}`;
+      return `<span class="warn">${icon("warning", 18)} ${pickText("成就未能同步，仅显示可核实的进度。", "Sync failed. Showing verified progress.")}</span>${action("retry", "", pickText("重试", "Retry"), "line")}`;
     switch (this.page) {
       case "overview": {
         const missing = totals.runs - totals.knownResults;
-        const note = missing ? `含 ${number(missing)} 局胜负未记录的旧战绩。` : "每局结算后记录，无尽与通关合计一局。";
-        return `<span>${icon("info", 16)} ${note}</span>${action("go", "history", "查看战绩", "line")}`;
+        const note = missing ? pickText(`含 ${number(missing)} 局胜负未记录的旧战绩。`, `${number(missing)} unknown results.`) : pickText("每局结算后记录，无尽与通关合计一局。", "Endless and the clear count as one run.");
+        return `<span>${icon("info", 16)} ${note}</span>${action("go", "history", pickText("查看战绩", "History"), "line")}`;
       }
-      case "history": return `<span>${icon("scroll", 16)} 生涯 ${number(totals.runs)} 局 · 可回看 ${records.length} 局</span>` +
-        help("scope", "旧档如何显示");
-      case "weapons": return `<span>${icon("dice", 18)} 命运税另记最高通关阶层，徽章不增加属性。</span>` +
-        action("go", "overview", "回到总览", "line");
-      case "achieve": return `<span>${icon("medal", 18)} 结算时解锁，进度保存在本机。</span>${help("awards", "解锁说明")}`;
+      case "history": return `<span>${icon("scroll", 16)} ${pickText("生涯", "Runs")} ${number(totals.runs)} · ${pickText("可回看", "Reports")} ${records.length}</span>` +
+        help("scope", pickText("旧档如何显示", "Legacy Runs"));
+      case "weapons": return `<span>${icon("dice", 18)} ${IS_DEMO ? pickText("徽章不增加属性。", "Badges grant no stats.") : pickText("命运税另记最高通关阶层，徽章不增加属性。", "Fate Tax clears are separate. Badges grant no stats.")}</span>` +
+        action("go", "overview", pickText("回到总览", "Overview"), "line");
+      case "achieve": return `<span>${icon("medal", 18)} ${pickText("结算时解锁，进度保存在本机。", "Unlocked after runs and saved locally.")}</span>${help("awards", pickText("解锁说明", "How to Unlock"))}`;
     }
   }
 
@@ -237,9 +240,9 @@ export class CareerUI {
     const root = element("ov-career");
     const content = element("career-content");
     const positions = keep.map(selector => [selector, content.querySelector(selector)?.scrollTop ?? 0] as const);
-    element("career-tabs").innerHTML = pages.map(([id, name, art]) =>
+    element("career-tabs").innerHTML = pages().map(([id, name, art]) =>
       button("go", id, icon(art, 21) + name, id === this.page ? "active" : "", id === this.page ? 'aria-current="page"' : "")).join("");
-    root.querySelector(".back")?.setAttribute("aria-label", this.page === "overview" ? "返回主菜单" : "返回生涯总览");
+    root.querySelector(".back")?.setAttribute("aria-label", this.page === "overview" ? pickText("返回主菜单", "Main Menu") : pickText("返回生涯总览", "Back to Overview"));
     content.innerHTML = this.content();
     element("career-foot").innerHTML = this.footer();
     this.syncPreviews();
@@ -266,25 +269,38 @@ export class CareerUI {
     else if (r.bottom > b.bottom) list.scrollTop += r.bottom - b.bottom;
   }
 
+  onLocaleChanged(): void {
+    if (!this.isOpen) return;
+    this.render();
+    if (this.dialog.open) this.explain(this.dialog.dataset.topic ?? "scope");
+  }
+
   private explain(key: string): void {
+    this.dialog.dataset.topic = key;
     if (!this.snapshot) return;
     const { totals, records } = this.snapshot;
     const [title, details] = explanation(key, totals, records.length);
     this.dialog.innerHTML = `<div class="modal-bar"><h2 id="career-info-title">${title}</h2>
-        ${button("dismiss", "", icon("close", 19), "close", 'aria-label="关闭"')}</div>
+        ${button("dismiss", "", icon("close", 19), "close", `aria-label="${pickText("关闭", "Off")}"`)}</div>
       <div class="modal-content scroll" tabindex="0"><div class="facts">${details}</div></div>`;
-    this.dialog.showModal();
+    if (!this.dialog.open) this.dialog.showModal();
   }
 }
 
 function explanation(key: string, t: CareerTotals, recent: number): [string, string] {
+  if (isEn()) {
+    if (key === "badges") return ["Clear Badges", "Beat the Wave 30 boss to earn a badge. T0 counts. Each weapon keeps its best tier." + (IS_DEMO ? "" : " Fate Tax clears also have a separate badge.")];
+    if (key === "awards") return ["Achievements", "Only real runs count. Achievements are saved locally at settlement and grant no stat bonuses."];
+    return ["Career Stats", `Results are known for ${t.knownResults} of ${t.runs} runs. The last ${recent} reports are available. Endless updates the same run. Reaching Wave 30 alone does not count as a clear.`];
+  }
+  if (IS_DEMO && key === "badges") return ["通关徽章", "击败第 30 波首领获得通关徽章，每把武器保留最高通关阶层。"];
   if (key === "badges") return ["通关徽章", `
     <p>每把武器有两枚独立徽章。最高通关包含全部已记录的通关局，骰子徽章只看开启命运税并通关的局。</p>
     <p>T0 标准也算通关。旧档缺少难度时保留通关次数。低难度胜利不会覆盖更高阶层。</p>
     <div class="all-tier">${DIFFICULTY_TIERS.map(tier => badge(tier.tier)).join("")}</div>
     <p>命运税是开局可选挑战。选取部分高品质属性会强化敌人，结算残片增加 ${difficultyPercent(FATE_TAX_REWARD_BONUS)}。</p>`];
-  if (key === "awards") return ["解锁说明", `
-    <p>共 ${ACHIEVEMENTS.length} 项，分为远征、战斗、武器和挑战。只统计正式冒险，练习不会解锁成就。</p>
+  if (key === "awards") return [pickText("解锁说明", "How to Unlock"), `
+    <p>共 ${ACHIEVEMENTS.filter(a => isAchievementAvailable(a.id)).length} 项，分为远征、战斗、武器和挑战。只统计正式冒险，练习不会解锁成就。</p>
     <p>新成就在结算时合并提示。旧战绩能确认的成就会自动补登，不重复弹出提示。</p>
     <p>成就保存在本机，暂未接入 Steam。成就不增加战斗属性。</p>`];
   return ["战绩如何统计", `

@@ -1,3 +1,5 @@
+import { pickText } from "../../i18n";
+import { weaponName as localizedWeapon, difficultyShortLabel } from "../../i18n/gameText";
 import { CODEX_WEAPONS } from "../../game/codex/weaponCodex";
 import { DIFFICULTY_TIERS } from "../../game/data/difficulty";
 import { isRecordedVictory } from "../../game/meta/career";
@@ -5,11 +7,11 @@ import type { RunRecord, RunRecordWeapon as Weapon } from "../../services/Storag
 import { esc, renderIcon, WEAPON_ICON_ID, type IconId } from "../icons";
 
 export const weapons = Object.keys(CODEX_WEAPONS) as Weapon[];
-export const weaponName = (w?: Weapon) => w ? CODEX_WEAPONS[w].name : "未记武器";
+export const weaponName = (w?: Weapon) => w ? localizedWeapon(w) : pickText("未记武器", "Unknown Weapon");
 export const tone = (w?: Weapon) => "--hue:" + (w ? CODEX_WEAPONS[w].color : "#a7b3d6");
 export const icon = (id: IconId, n = 20) => renderIcon(id, n, "ico");
 export const weaponIcon = (w?: Weapon, n = 20) => icon(w ? WEAPON_ICON_ID[w] : "scroll", n);
-export const tier = (v?: number | null) => v == null ? "未记难度" : DIFFICULTY_TIERS[v]?.shortLabel ?? "未记难度";
+export const tier = (v?: number | null) => v == null ? pickText("未记难度", "Unknown Tier") : DIFFICULTY_TIERS[v] ? difficultyShortLabel(DIFFICULTY_TIERS[v]) : pickText("未记难度", "Unknown Tier");
 export const number = (n: number) => Math.round(n).toLocaleString("en-US");
 export const digits = (n: number) => String(n).padStart(2, "0");
 
@@ -21,7 +23,7 @@ export function duration(seconds: number): string {
 /** 使用玩家本地时间，只有首次登记时间的旧局也能稳定回看。 */
 export function date(timestamp: number, year = false): string {
   const d = new Date(timestamp);
-  if (!Number.isFinite(d.getTime())) return "时间未记";
+  if (!Number.isFinite(d.getTime())) return pickText("时间未记", "Unknown Date");
   return (year ? d.getFullYear() + "/" : "") + digits(d.getMonth() + 1) + "/" + digits(d.getDate()) +
     " " + digits(d.getHours()) + ":" + digits(d.getMinutes());
 }
@@ -64,7 +66,7 @@ export const blank = (i: IconId, title: string, desc: string, cta = "") =>
 
 export function bar(value: number, max: number, segments = 0) {
   const current = Math.min(max, Math.max(0, value));
-  return `<span class="track${segments ? " segmented" : ""}" role="progressbar" aria-label="完成进度"
+  return `<span class="track${segments ? " segmented" : ""}" role="progressbar" aria-label="${pickText("完成进度", "Progress")}"
     aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${current}"
     style="--num:${segments};--pct:${100 * (current / max)}%"><i></i></span>`;
 }

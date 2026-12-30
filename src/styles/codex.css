@@ -219,3 +219,7 @@
   .codex-grid { flex: none; max-height: 65cqh; }
   .codex-detail { max-height: 70cqh; }
 }
+
+#codex-grid button.is-demo-locked { width: 100%; text-align: left; background: #19192d; border: 1px solid #52516e; color: var(--px-text-primary); font: inherit; padding: 6px; }
+html[lang="en"] :is(.cx-tab,.cx-name,.cx-meta,.cx-section-label,.cx-stat-row span,.cx-d-desc) { letter-spacing: normal; overflow-wrap: anywhere; white-space: normal; min-width: 0; }
+html[lang="en"] .cx-tab { font-size: clamp(10px, 1.9cqh, 15px); }

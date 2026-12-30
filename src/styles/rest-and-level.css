@@ -1625,3 +1625,27 @@
   .katana-two-cores .talent-card { grid-area: 1 / auto / 2 / span 3; }
   #bp-cards.katana-two-cores .katana-blank:disabled { grid-column: span 2; min-height: 48px; }
 }
+
+html[lang="en"] :is(.choice-name, .talent-card .ds, .talent-meta, .attr-note, .intel-chip, .rest-badge, .rest-section-head) {
+  min-width: 0;
+  letter-spacing: normal;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+html[lang="en"] :is(.bp-pills, .bp-actions, .bp-footer, .choice-action) {
+  min-width: 0;
+  letter-spacing: normal;
+  column-gap: 4px;
+}
+@container stage (max-width: 720px) {
+  html[lang="en"] .safe-choice :is(.choice-name, .ds, .attr-note, .choice-action, .talent-meta) {
+    font-size: 12px;
+    line-height: 1.15;
+  }
+  html[lang="en"] :is(.bp-actions button, .rest-badge, .intel-chip, .bp-pills b) {
+    padding-inline: 3px;
+    white-space: normal;
+    line-height: 1.15;
+  }
+}

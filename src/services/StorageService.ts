@@ -1,3 +1,4 @@
+import { IS_DEMO, isWeaponAvailable } from "../config/edition";
 import type {
   MageWeapon,
   Profession,
@@ -111,6 +112,9 @@ function isRecord(value: unknown): value is RunRecord {
     )
   )
     return false;
+  if (IS_DEMO && (v.prof !== "shooter" || typeof v.weapon !== "string" || !isWeaponAvailable(v.weapon) ||
+      v.difficulty !== 0 || v.pendingShards !== undefined || !v.details ||
+      typeof v.details !== "object" || !("fateTax" in v.details) || v.details.fateTax !== false)) return false;
   if ("career" in v || (v.v !== undefined && v.v !== RUN_RECORD_VERSION)) return false;
   if (v.runId !== undefined && (v.v !== RUN_RECORD_VERSION || !isRunId(v.runId))) return false;
   if (v.settled !== undefined && (v.settled !== true || v.runId === undefined)) return false;
@@ -151,6 +155,7 @@ function isRecord(value: unknown): value is RunRecord {
   if (v.details !== undefined) {
     if (v.v !== RUN_RECORD_VERSION || !isRecordWeapon(v.weapon) || !isFiniteNumber(v.w) ||
         !isRunDetails(v.details, v.weapon, v.w) ||
+        (IS_DEMO && (!v.details.tech.pure || v.details.tech.enabled.length > 0)) ||
         typeof v.victory !== "boolean" || (v.details.endless && !v.victory) ||
         (v.pendingShards !== undefined && v.pendingShards.fateTax !== v.details.fateTax)) return false;
   }

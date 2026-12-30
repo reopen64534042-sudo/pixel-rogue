@@ -418,3 +418,10 @@
   .settings-panel, .audio-panel, .display-panel { grid-template-rows: auto auto auto; overflow-y: auto; }
   .settings-menu, .keybind-list, .input-controls, .audio-controls, .display-controls { overflow: visible; }
 }
+
+#settings-language-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 8px; padding: 5px 8px; font-size: clamp(12px, 2cqh, 16px); }
+#settings-language-row .btn { font-size: inherit; padding: 5px 9px; }
+#settings-language-row .is-active { color: var(--px-accent-gold); border-color: currentColor; }
+#settings-lang-hint { grid-column: 1 / -1; overflow-wrap: anywhere; }
+#settings-lang-hint:empty { display: none; }
+html[lang="en"] :is(.settings-label,.settings-menu-btn,.keybind-row) { white-space: normal; min-width: 0; overflow-wrap: anywhere; }

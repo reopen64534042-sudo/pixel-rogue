@@ -1,9 +1,11 @@
-import { BOSS, BOSS_ATTACKS, BOSS_PHASES } from "../data/boss";
+import { pickText } from "../../i18n";
+import { bossName, bossAttackName } from "../../i18n/enemyText";
+import { BOSS, BOSS_PHASES } from "../data/boss";
 import { W } from "../data/constants";
 import { STAGGER } from "../data/combatBalance";
 import { FIXED_STEP } from "../core/FixedClock";
 import { PALETTE_HEX as P } from "../data/palette";
-import { BOSS_STAGGER_LABEL, breathPulsesPending, drawBossWorld } from "./BossVfx";
+import { bossStaggerLabel, breathPulsesPending, drawBossWorld } from "./BossVfx";
 import { pendingBossSummon } from "../core/BossSystem";
 import type { BossState } from "../core/types";
 import type { GameCore } from "../core/GameCore";
@@ -71,29 +73,29 @@ export function drawBossHead(core: GameCore, ctx: PixelPainter): void {
 function staggerMeter(s: BossState, step: number) {
   const state = s.enemy.stagger, limit = STAGGER.boss.threshold;
   if (state && step < state.activeUntil)
-    return { label: "失衡中", active: true, ratio: (state.activeUntil - step) * FIXED_STEP / STAGGER.boss.duration, color: "#5de9f4" };
+    return { label: pickText("失衡中", "Staggered"), active: true, ratio: (state.activeUntil - step) * FIXED_STEP / STAGGER.boss.duration, color: "#5de9f4" };
   if (state && step < state.lockedUntil)
-    return { label: "失衡暂缓积累", ratio: (state.lockedUntil - step) * FIXED_STEP / STAGGER.recovery, color: "#8592ac" };
+    return { label: pickText("失衡暂缓积累", "Recovering"), ratio: (state.lockedUntil - step) * FIXED_STEP / STAGGER.recovery, color: "#8592ac" };
   const points = state?.points ?? 0;
-  if (points >= limit) return { label: "失衡已满", ratio: 1, color: "#ffe686", saved: true };
-  return { label: `失衡 ${Math.floor(points)}/${limit}`, ratio: points / limit, color: "#e1ab4c" };
+  if (points >= limit) return { label: pickText("失衡已满", "Stagger Ready"), ratio: 1, color: "#ffe686", saved: true };
+  return { label: pickText(`失衡 ${Math.floor(points)}/${limit}`, `Stagger ${Math.floor(points)}/${limit}`), ratio: points / limit, color: "#e1ab4c" };
 }
 
 function bossHudTitle(s: BossState, { label, active }: ReturnType<typeof staggerMeter>): string {
-  const phase = BOSS_PHASES[s.phase].name;
+  const phase = bossName(s.phase);
   if (s.action === "transition") {
     const summon = pendingBossSummon(s);
-    const warning = summon ? ` · ${summon === "bat" ? "蝙蝠" : "角兽"}将至` : "";
-    return `${phase} · 免伤${warning}`;
+    const warning = summon ? pickText(` · ${summon === "bat" ? "蝙蝠" : "角兽"}将至`, ` · ${summon === "bat" ? "Bats" : "Horned Beasts"} incoming`) : "";
+    return `${phase} · ${pickText("免伤", "Immune")}${warning}`;
   }
-  if (s.action === "stagger") return `${phase} · 硬直 · ${BOSS_STAGGER_LABEL}`;
+  if (s.action === "stagger") return `${phase} · ${pickText("硬直", "Stunned")} · ${bossStaggerLabel()}`;
   if (s.attack && (s.action === "windup" || s.action === "dash" ||
     (s.action === "cast" && (s.attack !== "breath" || breathPulsesPending(s))))) {
     const step = s.attack === "nova" ? (s.action === "windup" ? " 1/2" : " 2/2") : "";
-    return `${BOSS_ATTACKS[s.attack].name}${step} · ${label}`;
+    return `${bossAttackName(s.attack)}${step} · ${label}`;
   }
-  if (s.openingT > 0) return `${phase} · 破绽 · ${label}`;
-  if (s.action === "chase" && s.enraged && !active) return `加速追击 · ${label}`;
+  if (s.openingT > 0) return `${phase} · ${pickText("破绽", "Opening")} · ${label}`;
+  if (s.action === "chase" && s.enraged && !active) return `${pickText("加速追击", "Fast Chase")} · ${label}`;
   return `${phase} · ${label}`;
 }
 

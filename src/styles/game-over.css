@@ -389,3 +389,6 @@
 @media (pointer: coarse) {
   .over-actions .btn { min-height: 44px; }
 }
+
+#over-demo-bar:not(.hidden) { display: flex; flex-wrap: wrap; gap: 5px 9px; align-items: center; color: var(--px-accent-gold); font-size: clamp(11px, 1.8cqh, 15px); }
+html[lang="en"] :is(.over-hit span,.over-dmg-head span,.over-talent,.over-actions button,.over-badge) { min-width: 0; white-space: normal; overflow-wrap: anywhere; letter-spacing: normal; }

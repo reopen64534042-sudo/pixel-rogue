@@ -1,3 +1,8 @@
+import { isEn, pickText } from "../i18n";
+import { professionName, weaponName } from "../i18n/gameText";
+import { attrStatLabel, difficultyTierName } from "../i18n/statText";
+import { talentCategory, talentName, talentRequirementText, talentDetailText, talentPreviewText } from "../i18n/rangerText";
+import { laserUpgradeName, laserUpgradeDesc, missileUpgradeName, missileUpgradeDesc, specialUpgradeName, specialUpgradeDesc } from "../i18n/upgradeText";
 import { weaponGrowth } from "../game/rendering/weaponHud/growth";
 import { readUltimateSlot } from "../game/rendering/weaponHud/ultimateState";
 import { paintGrowth } from "../game/rendering/weaponHud/paint";
@@ -101,7 +106,6 @@ import {
   physMitPct,
   UPGRADES,
   talentChain,
-  talentRequirement,
   displayTalentTier,
 } from "../game/data/talents";
 import { WARRIOR_BALANCE, dashRechargeSeconds, warriorTriDashCd } from "../game/data/warriorBalance";
@@ -118,7 +122,7 @@ import {
 } from "./icons";
 import {
   displayProgress, greatswordHeavyHint, growthRows, hide, lifestealRule, renderTalentBadge,
-  show, talentDescription, warriorTimeLeft, waveInfo,
+  show, warriorTimeLeft, waveInfo,
 } from "./uiShared";
 
 const compactSep = (value: string | number): string =>
@@ -126,8 +130,34 @@ const compactSep = (value: string | number): string =>
     .replace(/／/g, "/")
     .replace(/\s*\/\s*/g, "/");
 
+const shortStats = new Map(Object.entries({
+  本轮照射: "This Beam", 每轮照射: "Beam Time", 下轮单束: "Next DPS", 预计回充: "Est. Recharge",
+  本轮回充: "Recharge", 当前焦点: "Focus", 本轮经验: "Cycle XP", 单束每秒伤害: "Beam DPS",
+  主弹基准伤害: "Missile DMG", 普通弹基准: "Shot DMG", 强化弹基准: "Charged DMG",
+  每次贯穿: "Per Pierce", 全局增伤: "Global DMG", 雷电增伤: "Lightning DMG",
+  火焰增伤: "Fire DMG", 冰霜增伤: "Frost DMG", 激光: "Laser", 主导弹: "Main Missile",
+  微型弹: "Mini Missile", 普通弹: "Normal Shot", 强化弹: "Charged Shot", 导弹: "Missile",
+  荆棘反伤: "Thorns", 护盾反震: "Shield Shock", "赌命 · 额外承伤": "All In · Damage Taken", 生命回复: "HP Regen",
+  "近 1 秒吸血上限": "Life Steal Cap (1s)", 本波治疗和吸血效率: "Healing & Life Steal",
+  下一波: "Next Wave", 当前波次: "Wave", 难度阶层: "Difficulty", 下波规则: "Next Rules", 本波规则: "Rules",
+  已发射: "Fired", 装填: "Reload", 每轮主弹: "Per Volley", 最近一轮主弹: "Last Volley",
+  信标剩余: "Beacon Time", 回收库存: "Salvage Stock", 已安排补射: "Queued", 带电目标: "Charged Foes",
+  装甲剩余: "Armor Time", 定期强化: "Periodic Shot", 已装填: "Loaded", 下次强化弹直击: "Next Charged Hit",
+  聚焦: "Focus", 照射结束: "Beam End", 暴击与命中: "Crit & On-Hit", 武器升级: "Upgrades",
+  旧局离子: "Legacy Ion", 强化轮: "Boosted Volley", 主弹基准: "Base Missile", 穿透与射程: "Pierce & Range",
+  伤害基准: "Base Damage", 弱: "Low", 中: "Medium", 强: "High", 引力抗性: "Gravity Resistance",
+}));
+function statText(key: string): string {
+  return isEn() ? shortStats.get(key) ?? talentName(attrStatLabel(key)) : key;
+}
+
+function growthSummary(...args: Parameters<typeof levelGrowthSummary>) {
+  const summary = levelGrowthSummary(...args);
+  return isEn() ? summary.replace(/生命|基础伤害|元素伤害|攻击|领域值|暴击|施法速度|护甲|吸血/g, statText) : summary;
+}
+
 const lbl = (icon: IconId, text: string) =>
-  `<span class="stat-icon" aria-hidden="true">${renderIcon(icon, "1.05em")}</span><span class="stat-label-text">${esc(compactSep(text))}</span>`;
+  `<span class="stat-icon" aria-hidden="true">${renderIcon(icon, "1.05em")}</span><span class="stat-label-text"${DIMMABLE_ZERO_LABELS.has(text) ? " data-zero" : ""}>${esc(compactSep(statText(text)))}</span>`;
 
 function command(core: GameCore, action: CombatAction) {
   return ` <span data-stat-command="${action}">[${esc(actionLabel(core.keybinds, action))}]</span>`;
@@ -211,23 +241,23 @@ function chargedStats(core: GameCore) {
 function laserReadout(core: GameCore, healing: number) {
   const p = core.player, l = core.laser;
   const channel = l.phase === "channel", recharge = l.phase === "recharge";
-  const seconds = (v: number) => `${Number(v.toFixed(3))} 秒`;
+  const seconds = (v: number) => pickText(`${Number(v.toFixed(3))} 秒`, `${Number(v.toFixed(3))}s`);
   const pct = difficultyPercent;
   const hasLock = !!p.upCounts["锁相"];
   const count = laserBeamCount(core);
   const maxed = core.laserLevel >= LASER_XP.length;
-  const state = channel ? `照射剩 ${l.remaining.toFixed(2)} 秒` :
-    recharge ? `回充剩 ${l.remaining.toFixed(2)} 秒` : "已就绪";
+  const state = channel ? pickText(`照射剩 ${l.remaining.toFixed(2)} 秒`, `Firing · ${l.remaining.toFixed(2)}s`) :
+    recharge ? pickText(`回充剩 ${l.remaining.toFixed(2)} 秒`, `Recharge · ${l.remaining.toFixed(2)}s`) : pickText("已就绪", "Ready");
   const rows: [string, string][] = [
     [lbl("clock", channel ? "本轮照射" : "每轮照射"), seconds(channel ? l.total : laserDuration(core))],
     [lbl("battery", "常规回充"), seconds(laserRecharge(core))],
   ];
   if (l.phase !== "idle" && l.cycleLevel !== core.laserLevel)
-    rows.push([lbl("lightning", "下轮单束"), `${laserDps(p, core.laserLevel).toFixed(1)}/秒`]);
+    rows.push([lbl("lightning", "下轮单束"), pickText(`${laserDps(p, core.laserLevel).toFixed(1)}/秒`, `${laserDps(p, core.laserLevel).toFixed(1)}/s`)]);
   if (l.phase !== "idle" && l.recycle > 0)
     rows.push([lbl("recycle", channel ? "预计回充" : "本轮回充"), seconds(channel ? laserRecharge(core, l.recycle) : l.total)]);
   if (recharge && p.upCounts["冷却滑行"])
-    rows.push([lbl("boot", "冷却滑行"), l.dashCoolingUsed ? "本轮已用" : "冲刺可减半"]);
+    rows.push([lbl("boot", "冷却滑行"), l.dashCoolingUsed ? pickText("本轮已用", "Used") : pickText("冲刺可减半", "Dash to halve")]);
   const aims = count === 3 ? [l, l.sideAims[-1], l.sideAims[1]] : [l];
   const maxPen = laserFocusPenetration(1, hasLock);
   aims.forEach((aim, i) => {
@@ -235,9 +265,9 @@ function laserReadout(core: GameCore, healing: number) {
     const focus = displayProgress(aim.focus * 100, threshold * 100, 1) + "%";
     const pen = displayProgress(laserFocusPenetration(aim.focus, hasLock) * 100, maxPen * 100, 1);
     const bonus = displayProgress((laserFocusMultiplier(aim.focus) - 1) * 100, LASER_DAMAGE.focusBonus * 100, 1);
-    const value = aim.target ? `${focus} · 穿甲 ${pen}%` + (hasLock ? ` · 增伤 ${bonus}%` : "") :
-      aim.focus > 0 ? `接力保留 ${focus}` : "等待锁定";
-    rows.push([lbl("target", count === 3 ? `第 ${i + 1} 束焦点` : "当前焦点"), value]);
+    const value = aim.target ? `${focus} · ${pickText("穿甲", "Pen")} ${pen}%` + (hasLock ? ` · ${pickText("增伤", "DMG")} ${bonus}%` : "") :
+      aim.focus > 0 ? pickText(`接力保留 ${focus}`, `Relay: ${focus}`) : pickText("等待锁定", "Awaiting lock");
+    rows.push([lbl("target", count === 3 ? pickText(`第 ${i + 1} 束焦点`, `Beam ${i + 1} Focus`) : "当前焦点"), value]);
   });
 
   rows.push([lbl("diamond", "武器等级"), `${core.laserLevel}/${LASER_XP.length}`]);
@@ -246,31 +276,31 @@ function laserReadout(core: GameCore, healing: number) {
 
   const grace = p.upCounts["预热电池"] ? 0.4 : LASER.focusGrace;
   const rules: [string, string][] = [
-    ["武器经验", `主光束有效照射每秒 +${LASER.xpPerSecond}，本轮上限 ${laserDuration(core) * LASER.xpPerSecond}。多束、多目标只计一次，余辉、残像与脉冲不计。升级不改变已开出的光束，快速回充从本轮收束起生效。`],
-    ["光束输出", "提高单束每秒伤害。照射中随面板变化，不含聚焦、暴击、增伤或敌人防御。"],
-    ["聚焦", `每束照中自己的锁定目标，通常 ${LASER.focusTime} 秒蓄满，对它最多穿甲 ${pct(maxPen)}。${hasLock ? `锁相还使主束最多增伤 ${pct(LASER_DAMAGE.focusBonus)}。` : ""}回充保留焦点。照偏超过 ${grace} 秒或失锁会清空。${p.upCounts["猎手接力"] ? `主束击杀锁定目标时保留 ${pct(LASER_DAMAGE.focusRelay)} 焦点。` : ""}`],
-    ["回充效率", `缩短两轮之间的等待，聚焦速度不变。${p.upCounts["余能回收"] ? "先减去击杀回收的时间，再算效率。" : ""}回充开始时最短 ${LASER.minRecharge} 秒。${p.upCounts["冷却滑行"] ? "回充中首次冲刺可再减半剩余时间。" : ""}`],
+    ["武器经验", pickText(`主光束有效照射每秒 +${LASER.xpPerSecond}，本轮上限 ${laserDuration(core) * LASER.xpPerSecond}。多束、多目标只计一次，余辉、残像与脉冲不计。升级不改变已开出的光束，快速回充从本轮收束起生效。`, `Main beam contact earns ${LASER.xpPerSecond} XP/s, up to ${laserDuration(core) * LASER.xpPerSecond} per cycle. Multiple beams or targets count once. Afterglow, images and pulses give none. Level changes apply next cycle. Fast Recharge applies as this one ends.`)],
+    ["光束输出", pickText("提高单束每秒伤害。照射中随面板变化，不含聚焦、暴击、增伤或敌人防御。", "Increases live DPS per beam before focus, crits, bonuses and enemy defenses.")],
+    ["聚焦", pickText(`每束照中自己的锁定目标，通常 ${LASER.focusTime} 秒蓄满，对它最多穿甲 ${pct(maxPen)}。${hasLock ? `锁相还使主束最多增伤 ${pct(LASER_DAMAGE.focusBonus)}。` : ""}回充保留焦点。照偏超过 ${grace} 秒或失锁会清空。${p.upCounts["猎手接力"] ? `主束击杀锁定目标时保留 ${pct(LASER_DAMAGE.focusRelay)} 焦点。` : ""}`, `Keep each beam on its target for ${LASER.focusTime}s to reach ${pct(maxPen)} armor penetration.${hasLock ? ` Phase Lock grants up to ${pct(LASER_DAMAGE.focusBonus)} main beam damage.` : ""} Recharge keeps focus. Miss for over ${grace}s or lose lock to reset.${p.upCounts["猎手接力"] ? ` Main beam kills on the locked target retain ${pct(LASER_DAMAGE.focusRelay)} focus.` : ""}`)],
+    ["回充效率", pickText(`缩短两轮之间的等待，聚焦速度不变。${p.upCounts["余能回收"] ? "先减去击杀回收的时间，再算效率。" : ""}回充开始时最短 ${LASER.minRecharge} 秒。${p.upCounts["冷却滑行"] ? "回充中首次冲刺可再减半剩余时间。" : ""}`, `Shortens downtime without changing focus speed.${p.upCounts["余能回收"] ? " Kill refunds apply before efficiency." : ""} Minimum initial recharge: ${LASER.minRecharge}s.${p.upCounts["冷却滑行"] ? " First dash during recharge halves remaining time." : ""}`)],
   ];
   if (hasLock) {
     if (p.upCounts["远距校准"])
-      rules.push(["远距校准", `目标距离达到射程的 60% 时，焦点积累速度 ×${LASER_DAMAGE.farFocusSpeed}。`]);
+      rules.push(["远距校准", pickText(`目标距离达到射程的 60% 时，焦点积累速度 ×${LASER_DAMAGE.farFocusSpeed}。`, `At 60% range or farther, focus builds ×${LASER_DAMAGE.farFocusSpeed} as fast.`)]);
     if (p.upCounts["热穿"])
-      rules.push(["热穿", `焦点达到 ${pct(LASER_DAMAGE.highFocus)}，主光束穿过锁定目标后不再继续衰减。前面的衰减仍保留。`]);
+      rules.push(["热穿", pickText(`焦点达到 ${pct(LASER_DAMAGE.highFocus)}，主光束穿过锁定目标后不再继续衰减。前面的衰减仍保留。`, `At ${pct(LASER_DAMAGE.highFocus)} focus, the main beam stops losing damage after piercing its target. Earlier losses remain.`)]);
   }
   const collapse = equippedLaserUpgrades(core).includes("collapse");
   const melt = !!p.upCounts["熔断"];
   if (melt || collapse) {
     const pulse = [
-      collapse ? `坍缩脉冲造成 ${pct(LASER_DAMAGE.collapse)} 攻击伤害。` : "",
-      melt ? `满焦时熔断造成 ${pct(LASER_DAMAGE.meltdown)} 攻击伤害，保留 ${pct(LASER_DAMAGE.meltdownRetention)} 焦点。` : "",
-      melt && collapse ? `同一束同时触发时合为 ${pct(LASER_DAMAGE.collapse + LASER_DAMAGE.meltdown)}。` : "",
+      collapse ? pickText(`坍缩脉冲造成 ${pct(LASER_DAMAGE.collapse)} 攻击伤害。`, `Collapse Pulse deals ${pct(LASER_DAMAGE.collapse)} ATK. `) : "",
+      melt ? pickText(`满焦时熔断造成 ${pct(LASER_DAMAGE.meltdown)} 攻击伤害，保留 ${pct(LASER_DAMAGE.meltdownRetention)} 焦点。`, `At full focus, Meltdown deals ${pct(LASER_DAMAGE.meltdown)} ATK and retains ${pct(LASER_DAMAGE.meltdownRetention)} focus. `) : "",
+      melt && collapse ? pickText(`同一束同时触发时合为 ${pct(LASER_DAMAGE.collapse + LASER_DAMAGE.meltdown)}。`, `Together on one beam: ${pct(LASER_DAMAGE.collapse + LASER_DAMAGE.meltdown)}. `) : "",
     ].join("");
-    rules.push(["照射结束", pulse + "脉冲逐个贯穿衰减，只对原目标继承聚焦穿甲，不继承锁相增伤。不暴击、不吸血、不触发命中特效。"]);
+    rules.push(["照射结束", pulse + pickText("脉冲逐个贯穿衰减，只对原目标继承聚焦穿甲，不继承锁相增伤。不暴击、不吸血、不触发命中特效。", "Pulses weaken per pierce. Only the original target takes focus penetration. No Phase Lock bonus, crits, life steal or on-hit effects.")]);
   }
   rules.push(
-    ["暴击与命中", `同一敌人每 ${LASER.procInterval} 秒最多判定一次暴击、触发一次命中特效。多束共用这次判定，暴击伤害随照射时的面板变化。`],
+    ["暴击与命中", pickText(`同一敌人每 ${LASER.procInterval} 秒最多判定一次暴击、触发一次命中特效。多束共用这次判定，暴击伤害随照射时的面板变化。`, `All beams share one crit roll and one on-hit trigger per enemy every ${LASER.procInterval}s. Crit damage uses live stats.`)],
     ["吸血", lifestealRule("主光束", LASER_DAMAGE.lifesteal, lifestealLimit(core, 1, p.lifesteal, 1), healing, "近 1 秒") +
-      "照射时读取吸血率，多束、多目标共享上限。"],
+      pickText("照射时读取吸血率，多束、多目标共享上限。", "Uses live Life Steal. All beams and targets share the cap.")],
   );
   return { rows, rules, state };
 }
@@ -395,6 +425,23 @@ export class StatsPanelUI {
     hide("ov-stats");
   }
 
+  onLocaleChanged(): void {
+    const overlay = element("ov-stats");
+    const setText = (selector: string, label: string) => {
+      overlay.querySelectorAll(selector).forEach(node => { node.textContent = label; });
+    };
+    setText(".stats-main-title > span:last-child", attrStatLabel("角色属性与天赋"));
+    setText(".stats-toolbar-title > span:last-child", pickText("属性明细", "Stats"));
+    setText(".stat-card-empty", pickText("暂无已激活属性（点击展开空值项）", "No active stats. Show zeros."));
+    this.heroBannerEl?.setAttribute("aria-label", pickText("角色总览", "Character Overview"));
+    overlay.querySelector(".stats-container")?.setAttribute("aria-label", pickText("角色总览、属性与天赋", "Overview, stats and talents"));
+    element("stat-grid").setAttribute("aria-label", pickText("属性明细", "Stats"));
+    this.detailSlotEl?.setAttribute("aria-label", pickText("天赋效果", "Talent Effects"));
+    if (this.detailSlotEl) delete this.detailSlotEl.dataset.talent;
+    this.syncKeyLabel();
+    if (!overlay.classList.contains("hidden")) this.buildStats();
+  }
+
   syncKeyLabel(): void {
     this.syncCloseButton();
     for (const node of element("ov-stats").querySelectorAll<HTMLElement>("[data-stat-command]")) {
@@ -449,12 +496,12 @@ export class StatsPanelUI {
     const fromPause = this.core.statsFrom === "pause";
     const keyText = keyLabel(this.core.keybinds.stats);
     const touch = currentInput() === "touch";
-    const back = this.core.tutorialMode ? "返回练习"
-      : this.core.wavePhase === "rest" ? "返回休整" : "返回战斗";
-    if (statClose) statClose.innerHTML = `${fromPause ? "返回" : back} ${keycap("Esc", PAD.back)}`;
+    const back = this.core.tutorialMode ? pickText("返回练习", "Practice")
+      : this.core.wavePhase === "rest" ? pickText("返回休整", "Rest") : pickText("返回战斗", "Resume");
+    if (statClose) statClose.innerHTML = `${fromPause ? pickText("返回", "Back") : back} ${keycap("Esc", PAD.back)}`;
     if (this.keyBadgeEl) {
       this.keyBadgeEl.hidden = fromPause || touch;
-      this.keyBadgeEl.innerHTML = `<span class="stats-key-hint">开关</span>${keycap(keyText, PAD.stats)}`;
+      this.keyBadgeEl.innerHTML = `<span class="stats-key-hint">${pickText("开关", "Toggle")}</span>${keycap(keyText, PAD.stats)}`;
     }
   }
 
@@ -479,7 +526,7 @@ export class StatsPanelUI {
       topbar.className = "stats-topbar";
       titleEl.classList.add("stats-main-title");
       titleEl.innerHTML =
-        `${renderIcon("scroll", "1.1em")} <span>角色属性与天赋</span>`;
+        `${renderIcon("scroll", "1.1em")} <span>${pickText("角色属性与天赋", "Stats & Talents")}</span>`;
       const keyBadge = document.createElement("div");
       keyBadge.id = "stats-key-badge";
       keyBadge.className = "stats-key-badge";
@@ -494,9 +541,9 @@ export class StatsPanelUI {
       const banner = document.createElement("section");
       banner.id = "stats-hero-banner";
       banner.className = "px-panel stats-hero";
-      banner.setAttribute("aria-label", "角色总览");
+      banner.setAttribute("aria-label", pickText("角色总览", "Character Overview"));
       containerEl.setAttribute("role", "region");
-      containerEl.setAttribute("aria-label", "角色总览、属性与天赋");
+      containerEl.setAttribute("aria-label", pickText("角色总览、属性与天赋", "Overview, stats and talents"));
       containerEl.prepend(banner);
       this.heroBannerEl = banner;
     }
@@ -506,14 +553,14 @@ export class StatsPanelUI {
     if (leftCol && leftCol.parentElement) {
       this.leftPaneEl = this.wrapScrollPane(leftCol, "stats-pane-left");
       leftCol.tabIndex = 0;
-      leftCol.setAttribute("aria-label", "属性明细");
+      leftCol.setAttribute("aria-label", pickText("属性明细", "Stats"));
       leftCol.classList.toggle("fold-dim", this.foldDim);
 
       const toolbar = document.createElement("div");
       toolbar.className = "stats-left-toolbar";
       const labelEl = document.createElement("span");
       labelEl.className = "stats-toolbar-title";
-      labelEl.innerHTML = `${renderIcon("chart", "1.05em")} <span>属性明细</span>`;
+      labelEl.innerHTML = `${renderIcon("chart", "1.05em")} <span>${pickText("属性明细", "Stats")}</span>`;
       const toggleBtn = document.createElement("button");
       toggleBtn.type = "button";
       toggleBtn.id = "btn-toggle-dim";
@@ -589,7 +636,7 @@ export class StatsPanelUI {
 
         const emptyNote = document.createElement("div");
         emptyNote.className = "stat-card-empty hidden";
-        emptyNote.textContent = "暂无已激活属性（点击展开空值项）";
+        emptyNote.textContent = pickText("暂无已激活属性（点击展开空值项）", "No active stats. Show zeros.");
         emptyNote.onclick = () => countBtn.click();
 
         card.append(header, gridEl, emptyNote);
@@ -655,7 +702,7 @@ export class StatsPanelUI {
           slot.id = "talent-detail-slot";
           slot.className = "talent-detail-slot";
           slot.setAttribute("aria-live", "polite");
-          slot.setAttribute("aria-label", "天赋效果");
+          slot.setAttribute("aria-label", pickText("天赋效果", "Talent Effects"));
           slot.tabIndex = 0;
           talentSection.appendChild(slot);
           this.detailSlotEl = slot;
@@ -736,15 +783,15 @@ export class StatsPanelUI {
         return {
           id: "domain",
           weaponIcon: WEAPON_ICON_ID.domain,
-          profName: "法师",
-          weaponName: "坍缩领域",
+          profName: professionName("mage"),
+          weaponName: weaponName("domain"),
         };
       }
       return {
         id: "mage",
         weaponIcon: WEAPON_ICON_ID.arcane,
-        profName: "法师",
-        weaponName: "元素使",
+        profName: professionName("mage"),
+        weaponName: weaponName("arcane"),
       };
     }
     if (this.core.prof === "warrior") {
@@ -752,38 +799,38 @@ export class StatsPanelUI {
         return {
           id: "greatsword",
           weaponIcon: WEAPON_ICON_ID.greatsword,
-          profName: "战士",
-          weaponName: "大剑",
+          profName: professionName("warrior"),
+          weaponName: weaponName("greatsword"),
         };
       }
       return {
         id: "katana",
         weaponIcon: WEAPON_ICON_ID.katana,
-        profName: "战士",
-        weaponName: "太刀",
+        profName: professionName("warrior"),
+        weaponName: weaponName("katana"),
       };
     }
     if (this.core.shooterWeapon === "laser") {
       return {
         id: "shooter-laser",
         weaponIcon: WEAPON_ICON_ID.laser,
-        profName: "射手",
-        weaponName: "激光",
+        profName: professionName("shooter"),
+        weaponName: weaponName("laser"),
       };
     }
     if (this.core.shooterWeapon === "missile") {
       return {
         id: "shooter-missile",
         weaponIcon: WEAPON_ICON_ID.missile,
-        profName: "射手",
-        weaponName: "导弹",
+        profName: professionName("shooter"),
+        weaponName: weaponName("missile"),
       };
     }
     return {
       id: "shooter-charged",
       weaponIcon: WEAPON_ICON_ID.charged,
-      profName: "射手",
-      weaponName: "强化弹",
+      profName: professionName("shooter"),
+      weaponName: weaponName("charged"),
     };
   }
 
@@ -894,29 +941,29 @@ export class StatsPanelUI {
       const maxLv = DOMAIN.maxLevel;
       const need = domainXpNext(lv);
       const pct = need ? displayProgress((this.core.domain.xp / need) * 100, 100, 1) : 100;
-      const txt = this.core.tutorialMode ? "练习不计" : need ? `${displayProgress(this.core.domain.xp, need)}/${need} 点经验` : "已满级";
-      progressHtml = this.heroProgressBar(`武器 Lv.${lv}/${maxLv}`, txt, pct, "domain");
+      const txt = this.core.tutorialMode ? pickText("练习不计", "Practice") : need ? `${displayProgress(this.core.domain.xp, need)}/${need} 点经验` : pickText("已满级", "MAX");
+      progressHtml = this.heroProgressBar(pickText(`武器 Lv.${lv}/${maxLv}`, `Weapon Lv.${lv}/${maxLv}`), txt, pct, "domain");
     } else if (isMage) {
       const lv = this.core.mageStaffLevel;
       const maxLv = STAFF_LEVELS.length;
       const need = STAFF_LEVELS[lv - 1]?.xpToNext ?? null;
       const pct = need === null ? 100 : displayProgress((this.core.mageStaffXp / need) * 100, 100, 1);
-      const txt = need === null ? "已满级" : `${displayProgress(this.core.mageStaffXp, need)}/${need} 点经验`;
+      const txt = need === null ? pickText("已满级", "MAX") : `${displayProgress(this.core.mageStaffXp, need)}/${need} 点经验`;
       progressHtml = this.heroProgressBar(`法杖 Lv.${lv}/${maxLv}`, txt, pct, "mage");
     } else if (isLaser) {
       const lv = this.core.laserLevel;
       const maxLv = LASER_XP.length;
       const need = LASER_XP[lv - 1];
       const pct = need == null ? 100 : displayProgress((this.core.laserXp / need) * 100, 100, 1);
-      const txt = this.core.tutorialMode ? "练习不计" : need == null ? "已满级" : `${displayProgress(this.core.laserXp, need)}/${need} 点经验`;
-      progressHtml = this.heroProgressBar(`武器 Lv.${lv}/${maxLv}`, txt, pct, "cyan");
+      const txt = this.core.tutorialMode ? pickText("练习不计", "Practice") : need == null ? pickText("已满级", "MAX") : pickText(`${displayProgress(this.core.laserXp, need)}/${need} 点经验`, `${displayProgress(this.core.laserXp, need)}/${need} XP`);
+      progressHtml = this.heroProgressBar(pickText(`武器 Lv.${lv}/${maxLv}`, `Weapon Lv.${lv}/${maxLv}`), txt, pct, "cyan");
     } else if (isMissile) {
       const lv = this.core.missile.level;
       const maxLv = MISSILE_XP.length;
       const need = MISSILE_XP[lv - 1];
       const pct = need == null ? 100 : Math.max(0, Math.min(100, (this.core.missile.xp / need) * 100));
-      const txt = need == null ? "已满级" : `主弹伤敌 ${this.core.missile.xp}/${need} 轮`;
-      progressHtml = this.heroProgressBar(`武器 Lv.${lv}/${maxLv}`, txt, pct, "gold");
+      const txt = this.core.tutorialMode && isEn() ? "Practice" : need == null ? pickText("已满级", "MAX") : pickText(`主弹伤敌 ${this.core.missile.xp}/${need} 轮`, `${this.core.missile.xp}/${need} volleys`);
+      progressHtml = this.heroProgressBar(pickText(`武器 Lv.${lv}/${maxLv}`, `Weapon Lv.${lv}/${maxLv}`), txt, pct, "gold");
     } else if (isWarrior && this.core.warriorStyle === "katana") {
       progressHtml = katanaGrowthMarkup(this.core.katanaXp);
     } else if (isWarrior) {
@@ -935,8 +982,8 @@ export class StatsPanelUI {
       const st = getSpecialLevelStats(lv);
       const maxed = lv >= maxLv || st.xpToNext === null;
       const pct = maxed ? 100 : Math.max(0, Math.min(100, (this.core.specialXp / st.xpToNext!) * 100));
-      const txt = maxed ? "已满级" : `${this.core.specialXp}/${st.xpToNext} 次直击`;
-      progressHtml = this.heroProgressBar(`武器 Lv.${lv}/${maxLv}`, txt, pct, "gold");
+      const txt = this.core.tutorialMode && isEn() ? "Practice" : maxed ? pickText("已满级", "MAX") : pickText(`${this.core.specialXp}/${st.xpToNext} 次直击`, `${this.core.specialXp}/${st.xpToNext} hits`);
+      progressHtml = this.heroProgressBar(pickText(`武器 Lv.${lv}/${maxLv}`, `Weapon Lv.${lv}/${maxLv}`), txt, pct, "gold");
     }
 
     // 4 Core KPI metrics — strictly derived from live game state / DamageMath / COMBAT_BALANCE
@@ -946,7 +993,7 @@ export class StatsPanelUI {
         ? "元素伤害"
         : isWarrior
           ? "近战伤害"
-          : "基础攻击";
+          : pickText("基础攻击", "Base ATK");
     const atkVal = isWarrior
       ? warriorSwingDamage(this.core).toFixed(1)
       : p.damage.toFixed(1);
@@ -957,10 +1004,10 @@ export class StatsPanelUI {
         : isWarrior
           ? `穿甲 ${Math.round(WARRIOR_BALANCE.armorPen * 100)}%`
           : isLaser
-            ? `单束 ${laserCycleDps(this.core).toFixed(1)}/秒`
+            ? pickText(`单束 ${laserCycleDps(this.core).toFixed(1)}/秒`, `Beam ${laserCycleDps(this.core).toFixed(1)}/s`)
             : isMissile
-              ? `主弹基准 ${missileDamage(this.core).toFixed(1)}`
-              : `强化基准 ${chargedStats(this.core).special.toFixed(1)}`;
+              ? pickText(`主弹基准 ${missileDamage(this.core).toFixed(1)}`, `Missile ${missileDamage(this.core).toFixed(1)}`)
+              : pickText(`强化基准 ${chargedStats(this.core).special.toFixed(1)}`, `Charged ${chargedStats(this.core).special.toFixed(1)}`);
 
     const hpRatio = p.maxhp > 0 ? Math.max(0, Math.min(100, (p.hp / p.maxhp) * 100)) : 0;
     const hpLow = hpRatio > 0 && hpRatio < 45;
@@ -969,9 +1016,9 @@ export class StatsPanelUI {
 
     const defVal = p.defense ?? 0;
     const physMit = physMitPct(defVal);
-    const armorText = `护甲 ${Number(defVal.toFixed(1))}`;
+    const armorText = pickText(`护甲 ${Number(defVal.toFixed(1))}`, `Armor ${Number(defVal.toFixed(1))}`);
     const armorSub = p.tough > 0
-      ? `${armorText}·减伤 ${Math.round(playerMitigation(p.tough) * 100)}%`
+      ? pickText(`${armorText}·减伤 ${Math.round(playerMitigation(p.tough) * 100)}%`, `${armorText} · DR ${Math.round(playerMitigation(p.tough) * 100)}%`)
       : armorText;
 
     const lianShanActive = isWarrior && this.core.warriorLianShanT > 0;
@@ -984,15 +1031,15 @@ export class StatsPanelUI {
       : critMultiplier(p) +
         (lianShanActive ? WARRIOR_BALANCE.lianShan.critBonus : 0);
 
-    const tierPill = `<span class="hero-pill${diff.tier > 0 ? " is-diff" : ""}">${renderIcon("shield", "1em")} T${diff.tier} ${esc(diff.tierName)}</span>`;
+    const tierPill = `<span class="hero-pill${diff.tier > 0 ? " is-diff" : ""}">${renderIcon("shield", "1em")} T${diff.tier} ${esc(difficultyTierName(diff.tier))}</span>`;
     const taxPill = diff.fateTax
-      ? `<span class="hero-pill is-diff">${renderIcon("diamond", "1em")} 命运税</span>`
+      ? `<span class="hero-pill is-diff">${renderIcon("diamond", "1em")}${pickText(" 命运税", " Fate Tax")}</span>`
       : "";
     const endlessPill = this.core.endlessMode
-      ? `<span class="hero-pill is-endless">${renderIcon("crown", "1em")} 无尽</span>`
+      ? `<span class="hero-pill is-endless">${renderIcon("crown", "1em")}${pickText(" 无尽", " Endless")}</span>`
       : "";
     const effectPill = wave.effects.length
-      ? `<span class="hero-pill is-abyss">${renderIcon("tornado", "1em")} ${wave.preview ? "下波" : diff.inAbyss ? "深渊" : "本波"} ` +
+      ? `<span class="hero-pill is-abyss">${renderIcon("tornado", "1em")} ${wave.preview ? pickText("下波", "Next") : diff.inAbyss ? pickText("深渊", "Abyss") : pickText("本波", "Wave")} ` +
         `<span class="hero-effects">${wave.effects.map(effect => `<span>${esc(effect)}</span>`).join(" ")}</span></span>`
       : "";
 
@@ -1010,7 +1057,7 @@ export class StatsPanelUI {
         <div class="stats-hero-meta">
           <div class="stats-hero-name-row">
             <strong class="stats-hero-name">${esc(portrait.profName)}</strong>
-            <span class="stats-player-level" aria-label="角色等级 ${p.lvl}">Lv.${p.lvl}</span>
+            <span class="stats-player-level" aria-label="${pickText("角色等级 ", "Level ")}${p.lvl}">Lv.${p.lvl}</span>
           </div>
           <span class="stats-weapon-name">${esc(portrait.weaponName)}</span>
           ${effectPill}
@@ -1024,19 +1071,19 @@ export class StatsPanelUI {
           <div class="kpi-sub">${esc(atkSub)}</div>
         </div>
         <div class="px-card stats-kpi kpi-hp${hpLow ? " is-low" : ""}">
-          <div class="kpi-k">${renderIcon("heart", "1em")} <span>生命</span></div>
+          <div class="kpi-k">${renderIcon("heart", "1em")} <span>${pickText("生命", "HP")}</span></div>
           <div class="kpi-v px-num">${esc(fmtHp(p.hp, p.maxhp))}</div>
           <div class="kpi-hp-track" aria-hidden="true"><div class="kpi-hp-fill" style="width:${hpWidth}"></div></div>
         </div>
         <div class="px-card stats-kpi kpi-def">
-          <div class="kpi-k">${renderIcon("armor", "1em")} <span>护甲减伤</span></div>
+          <div class="kpi-k">${renderIcon("armor", "1em")} <span>${pickText("护甲减伤", "Armor DR")}</span></div>
           <div class="kpi-v px-num">${physMit}%</div>
           <div class="kpi-sub">${esc(armorSub)}</div>
         </div>
         <div class="px-card stats-kpi kpi-crit">
-          <div class="kpi-k">${renderIcon("explosion", "1em")} <span>暴击</span></div>
+          <div class="kpi-k">${renderIcon("explosion", "1em")} <span>${pickText("暴击", "Crit")}</span></div>
           <div class="kpi-v px-num">${Math.round(critEff * 100)}%</div>
-          <div class="kpi-sub">暴伤 ${Math.round(critMulEff * 100)}%${lianShanActive ? "·锐势" : ""}</div>
+          <div class="kpi-sub">${pickText("暴伤 ", "Crit DMG ")}${Math.round(critMulEff * 100)}%${lianShanActive ? "·锐势" : ""}</div>
         </div>
       </div>
     `;
@@ -1071,7 +1118,7 @@ export class StatsPanelUI {
     return (
       `<div class="hero-prog">` +
       `<div class="hero-prog-top"><strong class="hero-prog-lv">${esc(labelText)}</strong><span class="hero-prog-txt">${esc(xpText)}</span></div>` +
-      `<div class="hero-meter" role="progressbar" aria-label="武器升级进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent.toFixed(1)}" aria-valuetext="${esc(xpText)}">` +
+      `<div class="hero-meter" role="progressbar" aria-label="${pickText("武器升级进度", "Weapon progress")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent.toFixed(1)}" aria-valuetext="${esc(xpText)}">` +
       `<canvas hidden aria-hidden="true" class="hero-growth" width="144" height="40"></canvas>` +
       `<div class="hero-prog-track"><div class="hero-prog-fill is-${tone}" style="width:${percent.toFixed(1)}%"></div></div></div>` +
       `</div>`
@@ -1097,7 +1144,7 @@ export class StatsPanelUI {
       if (chip) {
         if (this.foldDim && dimCount > 0) {
           chip.classList.remove("hidden");
-          chip.textContent = `隐藏空值 ${dimCount}`;
+          chip.textContent = pickText(`隐藏空值 ${dimCount}`, `Hidden: ${dimCount}`);
         } else {
           chip.classList.add("hidden");
         }
@@ -1115,8 +1162,8 @@ export class StatsPanelUI {
       } else {
         this.dimToggleBtn.classList.remove("hidden");
         this.dimToggleBtn.innerHTML = this.foldDim
-          ? `${renderIcon("arrowDown", "0.95em")} <span>显示空值 (${totalDim})</span>`
-          : `${renderIcon("arrowUp", "0.95em")} <span>收起空值 (${totalDim})</span>`;
+          ? `${renderIcon("arrowDown", "0.95em")} <span>${pickText("显示空值 (", "Show zeros (")}${totalDim})</span>`
+          : `${renderIcon("arrowUp", "0.95em")} <span>${pickText("收起空值 (", "Hide zeros (")}${totalDim})</span>`;
       }
     }
   }
@@ -1130,17 +1177,17 @@ export class StatsPanelUI {
     if (statsPanel) statsPanel.dataset.weapon = domain ? "domain" : "other";
     const controlTitle = document.getElementById("stat-control-title");
     if (controlTitle)
-      controlTitle.textContent = domain ? "牵引与控制" : "击退 (弱/中/强)";
+      controlTitle.textContent = domain ? "牵引与控制" : pickText("击退 (弱/中/强)", "Knockback (Low / Medium / High)");
     const talentHelp = document.getElementById("stat-talents-help");
     if (talentHelp) {
       talentHelp.hidden = false;
       talentHelp.textContent = element("stage").classList.contains("touch-mode")
-        ? "轻触查看详情" : "悬停预览　点选固定";
+        ? pickText("轻触查看详情", "Tap for details") : pickText("悬停预览　点选固定", "Hover to preview · Click to pin");
     }
     const domainStatusTitle = document.getElementById(
       "stat-special-status-title",
     );
-    if (domainStatusTitle) domainStatusTitle.textContent = "专属机制";
+    if (domainStatusTitle) domainStatusTitle.textContent = pickText("专属机制", "Mechanics");
 
     if (this.warriorStyleCard) this.warriorStyleCard.hidden = true;
 
@@ -1396,7 +1443,7 @@ export class StatsPanelUI {
             : [
                 lbl("lightning", isWarrior ? "常规挥砍" : "当前攻速"),
                 (isWarrior ? warriorSwingRate(this.core) : chargedFireRate(this.core)).toFixed(2) +
-                    "/秒",
+                    pickText("/秒", "/s"),
               ],
       [
         lbl("explosion", "暴击"),
@@ -1440,16 +1487,16 @@ export class StatsPanelUI {
               ] as [string, string | number][])
             : []
           : isLaser
-            ? ([[lbl("laser", "每次贯穿"), `保留 ${pct(laserPierceRetention(
+            ? ([[lbl("laser", "每次贯穿"), `${pickText("保留 ", "Retain ")}${pct(laserPierceRetention(
                 equippedLaserUpgrades(this.core).includes("pierce"), !!p.upCounts["偏振穿透"],
-              ))} 伤害`]] as [
+              ))}${pickText(" 伤害", " damage")}`]] as [
                 string,
                 string | number,
               ][])
             : charged
               ? ([
-                  [lbl("trident", "普通弹穿透"), `${charged.normalPierce} 次`],
-                  [lbl("trident", "强化弹穿透"), `${charged.specialPierce} 次`],
+                  [lbl("trident", "普通弹穿透"), pickText(`${charged.normalPierce} 次`, `${charged.normalPierce}`)],
+                  [lbl("trident", "强化弹穿透"), pickText(`${charged.specialPierce} 次`, `${charged.specialPierce}`)],
                 ] as [string, string | number][])
               : []),
       ...(isMage || p.globalDamageBonus
@@ -1497,7 +1544,7 @@ export class StatsPanelUI {
     } else if (isLaser) {
       knockRows.push([
         lbl("laser", "激光"),
-        p.upCounts["光压退敌"] ? "弱（每0.4秒）" : "无",
+        p.upCounts["光压退敌"] ? pickText("弱（每0.4秒）", "Low (0.4s)") : pickText("无", "None"),
       ]);
       if (p.upCounts["紧急散射"])
         knockRows.push([lbl("laser", "紧急散射"), knockLevel(LASER.escapeKnock)]);
@@ -1509,9 +1556,9 @@ export class StatsPanelUI {
         knockRows.push([lbl("laser", "近炸保险"), knockLevel(MISSILE.escapeKnock)]);
     } else {
       knockRows.push([lbl("bow", "普通弹"), knockLevel(KNOCK.shooter.bolt)]);
-      knockRows.push([lbl("sparkle", "强化弹"), knockLevel(KNOCK.shooter.charged)]);
+      knockRows.push([lbl("sparkle", pickText("强化弹", "Charged Shot")), knockLevel(KNOCK.shooter.charged)]);
       if (this.core.specialUpgrades.includes("missile"))
-        knockRows.push([lbl("missile", "导弹"), knockLevel(KNOCK.shooter.missile)]);
+        knockRows.push([lbl("missile", pickText("导弹", "Missile")), knockLevel(KNOCK.shooter.missile)]);
       if (this.core.specialUpgrades.includes("laser"))
         knockRows.push([lbl("laser", "激光"), knockLevel(KNOCK.shooter.laser)]);
     }
@@ -1524,7 +1571,7 @@ export class StatsPanelUI {
       [lbl("heart", "生命"), fmtHp(p.hp, p.maxhp)],
       [
         lbl("armor", "护甲"),
-        p.defense ? `${Number(p.defense.toFixed(1))}（物理/能量/引力减伤 ${physMitPct(p.defense)}%）` : "—",
+        p.defense ? pickText(`${Number(p.defense.toFixed(1))}（物理/能量/引力减伤 ${physMitPct(p.defense)}%）`, `${Number(p.defense.toFixed(1))} (${physMitPct(p.defense)}% physical/energy/gravity DR)`) : "—",
       ],
       ...(isMage || RESISTANCE_TYPES.some((type) => (resist[type] ?? 0) !== 0)
         ? RESISTANCE_TYPES.map((type): [string, string | number] => {
@@ -1548,14 +1595,14 @@ export class StatsPanelUI {
     if (direct > 0 || continuous > 0)
       survivalRows.push([lbl("shield", "当前普通减伤"), direct === continuous
         ? difficultyPercent(direct)
-        : `直接 ${difficultyPercent(direct)} / 持续 ${difficultyPercent(continuous)}`]);
+        : pickText(`直接 ${difficultyPercent(direct)} / 持续 ${difficultyPercent(continuous)}`, `Direct ${difficultyPercent(direct)} / DoT ${difficultyPercent(continuous)}`)]);
     if (this.core.dodgeProcT > 0 && p.upCounts["赌命"])
       survivalRows.push([lbl("heart", "赌命 · 额外承伤"), "+" + pct(CONDITIONAL_DAMAGE.gambleIncoming - 1)]);
 
     const healing = currentHealingEfficiency(this.core);
     const sustainRows: [string, string | number][] = [
       [lbl("fang", "吸血"), p.lifesteal ? Number((p.lifesteal * 100).toFixed(2)) + "%" : "—"],
-      [lbl("sparkle", "生命回复"), p.regen ? "战斗中 " + (p.regen * healing).toFixed(2) + "/秒" : "—"],
+      [lbl("sparkle", "生命回复"), p.regen ? pickText("战斗中 ", "In combat ") + (p.regen * healing).toFixed(2) + pickText("/秒", "/s") : "—"],
     ];
     if (p.lifesteal > 0) sustainRows.push([lbl("blood", "近 1 秒吸血上限"),
       `${hitAmountText(lifestealLimit(this.core, p.maxhp, p.lifesteal, healing))} HP`]);
@@ -1600,12 +1647,12 @@ export class StatsPanelUI {
       ...growthRows(this.core).map<[string, string]>(([name, value, icon]) => [lbl(icon, name), value]),
       [
         lbl("sprout", "等级成长/级"),
-        levelGrowthSummary(this.core.prof, 1, this.core.mageWeapon, this.core.warriorStyle),
+        growthSummary(this.core.prof, 1, this.core.mageWeapon, this.core.warriorStyle),
       ],
       [
         lbl("leaf", "等级成长累计"),
         levelGrowthSteps(p.lvl) > 0
-          ? levelGrowthSummary(
+          ? growthSummary(
               this.core.prof,
               levelGrowthSteps(p.lvl),
               this.core.mageWeapon,
@@ -1621,11 +1668,7 @@ export class StatsPanelUI {
     const isDimRow = (rawLabel: string, v: string | number): boolean => {
       const s = compactSep(v);
       if (s === "—" || s === "未学习" || s === "未解锁") return true;
-      for (const key of DIMMABLE_ZERO_LABELS) {
-        if (rawLabel.includes(`>${key}<`) && /^0(?:\.0+)?(?:%|\/s|\/秒)?$/.test(s))
-          return true;
-      }
-      return false;
+      return rawLabel.includes(" data-zero") && /^0(?:\.0+)?(?:%|\/s|\/秒)?$/.test(s);
     };
 
     const renderRows = (
@@ -1635,9 +1678,9 @@ export class StatsPanelUI {
       items
         .map(([k, v]) => {
           const isDim = isDimRow(k, v);
-          const formatted = compactSep(v);
+          const formatted = compactSep(typeof v === "string" && ["弱", "中", "强"].includes(v) ? statText(v) : v);
           const wide = isWide(k) || formatted.length >= 10;
-          return `<div class="row${isDim ? " dim" : ""}${wide ? " wide" : ""}"><span class="k">${k}</span><span class="v${isDim ? " dim" : ""}">${esc(formatted)}</span></div>`;
+          return `<div class="row${isDim ? " dim" : ""}${wide ? " wide" : ""}"><span class="k">${k.startsWith("<") ? k : esc(statText(k))}</span><span class="v${isDim ? " dim" : ""}">${esc(formatted)}</span></div>`;
         })
         .join("");
 
@@ -1677,7 +1720,7 @@ export class StatsPanelUI {
       statusList.innerHTML = "";
       statusList.classList.remove("mage-status");
     }
-    if (statusTitle) statusTitle.textContent = "专属机制";
+    if (statusTitle) statusTitle.textContent = pickText("专属机制", "Mechanics");
     if (weaponEl) weaponEl.hidden = !isShooter && !isMage;
     if (rulesEl) rulesEl.hidden = !isShooter && !isMage;
     if (rulesList) rulesList.innerHTML = "";
@@ -1717,10 +1760,10 @@ export class StatsPanelUI {
       specialTitle.textContent = isMage
         ? "元素使"
         : isLaser
-          ? `激光 · ${laserBeamCount(this.core)} 束`
+          ? pickText(`激光 · ${laserBeamCount(this.core)} 束`, `Laser · ×${laserBeamCount(this.core)}`)
           : isMissile
-            ? "导弹"
-            : "强化弹";
+            ? pickText("导弹", "Missile")
+            : pickText("强化弹", "Charged Shot");
     }
     if (specialUpgradesEl)
       specialUpgradesEl.style.display = isShooter || isMage ? "" : "none";
@@ -1742,44 +1785,44 @@ export class StatsPanelUI {
         const equipped = equippedLaserUpgrades(this.core);
         if (specialUpgradesTitle)
           specialUpgradesTitle.textContent =
-            `当前升级 (${upgrades.length}/${LASER_UPGRADES.length})`;
+            pickText(`当前升级 (${upgrades.length}/${LASER_UPGRADES.length})`, `Upgrades (${upgrades.length}/${LASER_UPGRADES.length})`);
         if (specialUpgradesList)
           specialUpgradesList.innerHTML = upgrades.length
             ? upgrades
                 .map(
                   (u) =>
-                    `<div class="special-upgrade"><span class="su-name">${esc(u.name)}${u.id === "cooling" || equipped.includes(u.id) ? "" : " · 下轮生效"}</span><span class="su-desc">${esc(compactSep(u.desc))}</span></div>`,
+                    `<div class="special-upgrade"><span class="su-name">${esc(laserUpgradeName(u))}${u.id === "cooling" || equipped.includes(u.id) ? "" : pickText(" · 下轮生效", " · Next cycle")}</span><span class="su-desc">${esc(compactSep(laserUpgradeDesc(u)))}</span></div>`,
                 )
                 .join("")
-            : '<div class="special-upgrade-empty">Lv.4 起每级一项，最迟 Lv.9 获得快速回充，Lv.10 获得三联激光</div>';
+            : `<div class="special-upgrade-empty">${pickText("Lv.4 起每级一项，最迟 Lv.9 获得快速回充，Lv.10 获得三联激光", "One per level from Lv.4. Fast Recharge by Lv.9, Triple Laser at Lv.10.")}</div>`;
       } else if (isShooter && isMissile) {
         const m = this.core.missile;
         const twin = m.upgrades.includes("twin");
         const untilBoost = MISSILE.cycle - (m.rounds % MISSILE.cycle);
         const thirdEffects = [
-          ...(m.upgrades.includes("pressure") ? ["增压"] : []),
-          ...(p.upCounts["蜂巢弹舱"] ? ["蜂群"] : []),
-          ...(p.upCounts["离子战斗部"] ? ["电弧"] : []),
-          ...(this.core.talentRoute.legacyIon || p.upCounts["雷爆攻坚"] ? ["雷爆"] : []),
+          ...(m.upgrades.includes("pressure") ? [pickText("增压", "Pressure")] : []),
+          ...(p.upCounts["蜂巢弹舱"] ? [pickText("蜂群", "Swarm")] : []),
+          ...(p.upCounts["离子战斗部"] ? [pickText("电弧", "Arc")] : []),
+          ...(this.core.talentRoute.legacyIon || p.upCounts["雷爆攻坚"] ? [pickText("雷爆", "Thunder")] : []),
         ];
         const rows: [string, string][] = [
-          [lbl("repeat", "已发射"), `${m.rounds} 轮`],
-          [lbl("clock", "装填"), m.reload > 0 ? `还需 ${m.reload.toFixed(2)} 秒` : "已就绪"],
+          [lbl("repeat", "已发射"), pickText(`${m.rounds} 轮`, `${m.rounds} volleys`)],
+          [lbl("clock", "装填"), m.reload > 0 ? pickText(`还需 ${m.reload.toFixed(2)} 秒`, `${m.reload.toFixed(2)}s left`) : pickText("已就绪", "Ready")],
         ];
         if (thirdEffects.length) {
-          const when = untilBoost === 1 ? "下一轮" : `再发射 ${untilBoost} 轮`;
+          const when = untilBoost === 1 ? pickText("下一轮", "Next volley") : pickText(`再发射 ${untilBoost} 轮`, `In ${untilBoost} volleys`);
           rows.push([lbl("lightning", when), thirdEffects.join(" · ")]);
         }
         rows.push(
-          [lbl("missile", "每轮主弹"), twin ? `2 枚 × ${pct(MISSILE_DAMAGE.twin)}` : "1 枚"],
-          [lbl("sprout", "武器经验"), this.core.tutorialMode ? "练习不计" :
-            m.level >= MISSILE_XP.length ? "已满级" : "主弹伤敌每轮 +1"],
+          [lbl("missile", "每轮主弹"), twin ? pickText(`2 枚 × ${pct(MISSILE_DAMAGE.twin)}`, `2 × ${pct(MISSILE_DAMAGE.twin)}`) : pickText("1 枚", "1")],
+          [lbl("sprout", "武器经验"), this.core.tutorialMode ? pickText("练习不计", "Practice") :
+            m.level >= MISSILE_XP.length ? pickText("已满级", "MAX") : pickText("主弹伤敌每轮 +1", "+1 per damaging volley")],
         );
         if (m.lastVolley) {
           const active = m.flights.some(f => f.volley === m.lastVolley && f.source === "main") ||
             m.pending.some(q => q.volley === m.lastVolley && q.source === "main");
           rows.push([lbl("target", "最近一轮主弹"),
-            m.lastVolley.xpGiven ? "已造成伤害" : active ? "尚未命中" : "未造成伤害"]);
+            m.lastVolley.xpGiven ? pickText("已造成伤害", "Hit") : active ? pickText("尚未命中", "In flight") : pickText("未造成伤害", "No damage")]);
         }
         specialEl.innerHTML = renderRows(rows);
         const statusRows: [string, string | number][] = [];
@@ -1788,7 +1831,7 @@ export class StatsPanelUI {
         const beaconRemaining = beaconActive ? m.beaconUntil - this.core.time : 0;
         if (p.upCounts["猎杀信标"])
           statusRows.push(
-            [lbl("target", "猎杀信标"), beaconActive ? "已锁定" : "无目标"],
+            [lbl("target", "猎杀信标"), beaconActive ? pickText("已锁定", "Locked") : pickText("无目标", "No target")],
             [
               lbl("hourglass", "信标剩余"),
               beaconActive && beaconRemaining < 0.1 - 1e-9 ? "＜0.1s" : beaconRemaining.toFixed(1) + "s",
@@ -1802,14 +1845,14 @@ export class StatsPanelUI {
         if (p.upCounts["蜂群回收"])
           statusRows.push(
             [lbl("recycle", "回收库存"), `${m.ammo}/${MISSILE.ammoCap}`],
-            [lbl("missile", "已安排补射"), m.reservedAmmo + " 枚"],
+            [lbl("missile", "已安排补射"), m.reservedAmmo + pickText(" 枚", "")],
           );
         if (p.upCounts["过载共振"]) {
           const charges = [...m.charges].filter(
             ([enemy, charge]) => !enemy.dead && missileMarkActive(charge.until, this.core.time),
           );
           statusRows.push(
-            [lbl("lightning", "带电目标"), charges.length + " 个"],
+            [lbl("lightning", "带电目标"), charges.length + pickText(" 个", "")],
             [
               lbl("gem", "最高电荷"),
               `${Math.max(0, ...charges.map(([, charge]) => charge.count))}/${MISSILE.chargeThreshold}`,
@@ -1819,7 +1862,7 @@ export class StatsPanelUI {
         if (p.upCounts["应急装甲"]) {
           const armorActive = m.reload > 0 && this.core.time < m.armorUntil;
           statusRows.push(
-            [lbl("shieldBadge", "应急装甲"), armorActive ? "生效中" : "未生效"],
+            [lbl("shieldBadge", "应急装甲"), armorActive ? pickText("生效中", "Active") : pickText("未生效", "Inactive")],
             [
               lbl("hourglass", "装甲剩余"),
               (armorActive ? m.armorUntil - this.core.time : 0).toFixed(2) + "s",
@@ -1830,26 +1873,26 @@ export class StatsPanelUI {
         if (statusList) statusList.innerHTML = renderRows(statusRows);
         if (rulesList)
           rulesList.innerHTML = renderRows([
-            ["武器经验", "主弹爆炸让敌人损失生命，每轮最多 +1。双联打中多个目标也只算一轮。小弹、追击弹、电弧和余烬不计。"],
-            ["武器升级", "新局从 4 级起每级一项。自动装填机最晚 9 级获得，10 级固定获得双联挂架。旧局缺件按双联、装填机的顺序逐级补齐。"],
+            ["武器经验", pickText("主弹爆炸让敌人损失生命，每轮最多 +1。双联打中多个目标也只算一轮。小弹、追击弹、电弧和余烬不计。", "Gain 1 XP per volley when a main blast removes HP, even with twin hits or multiple targets. Minis, follow-ups, arcs and embers give none.")],
+            ["武器升级", pickText("新局从 4 级起每级一项。自动装填机最晚 9 级获得，10 级固定获得双联挂架。旧局缺件按双联、装填机的顺序逐级补齐。", "One per level from Lv.4. Autoloader by Lv.9, Twin Rack at Lv.10. Legacy runs catch up one per level, Twin Rack first.")],
             ...(this.core.talentRoute.legacyIon
-              ? [["旧局离子", "保留每三轮主爆全额转雷，可学过载共振，不再提供雷爆攻坚。"]] as [string, string][]
+              ? [["旧局离子", pickText("保留每三轮主爆全额转雷，可学过载共振，不再提供雷爆攻坚。", "Every third main blast converts fully to lightning. Overload Resonance remains available. Thunder Breach is excluded.")]] as [string, string][]
               : []),
             ...(p.upCounts["持续追击"]
-              ? [["持续追击", "锁定原信标后，途中被拦不抢破译机会。原标仍有效且本轮直击它，才会推进。成功破译后目标仍可受击，才向它补射。"]] as [string, string][]
+              ? [["持续追击", pickText("锁定原信标后，途中被拦不抢破译机会。原标仍有效且本轮直击它，才会推进。成功破译后目标仍可受击，才向它补射。", "Interception does not steal a scan. Only a direct hit on the valid original beacon advances it. Follow up after a scan only if the target can still take hits.")]] as [string, string][]
               : []),
             ["强化轮", thirdEffects.length
-              ? `每 ${MISSILE.cycle} 轮触发一次${thirdEffects.join("、")}。换波接着计数，未命中也算一轮。`
-              : `学会蜂巢弹舱、离子战斗部或重型增压弹后，每 ${MISSILE.cycle} 轮触发一次。换波接着计数。`],
-            ["主弹基准", "按单枚主弹直击计算，不含双联、增压、暴击、信标和敌方防御。爆炸波及的敌人离爆心越远，伤害越低。"],
+              ? pickText(`每 ${MISSILE.cycle} 轮触发一次${thirdEffects.join("、")}。换波接着计数，未命中也算一轮。`, `Every ${MISSILE.cycle} volleys: ${thirdEffects.join(", ")}. Misses count. Progress carries across waves.`)
+              : pickText(`学会蜂巢弹舱、离子战斗部或重型增压弹后，每 ${MISSILE.cycle} 轮触发一次。换波接着计数。`, `Hive Pod, Ion Warhead or Heavy Payload triggers every ${MISSILE.cycle} volleys. Progress carries across waves.`)],
+            ["主弹基准", pickText("按单枚主弹直击计算，不含双联、增压、暴击、信标和敌方防御。爆炸波及的敌人离爆心越远，伤害越低。", "One direct hit before twin, pressure, crits, beacon and defenses. Splash falls off with distance.")],
             ["装填", m.reload > 0
-              ? `本轮发射时需 ${m.reloadTotal.toFixed(2)} 秒。${p.upCounts["惯性装填"] ? m.dashUsed ? "本轮冲刺加速已用。" : "本轮可冲刺一次缩短剩余时间。" : ""}`
-              : "有目标才发射。常规装填按当前属性计算，每轮发射时确定。"],
-            ["暴击与命中", "同一轮的主弹一起暴击或都不暴击。通用命中特效只在首次直击时触发。"],
+              ? pickText(`本轮发射时需 ${m.reloadTotal.toFixed(2)} 秒。${p.upCounts["惯性装填"] ? m.dashUsed ? "本轮冲刺加速已用。" : "本轮可冲刺一次缩短剩余时间。" : ""}`, `Reload at launch: ${m.reloadTotal.toFixed(2)}s.${p.upCounts["惯性装填"] ? m.dashUsed ? " Dash boost used." : " Dash once to shorten it." : ""}`)
+              : pickText("有目标才发射。常规装填按当前属性计算，每轮发射时确定。", "Requires a target. Reload uses current stats at launch.")],
+            ["暴击与命中", pickText("同一轮的主弹一起暴击或都不暴击。通用命中特效只在首次直击时触发。", "Main missiles share one crit roll per volley. Only the first direct hit triggers common on-hit effects.")],
             ["吸血", lifestealRule("主弹爆炸（含溅射）", MISSILE_DAMAGE.lifesteal, lifestealLimit(this.core, 1, p.lifesteal, 1), healing, "近 1 秒") +
-              "使用齐射时的吸血率，双联和后续齐射共享上限。"],
+              pickText("使用齐射时的吸血率，双联和后续齐射共享上限。", "Uses Life Steal at launch. Twins and later volleys share the cap.")],
             ...(p.upCounts["蜂群回收"]
-              ? [["回收库存", "已安排补射的弹药仍在库存里。找到目标并发射时才扣除，回收弹击杀不返还。"]] as [string, string][]
+              ? [["回收库存", pickText("已安排补射的弹药仍在库存里。找到目标并发射时才扣除，回收弹击杀不返还。", "Queued ammo stays in stock until fired at a target. Salvaged kills grant no refunds.")]] as [string, string][]
               : []),
           ]);
         const upgrades = MISSILE_UPGRADES.filter((u) =>
@@ -1857,16 +1900,16 @@ export class StatsPanelUI {
         );
         if (specialUpgradesTitle)
           specialUpgradesTitle.textContent =
-            `当前升级 (${upgrades.length}/${MISSILE_UPGRADES.length})`;
+            pickText(`当前升级 (${upgrades.length}/${MISSILE_UPGRADES.length})`, `Upgrades (${upgrades.length}/${MISSILE_UPGRADES.length})`);
         if (specialUpgradesList)
           specialUpgradesList.innerHTML = upgrades.length
             ? upgrades
                 .map(
                   (u) =>
-                    `<div class="special-upgrade"><span class="su-name">${esc(u.name)}</span><span class="su-desc">${esc(compactSep(u.desc))}</span></div>`,
+                    `<div class="special-upgrade"><span class="su-name">${esc(missileUpgradeName(u))}</span><span class="su-desc">${esc(compactSep(missileUpgradeDesc(u)))}</span></div>`,
                 )
                 .join("")
-            : '<div class="special-upgrade-empty">Lv.4 起，每级获得一条武器升级</div>';
+            : `<div class="special-upgrade-empty">${pickText("Lv.4 起，每级获得一条武器升级", "One upgrade per level from Lv.4.")}</div>`;
       } else if (isMage) {
         const el = mageCurrentElement(this.core);
         const elementName = el ? MAGE_ELEMENTS[el].name : "—";
@@ -2116,59 +2159,59 @@ export class StatsPanelUI {
         });
         const untilSpecial = Math.max(1, SPECIAL_SHOT_EVERY - this.core.shotCounter);
         const rows: [string, string][] = [
-          [lbl("repeat", "定期强化"), untilSpecial === 1 ? "下次射击" : `再射 ${untilSpecial} 次`],
-          [lbl("sprout", "武器经验"), this.core.tutorialMode ? "练习不计" :
-            specialStats.xpToNext === null ? "已满级" : "强化弹直击扣血 +1"],
-          [lbl("trident", "穿透后伤害"), `保留 ${pct(p.pierceFalloff)}`],
-          [lbl("bird", "强化弹飞行"), specialStats.infiniteFlight ? "可飞出射程" : "限射程内"],
+          [lbl("repeat", "定期强化"), untilSpecial === 1 ? pickText("下次射击", "Next shot") : pickText(`再射 ${untilSpecial} 次`, `In ${untilSpecial} shots`)],
+          [lbl("sprout", "武器经验"), this.core.tutorialMode ? pickText("练习不计", "Practice") :
+            specialStats.xpToNext === null ? pickText("已满级", "MAX") : pickText("强化弹直击扣血 +1", "+1 per damaging charged hit")],
+          [lbl("trident", "穿透后伤害"), pickText(`保留 ${pct(p.pierceFalloff)}`, `Retain ${pct(p.pierceFalloff)}`)],
+          [lbl("bird", "强化弹飞行"), specialStats.infiniteFlight ? pickText("可飞出射程", "Beyond range") : pickText("限射程内", "Within range")],
         ];
-        if (this.core.specialLoaded) rows.push([lbl("arrowUp", "已装填"), "下次射击强化"]);
+        if (this.core.specialLoaded) rows.push([lbl("arrowUp", "已装填"), pickText("下次射击强化", "Next shot charged")]);
         if (this.core.dodgeProcT > 0)
-          rows.push([lbl("lightning", "赌命"), `剩余 ${this.core.dodgeProcT.toFixed(1)} 秒 · 新射击全强化且必暴，受伤 +25%`]);
+          rows.push([lbl("lightning", "赌命"), pickText(`剩余 ${this.core.dodgeProcT.toFixed(1)} 秒 · 新射击全强化且必暴，受伤 +25%`, `${this.core.dodgeProcT.toFixed(1)}s · All new shots charged and guaranteed crits. Take +25% damage.`)]);
         if (this.core.specialUpgrades.includes("overload")) {
           const left = OVERLOAD_EVERY - (this.core.specialShotCount % OVERLOAD_EVERY);
-          rows.push([lbl("starburst", `过载 ×${OVERLOAD_DAMAGE_MUL}`), left === 1 ? "下次强化" : `再强化 ${left} 次`]);
+          rows.push([lbl("starburst", `${pickText("过载", "Overload")} ×${OVERLOAD_DAMAGE_MUL}`), left === 1 ? "下次强化" : pickText(`再强化 ${left} 次`, `In ${left} charged shots`)]);
         }
         const effects = [
-          this.core.dodgeNextCrit ? "必暴，已有必暴则保留" : "",
-          this.core.dodgeNextDmg > 1 ? `弹体和附真 +${pct(this.core.dodgeNextDmg - 1)}` : "",
+          this.core.dodgeNextCrit ? pickText("必暴，已有必暴则保留", "Guaranteed crit. Saved if already guaranteed.") : "",
+          this.core.dodgeNextDmg > 1 ? pickText(`弹体和附真 +${pct(this.core.dodgeNextDmg - 1)}`, `Projectile & true damage +${pct(this.core.dodgeNextDmg - 1)}`) : "",
         ].filter(Boolean);
         if (effects.length) rows.push([lbl("lightning", "下次强化弹直击"), effects.join(" · ")]);
         specialEl.innerHTML = renderRows(rows);
         if (rulesList) {
           const rules: [string, string][] = [
-            ["定期强化", `每射击 ${SPECIAL_SHOT_EVERY} 次，第 ${SPECIAL_SHOT_EVERY} 次发射强化弹。齐射和连发都只算一次。额外装填不重置计数，碰上定期强化也只触发一次。`],
-            ["武器经验", "每颗强化弹直击时，每让一个目标损失生命就得 1 点经验。穿透后还能再得。普通弹、轨迹和碎片不计。"],
-            ["穿透与射程", "穿透 1 次，可以再打一个目标。Lv.3 起强化弹可飞出射程，索敌距离不变。穿透和弹射用完后命中，或飞出地图，弹丸消失。"],
-            ["伤害基准", "按单发计算，不含距离、齐射、连发、过载、命中特效和敌方防御。"],
-            ["吸血", `本波普通弹按吸血属性的 ${difficultyPercent(healing)} 生效，强化弹直击和轨迹按 ${difficultyPercent(SPECIAL_LIFESTEAL_MUL * healing)} 生效。所有命中共享近 1 秒上限。`],
+            ["定期强化", pickText(`每射击 ${SPECIAL_SHOT_EVERY} 次，第 ${SPECIAL_SHOT_EVERY} 次发射强化弹。齐射和连发都只算一次。额外装填不重置计数，碰上定期强化也只触发一次。`, `Every ${SPECIAL_SHOT_EVERY} shots, the last is charged. Volley and burst each count once. Extra loads keep the counter and cannot double-trigger.`)],
+            ["武器经验", pickText("每颗强化弹直击时，每让一个目标损失生命就得 1 点经验。穿透后还能再得。普通弹、轨迹和碎片不计。", "Gain 1 XP per target losing HP to a direct charged hit, including after piercing. Normal shots, trails and fragments give none.")],
+            ["穿透与射程", pickText("穿透 1 次，可以再打一个目标。Lv.3 起强化弹可飞出射程，索敌距离不变。穿透和弹射用完后命中，或飞出地图，弹丸消失。", "Each pierce hits one extra target. From Lv.3, charged shots fly beyond targeting range. Shots expire off-map or on impact after all pierces and bounces.")],
+            ["伤害基准", pickText("按单发计算，不含距离、齐射、连发、过载、命中特效和敌方防御。", "Per shot before distance, volley, burst, overload, on-hit effects and defenses.")],
+            ["吸血", pickText(`本波普通弹按吸血属性的 ${difficultyPercent(healing)} 生效，强化弹直击和轨迹按 ${difficultyPercent(SPECIAL_LIFESTEAL_MUL * healing)} 生效。所有命中共享近 1 秒上限。`, `This wave, normal shots use ${difficultyPercent(healing)} of Life Steal. Charged hits and trails use ${difficultyPercent(SPECIAL_LIFESTEAL_MUL * healing)}. All hits share the 1s cap.`)],
           ];
           if (p.distanceDmg > 0) {
-            const bullet = charged.enhanced ? "强化弹和普通弹" : "强化弹";
-            rules.push(["距离即收益", `开火时目标距离达到射程的 92%，${bullet}额外穿透 ${shooterDistanceBonus(1).pierce} 次。穿透次数栏不含这项加成。`]);
+            const bullet = charged.enhanced ? pickText("强化弹和普通弹", "charged and normal shots") : pickText("强化弹", "Charged Shot");
+            rules.push(["距离即收益", pickText(`开火时目标距离达到射程的 92%，${bullet}额外穿透 ${shooterDistanceBonus(1).pierce} 次。穿透次数栏不含这项加成。`, `At 92% range or farther when fired, ${bullet} gain ${shooterDistanceBonus(1).pierce} extra pierce. Excluded from base pierce.`)]);
           }
-          if (p.upCounts["逆矢"]) rules.push(["逆矢", "反击弹直击扣血也给经验，不推进定期强化或过载。"]);
+          if (p.upCounts["逆矢"]) rules.push(["逆矢", pickText("反击弹直击扣血也给经验，不推进定期强化或过载。", "Damaging counter hits earn XP without advancing periodic shots or overload.")]);
           rulesList.innerHTML = renderRows(rules);
         }
         if (specialUpgradesTitle)
           specialUpgradesTitle.textContent =
-            `当前升级 (${upgrades.length}/${SPECIAL_UPGRADES.length})`;
+            pickText(`当前升级 (${upgrades.length}/${SPECIAL_UPGRADES.length})`, `Upgrades (${upgrades.length}/${SPECIAL_UPGRADES.length})`);
         if (specialUpgradesList)
           specialUpgradesList.innerHTML = upgrades.length
             ? upgrades
                 .map(
                   (upgrade) =>
-                    `<div class="special-upgrade"><span class="su-name">${esc(upgrade.name)}</span><span class="su-desc">${esc(compactSep(upgrade.desc))}</span></div>`,
+                    `<div class="special-upgrade"><span class="su-name">${esc(specialUpgradeName(upgrade))}</span><span class="su-desc">${esc(compactSep(specialUpgradeDesc(upgrade)))}</span></div>`,
                 )
                 .join("")
-            : '<div class="special-upgrade-empty">Lv.4 起，每级随机获得一项不重复的升级</div>';
+            : `<div class="special-upgrade-empty">${pickText("Lv.4 起，每级随机获得一项不重复的升级", "One random unique upgrade per level from Lv.4.")}</div>`;
       }
     }
 
     const tl = element("talent-list");
     const learned = UPGRADES.filter((talent) => p.upCounts[talent.n] > 0);
     const talentTitle = document.getElementById("stat-talents-title");
-    if (talentTitle) talentTitle.textContent = `已学天赋 · ${learned.length} 项`;
+    if (talentTitle) talentTitle.textContent = pickText(`已学天赋 · ${learned.length} 项`, `Learned Talents · ${learned.length}`);
     // 同类天赋相邻。少量时直接显示名称，多时靠图标与详情识别，分类不单独占行。
     const categories = [...new Set(["攻击", "增幅", "技能", "防御", ...learned.map((u) => u.cat)])];
     learned.sort((a, b) =>
@@ -2178,7 +2221,7 @@ export class StatsPanelUI {
     );
     tl.innerHTML = learned.length
       ? learned.map((u) => renderTalentBadge(u, p.upCounts[u.n])).join("")
-      : '<div class="talent-empty">暂未习得任何天赋</div>';
+      : `<div class="talent-empty">${pickText("暂未习得任何天赋", "No talents learned yet")}</div>`;
 
     this.renderHeroBanner(false, wave);
     this.syncDimBadges();
@@ -2196,15 +2239,15 @@ export class StatsPanelUI {
     if (!u) {
       slot.className = "talent-detail-slot";
       slot.innerHTML =
-        '<div class="td-empty">悬停、点击或键盘聚焦任意天赋徽章查看效果</div>';
+        `<div class="td-empty">${pickText("悬停、点击或键盘聚焦任意天赋徽章查看效果", "Hover, click or focus a badge to see its effects.")}</div>`;
       return;
     }
     const lv = p.upCounts[u.n] || 0;
-    const desc = talentDescription(u, this.core);
-    const curDesc = u.cur?.(p) ?? desc;
+    const desc = talentDetailText(u, this.core);
+    const curDesc = isEn() ? desc : u.cur?.(p) ?? desc;
     const catColor = CAT_COLOR[u.cat] || "#57e6ff";
     const chain = talentChain(u, UPGRADES);
-    const requirement = talentRequirement(u);
+    const requirement = talentRequirementText(u);
     const displayTier = displayTalentTier(u, UPGRADES);
     const showLevel = u.max > 1;
 
@@ -2214,9 +2257,9 @@ export class StatsPanelUI {
       <div class="td-header">
         <span class="td-ico" aria-hidden="true">${renderTalentIcon(u.ico, "22px")}</span>
         <div class="td-title-wrap">
-          <div class="td-name t${displayTier}">${esc(u.n)}</div>
+          <div class="td-name t${displayTier}">${esc(talentName(u.n))}</div>
           <div class="td-sub">
-            <span class="td-cat" style="color:${catColor}">${esc(u.cat)}${chain ? ` · L${chain.current}/${chain.max}` : ""}</span>
+            <span class="td-cat" style="color:${catColor}">${esc(talentCategory(u.cat))}${chain ? ` · L${chain.current}/${chain.max}` : ""}</span>
             ${requirement ? `<span class="td-lvl">${esc(requirement)}</span>` : ""}
             ${showLevel ? `<span class="td-lvl">Lv.${lv}/${u.max}</span>` : ""}
           </div>
@@ -2226,12 +2269,12 @@ export class StatsPanelUI {
       <div id="td-note" class="td-note" hidden></div>
       ${
         showLevel
-          ? `<div class="td-box is-cur"><span class="td-box-k">当前 Lv.${lv}</span><span class="td-box-v">${formatTalentDesc(compactSep(curDesc))}</span></div>`
+          ? `<div class="td-box is-cur"><span class="td-box-k">${pickText("当前 Lv.", "Current Lv.")}${lv}</span><span class="td-box-v">${formatTalentDesc(compactSep(curDesc))}</span></div>`
           : ""
       }
       ${
         lv < u.max
-          ? `<div class="td-box is-next"><span class="td-box-k">下级</span><span class="td-box-v">${formatTalentDesc(compactSep(u.pv(p)))}</span></div>`
+          ? `<div class="td-box is-next"><span class="td-box-k">${pickText("下级", "Next")}</span><span class="td-box-v">${formatTalentDesc(compactSep(talentPreviewText(u, p)))}</span></div>`
           : ""
       }
     `;

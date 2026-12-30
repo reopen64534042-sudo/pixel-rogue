@@ -1,3 +1,8 @@
+import { pickText } from "../i18n";
+import { IS_DEMO } from "../config/edition";
+import { gameTitle, isEn, getLocale, t } from "../i18n";
+import { difficultyShortLabel, difficultyRules, professionName, weaponName } from "../i18n/gameText";
+import { renderDemoLinks } from "./demoLinks";
 import { CHARACTER_ART } from "../game/data/characterArt";
 import { isDomain } from "../game/core/DomainSystem";
 import type { GameCore } from "../game/core/GameCore";
@@ -171,7 +176,7 @@ export class StartMenuUI {
   bind(): void {
     // v99：主界面只保留「开始游戏」，职业在二级界面选择；存在断点存档时优先显示「继续冒险」。
     // 职业必须在 startGame 里先定，否则 openLevelPanel 会按上一个职业抽第一批卡。
-    this.techTree.bind();
+    if (!IS_DEMO) this.techTree.bind();
     this.career.bind();
     this.reducedMotion.addEventListener("change", this.syncPreviewVisibility);
     document.addEventListener("visibilitychange", this.syncPreviewVisibility);
@@ -216,7 +221,7 @@ export class StartMenuUI {
     element("btn-warrior-style-back").onclick = () =>
       this.backFromWarriorStyle();
     // Issue #55：开始界面版本号 + 更新日志面板（仅展示正式版本名）
-    element("start-version").textContent = `Pixel Rogue · ${CURRENT_VERSION}`;
+    this.renderBrand();
     element("btn-tutorial").onclick = () => this.openTutorialPick();
     element("btn-tutorial-shooter").onclick = () =>
       this.startTutorialFor("shooter");
@@ -226,7 +231,7 @@ export class StartMenuUI {
     element("btn-tutorial-pick-back").onclick = () => this.closeTutorialPick();
     element("btn-tutorial-skip").onclick = () => this.skipTutorial();
     element("btn-tutorial-next").onclick = () => this.nextLesson();
-    if (SHADOW_PRACTICE_ENABLED) {
+    if (!IS_DEMO && SHADOW_PRACTICE_ENABLED) {
       const practice = document.createElement("button");
       practice.className = "btn pick-back-btn";
       practice.id = "btn-shadow-practice";
@@ -286,7 +291,7 @@ export class StartMenuUI {
     this.illustration.dispose();
     this.reducedMotion.removeEventListener("change", this.syncPreviewVisibility);
     document.removeEventListener("visibilitychange", this.syncPreviewVisibility);
-    if (SHADOW_PRACTICE_ENABLED) {
+    if (!IS_DEMO && SHADOW_PRACTICE_ENABLED) {
       this.shadowPicker?.remove();
       document.getElementById("btn-shadow-practice")?.remove();
     }
@@ -294,10 +299,54 @@ export class StartMenuUI {
     this.stopPreviewLoop();
   }
 
+  private renderBrand(): void {
+    const logo = element("ov-start");
+    elementWithin(logo, "h1").textContent = gameTitle();
+    element("start-version").textContent = `${gameTitle()} · ${CURRENT_VERSION}`;
+    if (!IS_DEMO) return;
+    show("start-demo-badge");
+    show("start-demo-notice");
+    element("start-demo-notice").textContent = t("demo.saveNotice");
+    renderDemoLinks(element("start-demo-links"));
+    const lock = renderIcon("lock", "1em") + " " + t("demo.fullGameShort");
+    for (const id of ["btn-tech-tree", "btn-pick-mage", "btn-pick-warrior", "btn-tutorial-mage", "btn-tutorial-warrior"]) {
+      const button = element(id) as HTMLButtonElement;
+      button.disabled = true;
+      button.classList.add("is-demo-locked");
+      const name = id === "btn-tech-tree" ? t("start.tech") : professionName(id.endsWith("mage") ? "mage" : "warrior");
+      button.setAttribute("aria-label", name + " · " + t("demo.fullOnly"));
+      if (id === "btn-tech-tree") {
+        const meta = elementWithin(button, ".start-tech-meta");
+        const balance = element("start-tech-balance");
+        balance.hidden = true;
+        meta.innerHTML = lock;
+        meta.append(balance);
+      } else {
+        let badge = button.querySelector(".demo-lock");
+        if (!badge) {
+          badge = document.createElement("span");
+          badge.className = "demo-lock";
+          button.append(badge);
+        }
+        badge.innerHTML = lock;
+      }
+    }
+    hide("pick-tech");
+  }
+
+  onLocaleChanged(): void {
+    this.renderBrand();
+    this.renderProfessionStats();
+    this.renderDifficultyPicker();
+    if (this.core.state === "start" && !this.career.isOpen) this.refreshContinueButton();
+    this.syncTutorial();
+    this.career.onLocaleChanged();
+  }
+
   enableStartButtons(): void {
     for (const id of START_BUTTON_IDS) {
       const button = element(id) as HTMLButtonElement;
-      button.disabled = false;
+      button.disabled = IS_DEMO && (id === "btn-pick-mage" || id === "btn-pick-warrior");
       button.removeAttribute("aria-busy");
     }
   }
@@ -387,26 +436,26 @@ export class StartMenuUI {
     this.disarmNewGame();
     const notice = element("run-notice");
     notice.textContent = this.recordConflict
-      ? "断点与战绩不一致，已保留原档。请重新核对，或开始不保存断点的新局。"
+      ? pickText("断点与战绩不一致，已保留原档。请重新核对，或开始不保存断点的新局。", "Save conflict. Original kept. Check again or play without saving.")
       : this.core.runSave.hasHeldDefeat
-      ? "结算暂存于本窗口，关闭窗口可能丢失。"
-      : status === "unavailable" ? "战绩暂不可读，原冒险断点已保留。选择「继续冒险」重试核对结算状态。"
+      ? pickText("结算暂存于本窗口，关闭窗口可能丢失。", "Results held in this window only. Closing may lose them.")
+      : status === "unavailable" ? pickText("战绩暂不可读，原冒险断点已保留。选择「继续冒险」重试核对结算状态。", "Records unavailable. Save kept. Select Continue to retry.")
       : heldVictory ? ""
-      : this.core.runSave.lastError ? "存档读写异常，已保留原数据。新进度可能无法保存。"
-      : settled ? "上一局已结算，未能清理的旧断点已停用。"
-      : resumeToVerify ? "选择「继续冒险」核对通关战绩。"
-      : changed ? "另一窗口已更改存档。已刷新，请重新选择。"
+      : this.core.runSave.lastError ? IS_DEMO ? this.core.runSave.lastError : pickText("存档读写异常，已保留原数据。新进度可能无法保存。", "Save unavailable. Original data kept. Progress may not be saved.")
+      : settled ? pickText("上一局已结算，未能清理的旧断点已停用。", "Previous run complete. Old checkpoint disabled.")
+      : resumeToVerify ? pickText("选择「继续冒险」核对通关战绩。", "Continue to verify your clear.")
+      : changed ? pickText("另一窗口已更改存档。已刷新，请重新选择。", "Save changed in another window. Choose again.")
       : latest && this.core.lastRunSaveError && this.core.lastRunRecordError
-        ? "上次结算未能完整保存。选择「继续冒险」将从当前断点恢复。"
-      : resumeFailed ? "未能恢复冒险，请稍后再试。" : "";
+        ? pickText("上次结算未能完整保存。选择「继续冒险」将从当前断点恢复。", "Results incomplete. Continue from your checkpoint.")
+      : resumeFailed ? pickText("未能恢复冒险，请稍后再试。", "Could not resume. Try again later.") : "";
     const shardsWaiting = this.pendingReplacementRisk || (!recovered.history && !historyUnverified);
     const issues: string[] = [];
-    if (heldVictory) issues.push("通关断点仅在本窗口，关闭或刷新可能丢失。");
-    if (shardsWaiting) issues.push("星渊残片待补发。");
-    if (recovered.recordPending) issues.push(heldVictory || summary?.victory ? "通关战绩待补记。" : "上一局已结束，战绩待补记。");
-    else if (historyUnverified) issues.push("暂时无法核对战绩中的残片补发记录。");
-    this.techTree.syncMenu(summary, issues.join(""));
-    if (!this.recordConflict && issues.length) notice.textContent += issues.join("") + "可在星渊科技树中重试。";
+    if (heldVictory) issues.push(pickText("通关断点仅在本窗口，关闭或刷新可能丢失。", "Clear held only in this window. Closing or refreshing may lose it."));
+    if (!IS_DEMO && shardsWaiting) issues.push(pickText("星渊残片待补发。", "Starfall Shards pending."));
+    if (recovered.recordPending) issues.push(heldVictory || summary?.victory ? pickText("通关战绩待补记。", "Clear pending.") : pickText("上一局已结束，战绩待补记。", "Run over. Record pending."));
+    else if (!IS_DEMO && historyUnverified) issues.push(pickText("暂时无法核对战绩中的残片补发记录。", "Cannot verify pending shards."));
+    if (!IS_DEMO) this.techTree.syncMenu(summary, issues.join(""));
+    if (!this.recordConflict && issues.length) notice.textContent += issues.join(" ") + (IS_DEMO ? "" : "可在星渊科技树中重试。");
     notice.hidden = !notice.textContent;
     // 结算补发与断点检查完成后，再静默核对旧战绩。独立成就档的错误由生涯页处理。
     this.core.storage.syncCareer();
@@ -421,29 +470,29 @@ export class StartMenuUI {
       return;
     }
     const paused = KATANA_ENTRY_PAUSED && isKatanaRun(summary);
-    const buildLabel = formatRunBuildLabel(summary);
+    const buildLabel = isEn() && summary.prof === "shooter" ? weaponName(summary.shooterWeapon) : formatRunBuildLabel(summary);
     const tierCfg = difficultyTierConfig(summary.difficultyTier);
-    const location = `W${summary.waveN} ${summary.victory && !summary.endlessMode ? "通关结算" : "休整"}`;
+    const location = `W${summary.waveN} ${summary.victory && !summary.endlessMode ? pickText("通关结算", "Results") : pickText("休整", "Rest")}`;
     const chips = [
       `<span class="continue-chip is-wave">${location}</span>`,
       `<span class="continue-chip">${esc(buildLabel)}</span>`,
       `<span class="continue-chip">Lv.${summary.lvl}</span>`,
-      `<span class="continue-chip is-tier">${esc(tierCfg.shortLabel)}</span>`,
+      `<span class="continue-chip is-tier">${esc(difficultyShortLabel(tierCfg))}</span>`,
     ];
     if (summary.endlessMode) {
-      chips.push('<span class="continue-chip is-endless">无尽</span>');
+      chips.push(`<span class="continue-chip is-endless">${t("difficulty.endless")}</span>`);
     }
-    if (summary.fateTax) {
+    if (!IS_DEMO && summary.fateTax) {
       chips.push('<span class="continue-chip is-tax">命运税</span>');
     }
-    const tech = techLoadoutLabel(summary.tech);
-    chips.push(`<span class="continue-chip is-tech">${esc(tech)}</span>`);
+    const tech = IS_DEMO ? "" : techLoadoutLabel(summary.tech);
+    if (!IS_DEMO) chips.push(`<span class="continue-chip is-tech">${esc(tech)}</span>`);
     if (paused) chips.unshift(`<span class="continue-chip">太刀${KATANA_PAUSE_LABEL} · 断点已保留</span>`);
     metaEl.innerHTML = chips.join("");
     contBtn.setAttribute(
       "aria-label",
-      `继续冒险 · ${location} · ${buildLabel} · Lv.${summary.lvl} · ${tierCfg.shortLabel}` +
-        `${summary.endlessMode ? " · 无尽" : ""}${summary.fateTax ? " · 命运税" : ""} · ${tech}`,
+      `${t("start.continue")} · ${location} · ${buildLabel} · Lv.${summary.lvl} · ${difficultyShortLabel(tierCfg)}` +
+        `${summary.endlessMode ? pickText(" · 无尽", " · Endless") : ""}${summary.fateTax ? " · 命运税" : ""}${tech ? " · " + tech : ""}`,
     );
     contBtn.disabled = paused;
     if (paused) contBtn.setAttribute("aria-label", `太刀${KATANA_PAUSE_LABEL}，暂停继续，已保留 ${location} 断点`);
@@ -480,14 +529,14 @@ export class StartMenuUI {
     this.newGameArmed = true;
     const btn = element("btn-start");
     const pending = [
-      this.recordPending ? "待补记战绩" : "",
+      this.recordPending ? pickText("待补记战绩", "pending results") : "",
       this.pendingReplacementRisk ? "待发残片" : "",
     ].filter(Boolean);
-    if (waveN) pending.unshift(`W${waveN} 存档`);
-    btn.textContent = this.recordConflict ? "保留旧档，新局不保存断点 · 再点确认"
+    if (waveN) pending.unshift(`W${waveN} ${pickText("存档", "save")}`);
+    btn.textContent = this.recordConflict ? pickText("保留旧档，新局不保存断点 · 再点确认", "Keep old save and play unsaved? Confirm")
       : pending.length
-      ? `新局将放弃${pending.join("、")} · 再点确认`
-      : "存档状态异常，可能丢失进度 · 再点确认";
+      ? isEn() ? `Discard ${pending.join(", ")}? Confirm` : `新局将放弃${pending.join("、")} · 再点确认`
+      : pickText("存档状态异常，可能丢失进度 · 再点确认", "Save error. Risk losing progress? Confirm");
     btn.classList.add("armed");
     window.clearTimeout(this.newGameTimer);
     this.newGameTimer = window.setTimeout(() => this.disarmNewGame(), 4000);
@@ -509,11 +558,11 @@ export class StartMenuUI {
     if (this.savedSummary) {
       btn.classList.remove("btn-primary");
       btn.classList.add("px-card", "start-secondary");
-      btn.textContent = "开始新游戏";
+      btn.textContent = pickText("开始新游戏", "New Run");
     } else {
       btn.classList.add("btn-primary");
       btn.classList.remove("px-card", "start-secondary");
-      btn.innerHTML = `${renderIcon("play", "1em")} 开始游戏`;
+      btn.innerHTML = `${renderIcon("play", "1em")} ${t("start.play")}`;
     }
   }
 
@@ -543,35 +592,35 @@ export class StartMenuUI {
   /** WP-07：渲染并同步开局难度阶层（T0–T5）与「命运税」契约开关。 */
   private renderDifficultyPicker(): void {
     const host = document.getElementById("difficulty-picker");
-    const tier = this.core.difficultyTier;
-    const fateTax = this.core.fateTax;
+    const tier = IS_DEMO ? 0 : this.core.difficultyTier;
+    const fateTax = !IS_DEMO && this.core.fateTax;
     const cfg = difficultyTierConfig(tier);
     if (host) {
       // 开局尚无选卡品质。命运税随本局实际选择变化，不能算进固定预告。
       const full = resolveDifficulty(ABYSS_FULL_WAVE, 0, { tier });
-      const abyss = `W${ABYSS_START_WAVE} 起深渊狂潮，W${ABYSS_FULL_WAVE} 敌人减伤升至 ${difficultyPercent(full.totalDr)}` +
+      const abyss = isEn() ? `Abyss Surge W${ABYSS_START_WAVE} · W${ABYSS_FULL_WAVE} Enemy DR ${difficultyPercent(full.totalDr)} · Healing & Life Steal −${difficultyPercent(full.healingDecay)}` : `W${ABYSS_START_WAVE} 起深渊狂潮，W${ABYSS_FULL_WAVE} 敌人减伤升至 ${difficultyPercent(full.totalDr)}` +
         `${fateTax ? "（命运税另计）" : ""}，你的治疗和吸血降低 ${difficultyPercent(full.healingDecay)}`;
       host.innerHTML =
         `<div class="diff-top-row">` +
-        `<span class="diff-label">${renderIcon("shield", "1.05em")} 难度阶层</span>` +
-        `<div class="diff-tiers" role="group" aria-label="选择难度阶层">` +
+        `<span class="diff-label">${renderIcon("shield", "1.05em")} ${t("difficulty.title")}</span>` +
+        `<div class="diff-tiers" role="group" aria-label="${t("difficulty.title")}">` +
         DIFFICULTY_TIERS.map(
           (item) =>
-            `<button class="btn diff-tier-btn${item.tier === tier ? " is-active" : ""}" type="button" data-diff-tier="${item.tier}" aria-pressed="${item.tier === tier ? "true" : "false"}">${esc(item.shortLabel)}</button>`,
+            `<button class="btn diff-tier-btn${IS_DEMO && item.tier ? " is-demo-locked" : ""}${item.tier === tier ? " is-active" : ""}" type="button" data-diff-tier="${item.tier}" ${IS_DEMO && item.tier ? `disabled title="${difficultyShortLabel(item)} · ${t("demo.fullOnly")}" aria-label="${difficultyShortLabel(item)} · ${t("demo.fullOnly")}"` : ""} aria-pressed="${item.tier === tier ? "true" : "false"}">${IS_DEMO && item.tier ? renderIcon("lock", "1em") + "T" + item.tier : esc(difficultyShortLabel(item))}</button>`,
         ).join("") +
         `</div>` +
         `<label class="diff-fate-toggle${fateTax ? " is-active" : ""}">` +
-        `<input id="chk-fate-tax" type="checkbox"${fateTax ? " checked" : ""}>` +
-        `<span>命运税 · 残片 +${difficultyPercent(FATE_TAX_REWARD_BONUS)}</span>` +
+        `<input id="chk-fate-tax" ${IS_DEMO ? 'disabled class="is-demo-locked"' : ""} type="checkbox"${fateTax ? " checked" : ""}>` +
+        (IS_DEMO ? `<span>${renderIcon("lock", "1em")}${t("difficulty.fateTax")} · ${t("demo.fullGameShort")}</span>` : `<span>${t("difficulty.fateTax")} · +${difficultyPercent(FATE_TAX_REWARD_BONUS)} ${t("tech.shards")}</span>`) +
         `</label>` +
         `</div>` +
         `<div class="diff-rules-row">` +
-        [...cfg.rules, abyss]
+        [...difficultyRules(cfg), abyss]
           .map((rule) => `<span class="diff-rule-item">· ${esc(rule)}</span>`)
           .join("") +
-        (fateTax
-          ? `<span class="diff-rule-item is-tax">· 战斗属性累计品质超过预期时，敌人生命、攻击与减伤提高。功能属性不计入。每次阶段奖励额外发放残片。</span>`
-          : `<span class="diff-rule-item">· 命运税关闭，选高品质属性不会强化敌人。</span>`) +
+        (IS_DEMO ? "" : fateTax
+          ? `<span class="diff-rule-item is-tax">· ${pickText("战斗属性累计品质超过预期时，敌人生命、攻击与减伤提高。功能属性不计入。每次阶段奖励额外发放残片。", "When your combined combat stat quality exceeds expectations, enemies gain HP, attack and damage reduction. Utility stats don’t count. Each milestone grants extra shards.")}</span>`
+          : `<span class="diff-rule-item">· ${pickText("命运税关闭，选高品质属性不会强化敌人。", "Fate Tax is off. High-tier stat picks won’t buff enemies.")}</span>`) +
         `</div>`;
       host
         .querySelectorAll<HTMLButtonElement>("[data-diff-tier]")
@@ -593,8 +642,8 @@ export class StartMenuUI {
       }
     }
     const badgeText = fateTax
-      ? `${cfg.shortLabel} · 命运税挑战`
-      : cfg.shortLabel;
+      ? `${difficultyShortLabel(cfg)} · ${t("difficulty.fateTax")}`
+      : difficultyShortLabel(cfg);
     document
       .querySelectorAll<HTMLElement>("[data-diff-badge]")
       .forEach((el) => {
@@ -877,7 +926,7 @@ export class StartMenuUI {
               : 0;
           return (
             `<span class="prof-stat-block">` +
-            `<span class="prof-stat"><span class="prof-stat-lbl">${renderIcon(icon, "1.05em")} ${esc(label)}</span><b><span data-prof="${prof}" data-stat="${key}"${hint}>${esc(text)}</span></b></span>` +
+            `<span class="prof-stat"><span class="prof-stat-lbl">${renderIcon(icon, "1.05em")} ${esc(isEn() ? ({ maxhp: "HP", speed: "Move SPD", damage: "ATK", defense: "Armor" })[key] : label)}</span><b><span data-prof="${prof}" data-stat="${key}"${hint}>${esc(text)}</span></b></span>` +
             `<span class="prof-bar"><i data-bar-prof="${prof}" data-bar-stat="${key}" data-empty="${pct === 0 ? "1" : "0"}" style="width:${pct}%"></i></span>` +
             `</span>`
           );
@@ -900,7 +949,7 @@ export class StartMenuUI {
               : 0;
           return (
             `<span class="prof-stat-block">` +
-            `<span class="prof-stat"><span class="prof-stat-lbl">${renderIcon(icon, "1.05em")} ${esc(label)}</span><b>${esc(text)}</b></span>` +
+            `<span class="prof-stat"><span class="prof-stat-lbl">${renderIcon(icon, "1.05em")} ${esc(isEn() ? ({ maxhp: "HP", speed: "Move SPD", damage: "ATK", defense: "Armor" })[key] : label)}</span><b>${esc(text)}</b></span>` +
             `<span class="prof-bar"><i data-empty="${pct === 0 ? "1" : "0"}" style="width:${pct}%"></i></span>` +
             `</span>`
           );
@@ -910,9 +959,9 @@ export class StartMenuUI {
     const shooterBase = statBase("shooter");
     element("charged-cycle").textContent = String(SPECIAL_SHOT_EVERY);
     const weaponMetaMap: Record<PreviewKey, string> = {
-      "shooter-charged": `射程 ${shooterBase.attackRange} · 攻速 ${shooterBase.fireRate}/s`,
-      "shooter-laser": `射程 ${shooterBase.attackRange} · 照射 ${LASER.duration} 秒 · 回充 ${LASER.recharge} 秒`,
-      "shooter-missile": `装填 ${MISSILE.reload}s · 爆炸半径 ${MISSILE.mainRadius}`,
+      "shooter-charged": pickText(`射程 ${shooterBase.attackRange} · 攻速 ${shooterBase.fireRate}/s`, `Range ${shooterBase.attackRange} · ATK SPD ${shooterBase.fireRate}/s`),
+      "shooter-laser": pickText(`射程 ${shooterBase.attackRange} · 照射 ${LASER.duration} 秒 · 回充 ${LASER.recharge} 秒`, `Range ${shooterBase.attackRange} · Beam ${LASER.duration}s · Recharge ${LASER.recharge}s`),
+      "shooter-missile": pickText(`装填 ${MISSILE.reload}s · 爆炸半径 ${MISSILE.mainRadius}`, `Reload ${MISSILE.reload}s · Blast Radius ${MISSILE.mainRadius}`),
       "mage-arcane": `射程 ${MAGE_BALANCE.castRange} · 法阵半径 ${MAGE_BALANCE.circleRadius}`,
       "mage-domain": `射程 ${MAGE_BALANCE.castRange} · 每 ${DOMAIN.castInterval} 秒布场一次`,
       "warrior-katana": `射程 ${WARRIOR_BALANCE.styles.katana.range} · 攻速 ${WARRIOR_BALANCE.styles.katana.fireRate}/s`,
@@ -1066,7 +1115,7 @@ export class StartMenuUI {
   }
 
   openShadowPractice(lesson: ShadowLesson = this.shadowLesson): void {
-    if (!SHADOW_PRACTICE_ENABLED) return;
+    if (IS_DEMO || !SHADOW_PRACTICE_ENABLED) return;
     this.shadowLesson = lesson;
     startShadowPractice(this.core, lesson);
     this.shadowPicker?.querySelectorAll("button").forEach(button => {
@@ -1151,7 +1200,7 @@ export class StartMenuUI {
     hud.classList.toggle("art-running", shadow && !!this.core.ultimate.shadow);
     const progress = shadow ? this.shadowProgress()
       : this.core.tutorialStepReady ? "" : this.lessonHint(prof, step);
-    const sig = `${shadow}:${this.shadowLesson}:${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady}:${this.manualPractice}:${currentInput()}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.skill}:${kb.ultimate}:${kb.finish}:${kb.pause}:${kb.stats}`;
+    const sig = `${getLocale()}:${shadow}:${this.shadowLesson}:${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady}:${this.manualPractice}:${currentInput()}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.skill}:${kb.ultimate}:${kb.finish}:${kb.pause}:${kb.stats}`;
     // 进度变化只更新标题，保持教程按钮与键盘焦点稳定。
     if (sig === this.tutorialSig && progress === this.lessonProgress) return;
     this.lessonProgress = progress;
@@ -1163,21 +1212,21 @@ export class StartMenuUI {
 
     hud.classList.toggle("shadow-lesson", shadow);
     hud.classList.toggle("has-art", shadow && !!this.core.ultimate.art);
-    const course = isDomain(this.core) ? "领域师教程" : "新手教程";
+    const course = isDomain(this.core) ? "领域师教程" : pickText("新手教程", "Tutorial");
     element("tutorial-step").textContent =
       shadow ? (this.core.ultimate.art ? "残影练习 · 终极试招" : "残影练习 · 起手满势") : step >= total
         ? course
-        : `${course} · ${step + 1} / ${total}${this.core.tutorialStepReady ? " · 已达成" : ""}`;
+        : `${course} · ${step + 1} / ${total}${this.core.tutorialStepReady ? pickText(" · 已达成", " · Done") : ""}`;
 
     const next = keycap(TUTORIAL_NEXT_KEY.toUpperCase(), PAD.accept);
     element("tutorial-body").textContent = this.manualPractice && step >= total
-      ? "返回主菜单后，已有的冒险进度会保留。"
+      ? pickText("返回主菜单后，已有的冒险进度会保留。", "Returning to the main menu keeps your saved run.")
       : content.body;
     element("btn-tutorial-skip").innerHTML =
-      (this.manualPractice ? "结束练习" : "跳过教程") + keycap(TUTORIAL_SKIP_KEY.toUpperCase(), PAD.back);
+      (this.manualPractice ? pickText("结束练习", "End Practice") : pickText("跳过教程", "Skip Tutorial")) + keycap(TUTORIAL_SKIP_KEY.toUpperCase(), PAD.back);
     element("btn-tutorial-start").innerHTML =
-      (this.manualPractice ? "返回主菜单" : "开始正式战斗") + next;
-    element("btn-tutorial-next").innerHTML = (shadow ? "再练一次" : "下一步") + next;
+      (this.manualPractice ? pickText("返回主菜单", "Main Menu") : pickText("开始正式战斗", "Start Run")) + next;
+    element("btn-tutorial-next").innerHTML = (shadow ? "再练一次" : pickText("下一步", "Next")) + next;
     element("btn-tutorial-next").classList.toggle(
       "hidden",
       !shadow && !(this.core.tutorialStepReady && step < total),
@@ -1239,11 +1288,11 @@ export class StartMenuUI {
     const g = this.core;
     if (prof === "shooter" && (step === 2 || step === 3)) {
       const { current, goal, atRange, tooFar } = shooterLessonProgress(g);
-      if (step === 2) return tooFar ? "靠近史莱姆" : "";
-      const distance = tooFar ? "靠近史莱姆" : atRange ? "保持距离" : "后退一点";
+      if (step === 2) return tooFar ? pickText("靠近史莱姆", "Move Closer to the Slime") : "";
+      const distance = tooFar ? pickText("靠近史莱姆", "Move Closer to the Slime") : atRange ? pickText("保持距离", "Keep Your Distance") : pickText("后退一点", "Step Back");
       const count = g.shooterWeapon === "laser"
-        ? `${(Math.floor(current * 10) / 10).toFixed(1)} / ${goal} 秒`
-        : `${current} / ${goal} ${g.shooterWeapon === "missile" ? "轮" : "次"}`;
+        ? `${(Math.floor(current * 10) / 10).toFixed(1)} / ${goal} ${pickText("秒", "s")}`
+        : `${current} / ${goal} ${g.shooterWeapon === "missile" ? pickText("轮", "salvos") : pickText("次", "hits")}`;
       return `${distance} · ${count}`;
     }
     if (isDomain(g)) {
@@ -1269,17 +1318,17 @@ export class StartMenuUI {
     const kb = this.core.keybinds;
     if (step === 0)
       return {
-        title: "移动",
+        title: pickText("移动", "Move"),
         body: this.touchPractice
-          ? "拖动左下角的摇杆移动，松手停下。"
-          : isPad(currentInput()) ? "推左摇杆移动，松开停下。十字键用于菜单。" : "按 W / A / S / D 移动，松开停下。方向键用于菜单。",
+          ? pickText("拖动左下角的摇杆移动，松手停下。", "Drag the lower-left stick to move. Release to stop.")
+          : isPad(currentInput()) ? pickText("推左摇杆移动，松开停下。十字键用于菜单。", "Move with the left stick. Release to stop. Use the D-pad in menus.") : pickText("按 W / A / S / D 移动，松开停下。方向键用于菜单。", "Move with WASD. Release to stop. Arrow keys navigate menus."),
       };
     if (step === 1)
       return {
-        title: "冲刺",
+        title: pickText("冲刺", "Dash"),
         body: this.touchPractice
-          ? "用摇杆选方向，点右侧「冲刺」。冲刺时短暂无敌。"
-          : `按 ${actionLabel(kb, "dash")} 沿最近的移动方向冲刺。也可先按住方向选路，冲刺时短暂无敌。`,
+          ? pickText("用摇杆选方向，点右侧「冲刺」。冲刺时短暂无敌。", "Aim with the stick and tap Dash on the right for brief invulnerability.")
+          : isEn() ? `Press ${actionLabel(kb, "dash")} to dash along your last movement or hold a direction. Briefly invulnerable.` : `按 ${actionLabel(kb, "dash")} 沿最近的移动方向冲刺。也可先按住方向选路，冲刺时短暂无敌。`,
       };
     if (isDomain(this.core)) {
       if (step === DS.field)
@@ -1309,7 +1358,7 @@ export class StartMenuUI {
         };
       if (step === DS.gems)
         return {
-          title: "靠近蓝色经验球 · 人物经验",
+          title: pickText("靠近蓝色经验球 · 人物经验", "Collect XP Orbs"),
           body: "人物升级提升基础伤害、生命、施法速度和领域值。捡球不会增加武器经验。",
         };
       return {
@@ -1325,8 +1374,8 @@ export class StartMenuUI {
       };
     if (step === 2 && prof === "shooter")
       return {
-        title: "自动射击",
-        body: "你会自动攻击射程内的绿色史莱姆。下一步与它相隔至少六成射程。",
+        title: pickText("自动射击", "Auto Fire"),
+        body: pickText("你会自动攻击射程内的绿色史莱姆。下一步与它相隔至少六成射程。", "You fire at the green Slime in range. Next, stay at least 60% of your range away."),
       };
     if (step === 2)
       return {
@@ -1348,17 +1397,17 @@ export class StartMenuUI {
         };
       if (this.core.shooterWeapon === "missile")
         return {
-          title: "主弹爆炸",
-          body: "实战中主弹炸伤敌人才得武器经验，一轮打中多只也只得 1 点。",
+          title: pickText("主弹爆炸", "Main Missile Blast"),
+          body: pickText("实战中主弹炸伤敌人才得武器经验，一轮打中多只也只得 1 点。", "In runs a damaging main blast grants 1 weapon XP per salvo, even if it hits multiple foes."),
         };
       if (this.core.shooterWeapon === "laser")
         return {
-          title: "激光照射",
-          body: `初始照射 ${LASER.duration} 秒，回充 ${LASER.recharge} 秒。实战主光束照中敌人每秒得 ${LASER.xpPerSecond} 点武器经验，电容延长的照射也计入。`,
+          title: pickText("激光照射", "Laser Beam"),
+          body: isEn() ? `Beam ${LASER.duration}s, recharge ${LASER.recharge}s. Main beam hits grant ${LASER.xpPerSecond} weapon XP/s in runs, including Capacitor time.` : `初始照射 ${LASER.duration} 秒，回充 ${LASER.recharge} 秒。实战主光束照中敌人每秒得 ${LASER.xpPerSecond} 点武器经验，电容延长的照射也计入。`,
         };
       return {
-        title: "强化弹直击",
-        body: `每 ${SPECIAL_SHOT_EVERY} 枪强化一次。强化弹直击每伤到一只敌人，武器经验 +1，穿透后也算。`,
+        title: pickText("强化弹直击", "Charged Shot Hit"),
+        body: isEn() ? `Every ${SPECIAL_SHOT_EVERY} shots, fire a Charged Shot. In runs each direct hit that deals damage grants 1 weapon XP, including pierces.` : `每 ${SPECIAL_SHOT_EVERY} 枪强化一次。强化弹直击每伤到一只敌人，武器经验 +1，穿透后也算。`,
       };
     }
     if (prof === "warrior" && step === 4) {
@@ -1374,17 +1423,17 @@ export class StartMenuUI {
     }
     if (greatsword && step === tutorialGemStep(prof, this.core.mageWeapon))
       return {
-        title: "拾取经验球",
+        title: pickText("拾取经验球", "Collect XP Orbs"),
         body: "靠近蓝色经验球提升人物等级。大剑没有单独等级，开局和第 2 波后可选天赋。",
       };
     if (step === tutorialGemStep(prof, this.core.mageWeapon))
       return {
-        title: "靠近蓝色经验球 · 人物经验",
-        body: "升级提升人物属性和抽卡品质。每次休整强化一次，首领波再加一次。",
+        title: pickText("靠近蓝色经验球 · 人物经验", "Collect XP Orbs"),
+        body: pickText("升级提升人物属性和抽卡品质。每次休整强化一次，首领波再加一次。", "Level up for better stats and picks. Upgrade once per rest, twice after a boss."),
       };
     return {
-      title: "教程完成",
-      body: "选择「开始正式战斗」进入新局，练习进度不会带入。",
+      title: pickText("教程完成", "Tutorial Complete"),
+      body: pickText("选择「开始正式战斗」进入新局，练习进度不会带入。", "Choose Start Run. Practice progress won’t carry over."),
     };
   }
 }

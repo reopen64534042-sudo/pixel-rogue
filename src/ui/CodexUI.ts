@@ -1,10 +1,17 @@
+import { UPGRADES } from "../game/data/talents";
+import { talentRequirementText } from "../i18n/gameText";
+import { IS_DEMO } from "../config/edition";
+import { isEn, pickText, t } from "../i18n";
+import { weaponName, rarityName, damageTypeName, attackFeatureName } from "../i18n/gameText";
+import { entrySlot, entryCopy } from "../i18n/codexText";
+import { codexAvailable } from "../game/codex/CodexSystem";
 import type { GameCore } from "../game/core/GameCore";
 import type { AttackFeature } from "../game/core/types";
 import { armorFactor, eliteAttackMultiplier, materialBonus } from "../game/core/DamageMath";
 import {
-  CODEX_ENTRIES,
+  CODEX_ENTRIES as allEntries,
   ENEMY_ENTRIES,
-  WEAPON_ENTRIES,
+  WEAPON_ENTRIES as references,
   type CodexEntry,
 } from "../game/codex/codexData";
 import { ETYPES, enemyWeight } from "../game/data/enemies";
@@ -18,6 +25,10 @@ import { spriteImageSrc } from "../game/rendering/assetRegistry";
 import { element } from "./dom";
 import { esc, renderTalentIcon, replaceEmojisWithIcons } from "./icons";
 
+const CODEX_ENTRIES = allEntries.filter(codexAvailable);
+const WEAPON_ENTRIES = references.filter(codexAvailable);
+const locked = (group: string) => IS_DEMO && (group === "法师" || group === "战士");
+const groupName = (group: string) => isEn() ? new Map([["全部","All"],["射手","Gunner"],["法师","Mage"],["战士","Warrior"],["武器","Weapons"],["敌人","Enemies"]]).get(group) ?? group : group;
 const ALL = "全部" as const;
 const ENEMY = "敌人" as const;
 const WEAPON = '武器' as const;
@@ -28,7 +39,7 @@ type Filter = typeof ALL | typeof ENEMY | typeof WEAPON | (typeof GROUPS)[number
 const FILTERS: readonly Filter[] = [ALL, ...GROUPS, WEAPON, ENEMY];
 
 function tierName(entry: CodexEntry): string {
-  return TIERS[entry.tier ?? 0] ?? "普通";
+  return isEn() ? rarityName(entry.tier ?? 0) : TIERS[entry.tier ?? 0] ?? "普通";
 }
 
 /** 强调色：天赋按稀有度，敌人按是否精英（精英金色，普通怪浅白）。 */
@@ -44,7 +55,8 @@ function accentColor(entry: CodexEntry): string {
  */
 function chainMeta(entry: CodexEntry): string {
   const step = entry.layer && entry.chainLength ? `L${entry.layer}/${entry.chainLength}` : "";
-  return [entry.slot, step, entry.requirement].filter(Boolean).join(" · ");
+  const card = isEn() && entry.requirement ? UPGRADES.find(u => u.n === entry.name) : undefined;
+  return [entrySlot(entry), step, card ? talentRequirementText(card) : entry.requirement].filter(Boolean).join(" · ");
 }
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -68,11 +80,11 @@ function enemyStatsHtml(entry: CodexEntry): string {
   const taken = armorFactor(def, COMBAT_BALANCE.armorK, 0);
   const armorNote = `${ARMOR_TYPES}按基础护甲承伤 ${pct(taken)}（减伤 ${pct(1 - taken)}）。元素与真实伤害无视护甲。`;
   const resText = RESISTANCE_TYPES
-    .map((k) => `${DAMAGE_TYPES[k].label} ${pct(cfg.resistances?.[k] ?? 0)}`)
+    .map((k) => `${damageTypeName(k)} ${pct(cfg.resistances?.[k] ?? 0)}`)
     .join(" · ");
   const weaknesses = (Object.keys(FEATURE_LABELS) as AttackFeature[])
     .filter((feature) => cfg.materialBonuses?.[feature])
-    .map((feature) => `${FEATURE_LABELS[feature]} +${pct(materialBonus(cfg.materialBonuses, [feature]))}`)
+    .map((feature) => `${attackFeatureName(feature)} +${pct(materialBonus(cfg.materialBonuses, [feature]))}`)
     .join(" · ");
   const rows: [string, string, string][] = [
     ["生命", String(cfg.hp), entry.boss
@@ -104,8 +116,27 @@ function enemyStatsHtml(entry: CodexEntry): string {
       "生命 ×5 · 移速 ×0.8 · 半径 ×1.8",
       `普通宝箱 ${Math.round(ELITE_BOX_DROP_RATE*100)}% 概率（宝箱祝福），血包与经验必掉；分裂词缀产生非精英基础物种且无掉落`,
     ]);
+  if (isEn()) {
+    const labels = ["HP", "Attack", "Move Speed", "Radius", "XP", "Armor", "Resistance", "Material Weakness", "First Wave", "Weight", "Elite Bonuses"];
+    const hints = [
+      entry.boss ? `Wave scaling. W${BOSS_HP_GROWTH.fromWave}: ${BOSS_HP_GROWTH.baseHp} HP, then ×${BOSS_HP_GROWTH.multiplier} every ${BOSS_HP_GROWTH.everyWaves} waves.` : entry.elite ? "Wave scaling ×5, then normal and elite difficulty modifiers." : "Base HP scales with wave.",
+      entry.elite ? `Wave and tier scaling. W4 ×${eliteAttackMultiplier(4)}, W8 ×${eliteAttackMultiplier(8)}, W12+ ×${eliteAttackMultiplier(12)}.` : "Scales with wave and difficulty.",
+      "Pixels per second.", "Collision and hit radius.", "Adjusted for difficulty and Abyss. Summons without drops grant none.",
+      `Takes ${pct(taken)} after base armor. Elemental and true damage bypass armor.`,
+      `Positive reduces damage, negative increases it. Range: ${pct(COMBAT_BALANCE.resistanceFloor)} to ${pct(COMBAT_BALANCE.resistanceCap)}.`,
+      "Only the strongest matching bonus applies. Excludes true damage.",
+      entry.boss ? "Replaces regular and elite spawns every 10 waves." : entry.elite ? "Fixed batches outside boss waves." : cfg.w0 >= 999 ? "Spawned by other enemies." : "First wave in the regular pool.",
+      "Random selection only. Excludes fixed lineups and guaranteed spawns.",
+      `${Math.round(ELITE_BOX_DROP_RATE*100)}% normal chest chance. Always drops HP and XP. Split copies are normal and drop nothing.`,
+    ];
+    rows.forEach((row, i) => {
+      row[0] = labels[i];
+      row[1] = row[1].replace("无", "None").replace("精英", "Elite").replace("波次", "Wave").replace("特殊生成", "Special").replace("不进入普通池", "Excluded").replace("生命 ×5 · 移速 ×0.8 · 半径 ×1.8", "HP ×5 · Speed ×0.8 · Radius ×1.8");
+      row[2] = hints[i];
+    });
+  }
   return `<div class="cx-d-stats">
-    <div class="cx-d-stats-title">怪物属性</div>
+    <div class="cx-d-stats-title">${pickText("怪物属性", "Enemy Stats")}</div>
     ${rows
       .map(
         ([k, v, n]) =>
@@ -171,12 +202,14 @@ export class CodexUI {
     this.origin = null;
   }
 
+  onLocaleChanged(): void { if (this.isOpen) this.render(); }
+
   private pickFilter(event: MouseEvent): void {
     const target = event.target;
     if (!(target instanceof Element)) return;
     const button = target.closest<HTMLElement>("[data-group]");
     const group = button?.dataset.group;
-    if (!group || !FILTERS.includes(group as Filter)) return;
+    if (!group || locked(group) || !FILTERS.includes(group as Filter)) return;
     this.filter = group as Filter;
     this.selected = null;
     this.render();
@@ -189,7 +222,7 @@ export class CodexUI {
     if (!(target instanceof Element)) return;
     const cell = target.closest<HTMLElement>("[data-id]");
     const id = cell?.dataset.id;
-    if (!id || !cell) return;
+    if (!id || !cell || !this.visibleEntries().some(entry => entry.id === id)) return;
     // 切换选择时保留网格节点和滚动位置，详情可能会压缩下方的可视区。
     const previous = element("codex-grid").querySelector<HTMLElement>(".selected");
     previous?.classList.remove("selected");
@@ -213,20 +246,24 @@ export class CodexUI {
 
   /** Reference pages are always readable, separate from earned collection progress. */
   private countLabel(entries: readonly CodexEntry[]): string {
+    if (IS_DEMO && entries === CODEX_ENTRIES) {
+      const p = this.core.codex.progress();
+      return `${p.unlocked}/${p.total} · ${p.enemies.unlocked}/${p.enemies.total}`;
+    }
     const references = entries.filter(entry => entry.cat === "weapon").length;
     const collection = entries.filter(entry => entry.cat !== "weapon");
     const unlocked = collection.filter(entry => this.core.codex.isUnlocked(entry.id)).length;
-    return [references ? `资料 ${references}` : "", collection.length ? `已收集 ${unlocked}/${collection.length}` : ""].filter(Boolean).join(" · ");
+    return [references ? `${pickText("资料 ", "Guides ")}${references}` : "", collection.length ? `${pickText("已收集 ", "Collected ")}${unlocked}/${collection.length}` : ""].filter(Boolean).join(" · ");
   }
 
   private sectionHtml(title: string, entries: readonly CodexEntry[]): string {
     if (!entries.length) return "";
     const categories: readonly [string, (entry: CodexEntry) => boolean][] = [
-      ["武器介绍", entry => entry.cat === "weapon" && entry.referenceKind === "overview"],
-      ["武器升级", entry => entry.cat === "weapon" && entry.referenceKind === "upgrade"],
-      ["机制说明", entry => entry.cat === "weapon" && entry.referenceKind === "mechanic"],
-      ["天赋", entry => entry.cat === "talent"],
-      ["敌人", entry => entry.cat === "enemy"],
+      [pickText("武器介绍", "Overview"), entry => entry.cat === "weapon" && entry.referenceKind === "overview"],
+      [pickText("武器升级", "Upgrades"), entry => entry.cat === "weapon" && entry.referenceKind === "upgrade"],
+      [pickText("机制说明", "Mechanics"), entry => entry.cat === "weapon" && entry.referenceKind === "mechanic"],
+      [pickText("天赋", "Talents"), entry => entry.cat === "talent"],
+      [pickText("敌人", "Enemies"), entry => entry.cat === "enemy"],
     ];
     return `<section class="cx-section"><h3 class="cx-section-title"><span class="cx-section-label">${title}</span><span>${this.countLabel(entries)}</span></h3>${categories.map(([label, matches]) => {
       const items = entries.filter(matches);
@@ -241,23 +278,24 @@ export class CodexUI {
     const entries = this.visibleEntries();
     const weapons = (Object.keys(CODEX_WEAPONS) as CodexWeaponId[]).map(id => {
       const weapon = CODEX_WEAPONS[id];
-      return this.sectionHtml(`${renderTalentIcon(weapon.icon, "1.1em")} ${esc(weapon.group)} · ${esc(weapon.name)}`, entries.filter(entry => entry.weapon === id));
+      if (locked(weapon.group) && (this.filter === ALL || this.filter === WEAPON)) return `<button disabled class="cx-section is-demo-locked">${weaponName(id)} · ${t("codex.lockedGroupHint")}</button>`;
+      return this.sectionHtml(`${renderTalentIcon(weapon.icon, "1.1em")} ${esc(groupName(weapon.group))} · ${esc(weaponName(id))}`, entries.filter(entry => entry.weapon === id));
     }).join("");
     const shared = [...new Set(entries.filter(entry => entry.cat === "talent" && !entry.weapon).map(entry => entry.group ?? "通用"))]
       .map(group => this.sectionHtml(`${group} · 共通天赋`, entries.filter(entry => entry.cat === "talent" && !entry.weapon && (entry.group ?? "通用") === group))).join("");
     const enemies = entries.filter(entry => entry.cat === "enemy");
     return weapons + shared +
-      this.sectionHtml("普通怪", enemies.filter(entry => !entry.elite && !entry.boss && (ETYPES[entry.link ?? ""]?.w0 ?? 999) < 999)) +
-      this.sectionHtml("衍生怪", enemies.filter(entry => !entry.elite && !entry.boss && (ETYPES[entry.link ?? ""]?.w0 ?? 999) >= 999)) +
-      this.sectionHtml("精英", enemies.filter(entry => entry.elite)) +
-      this.sectionHtml("首领", enemies.filter(entry => entry.boss));
+      this.sectionHtml(pickText("普通怪", "Regular"), enemies.filter(entry => !entry.elite && !entry.boss && (ETYPES[entry.link ?? ""]?.w0 ?? 999) < 999)) +
+      this.sectionHtml(pickText("衍生怪", "Summons"), enemies.filter(entry => !entry.elite && !entry.boss && (ETYPES[entry.link ?? ""]?.w0 ?? 999) >= 999)) +
+      this.sectionHtml(pickText("精英", "Elite"), enemies.filter(entry => entry.elite)) +
+      this.sectionHtml(pickText("首领", "Boss"), enemies.filter(entry => entry.boss));
   }
 
   private cellHtml(entry: CodexEntry): string {
     const codex = this.core.codex;
     if (!codex.isUnlocked(entry.id)) {
       // 未解锁：灰度剪影 + ???，不暴露描述与数值
-      const meta = entry.cat === "enemy" ? "未击杀" : tierName(entry);
+      const meta = entry.cat === "enemy" ? pickText("未击杀", "Not Slain") : tierName(entry);
       return `<button class="cx-cell locked" data-id="${esc(entry.id)}" aria-pressed="false">
         ${iconHtml(entry)}
         <span class="cx-name">???</span>
@@ -265,12 +303,12 @@ export class CodexUI {
       </button>`;
     }
     const meta =
-      entry.cat==='weapon' ? entry.slot ?? '武器资料' : entry.cat === "enemy"
-        ? `击杀 ${codex.killCount(entry.id)}`
+      entry.cat==='weapon' ? entrySlot(entry) : entry.cat === "enemy"
+        ? `${pickText("击杀 ", "Kills ")}${codex.killCount(entry.id)}`
         : `${tierName(entry)} · Lv.${codex.maxLevel(entry.id)}`;
     return `<button class="cx-cell" data-id="${esc(entry.id)}" aria-pressed="false" style="--entry-ink:${accentColor(entry)}">
       ${iconHtml(entry)}
-      <span class="cx-name">${esc(entry.name)}</span>
+      <span class="cx-name">${esc(entryCopy(entry)[0])}</span>
       <span class="cx-meta">${meta}</span>
     </button>`;
   }
@@ -279,13 +317,15 @@ export class CodexUI {
     const codex = this.core.codex;
     const progress = codex.progress();
     element("codex-progress").innerHTML =
-      `天赋 ${progress.unlocked}/${progress.total} · 敌人 ${progress.enemies.unlocked}/${progress.enemies.total} · 武器资料 ${WEAPON_ENTRIES.length}` +
-      '<span class="cx-progress-help">（直接查看）</span>';
+      `${pickText("天赋 ", "Talents ")}${progress.unlocked}/${progress.total}${pickText(" · 敌人 ", " · Enemies ")}${progress.enemies.unlocked}/${progress.enemies.total} · ${pickText("武器资料 ", "Guides ")}${WEAPON_ENTRIES.length}` +
+      `<span class="cx-progress-help">${pickText("（直接查看）", " (Open)")}</span>`;
 
     element("codex-tabs").innerHTML = FILTERS.map((group) => {
+      const label = groupName(group);
+      if (locked(group)) return `<button class="cx-tab is-demo-locked" disabled data-group="${group}">${label}<span>${t("demo.fullGameShort")}</span></button>`;
       const count = this.countLabel(this.visibleEntries(group));
       const active = group === this.filter ? " active" : "";
-      return `<button class="cx-tab${active}" data-group="${group}" aria-label="${group}，${count}" aria-pressed="${group === this.filter}">${group}<span>${count}</span></button>`;
+      return `<button class="cx-tab${active}" data-group="${group}" aria-label="${label} · ${count}" aria-pressed="${group === this.filter}">${label}<span>${count}</span></button>`;
     }).join("");
 
     element("codex-grid").innerHTML = this.groupedEntriesHtml();
@@ -295,9 +335,10 @@ export class CodexUI {
 
   private renderDetail(): void {
     const entry = this.selected
-      ? CODEX_ENTRIES.find((item) => item.id === this.selected)
+      ? this.visibleEntries().find((item) => item.id === this.selected)
       : undefined;
     if (!entry) {
+      this.selected = null;
       this.hideDetail();
       return;
     }
@@ -310,10 +351,10 @@ export class CodexUI {
     if (!unlocked) {
       const meta =
         entry.cat === "enemy"
-          ? `${entry.boss ? "首领" : "敌人"} · 未击杀`
-          : `${tierName(entry)} · ${entry.group ?? ""}${chainMeta(entry) ? ` · ${chainMeta(entry)}` : ""} · 未解锁`;
+          ? `${entry.boss ? pickText("首领", "Boss") : pickText("敌人", "Enemies")}${pickText(" · 未击杀", " · Not defeated")}`
+          : `${tierName(entry)} · ${groupName(entry.group ?? "")}${chainMeta(entry) ? ` · ${chainMeta(entry)}` : ""}${pickText(" · 未解锁", " · Locked")}`;
       const hint =
-        entry.cat === "enemy" ? "击杀该敌人后解锁。" : "在冒险中获得该天赋后解锁。";
+        entry.cat === "enemy" ? pickText("击杀该敌人后解锁。", "Defeat this enemy to unlock.") : pickText("在冒险中获得该天赋后解锁。", "Pick this talent during a run to unlock it.");
       detail.innerHTML = `
         <div class="cx-d-name">???</div>
         <div class="cx-d-meta">${meta}</div>
@@ -322,13 +363,13 @@ export class CodexUI {
     }
 
     const meta =
-      entry.cat==='weapon' ? `${entry.weapon ? CODEX_WEAPONS[entry.weapon].name : entry.group} · ${entry.slot ?? '武器资料'} · 直接查看` : entry.cat === "enemy"
-        ? `${entry.boss ? "首领" : "敌人"} · 累计击杀 ${codex.killCount(entry.id)}`
-        : `${tierName(entry)} · ${entry.group ?? ""}${chainMeta(entry) ? ` · ${chainMeta(entry)}` : ""} · 历史最高 Lv.${codex.maxLevel(entry.id)}`;
+      entry.cat==='weapon' ? `${entry.weapon ? weaponName(entry.weapon) : entry.group} · ${entrySlot(entry)}${pickText(" · 直接查看", " · Open")}` : entry.cat === "enemy"
+        ? `${entry.boss ? pickText("首领", "Boss") : pickText("敌人", "Enemies")} · ${pickText("累计击杀 ", "Total Kills ")}${codex.killCount(entry.id)}`
+        : `${tierName(entry)} · ${groupName(entry.group ?? "")}${chainMeta(entry) ? ` · ${chainMeta(entry)}` : ""}${pickText(" · 历史最高 Lv.", " · Best Lv.")}${codex.maxLevel(entry.id)}`;
     detail.innerHTML = `
-      <div class="cx-d-name" style="color:${accentColor(entry)}">${entry.icon ? `${renderTalentIcon(entry.icon, "1.1em")} ` : ""}${esc(entry.name)}</div>
+      <div class="cx-d-name" style="color:${accentColor(entry)}">${entry.icon ? `${renderTalentIcon(entry.icon, "1.1em")} ` : ""}${esc(entryCopy(entry)[0])}</div>
       <div class="cx-d-meta">${esc(meta)}</div>
-      <div class="cx-d-desc">${replaceEmojisWithIcons(entry.desc)}</div>
+      <div class="cx-d-desc">${replaceEmojisWithIcons(entryCopy(entry)[1])}</div>
       ${entry.cat === "enemy" ? enemyStatsHtml(entry) : ""}`;
   }
 

@@ -168,3 +168,13 @@
 @container stage (max-width: 550px) {
   #stage .bp-footer > .nav-tip { display: none; }
 }
+
+html[lang="en"] :is(.nav-tip, .action-prompt, .choice-action) {
+  letter-spacing: normal;
+  min-width: 0;
+}
+html[lang="en"] .action-prompts:not(.compact) .action-prompt > span { max-width: 8em; }
+@container stage (max-width: 720px) {
+  html[lang="en"] #stage .nav-tip { gap: 2px; padding-inline: 2px; }
+  html[lang="en"] .action-prompt { gap: 3px; }
+}

@@ -1,5 +1,5 @@
 import {
-  ACHIEVEMENTS, earnedAchievements, type Achievement, type AchievementId,
+  ACHIEVEMENTS, availableAchievements, type Achievement, type AchievementId,
 } from "../game/meta/achievements";
 import type { CareerTotals } from "../game/meta/career";
 import { saveErrorMessage, type SyncSaveStore } from "./SaveBackend";
@@ -25,16 +25,21 @@ function readUnlocked(raw: string | null): Set<AchievementId> {
 
 /** 战绩先独立落盘。成就拒写时下次从累计重新核对，不能将一场成功的结算改判为失败。 */
 export function syncAchievements(store: SyncSaveStore, totals: CareerTotals): AchievementProgress {
-  const earned = earnedAchievements(totals);
+  const available = availableAchievements();
+  const earned = available.filter(goal => goal.measure(totals) >= goal.target);
   let unlocked = new Set<AchievementId>();
   try {
     const raw = store.getItem(ACHIEVEMENT_KEY);
-    unlocked = readUnlocked(raw);
+    const stored = readUnlocked(raw);
+    unlocked = new Set([...stored].filter(id => available.some(goal => goal.id === id)));
     const added = earned.filter(goal => !unlocked.has(goal.id));
     if (added.length) {
-      for (const goal of added) unlocked.add(goal.id);
+      for (const goal of added) {
+        unlocked.add(goal.id);
+        stored.add(goal.id);
+      }
       if (store.getItem(ACHIEVEMENT_KEY) !== raw) throw new Error("成就已在别处更新，请重新读取");
-      store.setItem(ACHIEVEMENT_KEY, JSON.stringify({ v: 1, unlocked: [...unlocked] }));
+      store.setItem(ACHIEVEMENT_KEY, JSON.stringify({ v: 1, unlocked: [...stored] }));
     }
     return { unlocked, added, error: null };
   } catch (error) {

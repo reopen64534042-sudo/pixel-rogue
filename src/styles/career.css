@@ -72,7 +72,13 @@
     font: 24px/1.1 var(--pixel); color: var(--gold); display: flex; gap: 7px; align-items: center;
     letter-spacing: 2px; white-space: nowrap;
   }
-  #career-head h1 img { width: 72px; }
+  #career-head h1 img {
+    width: 64px;
+    height: 34px;
+    object-fit: cover;
+    object-position: center;
+    image-rendering: auto;
+  }
   .tabs { height: 100%; display: flex; align-items: stretch; gap: 2px; }
   .tabs button {
     font-size: 18px; letter-spacing: .5px; color: var(--muted); padding: 0 clamp(14px,2.32cqw,30px);
@@ -771,3 +777,10 @@
 @keyframes career-float{50%{transform:translateY(-3px)}}
 @keyframes career-appear{0%{opacity:.4;transform:translateY(3px)}100%{opacity:1;transform:translateY(0)}}
 @keyframes career-shimmer{50%{filter:brightness(1.25)}}
+
+#ov-career .locked-awards { grid-column: 1 / -1; border-top: 1px solid #575877; padding: 8px; color: #afb2c7; line-height: 1.4; overflow-wrap: anywhere; }
+#ov-career .locked-awards p { margin: 6px 0; }
+#ov-career .unit.is-demo-locked small { color: var(--px-accent-gold); font-size: 11px; }
+.demo-edition #ov-career :is(.ledger > span:last-child,.legend) { display: none; }
+html[lang="en"] #ov-career :is(.unit b,.award b,.tabs button,.subtabs button,.row span,.ledger span) { min-width: 0; white-space: normal; overflow-wrap: anywhere; letter-spacing: normal; }
+html[lang="en"] #ov-career .tabs button { font-size: clamp(10px, 1.8cqh, 15px); }

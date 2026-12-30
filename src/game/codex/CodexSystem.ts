@@ -1,3 +1,5 @@
+import { IS_DEMO, isWeaponAvailable } from "../../config/edition";
+import type { CodexEntry } from "./codexData";
 import type { RunRecord } from "../../services/StorageService";
 import {
   ENEMY_ENTRIES,
@@ -10,6 +12,10 @@ import {
   talentId,
 } from "./codexData";
 import { CodexStore, emptyCodex, type CodexSaveV1 } from "./CodexStore";
+
+export function codexAvailable(entry?: CodexEntry): boolean {
+  return !!entry && (!IS_DEMO || entry.cat === "enemy" || (!!entry.weapon && isWeaponAvailable(entry.weapon)));
+}
 
 export interface CodexGroupProgress {
   unlocked: number;
@@ -56,7 +62,7 @@ export class CodexSystem {
   syncTalents(upCounts: Record<string, number>, now = Date.now()): void {
     const learned = Object.entries(upCounts).filter(
       // 隐藏天赋（如「不屈」）没有条目，在写盘前就过滤：不写入、不占分母、不触发多余写盘。
-      ([name, lv]) => lv > 0 && codexEntry(talentId(name)) !== undefined,
+      ([name, lv]) => lv > 0 && codexAvailable(codexEntry(talentId(name))),
     );
     if (!learned.length) return;
     const ok = this.store.update((save) => {
@@ -83,7 +89,7 @@ export class CodexSystem {
         for (const [name, lv] of Object.entries(record.up)) {
           if (lv <= 0) continue;
           const id = resolveEntryId(talentId(name));
-          if (!id) continue;
+          if (!id || (IS_DEMO && !codexAvailable(codexEntry(id)))) continue;
           const prev = save.talents[id];
           save.talents[id] = {
             max: Math.max(prev?.max ?? 0, lv),
@@ -100,6 +106,7 @@ export class CodexSystem {
     const byGroup: Record<string, CodexGroupProgress> = {};
     let unlocked = 0;
     for (const entry of TALENT_ENTRIES) {
+      if (!codexAvailable(entry)) continue;
       const group = entry.group ?? "其他";
       let bucket = byGroup[group];
       if (!bucket) {
@@ -118,7 +125,7 @@ export class CodexSystem {
     }
     return {
       unlocked,
-      total: TALENT_TOTAL,
+      total: IS_DEMO ? TALENT_ENTRIES.filter(codexAvailable).length : TALENT_TOTAL,
       byGroup,
       enemies: { unlocked: enemyUnlocked, total: ENEMY_TOTAL },
     };
@@ -152,6 +159,7 @@ export class CodexSystem {
 
   /** 天赋与敌人共用：任一分类有记录即视为已解锁。 */
   isUnlocked(id: string): boolean {
+    if (IS_DEMO && !codexAvailable(codexEntry(id))) return false;
     return codexEntry(id)?.cat==='weapon' || Boolean(this.state.talents[id] || this.state.enemies[id]?.kills);
   }
 

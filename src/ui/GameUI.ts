@@ -1,3 +1,6 @@
+import { pickText } from "../i18n";
+import { applyDomTranslations, gameTitle, subscribeLocale, t } from "../i18n";
+import { IS_DEMO } from "../config/edition";
 import { nextEmblem } from "../game/core/ProgressionSystem";
 import type { GameCore } from "../game/core/GameCore";
 import { ARENA_OBJECTS } from "../game/data/arenaObjects";
@@ -99,7 +102,24 @@ export class GameUI {
   /** 开局和休整时面板上方的可见比例。只在尺寸变化时测量，不在帧循环中读取布局。 */
   freeStageRatio = 1;
 
+  private readonly unsubscribeLocale: () => void;
+
+  private onLocaleChanged(): void {
+    applyDomTranslations();
+    this.syncKeyLabels();
+    if (this.core.state === "pause") this.renderPause();
+    this.startMenu.onLocaleChanged();
+    this.settings.onLocaleChanged();
+    this.codex.onLocaleChanged();
+    this.gameOver.onLocaleChanged();
+    this.restAndLevel.onLocaleChanged();
+    this.statsPanel.onLocaleChanged();
+    this.prompts.invalidate();
+  }
+
   constructor(public core: GameCore, clearInput: () => void) {
+    applyDomTranslations();
+    this.unsubscribeLocale = subscribeLocale(() => this.onLocaleChanged());
     this.codex = new CodexUI(core);
     this.settings = new SettingsUI(core, () => this.syncKeyLabels());
     this.startMenu = new StartMenuUI(core, () => this.settings.open(), () => this.returnToStart());
@@ -281,6 +301,7 @@ export class GameUI {
       const el = document.getElementById(id);
       if (el && !el.classList.contains("hidden")) this.topOverlay = el;
     }
+    element("hud-demo-badge").classList.toggle("hidden", !IS_DEMO || this.core.state !== "play" || !!this.topOverlay);
     stage.classList.toggle("modal-open", !!this.topOverlay);
   }
 
@@ -298,7 +319,7 @@ export class GameUI {
       back.innerHTML = keycap("Esc", PAD.back);
     this.settings.syncPadLabels();
     element("btn-pause").innerHTML =
-      `${renderIcon("pause", "1.05em")} 暂停 ${keycap(keyLabel(this.core.keybinds.pause), PAD.menu)}`;
+      `${renderIcon("pause", "1.05em")} ${t("hud.pause")} ${keycap(keyLabel(this.core.keybinds.pause), PAD.menu)}`;
     this.statsPanel.syncKeyLabel();
     this.restAndLevel.syncKeyLabel();
   }
@@ -351,6 +372,7 @@ export class GameUI {
   }
 
   dispose(): void {
+    this.unsubscribeLocale();
     this.modalObserver?.disconnect();
     this.modalObserver = null;
     this.panelObserver?.disconnect();
@@ -600,33 +622,33 @@ export class GameUI {
     this.disarmRestart();
     const core = this.core;
     const talentCount = Object.keys(core.player.upCounts).length;
-    const stats = [`第 ${core.waveN} 波 · ${fmtTime(core.time)} · Lv.${core.player.lvl} ｜ 击杀 ${core.kills} · 天赋 ${talentCount}`];
-    if (!core.tutorialMode) {
+    const stats = [pickText(`第 ${core.waveN} 波 · ${fmtTime(core.time)} · Lv.${core.player.lvl} ｜ 击杀 ${core.kills} · 天赋 ${talentCount}`, `W${core.waveN} · ${fmtTime(core.time)} · Lv.${core.player.lvl} | Kills ${core.kills} · Talents ${talentCount}`)];
+    if (!IS_DEMO && !core.tutorialMode) {
       stats.push(`本局 · ${techLoadoutLabel(core.runTech)}${obeliskPauseDetail(core)}`);
     }
     element("pause-stats").textContent = stats.join("\n");
-    element("pause-version").textContent = `Pixel Rogue · ${CURRENT_VERSION}`;
+    element("pause-version").textContent = `${gameTitle()} · ${IS_DEMO ? "DEMO · " : ""}${CURRENT_VERSION}`;
     const notice = element("pause-checkpoint");
     const saved = core.tutorialMode ? null : core.runSave.getSummary();
     notice.classList.toggle("accent", !core.tutorialMode && !saved);
     if (core.tutorialMode) {
-      notice.textContent = "离开练习场不会改动冒险存档。";
+      notice.textContent = pickText("离开练习场不会改动冒险存档。", "Leaving practice keeps your run safe.");
     } else if (core.runSave.conflicted) {
-      notice.textContent = "另一窗口已更改存档。本窗口的进度不会保存，请返回主菜单查看。";
+      notice.textContent = pickText("另一窗口已更改存档。本窗口的进度不会保存，请返回主菜单查看。", "Save changed in another window. This run won’t save. Check the main menu.");
     } else if (core.endlessMode && core.runSave.hasHeldVictory) {
-      notice.textContent = "通关断点仅暂存在本窗口。返回主菜单时将重试，本次无尽进度暂未保存。";
+      notice.textContent = pickText("通关断点仅暂存在本窗口。返回主菜单时将重试，本次无尽进度暂未保存。", "Clear saved in this window only. Returning retries saving. Endless progress unsaved.");
     } else if (core.victoryRecordPending && saved?.victory && !saved.endlessMode) {
-      notice.textContent = "通关战绩待登记。返回后可从通关结算继续，本次无尽进度暂未保存。";
+      notice.textContent = pickText("通关战绩待登记。返回后可从通关结算继续，本次无尽进度暂未保存。", "Clear pending. Resume at results. Endless progress unsaved.");
     } else if (core.lastRunSaveError || core.runSave.lastError || (core.hasSavedCheckpoint && !saved)) {
-      notice.textContent = "存档异常，返回主菜单可能丢失未保存的进度。";
+      notice.textContent = pickText("存档异常，返回主菜单可能丢失未保存的进度。", "Save error. Returning may lose progress.");
     } else if (!saved) {
-      notice.textContent = "首次休整时自动保存。现在返回需从头开始。";
+      notice.textContent = pickText("首次休整时自动保存。现在返回需从头开始。", "Autosave at first rest. Leaving now restarts the run.");
     } else {
       notice.textContent = core.wavePhase === "rest"
-        ? `已保存至第 ${saved.waveN} 波休整，返回后可继续。`
-        : `已保存至第 ${saved.waveN} 波休整。现在返回需重打本波。`;
+        ? pickText(`已保存至第 ${saved.waveN} 波休整，返回后可继续。`, `Saved at W${saved.waveN} rest. Resume from the menu.`)
+        : pickText(`已保存至第 ${saved.waveN} 波休整。现在返回需重打本波。`, `Saved at W${saved.waveN} rest. This wave will restart.`);
     }
-    if (core.pendingShards && !core.runSave.conflicted) {
+    if (!IS_DEMO && core.pendingShards && !core.runSave.conflicted) {
       notice.textContent += ` 星渊残片 ${core.pendingShards} 枚待补发。`;
     }
   }
@@ -676,7 +698,7 @@ export class GameUI {
   private armRestart(): void {
     this.restartArmed = true;
     const button = element("btn-restart");
-    button.textContent = "再点一次确认";
+    button.textContent = pickText("再点一次确认", "Confirm");
     button.classList.add("armed");
     window.clearTimeout(this.restartTimer);
     this.restartTimer = window.setTimeout(() => this.disarmRestart(), 4000);
@@ -687,7 +709,7 @@ export class GameUI {
     window.clearTimeout(this.restartTimer);
     this.restartTimer = undefined;
     const button = element("btn-restart");
-    button.textContent = "返回主界面";
+    button.textContent = pickText("返回主界面", "Main Menu");
     button.classList.remove("armed");
   }
 }

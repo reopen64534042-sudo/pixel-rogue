@@ -1,3 +1,5 @@
+import { pickText } from "../../i18n";
+import { bossName, bossAttackName } from "../../i18n/enemyText";
 import { BOSS, BOSS_ATTACKS, BOSS_PHASES, BOSS_STOMP_RADIUS } from "../data/boss";
 import { PALETTE_HEX as P } from "../data/palette";
 import { BOSS_DAMAGE } from "../data/combatBalance";
@@ -16,6 +18,8 @@ export type BossView = Pick<GameCore, "bossState" | "bossHazards" | "bossStrikes
   & Partial<Pick<GameCore, "enemyTime" | "ultimate" | "combatStep">>;
 export const BOSS_STAGGER_LABEL = `易伤 +${Math.round((BOSS_DAMAGE.vulnerability - 1) * 100)}%`;
 
+export const bossStaggerLabel = () => pickText(BOSS_STAGGER_LABEL, BOSS_STAGGER_LABEL.replace("易伤", "Vulnerable"));
+
 /** 头顶只留一行。切阶段立即撤销旧状态，不向伤害飘字队列写入独立计时的副本。 */
 export function bossNotice(state: BossState) {
   const { action, actionT, attack, enemy } = state;
@@ -23,12 +27,12 @@ export function bossNotice(state: BossState) {
   const phase = BOSS_PHASES[state.phase];
   // 贴近头顶，四字招式留在霜环的安全内圈中。
   const x = Math.round(enemy.x), y = Math.round(enemy.y) - 22;
-  if (action === "windup" && attack) return { x, y, s: BOSS_ATTACKS[attack].name, c: phase.color, life: 1 };
-  if (action === "stagger") return { x, y, s: BOSS_STAGGER_LABEL, c: P.gold, life: 1 };
+  if (action === "windup" && attack) return { x, y, s: bossAttackName(attack), c: phase.color, life: 1 };
+  if (action === "stagger") return { x, y, s: bossStaggerLabel(), c: P.gold, life: 1 };
   if (action !== "intro" && action !== "transition") return null;
   const elapsed = (action === "intro" ? BOSS.intro : BOSS.transition) - actionT;
   if (elapsed >= 0.7) return null;
-  const s = action === "intro" ? BOSS.name : `${phase.name} · 苏醒`;
+  const s = action === "intro" ? bossName() : pickText(`${phase.name} · 苏醒`, `${bossName(state.phase)} · Awake`);
   return { x, y, s, c: phase.color, life: 0.7 - elapsed };
 }
 

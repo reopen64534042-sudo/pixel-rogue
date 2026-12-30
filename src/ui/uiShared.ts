@@ -1,13 +1,16 @@
+import { isEn, pickText } from "../i18n";
+import { talentName } from "../i18n/rangerText";
+import { difficultyEffectsText, difficultyTierName, damageSourceName } from "../i18n/statText";
+import { bossName, waveThemeName } from "../i18n/enemyText";
 import { resolveEnemySpawnStats } from "../game/core/EnemyStatSources";
 import type { GameCore } from "../game/core/GameCore";
 import type { ObeliskReward, Talent } from "../game/core/types";
 import { eliteQuotaForWave } from "../game/core/WaveSystem";
-import { BOSS, isBossWave, THREE_HEADED_BEAST } from "../game/data/boss";
-import { ABYSS_START_WAVE, difficultyEffects, difficultyPercent, resolveDifficulty } from "../game/data/difficulty";
+import { isBossWave, THREE_HEADED_BEAST } from "../game/data/boss";
+import { ABYSS_START_WAVE, difficultyPercent, resolveDifficulty } from "../game/data/difficulty";
 import { CHEST_BLESSING_CAP, OVERFLOW_REWARD_XP } from "../game/data/constants";
 import { GROWTH_NODES, planRest } from "../game/data/growthRules";
 import { isKatanaRun } from "../game/data/katanaRework";
-import { waveTheme } from "../game/data/enemies";
 import { MISSILE } from "../game/data/missile";
 import { UPGRADES, chainDisplayLayer, displayTalentTier } from "../game/data/talents";
 import { WARRIOR_BALANCE, dashRechargeSeconds } from "../game/data/warriorBalance";
@@ -21,13 +24,13 @@ export function renderTalentBadge(u: Talent, level: number): string {
   const tier = displayTalentTier(u, UPGRADES);
   const pip = u.max > 1 ? `Lv.${level}` : layer ? `L${layer}` : "";
   const domain = u.mageWeapon === "domain" ? ' data-domain-talent="1"' : "";
-  return `<span class="talent-badge px-card px-card-r${tier} t${tier}" data-n="${esc(u.n)}"${domain} aria-controls="talent-detail-slot" aria-pressed="false" tabindex="0" role="button" aria-label="${esc(u.n)}${pip ? ` ${esc(pip)}` : ""}">` +
+  return `<span class="talent-badge px-card px-card-r${tier} t${tier}" data-n="${esc(u.n)}"${domain} aria-controls="talent-detail-slot" aria-pressed="false" tabindex="0" role="button" aria-label="${esc(talentName(u.n))}${pip ? ` ${esc(pip)}` : ""}">` +
     (pip ? `<span class="tb-pip">${esc(pip)}</span>` : "") +
-    `<span class="tb-ico" aria-hidden="true">${renderTalentIcon(u.ico, "22px")}</span><span class="tb-name">${esc(u.n)}</span></span>`;
+    `<span class="tb-ico" aria-hidden="true">${renderTalentIcon(u.ico, "22px")}</span><span class="tb-name">${esc(talentName(u.n))}</span></span>`;
 }
 
 export function obeliskRewardLabel(reward: ObeliskReward): string {
-  return reward === "choice" ? "属性加选一次" : reward === "carry" ? "保留一枚徽记" : `徽记溢出，经验 +${OVERFLOW_REWARD_XP} 和血包`;
+  return reward === "choice" ? pickText("属性加选一次", "Extra stat pick") : reward === "carry" ? pickText("保留一枚徽记", "Save one emblem") : pickText(`徽记溢出，经验 +${OVERFLOW_REWARD_XP} 和血包`, `Emblem overflow: +${OVERFLOW_REWARD_XP} XP and a health pack`);
 }
 
 /** 去掉浮点尾数。实际进度还没达到门槛时，不因四舍五入提前显示已满。 */
@@ -47,12 +50,23 @@ export function formatHighestHit(amount: number): string {
 export function growthRows(core: GameCore): [string, string, IconId][] {
   const { player, attributePoints, attrPicks, attrQualityBoosts } = core;
   const rows: [string, string, IconId][] = [
-    ["人物经验", `${displayProgress(player.xp, player.xpNext)}/${player.xpNext}`, "book"],
+    [pickText("人物经验", "Character XP"), `${displayProgress(player.xp, player.xpNext)}/${player.xpNext}`, "book"],
   ];
   if (core.tutorialMode) return rows;
   const count = Math.min(attributePoints, attrPicks);
   const plan = planRest(core.waveN, core.growth.emblems, isKatanaRun(core));
   const next = GROWTH_NODES.find(node => player.lvl < node.level);
+  if (isEn()) {
+    rows.push(
+      ["Level Milestones", next ? `Lv.${next.level} · ATK +${next.attack} · HP +${next.maxHp}` : "All reached", "diamond"],
+      ["Upgrade Quality", player.lvl < 40 ? "Scales with level. Green or better at Lv.40." : "Green or better", "scroll"],
+      ["Rest Upgrades", core.wavePhase === "rest" ? `${count} left` : `${plan.picks} expected`, "check"],
+      ["Growth Emblems", core.wavePhase === "rest" ? `${core.growth.emblems} saved` : `Use ${plan.spend} · Save ${plan.carry}`, "diamond"],
+      ["Chest Blessing", `${attrQualityBoosts}/${CHEST_BLESSING_CAP} · ${attrQualityBoosts ? "Chest cards gain a tier and cost 1 blessing" : "Chests can raise a card by one tier"}`, "blessedChest"],
+    );
+    if (core.growth.talentDebt) rows.push(["Pending Talents", `${core.growth.talentDebt} · Pick when eligible`, "scroll"]);
+    return rows;
+  }
   rows.push(
     ["等级节点", next ? `Lv.${next.level} · 攻击 +${next.attack} · 生命 +${next.maxHp}` : "已达成全部节点", "diamond"],
     ["强化品质", player.lvl < 40 ? "随人物等级提高，40 级起至少绿色" : "新抽至少绿色", "scroll"],
@@ -106,7 +120,7 @@ export function renderDamageLabel(
   sourceKey: string,
   size: number | string = "1.1em",
 ): string {
-  const name = esc(DMG_NAMES[sourceKey] ?? sourceKey);
+  const name = esc(damageSourceName(sourceKey));
   const icon = renderSourceIcon(sourceKey, size);
   return icon ? `${icon} ${name}` : name;
 }
@@ -120,41 +134,41 @@ export function waveInfo(core: GameCore) {
   const wave = core.waveN + (preview ? 1 : 0);
   const boss = !core.tutorialMode && isBossWave(wave);
   const diff = resolveDifficulty(wave, core.qualityScore, { tier: core.difficultyTier, fateTax: core.fateTax });
-  const name = boss ? BOSS.name : waveTheme(wave).name;
-  const title = core.tutorialMode ? "练习场" : `W${wave} · ${name}`;
+  const name = boss ? bossName() : waveThemeName(wave);
+  const title = core.tutorialMode ? pickText("练习场", "Practice") : `W${wave} · ${name}`;
   const quota = preview ? core.waveQuota(wave) : core.quota;
-  const objective = core.tutorialMode ? "不推进波次" : boss ? "清除首领与随从" : `配额 ${quota}`;
-  const tier = `T${diff.tier} ${diff.tierName}${core.endlessMode ? " · 无尽" : ""}${diff.fateTax ? " · 命运税" : ""}`;
+  const objective = core.tutorialMode ? pickText("不推进波次", "No wave progress") : boss ? pickText("清除首领与随从", "Clear boss and minions") : pickText(`配额 ${quota}`, `Quota ${quota}`);
+  const tier = `T${diff.tier} ${difficultyTierName(diff.tier)}${core.endlessMode ? pickText(" · 无尽", " · Endless") : ""}${diff.fateTax ? pickText(" · 命运税", " · Fate Tax") : ""}`;
   const rules: string[] = [];
   if (boss) {
     // 与 spawnBoss 一样，本体生命按首领生成路径解析，起始速度覆盖普通怪倍率与抖动。
     const hp = resolveEnemySpawnStats(THREE_HEADED_BEAST, {
       wave, boss: true, elite: false, speedJitter: 1, hpMul: diff.bossHpMul,
     }).maxHp;
-    rules.push(`本体生命 ${Math.ceil(hp)}`, `基础移速 ${THREE_HEADED_BEAST.speed}`);
+    rules.push(pickText(`本体生命 ${Math.ceil(hp)}`, `Boss HP ${Math.ceil(hp)}`), pickText(`基础移速 ${THREE_HEADED_BEAST.speed}`, `Base Speed ${THREE_HEADED_BEAST.speed}`));
   }
   const bonus = (label: string, multiplier: number) => {
     if (multiplier === 1) return;
     const pct = difficultyPercent(multiplier - 1);
-    const sign = multiplier < 1 ? " " : pct.startsWith("<") ? "增幅 " : " +";
+    const sign = multiplier < 1 ? " " : pct.startsWith("<") ? pickText("增幅 ", " boost ") : " +";
     rules.push(`${label}${sign}${pct}`);
   };
-  const group = boss ? "随从" : "敌人";
-  bonus(`${group}生命`, diff.hpMul);
-  bonus(`${group}移速`, diff.speedMul);
-  if (eliteQuotaForWave(wave)) bonus("精英生命额外", diff.eliteHpMul);
-  bonus("敌人攻击", diff.attackMul);
-  bonus("击杀经验", diff.xpMul);
-  if (diff.armorAdd) rules.push(`敌人护甲 +${Number(diff.armorAdd.toFixed(1))}`);
-  const effects = core.tutorialMode ? [] : difficultyEffects(diff);
+  const group = boss ? pickText("随从", "Minion") : pickText("敌人", "Enemy");
+  bonus(pickText(`${group}生命`, `${group} HP`), diff.hpMul);
+  bonus(pickText(`${group}移速`, `${group} Speed`), diff.speedMul);
+  if (eliteQuotaForWave(wave)) bonus(pickText("精英生命额外", "Extra Elite HP"), diff.eliteHpMul);
+  bonus(pickText("敌人攻击", "Enemy ATK"), diff.attackMul);
+  bonus(pickText("击杀经验", "Kill XP"), diff.xpMul);
+  if (diff.armorAdd) rules.push(pickText(`敌人护甲 +${Number(diff.armorAdd.toFixed(1))}`, `Enemy Armor +${Number(diff.armorAdd.toFixed(1))}`));
+  const effects = core.tutorialMode ? [] : difficultyEffectsText(diff);
   rules.push(...effects);
-  if (!diff.inAbyss) rules.push(`W${ABYSS_START_WAVE} 起进入深渊狂潮`);
+  if (!diff.inAbyss) rules.push(pickText(`W${ABYSS_START_WAVE} 起进入深渊狂潮`, `Abyss Surge from W${ABYSS_START_WAVE}`));
   return {
     preview, boss, diff, tier, effects,
-    label: preview ? `下波 ${title}` : title,
+    label: preview ? pickText(`下波 ${title}`, `Next ${title}`) : title,
     waveText: `${title} · ${objective}`,
     // 数字跟着对应的规则换行，避免窄栏把降幅单独挤到下一行。
-    rules: core.tutorialMode ? "练习不计入冒险战绩" : rules.map(rule => rule.replaceAll(" ", "\u00a0")).join("\u00a0· "),
+    rules: core.tutorialMode ? pickText("练习不计入冒险战绩", "Practice does not count toward runs") : isEn() ? rules.join(" · ") : rules.map(rule => rule.replaceAll(" ", "\u00a0")).join("\u00a0· "),
   };
 }
 
@@ -162,6 +176,11 @@ export function waveInfo(core: GameCore) {
 export function lifestealRule(
   source: string, base: number, cap: number, healing: number, period: "近 1 秒" | "每次",
 ): string {
+  if (isEn()) {
+    const attack = source === "主光束" ? "main beam" : source === "主弹爆炸（含溅射）" ? "main missile blast (including splash)" : "black hole burst";
+    const rate = difficultyPercent(base * healing);
+    return `Only the ${attack} steals life from HP actually lost. Uses ${rate} of Life Steal${healing < 1 ? ` (base ${difficultyPercent(base)})` : ""}. Cap: ${difficultyPercent(cap * healing)} max HP ${period === "每次" ? "per hit" : "over 1s"}. `;
+  }
   const rate = healing < 1
     ? `本波吸血属性按 ${difficultyPercent(base * healing)} 生效（基础 ${difficultyPercent(base)}）`
     : `吸血属性按 ${difficultyPercent(base)} 生效`;
@@ -170,16 +189,16 @@ export function lifestealRule(
 
 /** 正在生效的短倒计时不显示为 0 秒。 */
 export function warriorTimeLeft(seconds: number): string {
-  return seconds < 0.1 ? "不足 0.1 秒" : `剩 ${seconds.toFixed(1)} 秒`;
+  return seconds < 0.1 ? pickText("不足 0.1 秒", "<0.1s") : pickText(`剩 ${seconds.toFixed(1)} 秒`, `${seconds.toFixed(1)}s left`);
 }
 
 /** 只读挥砍进度。连闪的限时重斩优先，消耗时保留普通挥砍计数。 */
 export function greatswordHeavyHint(core: GameCore): string {
   if (core.warriorHeavyReadyT > 0) {
-    return `连闪重斩 · ${warriorTimeLeft(core.warriorHeavyReadyT)}`;
+    return pickText(`连闪重斩 · ${warriorTimeLeft(core.warriorHeavyReadyT)}`, `Dash Heavy Slash · ${warriorTimeLeft(core.warriorHeavyReadyT)}`);
   }
   const remaining = WARRIOR_BALANCE.heavyEvery - core.warriorSwingCount;
-  return remaining === 1 ? "下一刀重斩" : `再挥 ${remaining} 刀触发重斩`;
+  return remaining === 1 ? pickText("下一刀重斩", "Heavy slash next") : pickText(`再挥 ${remaining} 刀触发重斩`, `Heavy slash in ${remaining} swings`);
 }
 
 /** 已学详情按当前构筑说明。共享卡「连闪」还要区分战士流派。 */

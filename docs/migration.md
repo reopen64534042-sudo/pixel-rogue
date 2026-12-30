@@ -2,6 +2,14 @@
 
 > WP-09 在 `f4e7f0c` 时已含 #305、#306，正式版已开放太刀极速流。文末 WP-09 原 v255–279 对应整合后 v262–286（原编号加 7）。历史复现、截图目录及太刀各阶段记录保留当时的版本与入口状态。当前进度按下方最新条目和两份更新日志核对。
 
+## v340-demo.1 · 《第 31 波 / Wave 31》免费网页 Demo、中英双语与新主视觉（2026-12-30）
+
+- 基线为 `upstream/demo@6630a33`（自 `upstream/main` v340 切出独立 Demo 分支）。本次由平台与工程部、系统策划部、美术与视听部协作在独立 worktree `E:\AllProjects\pixel-rogue-web-demo`（分支 `feat/web-demo-bilingual`）落地，面向 `upstream/demo` 合入，与正式版 `upstream/main` 彻底隔离。
+- **Web Demo 模式与存储隔离**：新增 `VITE_BUILD_EDITION` 编译开关、`src/config/edition.ts` 与 `dev:demo` / `build:demo` / `preview:demo`（输出 `dist-demo/`）。Demo 仅开放射手 3 武器（强化弹、激光、导弹）与完整 W1–W30 + 无尽，固定 T0 标准难度，关闭命运税与星渊科技树并停发残片；法师/战士/科技树/高难度保留灰显带锁预览与焦点防卡死；14+1 个存储键统一隔离为 `pixelrogue_demo_*` 并禁读写 `pixelrogue_tech_v1`；断点硬校验 `edition: "web-demo"`，生涯展示射手 3 徽章与 18 开 10 锁成就独立区。
+- **中英双语框架（`src/i18n/`）**：支持 `zh-CN` / `en` 设置页热切换并经 `SaveBackend` 持久化，全链路覆盖菜单、选人、休整选卡、属性页、战报结算、图鉴、生涯、射手教程、Canvas HUD 与键帽操作提示，并对 480×270 英文排版补充防撑爆样式。
+- **《第 31 波 / Wave 31》新主视觉与图标**：提取无损紧裁剪 `src/styles/logo-wave31.png`（1746×989）与 `src/styles/icon-wave31.png`（128×128），更新主页 Logo、浏览器 Favicon 与生涯页头徽记。
+- **交付验证（按 2026-10-29 裁定）**：`npm run typecheck`、`npm run build`、`npm run build:demo`、`node scripts/audit-combat-contracts.mjs`（0 错）与 `git diff --check` 全部通过；按约定未运行 Vitest / Playwright，未改动既有测试基线（若后续在 Demo 分支跑既有测试需留意 Demo 模式与双语断言）。
+
 ## v317 · WP-12 固定移动，分开冲刺、武器技与收招（2026-12-28）
 
 - 基线为本地合入 #323 后的 v316（5c5f6df）。原先满势会将普通冲刺变为居合，大剑学到跃击或三段斩也会改变冲刺动作，千刃和换影发动后再按同一键即可收招。按第四稿与双修补充决定，将固定移动、冲刺独立、主动技能独立、战斗按键不复用写入项目规则和战斗内容契约。
