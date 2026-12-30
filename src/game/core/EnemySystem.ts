@@ -23,7 +23,7 @@ import { resolveDifficulty } from "../data/difficulty";
 import { getEnemyCombatStats, tickDefenseReductions } from "./CombatStats";
 import { projectileSnapshot, snapshotChargedRound } from "./SpecialSystem";
 import { professionPierce } from "./AttributeSources";
-import { counterShotDamage, enemyAttackDamage, enemyContactDamage } from "./DamageMath";
+import { counterShotDamage, eliteNovaMultiplier, enemyAttackDamage, enemyContactDamage } from "./DamageMath";
 import { getSpecialLevelStats } from "../data/specialShot";
 import { frostSlowFactor, isFrostLocked, isFrozen, isParalyzed } from "./ElementMath";
 import { resolveEnemyAttackBonuses, resolveEnemyDefense, resolveEnemySpawnStats } from "./EnemyStatSources";
@@ -100,7 +100,7 @@ export function spawnEnemy(
     elite,
     speedJitter,
     ...(type === "boss_three" ? { boss: true } : {}),
-    hpMul: difficulty.hpMul,
+    hpMul: type === "boss_three" ? difficulty.bossHpMul : difficulty.hpMul,
     eliteHpMul: difficulty.eliteHpMul,
     attackMul: difficulty.attackMul,
     speedMul: difficulty.speedMul,
@@ -318,7 +318,7 @@ export function updateEnemies(this: GameCore, dt: number) {
             const hit =
               Math.hypot(p.x - e.x, p.y - e.y) < ELITE_NOVA.radius;
             if (hit && p.hurtCd <= 0 && !this.dashProtected) {
-              const result = this.damagePlayer(enemyAttackDamage(e.dmg, aura.dmg, ELITE_NOVA.damageMul), {
+              const result = this.damagePlayer(enemyAttackDamage(e.dmg, aura.dmg, eliteNovaMultiplier(e.type)), {
                 ...HA.eliteNova,
                 src: e,
                 cause: "explosion",

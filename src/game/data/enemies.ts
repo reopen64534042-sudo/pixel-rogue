@@ -257,7 +257,6 @@ export const ELITE_NOVA = {
   windup: 0.55,
   radius: 95,
   cooldown: 4.5,
-  damageMul: 1.2,
 } as const;
 
 // 波次主题：同一批怪按主题换权重，避免后期所有怪均匀稀释成同一锅。

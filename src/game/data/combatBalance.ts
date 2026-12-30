@@ -149,6 +149,11 @@ export const STAGGER = {
   perSecond: { laser: 13, domain: 9 }, formation: 6,
 } as const;
 
+export const ELITE_DAMAGE = {
+  first: 1, second: 1.25, later: 1.6,
+  bruteNova: 0.8, otherNova: 1.2,
+} as const;
+
 export const ENEMY_SKILL_DAMAGE = {
   lob: 1, fireGround: 0.25, thrust: 1, tether: 0.3,
   stomp: 1, gaze: 1, collapse: 0.8, sonic: 0.6,

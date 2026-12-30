@@ -3,7 +3,7 @@ import { ETYPES, MONSTER_SKILLS as MS, BULWARK_GUARD, CHARGER_CHARGE, DRUMMER_AU
 import { KATANA_TALENT_RENAMES } from "../data/katanaRework";
 import { BOSS } from "../data/boss";
 import { BOSS_DAMAGE, DOMAIN_DAMAGE } from "../data/combatBalance";
-import { domainWeaponMultiplier } from "../core/DamageMath";
+import { domainWeaponMultiplier, eliteAttackMultiplier, eliteNovaMultiplier } from "../core/DamageMath";
 import { DOMAIN_LEVEL_GROWTH } from "../data/levelGrowth";
 import { difficultyTierConfig } from "../data/difficulty";
 import { eliteBatches } from "../data/waveBatches";
@@ -165,9 +165,9 @@ export const ENEMY_ENTRIES: readonly CodexEntry[] = [
   { id: enemyId("tether"), cat: "enemy", name: "缚电水母", spr: "tether", link: "tether", status: "live",
     desc: `第${ETYPES.tether.w0}波解锁。直线预警${MS.tether.windup}秒后，沿锁定方向持续放电${MS.tether.duration}秒；光束长${MS.tether.length}px、宽${MS.tether.width}px，每${MS.tether.tick}秒检查一次。横移出线可躲避，直接受击或硬控制可打断蓄力与持续放电。` },
   { id: enemyId("shooter_elite"), cat: "enemy", name: "飞行眼魔", spr: "shooter_elite", link: "shooter_elite", elite: true, spawnWave: 12, spawnHint: `第 12 波起在普通波第 ${eliteBatches(12)[1]} 批出场`, status: "live",
-    desc: `凝视射线预警${MS.gaze.windup}秒，长${MS.gaze.length}px、宽${MS.gaze.width}px；重力塌缩预警${MS.collapse.windup}秒、半径${MS.collapse.radius}px，两者造成雷电伤害，实际受伤后减速${Math.round(EYE_SLOW.factor*100)}%持续${EYE_SLOW.duration}秒。近身时预警${MS.blink.windup}秒后向外闪烁${MS.blink.distance}px。分裂词缀产生普通射手。` },
+    desc: `凝视射线预警${MS.gaze.windup}秒，长${MS.gaze.length}px、宽${MS.gaze.width}px；重力塌缩预警${MS.collapse.windup}秒、半径${MS.collapse.radius}px，两者造成雷电伤害，实际受伤后减速${Math.round(EYE_SLOW.factor*100)}%持续${EYE_SLOW.duration}秒。近身时预警${MS.blink.windup}秒后向外闪烁${MS.blink.distance}px。冰霜新星造成攻击×${eliteNovaMultiplier("shooter_elite")}的冰霜伤害。分裂词缀产生普通射手。` },
   { id: enemyId("drummer_elite"), cat: "enemy", name: "战鼓祭司", spr: "drummer_elite", link: "drummer_elite", elite: true, spawnWave: 21, spawnHint: `第 21 波起在普通波第 ${eliteBatches(21)[2]} 批出场`, status: "live",
-    desc: `${ELITE_DRUMMER_AURA.radius}px内友军移速+${Math.round((ELITE_DRUMMER_AURA.speedMul-1)*100)}%、伤害+${Math.round((ELITE_DRUMMER_AURA.dmgMul-1)*100)}%，光环同项取最高、不叠加。预警${MS.sonic.windup}秒后释放半径${MS.sonic.radius}px的物理音爆环，经过的友军获得${MS.sonic.rally}秒移速强化。分裂词缀产生普通战鼓手。` },
+    desc: `${ELITE_DRUMMER_AURA.radius}px内友军移速+${Math.round((ELITE_DRUMMER_AURA.speedMul-1)*100)}%、伤害+${Math.round((ELITE_DRUMMER_AURA.dmgMul-1)*100)}%，光环同项取最高、不叠加。预警${MS.sonic.windup}秒后释放半径${MS.sonic.radius}px的物理音爆环，经过的友军获得${MS.sonic.rally}秒移速强化。冰霜新星造成攻击×${eliteNovaMultiplier("drummer_elite")}的冰霜伤害。分裂词缀产生普通战鼓手。` },
   {
     id: enemyId("boss_three"), cat: "enemy", name: "三首巨兽", spr: "boss_three", link: "boss_three", boss: true,
     desc: `每 10 波出现。生命降至 ${BOSS.thresholds.map((ratio) => Math.round(ratio * 100) + "%").join(" / ")} 时转阶段，免伤 ${BOSS.transition} 秒并召唤随从。免疫硬控与击退，减速效果减半。冲撞后硬直 ${BOSS.charge.stagger} 秒，承伤 +${Math.round((BOSS_DAMAGE.vulnerability - 1) * 100)}%。吐息结束、第二道霜环或第三轮雷罚落下后露出破绽，${BOSS.openingDuration} 秒内承伤 +${Math.round((BOSS_DAMAGE.openingVulnerability - 1) * 100)}%。贴近可躲霜环。雷罚逐轮锁定，同轮重叠只算一击。贯雷会经随从跳电。随从无经验与掉落，清完才能过波。首领必掉 ${BOSS.reward.chests} 普通宝箱、${BOSS.reward.potions} 血包及 ${BOSS.reward.xpMul} 倍精英经验。`,
@@ -276,7 +276,7 @@ export const ENEMY_ENTRIES: readonly CodexEntry[] = [
     id: enemyId("brute_elite"),
     cat: "enemy",
     name: "岩石巨兽",
-    desc: `近战精英，第4波首次出现。${MS.stomp.range}px内触发${MS.stomp.windup}秒践踏预警，半径${MS.stomp.radius}px内造成物理伤害，实际受伤时击退${MS.stomp.knock}px，冷却${MS.stomp.cooldown}秒。生命×5、攻击×1.6；T0–1 从第${difficultyTierConfig(0).eliteAffixFrom}波起携带词缀，T2–5 提前到第${difficultyTierConfig(2).eliteAffixFrom}波。`,
+    desc: `近战精英，第4波首次出现。${MS.stomp.range}px内触发${MS.stomp.windup}秒践踏预警，半径${MS.stomp.radius}px内造成物理伤害，实际受伤时击退${MS.stomp.knock}px，冷却${MS.stomp.cooldown}秒。生命×5，攻击第4波×${eliteAttackMultiplier(4)}、第8波×${eliteAttackMultiplier(8)}、第12波起×${eliteAttackMultiplier(12)}。冰霜新星造成攻击×${eliteNovaMultiplier("brute")}的冰霜伤害。T0–1 从第${difficultyTierConfig(0).eliteAffixFrom}波起携带词缀，T2–5 提前到第${difficultyTierConfig(2).eliteAffixFrom}波。`,
     spr: "brute_elite",
     link: "brute",
     elite: true,

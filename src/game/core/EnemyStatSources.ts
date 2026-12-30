@@ -1,4 +1,5 @@
 import { BOSS_HP_GROWTH } from "../data/boss";
+import { eliteAttackMultiplier } from "./DamageMath";
 import { resolveKeyedMap } from "./StatKeyedMap";
 import { resolveStats, type KeyedStatFamily, type StatId, type StatModifier, type StatSheet } from "./StatModel";
 import type { DamageTypeId } from "../data/damageTypes";
@@ -120,10 +121,10 @@ export function resolveEnemySpawnStats(
     base: { maxHp: bossHpStep === null ? cfg.hp : BOSS_HP_GROWTH.baseHp, attack: cfg.dmg, moveSpeed: cfg.speed },
     modifiers: [
       { sourceId: "wave", stat: "maxHp", stage: "final", value: bossHpStep === null ? hpScale : BOSS_HP_GROWTH.multiplier ** bossHpStep },
-      // 2026-10-30 平衡回调：精英生命倍率 ×5，攻击保持 ×1.6。
+      // 精英生命固定 ×5，攻击按首次、第二次和后续出场分档。
       { sourceId: "elite", stat: "maxHp", stage: "final", value: ctx.elite ? 5 : 1 },
       { sourceId: "wave", stat: "attack", stage: "final", value: dmgScale },
-      { sourceId: "elite", stat: "attack", stage: "final", value: ctx.elite ? 1.6 : 1 },
+      { sourceId: "elite", stat: "attack", stage: "final", value: ctx.elite ? eliteAttackMultiplier(ctx.wave) : 1 },
       // W20+ Boss 实际 HP 必须逐次翻倍，不能再叠加额外生命倍率。
       { sourceId: "difficulty", stat: "maxHp", stage: "final", value: bossHpStep === null ? ctx.hpMul ?? 1 : 1 },
       { sourceId: "difficulty-elite", stat: "maxHp", stage: "final", value: ctx.elite ? ctx.eliteHpMul ?? 1 : 1 },

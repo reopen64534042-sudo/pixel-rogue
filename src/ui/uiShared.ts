@@ -124,7 +124,7 @@ export function waveInfo(core: GameCore) {
   if (boss) {
     // 与 spawnBoss 一样，本体生命按首领生成路径解析，起始速度覆盖普通怪倍率与抖动。
     const hp = resolveEnemySpawnStats(THREE_HEADED_BEAST, {
-      wave, boss: true, elite: false, speedJitter: 1, hpMul: diff.hpMul,
+      wave, boss: true, elite: false, speedJitter: 1, hpMul: diff.bossHpMul,
     }).maxHp;
     rules.push(`本体生命 ${Math.ceil(hp)}`, `基础移速 ${THREE_HEADED_BEAST.speed}`);
   }
@@ -139,6 +139,7 @@ export function waveInfo(core: GameCore) {
   bonus(`${group}移速`, diff.speedMul);
   if (eliteQuotaForWave(wave)) bonus("精英生命额外", diff.eliteHpMul);
   bonus("敌人攻击", diff.attackMul);
+  bonus("击杀经验", diff.xpMul);
   if (diff.armorAdd) rules.push(`敌人护甲 +${Number(diff.armorAdd.toFixed(1))}`);
   const effects = core.tutorialMode ? [] : difficultyEffects(diff);
   rules.push(...effects);

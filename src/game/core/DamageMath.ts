@@ -8,7 +8,7 @@ import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
 import { LASER_DAMAGE as LD, MISSILE_DAMAGE as MD } from "../data/combatBalance";
 import { COMBAT_BALANCE as CB, LIFESTEAL_CURVES, PLAYER_DEFENSE, WEAKNESS_CAP } from "../data/combatBalance";
 import type { GameCore } from "./GameCore";
-import { ENEMY_SKILL_DAMAGE } from "../data/combatBalance";
+import { ELITE_DAMAGE, ENEMY_SKILL_DAMAGE } from "../data/combatBalance";
 import { CONDITIONAL_DAMAGE as CD } from "../data/combatBalance";
 import { WARRIOR_BALANCE } from "../data/warriorBalance";
 import { LEGACY_DAMAGE as OLD } from "../data/combatBalance";
@@ -239,6 +239,10 @@ export const shooterLaunchDamage = (damage: number, copy: number, volley: number
 export const mageRefractedBase = (base: number, share: number) => base * share;
 export const enemyContactDamage = (attack: number, charging: boolean, aura: number) =>
   (charging ? attack * OLD.chargeContact : attack) * aura;
+export const eliteAttackMultiplier = (wave: number) =>
+  wave >= 12 ? ELITE_DAMAGE.later : wave >= 8 ? ELITE_DAMAGE.second : ELITE_DAMAGE.first;
+export const eliteNovaMultiplier = (type: string) =>
+  type === "brute" ? ELITE_DAMAGE.bruteNova : ELITE_DAMAGE.otherNova;
 export const enemyAttackDamage = (attack: number, aura: number, multiplier = 1) => attack * multiplier * aura;
 export const counterShotDamage = (p: Pick<Player, "damage" | "boltDmgMul">, multiplier: number) =>
   chargedShotDamage(boltDamage(p) * OLD.counterShot, multiplier);
