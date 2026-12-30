@@ -339,6 +339,8 @@ export class GameCore {
   slashes: Slash[] = [];
   cam = { x: 0, y: 0 };
   time = 0;
+  /** 玩家战斗固定步。输入、命中、AI 与只读表现共用同一个编号。 */
+  combatStep = 0;
   kills = 0;
   spawnCd = 1.2;
   shake = 0;
@@ -646,6 +648,7 @@ export class GameCore {
    */
   /** 施法阶段：idle / windup（抬手，可打断）/ cast（收束，不可打断）。 */
   castPhase: MageCastPhase = "idle";
+  castRateAtStart = 1;
   /** 当前施法段的剩余时间（秒）。 */
   castT = 0;
   /** 施法间隔倒计时（秒）。 */
@@ -1244,6 +1247,7 @@ export class GameCore {
     // 首卡选定前模拟冻结，场景也要立即显示角色所在区域。
     syncPlayerCamera(this);
     this.time = 0;
+    this.combatStep = 0;
     this.kills = 0;
     this.killLog = {};
     this.runDamageTaken = 0;

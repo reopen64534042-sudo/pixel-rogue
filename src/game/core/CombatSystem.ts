@@ -10,7 +10,7 @@ import { emitEnemyVisual } from "./EnemyVisualEvents";
 import { clearBossTransient, syncBossPhase } from "./BossSystem";
 import { CONDITIONAL_DAMAGE as CD, PLAYER_DEFENSE, PLAYER_PROTECTION } from "../data/combatBalance";
 import { PLAYER_ATTACK_PROFILES as PA, type ARENA_ATTACK_PROFILES } from "../data/attackProfiles";
-import { applyEnemyDotDamage, applyEnemyHpDamage, canHitEnemy, resolveEnemyHitDamage } from "./EnemyDamageApplication";
+import { applyEnemyDotDamage, applyEnemyHpDamage, applyStagger, canHitEnemy, resolveEnemyHitDamage } from "./EnemyDamageApplication";
 import type { GameCore } from "./GameCore";
 import {
   BOX_DROP_CAP,
@@ -409,6 +409,11 @@ export function hurtEnemy(
   const hpBefore = cut ? cut.record(this, e, dmg, source) : applyEnemyHpDamage(e, dmg, cap !== undefined);
   // v148：吸血按目标实际损失的生命结算，溢出伤害不回血。
   const dealtHpLoss = effectiveEnemyDamage(hpBefore, dmg);
+  if (e.elite && !e.boss) {
+    if (e.hp <= 0 || this.ultimate.frozen(e)) delete e.stagger;
+    else if (dealtHpLoss > 0 && opts.stagger)
+      applyStagger(this, e, opts.stagger.claim(e, opts.staggerFallback));
+  }
   if (dmg > 0 && opts.kind !== "dot" && e.action?.kind === "tether") interruptEnemyAction(e);
   // 霜牢：受到直接伤害延长 0.4 秒（0.2 秒内最多一次，总时长至多 4.5 秒）。
   // DoT 不是直接伤害，不延长。
@@ -472,6 +477,7 @@ export function killEnemy(this: GameCore, e: Enemy, _fromExplode?: boolean, supp
   auraCandidates?: readonly Enemy[]) {
   if (e.dead) return;
   e.dead = true;
+  delete e.stagger;
   if (e.type === "spinner") this.webs.cancelWindup(e);
   this.waveBatches?.recordKill(e, this.time);
   // v176 元素使死亡传播：带附着死亡时把最近附着传给附近敌人；只施加状态，不触发反应。

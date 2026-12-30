@@ -1,3 +1,4 @@
+import type { StaggerAction, StaggerState } from "./Stagger";
 import type { DamageTypeId } from "../data/damageTypes";
 import type { MageElement, MageReactionId } from "../data/elementalMage";
 export type Mode = "start" | "play" | "stats" | "pause" | "over";
@@ -489,6 +490,7 @@ export interface BossImpact extends Point {
   points: Point[];
 }
 export interface Enemy extends Point {
+  stagger?: StaggerState;
   action?: EnemyAction;
   actionCd?: number;
   secondaryCd?: number;
@@ -711,6 +713,7 @@ export interface IaiEventRecord {
  * 全路径连续扫掠（每目标一次），攻击快照在释放时固化。
  */
 export interface WarriorIaiRushState {
+  readonly stagger: StaggerAction;
   snapshot: WarriorAttackSnapshot;
   /** 以出刀时为准，击杀升级不追溯本刀。 */
   extreme?: boolean;
@@ -763,6 +766,7 @@ export interface EnemyConfig {
 }
 /** 一次射击只创建一份，齐射与连发共用对象身份。逆矢独立一轮，碎片和轨迹没有此身份。 */
 export interface ChargedRound {
+  readonly stagger?: StaggerAction;
   readonly trueDamage: boolean;
   readonly homing: boolean;
   readonly partialTrue: boolean;
@@ -987,6 +991,8 @@ export interface WarriorAttackSnapshot {
 }
 
 export interface HitOptions {
+  stagger?: StaggerAction;
+  staggerFallback?: boolean;
   warriorAtLaunch?: WarriorAttackSnapshot["warriorAtLaunch"];
   /** Incoming direction for shields. Direct attacks default to player position; AoE passes its center. */
   origin?: Readonly<Point>;

@@ -1,7 +1,12 @@
 import { STAGGER } from "../data/combatBalance";
 import { accumulateDamage, reachesDamageThreshold, regularStagger } from "./DamageMath";
 import { FIXED_STEP } from "./FixedClock";
-import type { BossState } from "./types";
+import type { BossState, Enemy } from "./types";
+import type { GameCore } from "./GameCore";
+
+export function isStaggered(core: GameCore, e: Enemy): boolean {
+  return !!e.stagger && core.combatStep < e.stagger.activeUntil;
+}
 
 /** 同一次出手的弹体、落点或刀路共用。只在实际有效命中后领取，真身首段先于补刀。 */
 export class StaggerAction {
@@ -36,7 +41,7 @@ export class StaggerAction {
   }
 }
 
-type StaggerCredit = { readonly points: number; readonly canRedeem: boolean }
+export type StaggerCredit = { readonly points: number; readonly canRedeem: boolean }
   | { readonly coverage: keyof typeof STAGGER.perSecond; readonly seconds: number };
 
 /** 截止步均为开区间。玩家战斗步由调用方在消费输入前统一取值。 */

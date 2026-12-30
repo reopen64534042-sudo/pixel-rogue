@@ -1,4 +1,7 @@
 import { DAMAGE_TYPES } from "../data/damageTypes";
+import { STAGGER } from "../data/combatBalance";
+import { emptyStagger, isStaggered, resolveStagger, type StaggerCredit } from "./Stagger";
+import { interruptEnemyAction } from "./EnemyBehaviors";
 import type { DamageTypeId } from "../data/damageTypes";
 import { bossDamageTakenMultiplier, bossInvulnerable, syncBossPhase } from "./BossSystem";
 import { getEnemyCombatStats, getPlayerCombatStats } from "./CombatStats";
@@ -15,6 +18,22 @@ export function canCollideWithEnemy(core: GameCore, enemy: Enemy): boolean {
 /** 每次独立命中前判断。钻地不会免疫已经覆盖到它的攻击。 */
 export function canHitEnemy(core: GameCore, enemy: Enemy): boolean {
   return core.state === "play" && canCollideWithEnemy(core, enemy) && !bossInvulnerable(core, enemy);
+}
+
+/** 动作按实际扣血、主束与场按实际覆盖提交。已有控制照常计时，不写入第二份眩晕。 */
+export function applyStagger(core: GameCore, enemy: Enemy, credit: StaggerCredit | undefined): void {
+  if (!credit || !enemy.elite || enemy.boss || !canHitEnemy(core, enemy)) return;
+  const step = core.combatStep;
+  const before = enemy.stagger ?? emptyStagger();
+  enemy.stagger = resolveStagger(before, { target: "elite", step, window: "open", credit });
+  if (before.activeUntil <= step && isStaggered(core, enemy)) {
+    interruptEnemyAction(enemy);
+    delete enemy.novaT;
+  }
+}
+
+function temporaryVulnerability(core: GameCore, enemy: Enemy) {
+  return Math.max(bossDamageTakenMultiplier(core, enemy), isStaggered(core, enemy) ? STAGGER.vulnerability : 1);
 }
 
 /** 自动主攻和重新索敌另排除下潜、地下、出土预警。 */
@@ -43,7 +62,7 @@ export function resolveEnemyHitDamage(
   trueDamage: number,
 ): { settledDamage: number; trueDamage: number } {
   return enemyHitTakenDamage(damage, trueDamage, enemy.damageTakenMul ?? 1,
-    bossDamageTakenMultiplier(core, enemy));
+    temporaryVulnerability(core, enemy));
 }
 
 export interface EnemyDotOptions {
@@ -107,9 +126,10 @@ export function applyEnemyDotDamage(
       }, { rawDamage: 0, beforeMitigation: 0, settledDamage: 0, isCritical: false });
   const taken = !canCollideWithEnemy(core, enemy) || bossInvulnerable(core, enemy)
     ? 0 : enemyDotTakenDamage(
-    calc.settledDamage, enemy.damageTakenMul ?? 1, bossDamageTakenMultiplier(core, enemy),
+    calc.settledDamage, enemy.damageTakenMul ?? 1, temporaryVulnerability(core, enemy),
   );
   const hpBefore = applyEnemyHpDamage(enemy, taken);
+  if (enemy.hp <= 0) delete enemy.stagger;
   syncBossPhase(core, enemy);
   const effectiveHpLoss = effectiveEnemyDamage(hpBefore, taken);
   if (taken > 0) core.recordDamage(opts.src, taken, effectiveHpLoss);

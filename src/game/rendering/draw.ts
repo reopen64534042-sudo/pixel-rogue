@@ -1,3 +1,4 @@
+import { isStaggered } from "../core/Stagger";
 import { drawBattlefield } from "./Battlefield";
 import { iaiFlashProgress, iaiRushProgress } from "../core/IaiMotion";
 import { bossNotice, drawAnimatedBoss, forEachSummonWarning } from "./BossVfx";
@@ -735,7 +736,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       ctx.globalAlpha = 1;
     }
     // v128 三段斩震地眩晕：与角兽撞墙共用转星读法。
-    if ((e.stunT ?? 0) > 0 || e.chargeState === "stun") {
+    if (isStaggered(this, e) || (e.stunT ?? 0) > 0 || e.chargeState === "stun") {
       ctx.fillStyle = "#ffd24a";
       for (let i = 0; i < 3; i++) {
         const a = this.time * 4 + (i * Math.PI * 2) / 3;

@@ -109,6 +109,7 @@ export function updateProjectiles(this: GameCore, dt: number, enemyDt = dt) {
           origin,
           gambleAtLaunch: b.gambleAtLaunch,
           specialHit: round,
+          stagger: b.round?.stagger,
           components: projectileHpComponents(contactBase, e, round),
           ...(special
             ? { lifestealMul: SPECIAL_LIFESTEAL_MUL }

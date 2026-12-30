@@ -5,6 +5,7 @@ import { MISSILE_VFX } from "../data/missileVfx";
 import { MISSILE_DAMAGE as MD } from "../data/combatBalance";
 import { WORLD } from "../data/constants";
 import { moveOnGround } from "./EnemyMovement";
+import { StaggerAction } from "./Stagger";
 import { statBase } from "../data/stats";
 import { getPlayerCombatStats } from "./CombatStats";
 import { bossInvulnerable } from "./BossSystem";
@@ -63,7 +64,9 @@ function beginVolley(core: GameCore, target: Enemy) {
   const traits = Object.fromEntries(MISSILE_TALENT_NAMES.map(name => [name, missileHas(core, name)])) as Record<MissileTalentName, boolean>;
   const arcRound = third && traits["离子战斗部"];
   const legacyIon = core.talentRoute.legacyIon;
+  const reload = missileReload(core);
   const v: MissileVolley = {
+    stagger: StaggerAction.regular("missile", M.reload / reload),
     ...equipmentSnapshot(core), id: ++s.nextId, lifesteal: p.lifesteal, traits,
     arcRound, legacyIon, ion: arcRound && (legacyIon || traits["雷爆攻坚"]),
     lockedBeacon: traits["持续追击"] && target === s.beacon && missileMarkActive(s.beaconUntil, core.time) ? target : null,
@@ -76,7 +79,7 @@ function beginVolley(core: GameCore, target: Enemy) {
     v.roots.push(beacon ? target : nearest(core, p.x, p.y, v.range, new Set([target])) ?? target);
   }
   s.lastVolley = v;
-  s.reload = s.reloadTotal = missileReload(core); s.dashUsed = false;
+  s.reload = s.reloadTotal = reload; s.dashUsed = false;
   s.armorUntil = traits["应急装甲"] ? core.time + s.reloadTotal * M.armorWindow : 0;
   s.pending.push({ at: core.time, volley: v, source: "main", slot: 0 });
   if (v.twin) s.pending.push({ at: core.time + M.twinDelay, volley: v, source: "main", slot: 1 });

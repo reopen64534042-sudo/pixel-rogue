@@ -7,7 +7,7 @@ import {
   damageBeforeCritical, guardedHitPower, laserAuxDps, laserDps, laserEscapeDamage, laserExposureDamage,
   laserFocusMultiplier, laserFocusPenetration, laserLaneDamage, laserPierceMultiplier, laserPierceRetention, laserPulseDamage,
 } from "./DamageMath";
-import { canCollideWithEnemy, canHitEnemy, canTargetEnemy } from "./EnemyDamageApplication";
+import { applyStagger, canCollideWithEnemy, canHitEnemy, canTargetEnemy } from "./EnemyDamageApplication";
 import { shooterUpgradePool } from "./ShooterUpgrades";
 import type { GameCore } from "./GameCore";
 import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
@@ -366,6 +366,7 @@ export function updateLaser(this: GameCore, dt: number) {
     }
     const beams = mainLines(this);
     const exposures = beams.map(line => ({ line, hits: lineHits(this, line) }));
+    const focused = new Set<Enemy>();
     l.lines.push(...beams);
     let exposed = false;
     const locked = has(this, "锁相");
@@ -373,6 +374,7 @@ export function updateLaser(this: GameCore, dt: number) {
     for (const { line, hits } of exposures) {
       const aim = getLaserAim(l, line.lane);
       if (aim.target && hits.includes(aim.target) && canHitEnemy(this, aim.target)) {
+        focused.add(aim.target);
         const far = has(this, "远距校准") && Math.hypot(aim.target.x - p.x, aim.target.y - p.y) >= laserRange(this) * 0.6;
         aim.focus += active / LB.focusTime * (far ? LD.farFocusSpeed : 1);
         if (aim.focus + EPSILON >= 1) aim.focus = 1;
@@ -426,6 +428,8 @@ export function updateLaser(this: GameCore, dt: number) {
       l.tickT = Math.max(0, l.tickT - LB.tick);
       settleMain(this);
     }
+    // 只计本步实际锁定，不把沿途、前几步的待结伤害或多束集火算成额外时间。
+    for (const e of focused) applyStagger(this, e, { coverage: "laser", seconds: active });
     if (l.remaining <= EPSILON) {
       // 先结算最后一段照射，死亡与焦点接力均在收束脉冲之前完成。
       settleAux(this);

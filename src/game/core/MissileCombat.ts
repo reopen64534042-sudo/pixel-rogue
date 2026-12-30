@@ -134,6 +134,7 @@ export function detonateMissile(core: GameCore, p: GuidedMissile, direct: Enemy)
     const result = core.hurtEnemy(e, raw, distance ? (e.x - p.x) / distance * knock : 0,
       distance ? (e.y - p.y) / distance * knock : 0, {
         src: micro ? "missileSwarm" : "missileMain",
+        stagger: main && e === direct ? v.stagger : undefined,
         ...profile,
         origin: p,
         noCrit: !main, critical: main ? v.critical : undefined,

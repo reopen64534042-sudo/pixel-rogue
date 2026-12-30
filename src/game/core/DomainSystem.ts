@@ -6,7 +6,8 @@ import { PLAYER_ATTACK_PROFILES as PA } from '../data/attackProfiles';
 import { WORLD, clamp } from '../data/constants';
 import { applyDirectHealing } from './Healing';
 import { getPlayerCombatStats } from './CombatStats';
-import { canHitEnemy, canTargetEnemy } from './EnemyDamageApplication';
+import { applyStagger, canHitEnemy, canTargetEnemy } from './EnemyDamageApplication';
+import { StaggerAction } from './Stagger';
 import { domainAttackPower, domainAttackStats, domainCurrentHpDamage, domainDamage, domainTickDamage, domainWeaponMultiplier,
   domainHealingCap, domainOverlapDamage, domainPrimaryHealing, domainSiphonHealing, guardedHitPower } from './DamageMath';
 import type { GameCore } from './GameCore';
@@ -285,9 +286,11 @@ function birth(c:GameCore) {
   const h:DomainHole={x:collapse.x,y:collapse.y,id:d.nextId++,age:0,life:s.holeLife,tick:0,slash:0,pulse:0,extension:0,stats:s};
   d.fields=[];d.collapse=null;d.blackHole=h;
   let primaryLoss=0,count=0,critical=false,bossHit=false;
+  const stagger=StaggerAction.formation();
   // 固定本次形成爆发的目标。主爆击杀后分裂的新对象不追加进同一击。
   for (const e of targetsIn(c,h,s.holeR)) {
     const result=c.hurtEnemy(e,domainDamage(s,'birth'),0,0,{src:'domain',...PA.domainBirth,continuous:true,
+      stagger,
       attackerStats:attackerFor(c,e,s),noOnHit:true,noChain:true,noLifesteal:true,silentSound:true,armorPen:s.armorPen,domainHit:'collapse',origin:h,
       components:[{rawAmount:domainCurrentHpDamage(s,e.hp),...PA.domainCompression,inheritBonuses:false}]});
     if (!result) continue;
@@ -343,6 +346,12 @@ function moveHole(c:GameCore,h:DomainHole,dt:number) {
 /** 每次范围攻击独立固定名单。钻地不免疫已有覆盖，上一击产生的子体可进入下一击。 */
 function targetsIn(c:GameCore,center:Point,radius:number) {
   return c.enemies.filter(e=>near(e,center,radius) && canHitEnemy(c,e));
+}
+/** 计入走完的时间。按当前位置和实际半径取目标，收拢牵引名单不替代覆盖。 */
+function cover(c:GameCore,center:Point,radius:number,seconds:number) {
+  if (seconds<=0) return;
+  for (const e of c.enemies) if (e.elite && near(e,center,radius))
+    applyStagger(c,e,{coverage:'domain',seconds});
 }
 function tickFields(c:GameCore) {
   const d=c.domain;
@@ -472,6 +481,7 @@ export function updateDomain(this:GameCore,dt:number) {
     const step=Math.min(dt,Math.max(0,h.life-h.age));h.age+=step;h.tick+=step;h.slash+=step;h.pulse+=step;
     moveHole(this,h,step);
     if (h.tick>=C.holeTick-1e-8 || h.age>=h.life-1e-8) {tickHole(this,h,h.tick);h.tick=0;}
+    cover(this,h,h.stats.holeR,step);
     if (domainUpgrade(h.stats,'slash') && h.slash>=C.holeSlash-1e-8) {
       h.slash-=C.holeSlash;
       const targets=targetsIn(this,h,h.stats.holeR);
@@ -482,6 +492,7 @@ export function updateDomain(this:GameCore,dt:number) {
   }
   if (this.domain!==d || this.state!=='play') return;
   if (d.collapse) {
+    const step=Math.min(dt,Math.max(0,C.collapse-d.collapse.age));
     d.collapse.age+=dt;
     updateCollapseFocus(this);
     pullEnemies(this,dt);
@@ -490,6 +501,7 @@ export function updateDomain(this:GameCore,dt:number) {
     const remaining=C.collapse-d.collapse.fromAge;
     const t=remaining>1e-8?clamp((d.collapse.age-d.collapse.fromAge)/remaining,0,1):1,ease=t*t*(3-2*t);
     for (const f of d.fields) {f.x=f.fromX+(d.collapse.x-f.fromX)*ease;f.y=f.fromY+(d.collapse.y-f.fromY)*ease;}
+    for (const f of d.fields) cover(this,f,domainFieldRadius(this,f),step);
     if (d.collapse.age>=C.collapse-1e-8) birth(this);
   } else {
     let landed:GravityField|null=null;
@@ -508,6 +520,7 @@ export function updateDomain(this:GameCore,dt:number) {
     for (const f of d.fields) if (f!==landed) {f.age+=dt;f.tick+=Math.min(dt,Math.max(0,f.life-f.age+dt));}
     tickFields(this);
     if (this.domain!==d || this.state!=='play') return;
+    for (const f of d.fields) if (f!==landed) cover(this,f,f.stats.fieldR,Math.min(dt,f.life-f.age+dt));
     d.fields=d.fields.filter(f=>f.age<f.life-1e-8);
     if (!d.deployment && d.fields.length===3 && this.time+1e-8>=d.collapseLockedUntil) startCollapse(this,cc);
     // 第四场须在解锁前落地。同一步优先收拢，不消费就绪或打断已起手的部署。

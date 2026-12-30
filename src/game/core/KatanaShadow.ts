@@ -1,3 +1,4 @@
+import type { StaggerAction } from "./Stagger";
 import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
 import { WORLD } from "../data/constants";
 import { hasKatanaTechnique, SHADOW_CORE, SHADOW_RETURN, SHADOW_SEVER } from "../data/katanaRework";
@@ -33,6 +34,7 @@ export interface ShadowHook {
 }
 
 export interface KatanaShadow extends Point {
+  readonly stagger: StaggerAction;
   readonly eventId: number;
   readonly born: number;
   readonly dx: number;
@@ -70,14 +72,14 @@ function pointAt(s: KatanaShadow, d: number): Point {
   return { x: s.x + s.dx * d, y: s.y + s.dy * d };
 }
 
-export function leaveKatanaShadow(core: GameCore, record: IaiEventRecord, raw: number) {
+export function leaveKatanaShadow(core: GameCore, record: IaiEventRecord, raw: number, stagger: StaggerAction) {
   const { id: eventId, t: born, x, y, dx, dy } = record;
   const reach = Math.min(cfg.reach,
     dx ? ((dx > 0 ? WORLD.w : 0) - x) / dx : Infinity,
     dy ? ((dy > 0 ? WORLD.h : 0) - y) / dy : Infinity);
   const drawDistance = Math.min(cfg.drawDistance, reach / 2);
   core.katanaShadows.push({
-    eventId, born, x, y, dx, dy, reach, drawDistance,
+    eventId, born, x, y, dx, dy, reach, drawDistance, stagger,
     drawStep: stepAt(drawDistance), stopStep: stepAt(reach),
     raw: shadowDamage(raw), stats: getPlayerCombatStats(core.player),
     rewind: hasKatanaTechnique(core, SHADOW_RETURN) ? core.katanaFootprints.snapshot(record) : undefined,
@@ -132,6 +134,7 @@ function strike(core: GameCore, s: KatanaShadow, e: Enemy, source: Source, origi
   if (s.hit.has(e) || !eligible(core, e)) return false;
   const hit = core.hurtEnemy(e, s.raw, 0, 0, {
     ...profiles[source], src: source, origin, attackerStats: s.stats,
+    stagger: s.stagger, staggerFallback: true,
     noCrit: true, noLifesteal: true, noOnHit: true, noChain: true, silentSound: true,
   });
   if (!hit || hit.effectiveHpLoss <= 0) return false;

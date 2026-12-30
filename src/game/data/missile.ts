@@ -1,3 +1,4 @@
+import type { StaggerAction } from "../core/Stagger";
 import type { CombatStatsSnapshot, Enemy } from "../core/types";
 import { MISSILE_DAMAGE } from "./combatBalance";
 
@@ -39,6 +40,7 @@ export type MissileVisual = "heavy" | "micro" | "ion";
 
 /** Shared mutable bookkeeping belongs to one volley; all offensive values are launch snapshots. */
 export interface MissileVolley {
+  readonly stagger?: StaggerAction;
   id: number; damage: number; stats: Readonly<CombatStatsSnapshot>; lifesteal: number;
   traits: Readonly<Record<MissileTalentName, boolean>>;
   range: number; mainRadius: number; microRadius: number; resonanceRadius: number;

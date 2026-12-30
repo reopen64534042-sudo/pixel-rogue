@@ -46,6 +46,7 @@ export function syncPlayerCamera(core: GameCore, dt = 0): void {
 
 /** Original update order is significant (projectiles → waves → AI → pickups). */
 export function update(this: GameCore, dt: number) {
+  this.combatStep = Math.round((this.time + dt) / FIXED_STEP);
   // 在敌方时间缩放和真身位移之前采样，保留换影最后一步的回身机会。
   const motion = this.combatInput.consume(this);
   // 只记录本波出刀前的真实坐标。静止也占用时间，暂停不推进。

@@ -1,6 +1,6 @@
 # 当前伤害与防御系统
 
-> 2026-12-30 局部更新至 v336。太刀见[居合来向与疾刃](migration.md#iai-guard-v336)，首领见[三首巨兽的反击机会](migration.md#boss-opening-v335)。波末见[清场与收招](migration.md#clear-v333)和[休整回复与开波准备](migration.md#rest-v334)，续航见[吸血、拾药与残血成长](migration.md#healing-v332)。重叠攻击、钻地受击和导弹追踪见[领域覆盖、方向盾与导弹追踪](migration.md#overlap-v331)。玩家受击见[接触、相位与敌人出手](migration.md#incoming-v330)和[护盾、免死与损血战报](migration.md#player-hit-v329)，元素反应、处决和留血的边界见[方向盾与临界生命](migration.md#guard-v328)。战士见[大剑出刀与战士命中](migration.md#warrior-v327)，元素使见[分影与反应](elemental-mage-rework.md#mage-v324)，强化弹见第 5、6、7 节。未更新的段落保留 v317 的历史复算，v318 起的调整见[迁移记录](migration.md)。
+> 2026-12-30 局部更新至 v337。精英见[精英失衡](migration.md#elite-v337)。太刀见[居合来向与疾刃](migration.md#iai-guard-v336)，首领见[三首巨兽的反击机会](migration.md#boss-opening-v335)。波末见[清场与收招](migration.md#clear-v333)和[休整回复与开波准备](migration.md#rest-v334)，续航见[吸血、拾药与残血成长](migration.md#healing-v332)。重叠攻击、钻地受击和导弹追踪见[领域覆盖、方向盾与导弹追踪](migration.md#overlap-v331)。玩家受击见[接触、相位与敌人出手](migration.md#incoming-v330)和[护盾、免死与损血战报](migration.md#player-hit-v329)，元素反应、处决和留血的边界见[方向盾与临界生命](migration.md#guard-v328)。战士见[大剑出刀与战士命中](migration.md#warrior-v327)，元素使见[分影与反应](elemental-mage-rework.md#mage-v324)，强化弹见第 5、6、7 节。未更新的段落保留 v317 的历史复算，v318 起的调整见[迁移记录](migration.md)。
 >
 > 2026-12-28 按 v317（`d158f5a`）静态复核了玩家与怪物属性来源、七武器主要攻击、双方受击、伤害统计和下文算例。本文解释此版本源码，不代表实机或平衡验收。原始整理基于 2026-11-01 的 v172（`6c269e2`）和 v173。Combat Foundation v1 保留作设计历史。
 >
@@ -156,6 +156,7 @@ StatModel **已经用于运行时**的玩家投影和敌人生成；StatSheets �
 - 冻结、眩晕、定身、牵引、击退与元素抗性相互独立。当前不存在统一的“控制抗性属性”自动覆盖各系统；Boss、精英、领域递减等规则由各自系统判定。
 - A1 方尖碑的 `arena:obeliskPulse` 以 physical / other 登记。进入光环并蓄满后，经 CombatSystem.applyArenaControl 对碑心 104px 内存活的地面非首领敌人施加 1.2 秒眩晕（与已有 stunT 取较长者），打断常规行动及角兽冲锋。免击退或霜牢目标不移动，其余向外击退 18px。首领本体、地下目标和练习木桩跳过。脉冲不走伤害命中，不触发元素、吸血、命中被动、经验或伤害统计。掉落的成长徽记另走原拾取逻辑。
 - 领域的共享控制递减是领域路径自己的状态，不应描述为全游戏所有硬控统一递减。
+- v337 的精英失衡独立于眩晕、冻结和领域控制。30 点触发，按玩家固定步持续 72 步，结束后 120 步不积累。触发击照常结算，从下一笔独立命中起受伤 ×1.15，含真伤与持续伤害。具体来源与打断边界见[精英失衡](migration.md#elite-v337)。
 
 ## 5. 七种武器 / 流派现在如何接入
 

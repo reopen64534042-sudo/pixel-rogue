@@ -1,3 +1,4 @@
+import { isStaggered } from "./Stagger";
 import { WORLD, clamp, hash01 } from "../data/constants";
 import { CHARGER_CHARGE, ENEMY_WALK } from "../data/enemies";
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
@@ -95,8 +96,9 @@ export function keepDistance(
 }
 
 /** 仅限制同伴造成的推挤。技能击退、控制打断和领域牵引仍由各自系统决定。 */
-function holdsPosition(e: Enemy, time: number): boolean {
-  return !!e.noKnock || e.frozenT > 0 || isFrozen(e) || isFrostLocked(e) ||
+function holdsPosition(e: Enemy, core: GameCore): boolean {
+  const { time } = core;
+  return !!e.noKnock || isStaggered(core, e) || e.frozenT > 0 || isFrozen(e) || isFrostLocked(e) ||
     (e.stunT ?? 0) > 0 || (e.domainRootUntil ?? 0) > time || (e.domainStunUntil ?? 0) > time ||
     e.chargeState !== undefined || e.action !== undefined || e.fuse > 0;
 }
@@ -132,7 +134,7 @@ function walkPastAllies(core: GameCore, e: Enemy, target: Point, ux: number, uy:
     }
     const gap = (ox - vx) ** 2 + (oy - vy) ** 2;
     if (d2 >= closest || gap >= d2) continue;
-    const r = tight || pulls.has(other) || holdsPosition(other, core.time)
+    const r = tight || pulls.has(other) || holdsPosition(other, core)
       ? e.r + other.r : space + walkingRadius(other, target, core.player.r);
     if (gap < r * r) { closest = d2; nearest = other; radius = r; }
   }
@@ -140,7 +142,7 @@ function walkPastAllies(core: GameCore, e: Enemy, target: Point, ux: number, uy:
   const distance = Math.sqrt(closest);
   const dx = nearest.x - e.x, dy = nearest.y - e.y;
   const cross = dx * uy - dy * ux;
-  if (!holdsPosition(nearest, core.time)) {
+  if (!holdsPosition(nearest, core)) {
     if (!tight && !pulls.has(nearest) && space > e.r && Math.abs(cross) < distance * 0.75) {
       // 用挡路者的位置试探侧路，避免自己刚跨过墙边阈值就反向。
       rightBlocked ||= outside(nearest.x - uy * radius, nearest.y + ux * radius);
@@ -167,7 +169,7 @@ function walkPastAllies(core: GameCore, e: Enemy, target: Point, ux: number, uy:
   const sideY = nearest.y + sign * ux * radius;
   const blocked = outside(e.x + tx, e.y + ty) || outside(sideX, sideY) ||
     core.enemies.some(o => o !== nearest && o !== e && !o.dead && !o.boss && o.burrowState === undefined &&
-      !core.ultimate.frozen(o) && (sideX - o.x) ** 2 + (sideY - o.y) ** 2 < (e.r + o.r) ** 2 - 1e-8 && holdsPosition(o, core.time));
+      !core.ultimate.frozen(o) && (sideX - o.x) ** 2 + (sideY - o.y) ** 2 < (e.r + o.r) ** 2 - 1e-8 && holdsPosition(o, core));
   moveOnGround(e, blocked ? -tx : tx, blocked ? -ty : ty);
 }
 
@@ -183,7 +185,7 @@ function makeRoom(e: Enemy, target: Point, dx: number, dy: number, body: number,
 
 /** 延续原有 30% 软分离。重合时从两个种子选方向，潜地中的敌人不参与地面推挤。 */
 export function separateEnemies(core: GameCore): void {
-  const { time, hostileTarget: visible, ultimate } = core;
+  const { hostileTarget: visible, ultimate } = core;
   const pulls = core.domain.fieldPullCenters;
   // 神速期间已致命的目标停在命中位置，不参与绕行和推挤。其余敌人按敌方时钟分离。
   const enemies = ultimate.cut ? core.enemies.filter(e => !ultimate.frozen(e)) : core.enemies;
@@ -192,7 +194,7 @@ export function separateEnemies(core: GameCore): void {
   for (let i = 0; i < enemies.length; i++) {
     const a = enemies[i];
     if (a.dead || a.boss || a.burrowState !== undefined) continue;
-    const fixed = holdsPosition(a, time);
+    const fixed = holdsPosition(a, core);
     const tight = fixed || pulls.has(a);
     const target = targets?.[i] ?? visible;
     const space = tight ? a.r : walkingRadius(a, target, core.player.r);
@@ -202,7 +204,7 @@ export function separateEnemies(core: GameCore): void {
       let dx = b.x - a.x, dy = b.y - a.y;
       const d2 = dx * dx + dy * dy;
       if (d2 >= (space + b.r + personalSpace) ** 2) continue;
-      const fixedB = holdsPosition(b, time);
+      const fixedB = holdsPosition(b, core);
       if (fixed && fixedB) continue;
       const contact = a.r + b.r;
       const otherTarget = targets?.[j] ?? visible;

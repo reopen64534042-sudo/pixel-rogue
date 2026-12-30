@@ -1,3 +1,4 @@
+import { StaggerAction } from "./Stagger";
 import { iaiFlashProgress, iaiFoldClock, iaiRushProgress } from "./IaiMotion";
 import { applyDirectHealing } from "./Healing";
 import { katanaIaiCap, katanaLevel, katanaMoveStep } from "../data/katanaGrowth";
@@ -39,6 +40,7 @@ function captureWarriorAttack(core: GameCore): WarriorAttackSnapshot {
 }
 
 interface WarriorSwingSnapshot {
+  stagger: StaggerAction;
   snapshot: WarriorAttackSnapshot;
   bladeLevel: number;
   angle: number;
@@ -266,10 +268,12 @@ export function warriorIaiRelease(this: GameCore): boolean {
     refund: 0,
     followUps: 0,
   };
-  if (hasKatanaTechnique(this, SHADOW_CORE)) leaveKatanaShadow(this, record, dmg);
+  const stagger = StaggerAction.iai(stacks);
+  if (hasKatanaTechnique(this, SHADOW_CORE)) leaveKatanaShadow(this, record, dmg, stagger);
   // 生效后独占位移，清除先前受击留下的推力，避免与锁定路径叠加。
   this.playerKnockT = this.playerKnockVx = this.playerKnockVy = 0;
   this.warriorIaiRush = {
+    stagger,
     snapshot: captureWarriorAttack(this),
     extreme,
     hasteReady: level >= WB.iai.hasteLevel,
@@ -347,6 +351,7 @@ function sweepWarriorIaiPath(
     }
     const hit = core.hurtEnemy(e, rush.dmg, 0, 0, {
       ...rush.snapshot,
+      stagger: rush.stagger,
       origin: { x: x1, y: y1 },
       src: "iai",
       ...PA.warriorIai,
@@ -493,6 +498,7 @@ function advanceFlash(core: GameCore, rush: WarriorIaiRushState, dt: number): vo
     if (result.hits.some(h => h.enemy === enemy)) continue;
     const hit = core.hurtEnemy(enemy, flashRaw(core, rush), 0, 0, {
       ...rush.snapshot,
+      stagger: rush.stagger, staggerFallback: true,
       origin: { x, y },
       src: "iai", ...PA.warriorFlash, iaiHit: true,
     });
@@ -1421,6 +1427,8 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
   const spread = style.spread;
 
   const swing: WarriorSwingSnapshot = {
+    stagger: StaggerAction.regular(greatsword ? (heavy ? "heavy" : "light") : "katana",
+      warriorSwingRate(this) / style.fireRate),
     snapshot: captureWarriorAttack(this),
     bladeLevel: isKatanaRun(this) ? katanaLevel(this.katanaXp) : 0,
     angle, spread, radius, dmg, knock: knock * KNOCK_DAMP,
@@ -1500,6 +1508,7 @@ function resolveWarriorSwing(
     katanaOwnedNow && swing.bladeLevel >= WB.katanaChain.level;
   const hits = this.meleeSwing({
     snapshot: swing.snapshot,
+    stagger: swing.stagger,
     angle,
     spread,
     radius,

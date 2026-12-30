@@ -1,3 +1,4 @@
+import { isStaggered } from "../core/Stagger";
 import { WORLD, VIEW, clamp } from "../data/constants";
 import { BOMBER_RADIUS, BURROWER, CHARGER_CHARGE, DRUMMER_AURA, ELITE_DRUMMER_AURA, ELITE_NOVA, MONSTER_SKILLS as S } from "../data/enemies";
 import { PALETTE_HEX as C } from "../data/palette";
@@ -52,7 +53,7 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter, highContrast 
       if (e.guard.downT > 0.5) drawMonsterEffect(ctx, "crystal", (S.thrust.guardDown - e.guard.downT) / 0.3,
         { ...e, radius: 15, angle: e.guard.angle }, C);
     }
-    if ((e.type === "drummer" || e.type === "drummer_elite") && !held(e, time)) {
+    if ((e.type === "drummer" || e.type === "drummer_elite") && !held(e, time) && !isStaggered(core, e)) {
       const aura = e.type === "drummer_elite" ? ELITE_DRUMMER_AURA : DRUMMER_AURA;
       drawMonsterEffect(ctx, "aura", 0, { ...e, radius: aura.radius, seed, time }, C);
       drawMonsterEffect(ctx, "pulse", (time * 1.4 + seed) % 1, { ...e, radius: 14, seed, time }, C);

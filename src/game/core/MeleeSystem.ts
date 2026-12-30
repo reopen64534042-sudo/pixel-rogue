@@ -1,3 +1,4 @@
+import type { StaggerAction } from "./Stagger";
 import type { GameCore } from "./GameCore";
 import { KNOCK_DAMP } from "../data/knockback";
 import { isFrostLocked } from "./ElementMath";
@@ -11,6 +12,7 @@ const FULL = Math.PI * 2;
 const EPS = 1e-6;
 
 export interface MeleeSwingOptions {
+  stagger?: StaggerAction;
   snapshot?: WarriorAttackSnapshot;
   attackProfile?: Readonly<AttackProfile>;
   /**
@@ -110,6 +112,7 @@ export function meleeSwing(this: GameCore, opts: MeleeSwingOptions): Enemy[] {
     const hitDmg = opts.damageAtDistance?.(opts.dmg, d) ?? opts.dmg;
     const hit = this.hurtEnemy(e, hitDmg, 0, 0, {
       ...opts.snapshot,
+      stagger: opts.stagger,
       src: opts.iaiHit ? "iai" : opts.triHit ? "tri" : "melee",
       ...(opts.attackProfile ?? (opts.iaiHit ? PA.warriorIai : opts.triHit ? PA.warriorTri
         : this.warriorStyle === "katana" ? PA.katanaSwing

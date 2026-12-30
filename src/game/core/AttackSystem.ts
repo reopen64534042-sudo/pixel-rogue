@@ -1,3 +1,5 @@
+import { statBase } from "../data/stats";
+import { StaggerAction } from "./Stagger";
 import { updateLaser } from "./LaserSystem";
 import { updateMissile } from "./MissileSystem";
 import type { GameCore } from "./GameCore";
@@ -47,7 +49,8 @@ export function updateAttacks(this: GameCore, dt: number) {
     // S1：射程改为玩家属性（base 130）；索敌半径与弹道 life 共用同一值
     const tgt = this.nearestEnemy(p.x, p.y, p.attackRange, undefined, canTargetEnemy);
     if (tgt) {
-      p.fireCd = 1 / chargedFireRate(this);
+      const rate = chargedFireRate(this);
+      p.fireCd = 1 / rate;
       const base = Math.atan2(tgt.y - (p.y - 3), tgt.x - p.x);
       // S2「距离即收益」：按目标距离占射程的比例分档，发射时固化到这一发。
       // 为什么按比例而不是固定 px：射程会随长弓/属性成长，固定 px 档位在后期
@@ -96,7 +99,8 @@ export function updateAttacks(this: GameCore, dt: number) {
         special && this.specialUpgrades.includes("doubleShot") ? 2 : 1;
       const copyDamageMul = copies > 1 ? DOUBLE_SHOT_DAMAGE_MUL : 1;
       const shots = special ? volley : p.multishot;
-      const round = snapshotChargedRound(this, special, enhancedNormal);
+      const round = { ...snapshotChargedRound(this, special, enhancedNormal),
+        stagger: StaggerAction.regular(special ? "charged" : "bullet", rate / statBase("shooter").fireRate) };
       const snapshot = projectileSnapshot(this);
       // 同轮各路共用一次目标密度判断，孤立目标近平行。
       const near = this.enemies.reduce(

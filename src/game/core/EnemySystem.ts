@@ -1,3 +1,4 @@
+import { isStaggered } from "./Stagger";
 import { WORLD, clamp, hash01 } from "../data/constants";
 import {
   BOMBER_RADIUS,
@@ -199,7 +200,7 @@ export function updateEnemies(this: GameCore, dt: number) {
   const drummers = this.enemies.filter(
     (d) =>
       (d.type === "drummer" || d.type === "drummer_elite") &&
-      !d.dead && !this.ultimate.frozen(d) &&
+      !d.dead && !this.ultimate.frozen(d) && !isStaggered(this, d) &&
       !isFrozen(d) &&
       !isFrostLocked(d) && (d.type !== "drummer_elite" || ((d.stunT ?? 0) <= 0 && (d.domainStunUntil ?? 0) <= this.time)),
   );
@@ -275,7 +276,7 @@ export function updateEnemies(this: GameCore, dt: number) {
       }
       delete e.stunT;
     }
-    if ((e.domainStunUntil??0)>this.time) continue;
+    if ((e.domainStunUntil??0)>this.time || isStaggered(this, e)) continue;
     // 明镜锁定最后可见位置。法师残影仍只改变原本受嘲讽的攻击。
     const visible = this.hostileTarget;
     const target = pursuitTarget(this, e, visible);

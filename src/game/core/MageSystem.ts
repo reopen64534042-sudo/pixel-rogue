@@ -1,3 +1,4 @@
+import { StaggerAction } from "./Stagger";
 import { MAGE_BALANCE as MB } from "../data/mageBalance";
 import { phaseLanding } from "./PhaseLanding";
 import { getPlayerCombatStats } from "./CombatStats";
@@ -150,6 +151,7 @@ function explodeCircle(
   if (!el) return { hits: 0 };
   // 直伤另乘 directDamageMul：状态 DoT / 闪电链 / 反应仍用完整元素基准。
   const dmg = mageDirectHitDamage(base, mageDirectDamageMul(core), el, directMul);
+  const stagger = StaggerAction.regular("spell", core.castRateAtStart);
   core.mageVisualEvents.push({
     kind: "body",
     at: core.time,
@@ -169,6 +171,7 @@ function explodeCircle(
       noChain: true,
       src: "cast",
       ...withDamageType(PA.mageBody, el),
+      stagger,
       // 有会造成伤害的已领悟反应时，直伤最多留 1 HP，让反应完成击杀。
       lethalCap: mageReactionAvailableForHit(core, e, el, reactionBudget),
     });
@@ -914,6 +917,7 @@ export function updateMageCasting(this: GameCore, dt: number) {
       this.castX = point.x;
       this.castY = point.y;
       this.castPhase = "windup";
+      this.castRateAtStart = (MB.castWindup + MB.castInterval) / (mageWindup(this) + mageInterval(this));
       this.castT =
         mageWindup(this) * (MB.castWindupInterruptible / MB.castWindup);
       break;
