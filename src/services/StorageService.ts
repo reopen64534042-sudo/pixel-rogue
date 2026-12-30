@@ -149,7 +149,8 @@ function isRecord(value: unknown): value is RunRecord {
   if (v.bossKills !== undefined && !isNonNegativeNumber(v.bossKills))
     return false;
   if (v.details !== undefined) {
-    if (v.v !== RUN_RECORD_VERSION || !isRecordWeapon(v.weapon) || !isRunDetails(v.details, v.weapon) ||
+    if (v.v !== RUN_RECORD_VERSION || !isRecordWeapon(v.weapon) || !isFiniteNumber(v.w) ||
+        !isRunDetails(v.details, v.weapon, v.w) ||
         typeof v.victory !== "boolean" || (v.details.endless && !v.victory) ||
         (v.pendingShards !== undefined && v.pendingShards.fateTax !== v.details.fateTax)) return false;
   }

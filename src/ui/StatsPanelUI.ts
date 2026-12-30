@@ -9,7 +9,8 @@ import { FIXED_STEP } from "../game/core/FixedClock";
 import { SHADOW_ART_DAMAGE, SHADOW_DAMAGE_RATIO } from "../game/data/combatBalance";
 import { katanaSchools } from "../game/data/katanaDraft";
 import { hasKatanaTechnique, isKatanaRun, SHADOW_CORE, SHADOW_SEVER, SHADOW_RETURN } from "../game/data/katanaRework";
-import { iaiDamageRatio } from "../game/core/DamageMath";
+import { iaiDamageRatio, playerMitigation, playerResistance } from "../game/core/DamageMath";
+import { activePlayerMitigation } from "../game/core/CombatStats";
 import { chargedFireRate } from "../game/core/AttackSystem";
 import { professionPierce } from "../game/core/AttributeSources";
 import {
@@ -58,7 +59,7 @@ import { playerMoveSpeed } from "../game/core/PlayerSystem";
 import { katanaLevel } from "../game/data/katanaGrowth";
 import { warriorIaiCap, warriorIaiStep, warriorSwingDamage, warriorSwingRate } from "../game/core/WarriorSystem";
 import { currentHealingEfficiency } from "../game/core/CombatSystem";
-import { COMBAT_BALANCE, LASER_DAMAGE, MISSILE_DAMAGE } from "../game/data/combatBalance";
+import { CONDITIONAL_DAMAGE, LASER_DAMAGE, MISSILE_DAMAGE } from "../game/data/combatBalance";
 import { fmtHp, SPECIAL_SHOT_EVERY } from "../game/data/constants";
 import { DAMAGE_TYPES, RESISTANCE_TYPES } from "../game/data/damageTypes";
 import { difficultyPercent } from "../game/data/difficulty";
@@ -965,7 +966,7 @@ export class StatsPanelUI {
     const physMit = physMitPct(defVal);
     const armorText = `护甲 ${Number(defVal.toFixed(1))}`;
     const armorSub = p.tough > 0
-      ? `${armorText}·减伤 ${Math.round(p.tough * 100)}%`
+      ? `${armorText}·减伤 ${Math.round(playerMitigation(p.tough) * 100)}%`
       : armorText;
 
     const lianShanActive = isWarrior && this.core.warriorLianShanT > 0;
@@ -1510,11 +1511,13 @@ export class StatsPanelUI {
     if (p.shield > 0) knockRows.push([lbl("shield", "护盾反震"), knockLevel(KNOCK.shock)]);
     if (p.upCounts["荆棘重铠"]) knockRows.push([lbl("cactus", "荆棘反伤"), knockLevel(KNOCK.thorns)]);
 
+    const direct = activePlayerMitigation(this.core, "hit");
+    const continuous = activePlayerMitigation(this.core, "dot");
     const survivalRows: [string, string | number][] = [
       [lbl("heart", "生命"), fmtHp(p.hp, p.maxhp)],
       [
         lbl("armor", "护甲"),
-        p.defense ? `${Number(p.defense.toFixed(1))}（物理/引力减伤 ${physMitPct(p.defense)}%）` : "—",
+        p.defense ? `${Number(p.defense.toFixed(1))}（物理/能量/引力减伤 ${physMitPct(p.defense)}%）` : "—",
       ],
       ...(isMage || RESISTANCE_TYPES.some((type) => (resist[type] ?? 0) !== 0)
         ? RESISTANCE_TYPES.map((type): [string, string | number] => {
@@ -1529,19 +1532,18 @@ export class StatsPanelUI {
             const value = resist[type] ?? 0;
             return [
               lbl(icon, `${DAMAGE_TYPES[type].label}抗性`),
-              value
-                ? pct(
-                    Math.max(
-                      COMBAT_BALANCE.resistanceFloor,
-                      Math.min(value, COMBAT_BALANCE.resistanceCap),
-                    ),
-                  )
-                : "—",
+              value ? pct(playerResistance(value)) : "—",
             ];
           })
         : []),
       [lbl("swirl", "闪避"), p.dodge ? (p.dodge * 100).toFixed(1) + "%" : "—"],
     ];
+    if (direct > 0 || continuous > 0)
+      survivalRows.push([lbl("shield", "当前普通减伤"), direct === continuous
+        ? difficultyPercent(direct)
+        : `直接 ${difficultyPercent(direct)} / 持续 ${difficultyPercent(continuous)}`]);
+    if (this.core.dodgeProcT > 0 && p.upCounts["赌命"])
+      survivalRows.push([lbl("heart", "赌命 · 额外承伤"), "+" + pct(CONDITIONAL_DAMAGE.gambleIncoming - 1)]);
 
     const healing = currentHealingEfficiency(this.core);
     const sustainRows: [string, string | number][] = [

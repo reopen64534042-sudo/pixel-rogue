@@ -119,9 +119,9 @@
 | [src/game/core/ElementSystem.ts:195](../src/game/core/ElementSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:reaction" |
 | [src/game/core/ElementSystem.ts:425](../src/game/core/ElementSystem.ts) | hurtEnemy | "lightning" | "spell" | "mage:chain" |
 | [src/game/core/ElementSystem.ts:860](../src/game/core/ElementSystem.ts) | applyEnemyDotDamage | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | "spell" | "mage:burn" \| "mage:ground" |
-| [src/game/core/CombatSystem.ts:749](../src/game/core/CombatSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:shieldShock" |
-| [src/game/core/CombatSystem.ts:891](../src/game/core/CombatSystem.ts) | hurtEnemy | "physical" | "other" | "warrior:thorns" |
-| [src/game/core/CombatSystem.ts:936](../src/game/core/CombatSystem.ts) | applyEnemyDotDamage | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
+| [src/game/core/CombatSystem.ts:739](../src/game/core/CombatSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:shieldShock" |
+| [src/game/core/CombatSystem.ts:874](../src/game/core/CombatSystem.ts) | hurtEnemy | "physical" | "other" | "warrior:thorns" |
+| [src/game/core/CombatSystem.ts:926](../src/game/core/CombatSystem.ts) | applyEnemyDotDamage | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
 | [src/game/core/DomainSystem.ts:210](../src/game/core/DomainSystem.ts) | hurtEnemy | "gravity" | "spell" | "domain:field" \| "domain:hole" \| "domain:fieldSlash" \| "domain:holeSlash" \| "domain:terminal" |
 | [src/game/core/DomainSystem.ts:291](../src/game/core/DomainSystem.ts) | hurtEnemy | "gravity" | "spell" | "domain:birth" |
 | [src/game/core/MissileCombat.ts:16](../src/game/core/MissileCombat.ts) | hurtEnemy | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
@@ -136,10 +136,10 @@
 | [src/game/core/EnemySystem.ts:307](../src/game/core/EnemySystem.ts) | damagePlayer | "frost" | "other" | "enemy:eliteNova" |
 | [src/game/core/EnemySystem.ts:409](../src/game/core/EnemySystem.ts) | damagePlayer | "fire" | "other" | "enemy:bomber" |
 | [src/game/core/EnemySystem.ts:676](../src/game/core/EnemySystem.ts) | damagePlayer | "physical" | "melee" | "enemy:contact" \| "enemy:chargeContact" |
-| [src/game/core/MageSystem.ts:165](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:body" |
-| [src/game/core/MageSystem.ts:300](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:refract" |
-| [src/game/core/MageSystem.ts:455](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:body" \| "mage:meteor" |
-| [src/game/core/MageSystem.ts:583](../src/game/core/MageSystem.ts) | hurtEnemy | "lightning" | "spell" | "mage:body" |
+| [src/game/core/MageSystem.ts:166](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:body" |
+| [src/game/core/MageSystem.ts:301](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:refract" |
+| [src/game/core/MageSystem.ts:456](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:body" \| "mage:meteor" |
+| [src/game/core/MageSystem.ts:584](../src/game/core/MageSystem.ts) | hurtEnemy | "lightning" | "spell" | "mage:body" |
 | [src/game/core/ProjectileSystem.ts:104](../src/game/core/ProjectileSystem.ts) | hurtEnemy | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
 | [src/game/core/ProjectileSystem.ts:166](../src/game/core/ProjectileSystem.ts) | hurtEnemy | "energy" | "ranged" | "charged:trail" |
 | [src/game/core/ProjectileSystem.ts:202](../src/game/core/ProjectileSystem.ts) | damagePlayer | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
@@ -200,7 +200,7 @@
 | 源码 | 函数 |
 | --- | --- |
 | [src/game/core/EnemyDamageApplication.ts:32](../src/game/core/EnemyDamageApplication.ts) | applyEnemyHpDamage |
-| [src/game/core/CombatSystem.ts:841](../src/game/core/CombatSystem.ts) | damagePlayer |
+| [src/game/core/CombatSystem.ts:825](../src/game/core/CombatSystem.ts) | damagePlayer |
 
 ## 5. 保留的机制语义
 

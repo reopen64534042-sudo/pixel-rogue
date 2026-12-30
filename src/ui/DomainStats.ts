@@ -3,6 +3,8 @@ import {
   domainCurrentHpDamage,
   domainPreviewDamage,
   domainWeaponMultiplier,
+  playerMitigation,
+  playerResistance,
 } from "../game/core/DamageMath";
 import { currentHealingEfficiency } from "../game/core/CombatSystem";
 import { domainSnapshot } from "../game/core/DomainSystem";
@@ -11,7 +13,7 @@ import {
   ATTRIBUTE_CAPS,
   DOMAIN_VALUE_GAINS,
 } from "../game/data/attributeBalance";
-import { COMBAT_BALANCE, DOMAIN_DAMAGE } from "../game/data/combatBalance";
+import { DOMAIN_DAMAGE } from "../game/data/combatBalance";
 import { fmtHp } from "../game/data/constants";
 import { DAMAGE_TYPES, RESISTANCE_TYPES } from "../game/data/damageTypes";
 import { difficultyPercent } from "../game/data/difficulty";
@@ -246,17 +248,12 @@ export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
   put("stat-defense", [
     ["生命", fmtHp(p.hp, p.maxhp)],
     ["护甲", f(p.defense ?? 0)],
-    ["通用减伤", pct(p.tough)],
+    ["当前普通减伤", pct(playerMitigation(p.tough))],
     ["闪避", pct(p.dodge)],
     ...RESISTANCE_TYPES.filter((type) => (p.resistances?.[type] ?? 0) !== 0).map(
       (type): Row => [
         `${DAMAGE_TYPES[type].label}抗性`,
-        pct(
-          Math.max(
-            COMBAT_BALANCE.resistanceFloor,
-            Math.min(COMBAT_BALANCE.resistanceCap, p.resistances?.[type] ?? 0),
-          ),
-        ),
+        pct(playerResistance(p.resistances?.[type] ?? 0)),
       ],
     ),
     [

@@ -1,4 +1,5 @@
-import type { DamageCause } from "../game/core/types";
+import type { DamageCause, PlayerHpLoss } from "../game/core/types";
+import { hitAmountText } from "../game/data/constants";
 import type { RunDetails } from "../game/meta/runDetails";
 import { ENEMY_ENTRIES, enemyId } from "../game/codex/codexData";
 import {
@@ -8,6 +9,19 @@ import {
 } from "../game/data/attackProfiles";
 import { BOSS_ATTACKS } from "../game/data/boss";
 import { enemyCodexKey } from "../game/data/enemies";
+
+export function hpLossLabel(loss?: PlayerHpLoss) {
+  if (!loss) return "承伤（旧）";
+  return loss.fromWave === 1 ? "实际损血" : `W${loss.fromWave} 起损血`;
+}
+
+/** 旧记录缺失完整结果时，只显示原存数值，不推算当时的免死和损血。 */
+export function hitDetails(hit: Pick<NonNullable<RunDetails["death"]>, "amount" | "hpBefore" | "outcome">) {
+  const { amount, hpBefore, outcome } = hit;
+  if (!outcome || hpBefore === undefined) return `旧版伤害 ${hitAmountText(amount)}`;
+  return `击前生命 ${hitAmountText(hpBefore)} · 伤害 ${hitAmountText(amount)} · 损血 ${hitAmountText(outcome.hpLoss)}` +
+    (outcome.overkill > 0 ? ` · 溢出 ${hitAmountText(outcome.overkill)}` : "");
+}
 
 export const CAUSE_LABELS: Record<DamageCause, string> = {
   contact: "接触",

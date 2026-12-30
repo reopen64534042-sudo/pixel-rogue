@@ -1,4 +1,5 @@
 import { BOSS } from "../data/boss";
+import { tickCountdown } from "./FixedClock";
 import { domainDash } from './DomainSystem';
 import { WORLD, clamp, DASH_SPEED } from "../data/constants";
 import { EYE_SLOW, WEB_SHOT } from "../data/enemies";
@@ -245,7 +246,7 @@ export function updatePlayer(this: GameCore, dt: number, motion?: "dash" | "skil
   // 世界边界
   p.x = clamp(p.x, 24, WORLD.w - 24);
   p.y = clamp(p.y, 24, WORLD.h - 24);
-  p.hurtCd -= dt;
+  p.hurtCd = tickCountdown(p.hurtCd, dt);
   if (p.regen)
     p.hp = Math.min(
       p.maxhp,
@@ -261,8 +262,8 @@ export function updatePlayer(this: GameCore, dt: number, motion?: "dash" | "skil
     }
   }
   // S2 闪避窗口递减（冷读/余韵是一次性标记，不在这里递减）
-  if (this.dodgeProcT > 0) this.dodgeProcT -= dt;
-  if (this.dodgeBoostT > 0) this.dodgeBoostT -= dt;
+  if (this.dodgeProcT > 0) this.dodgeProcT = tickCountdown(this.dodgeProcT, dt);
+  if (this.dodgeBoostT > 0) this.dodgeBoostT = tickCountdown(this.dodgeBoostT, dt);
   // S2「惊弓 / 逆矢」冷却
   if (this.contactKnockCd > 0) this.contactKnockCd -= dt;
   if (this.counterCd > 0) this.counterCd -= dt;

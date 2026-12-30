@@ -64,6 +64,10 @@ export const COMBAT_BALANCE: CombatBalance = {
   spreadDetectRadius: 110,
 };
 
+/** 玩家各系单独封顶，怪物与通用计算器仍使用原抗性上限。 */
+export const PLAYER_DEFENSE: CombatBalance = { ...COMBAT_BALANCE, resistanceCap: 0.5 };
+export const PLAYER_PROTECTION = { damage: 0.6, layer: 0.5, phaseLanding: 0.25 } as const;
+
 /** 只限制负甲和材质收益。负抗沿用 resistanceFloor，二者均不限制整击。 */
 export const WEAKNESS_CAP = { armor: 0.5, material: 0.15 } as const;
 

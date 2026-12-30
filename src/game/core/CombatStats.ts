@@ -1,5 +1,16 @@
-import { critMultiplier, enemyDefenseAfterPenetration } from "./DamageMath";
-import type { CombatStatsSnapshot, DefenseReduction, Enemy, Player } from "./types";
+import { critMultiplier, enemyDefenseAfterPenetration, playerMitigation } from "./DamageMath";
+import type { CombatStatsSnapshot, DamageKind, DefenseReduction, Enemy, Player } from "./types";
+import type { GameCore } from "./GameCore";
+
+/** 面板与受击共用条件。只修正本击快照，不把临时减伤写回玩家。 */
+export function activePlayerMitigation(core: GameCore, kind: DamageKind): number {
+  const p = core.player;
+  const laser = core.prof === "shooter" && core.shooterWeapon === "laser" &&
+    core.laser.phase === "recharge" && !!p.upCounts["冷凝护甲"];
+  const missile = core.prof === "shooter" && core.shooterWeapon === "missile" && kind !== "dot" &&
+    core.missile.reload > 0 && core.time < core.missile.armorUntil && !!p.upCounts["应急装甲"];
+  return playerMitigation(p.tough, laser, missile);
+}
 
 /**
  * Combat Foundation S3-A 实体战斗属性适配层（任务书 §3-A）。

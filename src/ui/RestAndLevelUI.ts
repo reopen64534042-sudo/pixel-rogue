@@ -29,7 +29,8 @@ import { domainCastInterval } from "../game/data/domain";
 import { LASER } from "../game/data/laser";
 import { MISSILE } from "../game/data/missile";
 import { BOSS, BOSS_HP_GROWTH, isBossWave } from "../game/data/boss";
-import { TALENT_FALLBACK_POINTS, fmtTime } from "../game/data/constants";
+import { TALENT_FALLBACK_POINTS, fmtTime, hitAmountText } from "../game/data/constants";
+import { hpLossLabel } from "./hitInfo";
 import {
   ABYSS_START_WAVE,
   STANDARD_VICTORY_WAVE,
@@ -608,12 +609,6 @@ function enemyDisplayName(key: string, elite = false): string {
     return ENEMY_NAME_MAP.get("brute_elite") ?? ENEMY_NAME_MAP.get(key) ?? key;
   }
   return ENEMY_NAME_MAP.get(key) ?? key;
-}
-
-function formatDamageTaken(value: number): string {
-  if (value <= 0) return "0";
-  if (value < 1) return value.toFixed(1);
-  return String(Math.round(value));
 }
 
 function ensureChildDiv(
@@ -1212,10 +1207,13 @@ export class RestAndLevelUI {
     if (badges) {
       const stats = g.waveResult ?? { elapsed: g.time, kills: g.kills, damageTaken: g.runDamageTaken };
       const suffix = g.waveResult ? "" : "（累计）";
-      const isNoHit = stats.damageTaken <= 0;
-      const dmgBadge = isNoHit
-        ? `<div class="rest-badge is-flawless">${renderIcon("shieldBadge", "1.05em")} <span class="badge-k">承伤${suffix}</span> <strong class="badge-v">无伤</strong></div>`
-        : `<div class="rest-badge is-hurt">${renderIcon("heart", "1.05em")} <span class="badge-k">承伤${suffix}</span> <strong class="badge-v">${esc(formatDamageTaken(stats.damageTaken))}</strong></div>`;
+      const loss = g.waveResult ? g.waveResult.hpLoss : g.hpLoss?.total;
+      const value = loss ?? stats.damageTaken;
+      const label = g.waveResult ? (loss === undefined ? "承伤（旧）" : "实际损血")
+        : hpLossLabel(g.hpLoss) + suffix;
+      const dmgBadge = value <= 0
+        ? `<div class="rest-badge is-flawless">${renderIcon("shieldBadge", "1.05em")} <span class="badge-k">${label}</span> <strong class="badge-v">无伤</strong></div>`
+        : `<div class="rest-badge is-hurt">${renderIcon("heart", "1.05em")} <span class="badge-k">${label}</span> <strong class="badge-v">${esc(hitAmountText(value))}</strong></div>`;
       badges.innerHTML =
         `<div class="rest-badge">${renderIcon("clock", "1.05em")} <span class="badge-k">用时${suffix}</span> <strong class="badge-v">${esc(fmtTime(stats.elapsed))}</strong></div>` +
         `<div class="rest-badge">${renderIcon("skull", "1.05em")} <span class="badge-k">击杀${suffix}</span> <strong class="badge-v">${stats.kills}</strong></div>` +

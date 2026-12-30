@@ -136,6 +136,7 @@ import {
   tierWeights,
 } from "./TalentSystem";
 import { copyTalentRoute, createTalentRouteState, findTalentRoute } from "./TalentRoutes";
+import { copyHit, copyHpLoss, emptyHpLoss } from "../meta/playerHpLoss";
 import type {
   BossState,
   BossHazard,
@@ -148,6 +149,7 @@ import type {
   DamageCause,
   DamageSource,
   DamageTakenEvent,
+  PlayerHpLoss,
   DamageTotals,
   Enemy,
   EnemyBullet,
@@ -881,7 +883,7 @@ export class GameCore {
     if (this.effectiveDmgBy)
       addDamage(this.effectiveDmgBy, this.effectiveErrors, source, effective);
   }
-  private waveStartTotals = { time: 0, kills: 0, damageTaken: 0 };
+  private waveStartTotals = { time: 0, kills: 0, damageTaken: 0, hpLoss: 0 };
   waveResult: ActiveRunSnapshot["stats"]["waveResult"];
   /** 按实际拾取记账，未拾取时不能推断徽记会增加额度还是触发满额补偿。 */
   obeliskReward?: ObeliskReward;
@@ -890,7 +892,12 @@ export class GameCore {
     // DEV 工具可保留构筑并回跳波次。未来波的受击不能写入更早的断点。
     if (import.meta.env.DEV && this.runRecentHits.some((hit) => (hit.wave ?? 0) > this.waveN))
       this.runRecentHits = this.runRecentHits.filter((hit) => (hit.wave ?? 0) <= this.waveN);
-    this.waveStartTotals = { time: this.time, kills: this.kills, damageTaken: this.runDamageTaken };
+    // 只有真正开波才能接续旧局实损，和对敌有效伤害的起算波无关。
+    if (import.meta.env.DEV && this.hpLoss && this.hpLoss.fromWave > this.waveN) this.hpLoss = undefined;
+    if (!this.hpLoss && this.waveN > 1) this.hpLoss = emptyHpLoss(this.waveN);
+    this.waveStartTotals = {
+      time: this.time, kills: this.kills, damageTaken: this.runDamageTaken, hpLoss: this.hpLoss?.total ?? 0,
+    };
     this.waveResult = undefined;
     this.obeliskReward = undefined;
     this.mageDelayedBlasts = [];
@@ -917,11 +924,14 @@ export class GameCore {
   }
   /** 首次进入休整时固定战果，之后选卡、续玩或转入无尽均不重新计时。 */
   finishWaveReport() {
+    // 极早期胜利断点没有单波战果，转无尽休整时仍只显示累计值。
+    if (this.victory && this.endlessMode && this.wavePhase === "rest" && !this.waveResult) return;
     const start = this.waveStartTotals;
     this.waveResult ??= {
       elapsed: Math.max(0, this.time - start.time),
       kills: Math.max(0, this.kills - start.kills),
       damageTaken: Math.max(0, this.runDamageTaken - start.damageTaken),
+      ...(this.hpLoss && { hpLoss: Math.max(0, this.hpLoss.total - start.hpLoss) }),
       ...(this.obeliskReward && { obeliskReward: this.obeliskReward }),
     };
   }
@@ -991,6 +1001,7 @@ export class GameCore {
   killLog: Record<string, number> = {};
   /* ---- v147 死亡总结运行统计：只服务局末回顾，不参与战斗数值 ---- */
   runDamageTaken = 0;
+  hpLoss: PlayerHpLoss | undefined = emptyHpLoss(1);
   runDamageTakenByCause: Record<DamageCause, number> = {
     contact: 0,
     projectile: 0,
@@ -1196,6 +1207,7 @@ export class GameCore {
     this.kills = 0;
     this.killLog = {};
     this.runDamageTaken = 0;
+    this.hpLoss = emptyHpLoss(1);
     this.runDamageTakenByCause = {
       contact: 0,
       projectile: 0,
@@ -1738,7 +1750,8 @@ export class GameCore {
       }),
       damageTaken: this.runDamageTaken,
       damageTakenByCause: { ...this.runDamageTakenByCause },
-      recentHits: this.runRecentHits.slice(),
+      ...(this.hpLoss && { hpLoss: copyHpLoss(this.hpLoss) }),
+      recentHits: this.runRecentHits.map(copyHit),
       death,
       highestHit: { ...this.runHighestHit },
       eliteKills: this.runEliteKills,
@@ -1969,6 +1982,7 @@ export class GameCore {
   /** WP-07：标准模式通关第 30 波后触发胜利结算（保留构筑供无缝切入无尽）。 */
   triggerVictory(): void {
     if (this.state === "over" || this.victory) return;
+    this.finishWaveReport();
     this.arena.clearOnRest(this);
     clearDomainTransient(this, true);
     this.clearBossEncounter();
@@ -2143,7 +2157,8 @@ export class GameCore {
         mageWaveStartDmgBy: cloneMageDamage(this.mageWaveStartDmgBy),
         runDamageTaken: this.runDamageTaken,
         runDamageTakenByCause: { ...this.runDamageTakenByCause },
-        runRecentHits: this.runRecentHits.map((hit) => ({ ...hit })),
+        ...(this.hpLoss && { hpLoss: copyHpLoss(this.hpLoss) }),
+        runRecentHits: this.runRecentHits.map(copyHit),
         runHighestHit: { ...this.runHighestHit },
         runEliteKills: this.runEliteKills,
         runBossKills: this.runBossKills,
@@ -2349,7 +2364,8 @@ export class GameCore {
     this.mageWaveStartDmgBy = cloneMageDamage(snap.stats.mageWaveStartDmgBy);
     this.runDamageTaken = snap.stats.runDamageTaken;
     this.runDamageTakenByCause = { ...snap.stats.runDamageTakenByCause };
-    this.runRecentHits = (snap.stats.runRecentHits ?? []).map((hit) => ({ ...hit }));
+    this.hpLoss = snap.stats.hpLoss && copyHpLoss(snap.stats.hpLoss);
+    this.runRecentHits = (snap.stats.runRecentHits ?? []).map(copyHit);
     this.runHighestHit = { ...snap.stats.runHighestHit };
     this.runEliteKills = snap.stats.runEliteKills;
     this.runBossKills = snap.stats.runBossKills;
@@ -2505,9 +2521,8 @@ export class GameCore {
     if (import.meta.env.DEV) clearDevKatanaTrial(this);
     this.state = "over";
     this.enemyVisualEvents = [];
-    const death = this.runRecentHits.length
-      ? { ...this.runRecentHits[this.runRecentHits.length - 1] }
-      : null;
+    const lastHit = this.runRecentHits.at(-1);
+    const death = lastHit && (!this.hpLoss || lastHit.outcome?.killed) ? copyHit(lastHit) : null;
     this.runSummary = this.buildRunSummary(death);
     this.syncRunCodex();
     const record = this.writeRunRecord(this.runSummary, true);

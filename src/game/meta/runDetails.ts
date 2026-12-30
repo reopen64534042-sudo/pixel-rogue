@@ -1,6 +1,8 @@
 import type { GameCore } from "../core/GameCore";
 import type { ModifierStage } from "../core/StatModel";
-import type { RunSummary } from "../core/types";
+import type { DamageCause, PlayerHitOutcome, PlayerHpLoss, RunSummary } from "../core/types";
+import { reachesDamageThreshold } from "../core/DamageMath";
+import { copyHpLoss, validHitOutcome, validHpLoss } from "./playerHpLoss";
 import type { RunRecordWeapon } from "../../services/StorageService";
 import { katanaLevel } from "../data/katanaGrowth";
 import { isTechNodeList, type TechLoadout } from "./techTree";
@@ -31,9 +33,12 @@ export interface RunDetails {
   potionMaxHpGrow: number;
   growth: RecordedGrowth | null;
   damageTaken: number;
+  hpLoss?: PlayerHpLoss;
   highestHit: { amount: number; source: string };
   death: {
     amount: number;
+    hpBefore?: number;
+    outcome?: PlayerHitOutcome;
     cause: string;
     type: string;
     form: string;
@@ -83,9 +88,11 @@ export function captureRunDetails(core: GameCore, weapon: RunRecordWeapon, summa
     potionMaxHpGrow: core.potionMaxHpGrow,
     growth: weaponGrowth(core, weapon),
     damageTaken: summary.damageTaken,
+    ...(summary.hpLoss && { hpLoss: copyHpLoss(summary.hpLoss) }),
     highestHit: { ...summary.highestHit },
     death: hit ? {
       amount: hit.amount, cause: hit.cause, type: hit.type, form: hit.form,
+      ...(hit.outcome && { hpBefore: hit.hpBefore, outcome: { ...hit.outcome } }),
       sourceType: hit.sourceType, sourceElite: hit.sourceElite, skillId: hit.skillId, viaSummon: hit.viaSummon,
     } : null,
   };
@@ -130,15 +137,24 @@ function validPoint(point: unknown): boolean {
     (point.stage === "final" && point.value > 0);
 }
 
-export function isRunDetails(value: unknown, weapon: RunRecordWeapon): value is RunDetails {
+export function isRunDetails(value: unknown, weapon: RunRecordWeapon, wave: number): value is RunDetails {
   if (!object(value) || value.v !== 1 || typeof value.fateTax !== "boolean" ||
       typeof value.endless !== "boolean") return false;
   const { tech, highestHit, death } = value;
+  if (!amount(value.damageTaken)) return false;
+  if (value.hpLoss !== undefined) {
+    if (!validHpLoss(value.hpLoss, wave, value.damageTaken)) return false;
+    if (death !== null && (!object(death) || !amount(death.hpBefore) || !amount(death.amount) ||
+        !validHitOutcome(death.outcome, death.hpBefore, death.amount) || !death.outcome.killed ||
+        !id(death.cause) || !Object.hasOwn(value.hpLoss.byCause, death.cause) ||
+        !reachesDamageThreshold(value.hpLoss.byCause[death.cause as DamageCause], death.outcome.hpLoss) ||
+        !reachesDamageThreshold(value.damageTaken, death.amount))) return false;
+  } else if (object(death) && (death.outcome !== undefined || death.hpBefore !== undefined)) return false;
   return object(tech) && typeof tech.pure === "boolean" && isTechNodeList(tech.enabled) &&
     (!tech.pure || tech.enabled.length === 0) && ids(value.talents) &&
     Array.isArray(value.attributes) && value.attributes.every(validPoint) &&
     amount(value.potionMaxHpGrow) && validGrowth(value.growth, weapon) &&
-    amount(value.damageTaken) && object(highestHit) && amount(highestHit.amount) && id(highestHit.source) &&
+    object(highestHit) && amount(highestHit.amount) && id(highestHit.source) &&
     (death === null || (object(death) && amount(death.amount) && id(death.cause) &&
       id(death.type) && id(death.form) &&
       (death.sourceType === undefined || id(death.sourceType)) &&

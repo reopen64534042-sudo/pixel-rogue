@@ -76,12 +76,13 @@ export function fmtTime(t: number) {
   return m + ":" + String(s).padStart(2, "0");
 }
 
-/**
- * 生命值文本：上限为整数时保持旧的向上取整当前值；
- * 等级成长会产生 0.5 上限，此时两侧统一保留一位小数，
- * 避免当前 21.5 被 ceil 成 22、显示成 22/21.5。
- */
+/** 受击、回顾和战报只在显示时取舍小数，微量正值不能显示成零。 */
+export function hitAmountText(n: number): string {
+  return n > 0 && n < 0.01 ? "＜0.01" : String(Number(n.toFixed(2)));
+}
+
 export function fmtHp(hp: number, maxhp: number) {
-  if (Number.isInteger(maxhp)) return `${Math.ceil(hp)}/${maxhp}`;
-  return `${hp.toFixed(1)}/${maxhp.toFixed(1)}`;
+  const current = hitAmountText(hp), maximum = hitAmountText(maxhp);
+  const almostFull = hp > 0 && hp < maxhp && current === maximum;
+  return `${almostFull ? "＜" : ""}${current}/${maximum}`;
 }

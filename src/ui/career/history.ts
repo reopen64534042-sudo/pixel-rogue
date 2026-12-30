@@ -1,9 +1,10 @@
 import { DIFFICULTY_TIERS, STANDARD_VICTORY_WAVE } from "../../game/data/difficulty";
+import { hitAmountText } from "../../game/data/constants";
 import { HISTORY_LIMIT } from "../../game/meta/career";
 import { TECH_NODES } from "../../game/meta/techTree";
 import type { RunRecord } from "../../services/StorageService";
 import { damageReport, reportValue } from "../damageReport";
-import { hitInfo } from "../hitInfo";
+import { hitDetails, hitInfo, hpLossLabel } from "../hitInfo";
 import { DMG_SOURCE_ICON, esc } from "../icons";
 import { DMG_NAMES, formatHighestHit } from "../uiShared";
 import { growth, points, talents } from "./buildDetails";
@@ -98,7 +99,6 @@ function recordButton(r: RunRecord, i: number, active: boolean): string {
 }
 
 const sourceName = (id: string) => esc(Object.hasOwn(DMG_NAMES, id) ? DMG_NAMES[id] : id);
-const damage = (value: number) => value > 0 && value < 1 ? "＜1" : number(value);
 const damageColors = ["#57e6ff", "#bf96ff", "#ffd24a", "#7cefaa", "#ff9393"];
 
 function report(r: RunRecord): string {
@@ -112,14 +112,15 @@ function report(r: RunRecord): string {
       ${detail ? `<small class="damage-detail">${detail}</small>` : ""}</div>`;
   }).join("");
   const cause = d?.death;
-  const finish = cause ? esc(hitInfo(cause).label) + " · " + damage(cause.amount) + " 点伤害" :
+  const finish = cause ? esc(hitInfo(cause).label) + " · " + hitDetails(cause) :
     result(r) === "win" ? `击败第 ${STANDARD_VICTORY_WAVE} 波首领` : "未记录";
   const tech = !d ? "未记录" : d.tech.pure ? "纯净模式" :
     d.tech.enabled.map(k => TECH_NODES[k].name).join("、") || "未启用机关";
   const hit = d?.highestHit;
   return `<div class="report">
     <div class="four">${metric("clock", "战斗时长", duration(r.t))}${metric("star", "角色等级", "Lv." + r.lv)}
-      ${metric("skull", "击杀", number(r.k))}${metric("shield", "承受伤害", d ? damage(d.damageTaken) : "—")}</div>
+      ${metric("skull", "击杀", number(r.k))}${metric("shield", d ? hpLossLabel(d.hpLoss) : "实际损血", d ? hitAmountText(d.hpLoss?.total ?? d.damageTaken) : "—")}</div>
+    ${d?.hpLoss && d.hpLoss.fromWave > 1 ? notice(`整局承伤（旧）${hitAmountText(d.damageTaken)}，此前未记录实际损血。`) : ""}
     ${d ? "" : notice("旧版只显示已保存的数据，未记录的项目用「—」表示。")}
     ${section("chart", "伤害来源", `<span class="amount">${stats.label} <b>${reportValue(stats.total)}</b></span>`)}
     <div class="damage-detail">${stats.detail}</div>

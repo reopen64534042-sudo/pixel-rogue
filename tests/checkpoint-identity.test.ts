@@ -4,6 +4,7 @@ import { TECH_KEY } from "../src/game/meta/TechStore";
 import { ACTIVE_RUN_KEY, LEGACY_RUN_BACKUP_KEY } from "../src/services/RunSaveService";
 import { getSaveBackend, registerSaveBackend } from "../src/services/SaveBackend";
 import { RECORD_KEY } from "../src/services/StorageService";
+import { checkpointVictory } from "./fixtures/checkpointVictory";
 
 const data = new Map<string, string>();
 beforeEach(() => {
@@ -45,10 +46,10 @@ it("胜利页开启后只替换战绩，也不能清档或进入无尽", () => {
 });
 
 it("v1 备份期间战绩换成不同难度，拒绝原槽写回", () => {
-  const { snapshot, conflict } = victory();
-  const original = JSON.stringify({ ...snapshot, v: 1, progressionSource: undefined, stats: {
-    ...snapshot.stats, effectiveDmgBy: undefined, waveStartEffectiveDamage: undefined, effectiveFromWave: undefined,
-  } });
+  const { snapshot, record } = checkpointVictory(1);
+  const conflict = JSON.stringify([{ ...record, difficulty: 3 }]);
+  const original = JSON.stringify(snapshot);
+  data.set(RECORD_KEY, JSON.stringify([record]));
   data.set(ACTIVE_RUN_KEY, original);
   const core = new GameCore();
   core.audio.muted = true;
@@ -64,9 +65,9 @@ it("v1 备份期间战绩换成不同难度，拒绝原槽写回", () => {
 });
 
 it("同一局的阵亡凭据与战绩构筑冲突，两处残片都不发", () => {
-  const { record } = victory();
+  const { record } = checkpointVictory(2);
   const pendingShards = { waves: [3], fateTax: false };
-  const defeat = { ...record, settled: true, w: 34, pendingShards };
+  const defeat = { ...record, details: { ...record.details, endless: true }, settled: true, w: 34, pendingShards };
   const original = JSON.stringify({ v: 2, kind: "pending-defeat", record: defeat });
   data.set(ACTIVE_RUN_KEY, original);
   data.set(RECORD_KEY, JSON.stringify([{ ...record, difficulty: 3, pendingShards }]));

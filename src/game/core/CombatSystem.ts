@@ -8,7 +8,7 @@ import { enemyGuardMultiplier } from "./DamageMath";
 import { interruptEnemyAction } from "./EnemyBehaviors";
 import { emitEnemyVisual } from "./EnemyVisualEvents";
 import { clearBossTransient, syncBossPhase } from "./BossSystem";
-import { CONDITIONAL_DAMAGE as CD } from "../data/combatBalance";
+import { CONDITIONAL_DAMAGE as CD, PLAYER_DEFENSE, PLAYER_PROTECTION } from "../data/combatBalance";
 import { PLAYER_ATTACK_PROFILES as PA, type ARENA_ATTACK_PROFILES } from "../data/attackProfiles";
 import { applyEnemyDotDamage, applyEnemyHpDamage, canHitEnemy, resolveEnemyHitDamage } from "./EnemyDamageApplication";
 import type { GameCore } from "./GameCore";
@@ -21,6 +21,7 @@ import {
   WORLD,
   clamp,
   hash01,
+  hitAmountText,
 } from "../data/constants";
 import { DAMAGE_TYPES } from "../data/damageTypes";
 import { resolveHealingEfficiency } from "../data/difficulty";
@@ -32,7 +33,7 @@ import {
 } from "../data/warriorBalance";
 
 import { calculateDamage } from "./DamageSystem";
-import { applyDefenseReduction, getEnemyCombatStats, getPlayerCombatStats } from "./CombatStats";
+import { activePlayerMitigation, applyDefenseReduction, getEnemyCombatStats, getPlayerCombatStats } from "./CombatStats";
 import { extendFrostLock, isFrostLocked } from "./ElementMath";
 import { moveOnGround } from "./EnemyMovement";
 import { mageSpellPen, spreadMageAuraOnDeath } from "./ElementSystem";
@@ -47,8 +48,8 @@ import type {
   Point,
 } from "./types";
 import {
-  laserIncomingDamage,
-  missileIncomingDamage,
+  remainingAfterAbsorption,
+  resolvePlayerHit,
   shieldShockDamage,
   bloodDebtDamage,
   markedShotDamage,
@@ -77,14 +78,15 @@ export function currentHealingEfficiency(core: GameCore): number {
   return resolveHealingEfficiency(core.waveN, core.difficultyTier);
 }
 
-/** §3.5：被闪避/护盾完全抵挡的命中——未进入数值计算，结算与实际损失均为 0 */
+/** 拦下的命中不进入损血账。保护和脱离保留旧返回值，属性闪避另有独立标记。 */
 function blockedHit(
   raw: number,
-  blocked: { dodged: boolean; shieldUsed: DamageResult["shieldUsed"] },
+  blocked: { dodged: boolean; shieldUsed: DamageResult["shieldUsed"]; attributeDodged?: true },
+  beforeMitigation = 0,
 ): DamageResult {
   return {
     rawDamage: raw,
-    beforeMitigation: 0,
+    beforeMitigation,
     settledDamage: 0,
     isCritical: false,
     effectiveHpLoss: 0,
@@ -668,17 +670,12 @@ export function damagePlayer(
   dmg: number,
   opts: PlayerHitOptions = {},
 ): DamageResult {
-  if (this.mirrorActive) return blockedHit(dmg, { dodged: true, shieldUsed: "none" });
-  if (opts.cause === "contact" && opts.src) emitEnemyVisual(this, opts.src, "contact", this.player, opts.src.r + 5);
   const p = this.player;
-  if (
-    this.prof === "shooter" && this.shooterWeapon === "laser" &&
-    this.laser.phase === "recharge" && p.upCounts["冷凝护甲"]
-  ) dmg = laserIncomingDamage(dmg);
-  if (this.prof === "shooter" && this.shooterWeapon === "missile" && opts.kind !== "dot" &&
-    this.missile.reload > 0 && this.time < this.missile.armorUntil && p.upCounts["应急装甲"])
-    dmg = missileIncomingDamage(dmg);
-  const rawDmg = dmg;
+  if (!Number.isFinite(dmg) || dmg < 0) throw new RangeError("玩家受击原伤必须是非负有限值");
+  if (dmg === 0) return blockedHit(0, { dodged: false, shieldUsed: "none" });
+  if (this.mirrorActive || p.hurtCd > 0 || this.dashProtected)
+    return blockedHit(dmg, { dodged: true, shieldUsed: "none" });
+  if (opts.cause === "contact" && opts.src) emitEnemyVisual(this, opts.src, "contact", p, opts.src.r + 5);
   // 大剑仅坠落段离地免伤；0.24 秒起手仍按正常规则受击。
   if (this.warriorLeapState?.phase === "fall")
     return blockedHit(dmg, { dodged: true, shieldUsed: "none" });
@@ -695,10 +692,6 @@ export function damagePlayer(
   // v128 三段斩第三段跃击：起手渐隐与落地 0.8s 完全无敌，
   // 覆盖接触、弹幕、自爆和精英新星等所有伤害入口。
   if (this.warriorLeapInvulnT > 0 || this.warriorLeapState?.triStage3) {
-    return blockedHit(dmg, { dodged: true, shieldUsed: "none" });
-  }
-  // 居合和换影回身独占移动的固定步均免伤，含抵达那一步。留守影子不保护玩家。
-  if (this.inKatanaMotion) {
     return blockedHit(dmg, { dodged: true, shieldUsed: "none" });
   }
   // 闪避本能: 完全无效化
@@ -718,24 +711,21 @@ export function damagePlayer(
       this.specialLoaded = true;
     if ((p.upCounts["余韵"] || 0) > 0) this.dodgeNextDmg = CD.dodgeNextHit;
     if ((p.upCounts["赌命"] || 0) > 0)
-      this.dodgeProcT = p.hp <= p.maxhp * 0.3 ? 4 : 2;
-    return blockedHit(dmg, { dodged: true, shieldUsed: "none" });
+      this.dodgeProcT = reachesDamageThreshold(p.maxhp * 0.3, p.hp) ? 4 : 2;
+    return blockedHit(dmg, { dodged: true, attributeDodged: true, shieldUsed: "none" });
   }
-  // S2「赌命」的代价：窗口内所有命中必暴，但受到的伤害 +25%
-  if (this.dodgeProcT > 0 && (p.upCounts["赌命"] || 0) > 0) dmg = gambleIncomingDamage(dmg);
   if (p.shield > 0) {
+    p.hurtCd = PLAYER_PROTECTION.layer;
     // 重壁：20% 概率受击不消耗护盾层，视作免伤。
     if (
       (p.upCounts["重壁"] || 0) > 0 &&
       Math.random() < WARRIOR_BALANCE.shieldChain.guardChance
     ) {
-      p.hurtCd = 0.5;
       this.audio.beep(1040, 0.1, "sine", 0.05, 120);
       return blockedHit(dmg, { dodged: false, shieldUsed: "normal" });
     }
     p.shield--;
     p.shieldCd = shieldRebuildSeconds(p.upCounts);
-    p.hurtCd = 0.5;
     // 碎盾反震：破盾时对 80px 内敌人造成 250% 近战伤害 + 1s 眩晕。
     if ((p.upCounts["碎盾反震"] || 0) > 0) {
       const targets = this.enemies.filter(
@@ -748,6 +738,7 @@ export function damagePlayer(
       for (const o of targets) {
         this.hurtEnemy(o, shockDmg, 0, 0, {
           noCrit: true,
+          noLifesteal: true,
           src: "shock",
           ...PA.shock,
         });
@@ -762,71 +753,65 @@ export function damagePlayer(
     this.audio.beep(980, 0.12, "sine", 0.06, -200);
     return blockedHit(dmg, { dodged: false, shieldUsed: "normal" });
   }
-  // 引风护体：太刀 Lv.5 按值吸收的限时护盾。先吸收再进入伤害计算；
-  // 与层数护盾、法师/领域值盾各自独立，破盾后剩余伤害继续向下结算。
-  if (this.katanaWindShield > 0) {
-    const absorbed = Math.min(this.katanaWindShield, dmg);
-    this.katanaWindShield -= absorbed;
-    dmg -= absorbed;
-    this.addText(p.x, p.y - 10, String(Math.round(absorbed)), "#a9f7e8");
-    if (this.katanaWindShield <= 1e-6) {
-      this.katanaWindShield = 0;
-      this.katanaWindShieldT = 0;
-    }
-    if (dmg <= 0) {
-      return blockedHit(rawDmg, { dodged: false, shieldUsed: "temporary" });
-    }
-  }
-  // S3 法师「循环」轴的值型限时护盾：**按值吸收**，与上面的层数制护盾
-  // （挡整伤）是两套模型。护盾归零后仍继续结算剩余伤害。
-  if (this.mageShield > 0) {
-    const absorbed = Math.min(this.mageShield, dmg);
-    this.mageShield -= absorbed;
-    dmg -= absorbed;
-    // 只显示被护盾抵消的数值（青色），不再带「护盾」字样——
-    // 玩家要的是「这一下被挡了多少」，前缀是噪音。
-    this.addText(p.x, p.y - 10, String(Math.round(absorbed)), "#57e6ff");
-    if (dmg <= 0)
-      return blockedHit(rawDmg, { dodged: false, shieldUsed: "temporary" });
-  }
-  if (this.prof==='mage' && this.mageWeapon==='domain' && this.domain.shield>0) {
-    const absorbed=Math.min(this.domain.shield,dmg);
-    this.domain.shield-=absorbed;dmg-=absorbed;
-    this.audio.domainSound(this.domain.shield>0?'shield-hit':'shield-break');
-    this.addText(p.x,p.y-10,Math.round(absorbed),'#a98cff');
-    if (dmg<=0) return blockedHit(rawDmg,{dodged:false,shieldUsed:'temporary'});
-  }
-  // S3 法师：受击打断抬手段（前摇）。收束段不可打断。
-  this.interruptMageCast();
-  // 法师的相位与镜像规避本次伤害，上一步只会打断抬手。
-  if (this.triggerPhaseEscape())
-    return blockedHit(rawDmg, { dodged: true, shieldUsed: "none" });
-  if (this.triggerMirrorDecoy())
-    return blockedHit(rawDmg, { dodged: true, shieldUsed: "none" });
-  // §3.4 步骤 4：玩家受击固定 preserve-float（§3.3 浮点扣血，UI 取整仅显示）；
-  // tough 经通用减伤乘区生效，S2 其余乘区全为 1。
-  // 攻击者上下文优先用发射时快照（弹丸），其次接触敌人（opts.src）
+  // 来袭增伤按出手快照结算。普通减伤只进一次通用乘区，真伤跳过，赌命另乘。
+  const kind = opts.kind ?? "hit";
+  const defenderStats = getPlayerCombatStats(p);
+  defenderStats.tough = activePlayerMitigation(this, kind);
   const calc = calculateDamage(DAMAGE_TYPES, {
     rawAmount: dmg,
     type: opts.type ?? "physical",
     form: opts.form ?? "other",
     origin: opts.src ? "contact" : "enemy",
     skillId: opts.skillId,
-    kind: opts.kind ?? "hit",
+    kind,
     precision: "preserve-float",
     isCritical: false,
     attackerStats: opts.attackerStats ?? getEnemyCombatStats(opts.src),
-    defenderStats: getPlayerCombatStats(p),
-  });
-  dmg = calc.settledDamage;
+    defenderStats,
+  }, PLAYER_DEFENSE);
+  dmg = this.dodgeProcT > 0 && p.upCounts["赌命"]
+    ? gambleIncomingDamage(calc.settledDamage) : calc.settledDamage;
+  if (!dmg) return blockedHit(calc.rawDamage, { dodged: false, shieldUsed: "none" }, calc.beforeMitigation);
+
+  // 数值盾只吸收防御后余量，恰好耗尽同样全挡。与次数盾的保层、重建和反震相互独立。
+  const absorb = (shield: number, color: string) => {
+    const absorbed = Math.min(shield, dmg);
+    const left = remainingAfterAbsorption(shield, dmg);
+    dmg = remainingAfterAbsorption(dmg, shield);
+    this.addText(p.x, p.y - 10, hitAmountText(absorbed), color);
+    return left;
+  };
+  if (this.katanaWindShield > 0) {
+    this.katanaWindShield = absorb(this.katanaWindShield, "#a9f7e8");
+    if (!this.katanaWindShield) this.katanaWindShieldT = 0;
+  }
+  if (dmg > 0 && this.mageShield > 0) {
+    this.mageShield = absorb(this.mageShield, "#57e6ff");
+    if (!this.mageShield) this.mageShieldT = this.mageShieldMaxT = 0;
+  }
+  if (dmg > 0 && this.prof === "mage" && this.mageWeapon === "domain" && this.domain.shield > 0) {
+    this.domain.shield = absorb(this.domain.shield, "#a98cff");
+    this.audio.domainSound(this.domain.shield > 0 ? "shield-hit" : "shield-break");
+  }
+  if (dmg === 0) {
+    p.hurtCd = PLAYER_PROTECTION.damage;
+    return blockedHit(calc.rawDamage, { dodged: false, shieldUsed: "temporary" }, calc.beforeMitigation);
+  }
+  // 只有穿盾才打断抬手。脱离保住余量，不退还已耗的盾，不取消已收束的法阵。
+  this.interruptMageCast();
+  if (this.triggerPhaseEscape() || this.triggerMirrorDecoy())
+    return blockedHit(calc.rawDamage, { dodged: true, shieldUsed: "none" }, calc.beforeMitigation);
+
   const hpBefore = p.hp;
-  p.hurtCd = 0.6;
-  // 盾、闪避和减伤之后才判定。保留原致死标志，统计只记实际损失。
-  const lethal = hpBefore - dmg <= 0;
+  p.hurtCd = PLAYER_PROTECTION.damage;
   const mirror = WARRIOR_BALANCE.mirror;
+  const threshold = p.maxhp * mirror.threshold;
   const triggered = isKatanaRun(this) && !this.katanaMirrorUsed && this.wavePhase === "fight" &&
-    katanaLevel(this.katanaXp) >= mirror.level && hpBefore > 0 && dmg > 0 &&
-    hpBefore - dmg < p.maxhp * mirror.threshold && (hpBefore >= p.maxhp * mirror.threshold || lethal);
+    katanaLevel(this.katanaXp) >= mirror.level && hpBefore > 0 &&
+    (reachesDamageThreshold(dmg, hpBefore) || (reachesDamageThreshold(hpBefore, threshold) &&
+      !reachesDamageThreshold(hpBefore - dmg, threshold)));
+  // 先锁定原致死与免死结果。反击击杀最后一只怪也不会撤回本击。
+  const outcome = resolvePlayerHit(hpBefore, dmg, p.maxhp, triggered, !!p.nd && !p.ndUsed);
   if (triggered) {
     this.katanaMirrorUsed = true;
     this.katanaMirror = { x: p.x, y: p.y, until: this.time + mirror.duration };
@@ -835,13 +820,12 @@ export function damagePlayer(
     this.warriorIaiStacks = WARRIOR_BALANCE.iai.overflowCap;
     this.warriorIaiDist = 0;
     this.katanaIaiOverchargeAt = this.time;
-    if (lethal) dmg = Math.max(0, hpBefore - 1);
     this.addText(p.x, p.y - 30, "明镜止水", "#8fffff", true);
   }
-  p.hp -= dmg;
-  if (triggered && lethal) p.hp = 1;
-  if (this.prof==='mage' && this.mageWeapon==='domain') this.domain.hurtUntil=this.time+.25;
-  // 死亡总结：只记录实际掉血；护盾/闪避/无敌在上方已提前返回。
+  p.hp -= outcome.hpLoss;
+  if (outcome.preventedBy === "mirror") p.hp = outcome.hpAfter;
+  if (this.prof === "mage" && this.mageWeapon === "domain") this.domain.hurtUntil = this.time + .25;
+  // 写入完整末击后才能调用会同步复制死亡摘要的 gameOver。
   const cause: DamageCause =
     opts.cause ?? (opts.melee ? "contact" : "unknown");
   const source = opts.src ?? opts.firedBy;
@@ -852,18 +836,26 @@ export function damagePlayer(
     ...(opts.viaSummon ? { viaSummon: true } : {}),
     amount: dmg,
     hpBefore,
+    ...(this.hpLoss && { outcome }),
     cause,
     sourceType: source?.type,
     sourceElite: source?.elite === true,
     type: opts.type ?? "physical",
     form: opts.form ?? "other",
   };
-  this.runDamageTaken += dmg;
-  this.runDamageTakenByCause[cause] += dmg;
+  // 旧累计沿用原口径，含溢出，明镜留血按实际扣除。新账只计生命损失。
+  const legacy = outcome.preventedBy === "mirror" ? outcome.hpLoss : dmg;
+  this.runDamageTaken += legacy;
+  this.runDamageTakenByCause[cause] += legacy;
+  if (this.hpLoss) {
+    this.hpLoss.total += outcome.hpLoss;
+    this.hpLoss.byCause[cause] += outcome.hpLoss;
+  }
   this.runRecentHits.push(hitEvent);
   if (this.runRecentHits.length > RECENT_HIT_LIMIT) this.runRecentHits.shift();
   // 血偿：实际掉血后叠层并刷新 3 秒窗口。
   if (
+    outcome.hpLoss > 0 &&
     this.prof === "warrior" &&
     this.warriorStyle === "greatsword" &&
     (p.upCounts["血偿"] || 0) > 0
@@ -874,17 +866,8 @@ export function damagePlayer(
     );
     this.warriorBloodDebtT = WARRIOR_BALANCE.counterChain.bloodDebtT;
   }
-  const applied = (killed: boolean, preventedDeath = false): DamageResult => ({
-    ...calc,
-    effectiveHpLoss: Math.min(hpBefore, dmg),
-    dodged: false,
-    shieldUsed: "none",
-    lethal,
-    killed,
-    preventedDeath,
-  });
   const thornsDmg = thornsDamage(p);
-  if (opts.melee && thornsDmg && opts.src) {
+  if (outcome.hpLoss > 0 && opts.melee && thornsDmg && opts.src) {
     const dx = p.x - opts.src.x,
       dy = p.y - opts.src.y,
       kd = Math.hypot(dx, dy) || 1;
@@ -895,6 +878,7 @@ export function damagePlayer(
       (-dy / kd) * KNOCK.thorns,
       {
         noCrit: true,
+        noLifesteal: outcome.lethal,
         src: "thorns",
         ...PA.thorns,
       },
@@ -902,22 +886,28 @@ export function damagePlayer(
   }
   this.hurtFlash = 0.35;
   this.shake = Math.min(this.shake + 3, 6);
-  this.addText(p.x, p.y - 10, "-" + Math.round(dmg), "#ff5b5b").playerHealth = true;
+  if (outcome.hpLoss > 0)
+    this.addText(p.x, p.y - 10, "-" + hitAmountText(outcome.hpLoss), "#ff5b5b").playerHealth = true;
   this.audio.beep(110, 0.15, "sawtooth", 0.08, -40);
-  if (triggered && lethal) return applied(false, true);
-  if (p.hp <= 0) {
-    // 不屈战魂：每波一次，免除致命伤害并回到 20% 最大生命。
-    if (p.nd && !p.ndUsed) {
-      p.ndUsed = true;
-      p.hp = Math.max(1, Math.round(p.maxhp * 0.2));
-      this.addText(p.x, p.y - 16, "不屈战魂!!", "#ffd24a", true);
-      this.audio.beep(1046, 0.3, "square", 0.08, 200);
-      return applied(false, true);
-    }
+  if (outcome.preventedBy === "unyielding") {
+    p.ndUsed = true;
+    p.hp = outcome.hpAfter;
+    this.addText(p.x, p.y - 16, "不屈战魂!!", "#ffd24a", true);
+    this.audio.beep(1046, 0.3, "square", 0.08, 200);
+  } else if (outcome.killed) {
+    p.hp = 0;
     this.gameOver();
-    return applied(true);
   }
-  return applied(false);
+  return {
+    ...calc,
+    settledDamage: dmg,
+    effectiveHpLoss: outcome.hpLoss,
+    dodged: false,
+    shieldUsed: "none",
+    lethal: outcome.lethal,
+    killed: outcome.killed,
+    preventedDeath: !!outcome.preventedBy,
+  };
 }
 
 /**

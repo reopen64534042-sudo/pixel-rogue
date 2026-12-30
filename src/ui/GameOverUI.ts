@@ -1,8 +1,8 @@
 import type { GameCore } from "../game/core/GameCore";
 import type { DamageCause } from "../game/core/types";
-import { CAUSE_LABELS, hitInfo } from "./hitInfo";
+import { CAUSE_LABELS, hitDetails, hitInfo, hpLossLabel } from "./hitInfo";
 import { CURRENT_VERSION } from "../game/data/changelog";
-import { fmtTime } from "../game/data/constants";
+import { fmtTime, hitAmountText as hitValue } from "../game/data/constants";
 import { DAMAGE_TYPES } from "../game/data/damageTypes";
 import {
   STANDARD_VICTORY_WAVE,
@@ -56,11 +56,6 @@ const SOURCE_TALENT: Record<string, string> = {
   burn: "灼烧",
   explode: "爆炸",
 };
-
-/** 保留低血量与小额持续伤害，避免显示为 0 生命时又受到 0 伤害。 */
-function hitValue(n: number) {
-  return n > 0 && n < 0.01 ? "＜0.01" : String(Number(n.toFixed(2)));
-}
 
 export class GameOverUI {
   private shownUnlocks?: GameCore["runUnlocks"];
@@ -251,16 +246,16 @@ export class GameOverUI {
         (canContinue && !core.victoryRecordPending ? `<br>可继续挑战无尽模式（W${STANDARD_VICTORY_WAVE + 1}+），后续阵亡仍保留本次 W${STANDARD_VICTORY_WAVE} 通关认证。` : "") +
         "</div>";
     } else if (cause) {
-      const overkill = Math.max(0, cause.amount - cause.hpBefore);
       const fatal = hitInfo(cause);
       const typeLabel = esc(DAMAGE_TYPES[cause.type]?.label ?? "未知");
       const formLabel =
         cause.form === "melee" ? "近战" : cause.form === "ranged" ? "远程" : cause.form === "spell" ? "法术" : "其他";
       element("over-cause").innerHTML =
         `<div class="over-cause-main">致命一击 · ${esc(fatal.label)}</div>` +
-        `<div class="over-cause-detail">受到 <b>${hitValue(cause.amount)}</b> 伤害 · ${typeLabel} · ${formLabel}` +
-        (overkill > 0.005 ? ` · 溢出 ${hitValue(overkill)}` : "") +
-        `<br>当时生命 ${hitValue(cause.hpBefore)}` +
+        `<div class="over-cause-detail">${typeLabel} · ${formLabel} · 击前生命 ${hitValue(cause.hpBefore)}` +
+        `<br>${cause.outcome ? "伤害" : "旧版伤害"} ${hitValue(cause.amount)}` +
+        (cause.outcome ? ` · 实际损血 <b>${hitValue(cause.outcome.hpLoss)}</b>` : "") +
+        (cause.outcome?.overkill ? ` · 溢出 ${hitValue(cause.outcome.overkill)}` : "") +
         (fatal.hint ? `<br>${esc(fatal.hint)}` : "") +
         (isEndlessDeath && !core.victoryRecordPending && !core.runSave.conflicted
           ? `<br>本次已保留 <b>W${STANDARD_VICTORY_WAVE} 标准通关</b> 认证`
@@ -273,17 +268,22 @@ export class GameOverUI {
     const recent = summary.recentHits.slice(-3).reverse();
     element("over-recent").innerHTML = recent.length
       ? `<div class="over-subtitle">最近受击</div>${recent
-          .map(
-            (hit) =>
-              `<div class="over-hit"><span>${hit.wave ? "W" + hit.wave + " · " : ""}${fmtTime(hit.t)}</span><span>${hitValue(hit.amount)} 伤害</span><span>${esc(hitInfo(hit).label)}</span></div>`,
-          )
+          .map((hit) => {
+            const outcome = hit.outcome;
+            const saved = outcome?.preventedBy === "mirror" ? " · 明镜留 1" :
+              outcome?.preventedBy === "unyielding" ? ` · 不屈重设至 ${hitValue(outcome.hpAfter)}` : "";
+            const loss = outcome ? `损血 ${hitValue(outcome.hpLoss)}` : hitDetails(hit);
+            return `<div class="over-hit" title="${esc(hitDetails(hit))}"><span>${hit.wave ? "W" + hit.wave + " · " : ""}${fmtTime(hit.t)}</span><span>${loss}${saved}</span><span>${esc(hitInfo(hit).label)}</span></div>`;
+          })
           .join("")}`
       : "";
 
+    const loss = summary.hpLoss;
+    const takenTotal = loss?.total ?? summary.damageTaken;
     const metrics: [Parameters<typeof renderIcon>[0], string, string][] = [
       ["skull", "击杀", num(summary.kills)],
       ["sword", report.label, reportValue(report.total)],
-      ["heart", "承受伤害", num(summary.damageTaken)],
+      ["heart", hpLossLabel(loss), hitValue(takenTotal)],
       ["crown", "精英 / 首领", `${summary.eliteKills} / ${summary.bossKills}`],
       ["diamond", "属性选择", `${summary.attributePicks.length} 次`],
     ];
@@ -293,19 +293,21 @@ export class GameOverUI {
           `<div class="over-metric"><span class="over-metric-k">${renderIcon(icon, "1em")} ${esc(label)}</span><b>${esc(value)}</b></div>`,
       )
       .join("");
-    const taken = Object.entries(summary.damageTakenByCause)
+    const taken = Object.entries(loss?.byCause ?? summary.damageTakenByCause)
       .filter(([, value]) => value > 0)
       .sort((a, b) => b[1] - a[1]);
     const takenMax = taken[0]?.[1] ?? 1;
-    element("over-damage-taken").innerHTML = taken.length
-      ? `<div class="over-subtitle">承伤构成</div>${taken
+    const earlier = loss && loss.fromWave > 1
+      ? `<div class="over-subtitle">整局承伤（旧）${hitValue(summary.damageTaken)}，此前未记录实际损血。</div>` : "";
+    element("over-damage-taken").innerHTML = earlier + (taken.length
+      ? `<div class="over-subtitle">${hpLossLabel(loss)}构成</div>${taken
           .map(
             ([cause, value]) =>
-              `<div class="over-dmg-row"><div class="over-dmg-head"><span>${esc(CAUSE_LABELS[cause as DamageCause] ?? cause)}</span><span>${num(value)} <i>${((value / summary.damageTaken) * 100).toFixed(0)}%</i></span></div>` +
+              `<div class="over-dmg-row"><div class="over-dmg-head"><span>${esc(CAUSE_LABELS[cause as DamageCause] ?? cause)}</span><span>${hitValue(value)} <i>${((value / takenTotal) * 100).toFixed(0)}%</i></span></div>` +
               `<div class="over-dmg-track over-dmg-track-taken"><i style="width:${Math.max(2, Math.round((value / takenMax) * 100))}%"></i></div></div>`,
           )
           .join("")}`
-      : "";
+      : "");
     element("over-highlights").innerHTML = summary.highestHit.amount > 0 ?
       `<div class="over-subtitle">本局亮点</div>` +
       `<div class="over-hit"><span title="不计难度带来的敌人减伤、首领易伤和为反应保留的生命">最高一击（最终修正前）</span><span>${formatHighestHit(summary.highestHit.amount)}</span><span>${renderDamageLabel(summary.highestHit.source)}</span></div>` : "";

@@ -3,10 +3,10 @@ import { BLADE_DAMAGE, BOSS_DAMAGE, SHADOW_DAMAGE_RATIO, SHADOW_ART_DAMAGE } fro
 import { ELITE_XP_STEP } from "../data/constants";
 import type { DamageTypeId } from "../data/damageTypes";
 import type { LaserLane } from "../data/laser";
-import type { AttackFeature, ChargedRound, CombatStatsSnapshot, DamageComponent, DamageRequest, Enemy, MaterialBonuses, Player, Point } from "./types";
+import type { AttackFeature, ChargedRound, CombatStatsSnapshot, DamageComponent, DamageRequest, Enemy, MaterialBonuses, Player, PlayerHitOutcome, Point } from "./types";
 import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
 import { LASER_DAMAGE as LD, MISSILE_DAMAGE as MD } from "../data/combatBalance";
-import { COMBAT_BALANCE as CB, WEAKNESS_CAP } from "../data/combatBalance";
+import { COMBAT_BALANCE as CB, PLAYER_DEFENSE, WEAKNESS_CAP } from "../data/combatBalance";
 import { ENEMY_SKILL_DAMAGE } from "../data/combatBalance";
 import { CONDITIONAL_DAMAGE as CD } from "../data/combatBalance";
 import { WARRIOR_BALANCE } from "../data/warriorBalance";
@@ -23,6 +23,35 @@ import {
 export function reachesDamageThreshold(amount: number, threshold: number): boolean {
   return amount >= threshold || (amount > 0 && Number.isFinite(threshold) &&
     threshold - amount <= 8 * Number.EPSILON * threshold);
+}
+
+/** 单系防护与普通减伤分开生效。后者按独立来源逐项减少余量。 */
+export const playerResistance = (value: number) =>
+  Math.max(PLAYER_DEFENSE.resistanceFloor, Math.min(PLAYER_DEFENSE.resistanceCap, value));
+
+export function playerMitigation(tough: number, laser = false, missile = false): number {
+  const base = Math.max(0, tough);
+  const remaining = (1 - base) * (laser ? LD.rechargeDefense : 1) * (missile ? MD.armor : 1);
+  return Math.min(PLAYER_DEFENSE.toughCap, laser || missile ? 1 - remaining : base);
+}
+
+/** 生命和数值盾用相同的近等判定，避免恰好抵消时留下微量盾或漏血。 */
+export function remainingAfterAbsorption(amount: number, absorbed: number): number {
+  return reachesDamageThreshold(absorbed, amount) ? 0 : amount - absorbed;
+}
+
+export function resolvePlayerHit(
+  hpBefore: number, amount: number, maxHp: number, mirror: boolean, unyielding: boolean,
+): PlayerHitOutcome {
+  const lethal = reachesDamageThreshold(amount, hpBefore);
+  const preventedBy = !lethal ? null : mirror ? "mirror" : unyielding ? "unyielding" : null;
+  const hpLoss = !lethal ? amount : mirror ? Math.max(0, hpBefore - 1) : hpBefore;
+  return {
+    hpLoss, lethal, preventedBy, killed: lethal && !preventedBy,
+    overkill: remainingAfterAbsorption(amount, hpBefore),
+    hpAfter: preventedBy === "mirror" ? 1 : preventedBy === "unyielding"
+      ? Math.max(1, Math.round(maxHp * 0.2)) : hpBefore - hpLoss,
+  };
 }
 
 /** 法阵与棱镜的反应保护。仅在整数附近消除运算尾差，真正的小数血量仍可留下不足 1 点。 */
@@ -425,10 +454,6 @@ export function laserEscapeDamage(p: Pick<Player, "damage" | "boltDmgMul">) {
   return boltDamage(p) * LD.escape;
 }
 
-export function laserIncomingDamage(damage: number) {
-  return damage * LD.rechargeDefense;
-}
-
 export function missileBaseDamage(p: Pick<Player, "damage" | "boltDmgMul">, level: number, liner: boolean) {
   return boltDamage(p) * MD.base * (1 + (level - 1) * MD.perLevel) * (liner ? MD.liner : 1);
 }
@@ -445,7 +470,6 @@ export const missileResonanceDamage = (base: number) => base * MD.resonance;
 export const missileBurnDps = (base: number) => base * MD.burn;
 export const missileDotAmount = (dps: number, seconds: number) => dps * seconds;
 export const missileHealing = (loss: number, lifesteal: number) => loss * lifesteal * MD.lifesteal;
-export const missileIncomingDamage = (damage: number) => damage * MD.armor;
 
 /** All overlapping grounds have the same defender/fire mitigation; compare offensive power only. */
 export function missileGroundPower(dps: number, stats: CombatStatsSnapshot) {

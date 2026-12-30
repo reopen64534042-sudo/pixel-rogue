@@ -143,7 +143,9 @@
 | 重算/重置 | 来源重建幂等；保留运行态；新局清理本局专属状态，不重播获得效果 |
 | 随机/取样 | 不无故改变 RNG 次数/顺序，不静默改变发射/引爆/命中/每跳取样时机 |
 
-元素使灼烧和旧焦土用 applyEnemyDotDamage，旧 applyBurnDot 只作兼容。激光主束是连续 hit，导弹余烬和领域持续伤害是经 hurtEnemy 的 dot。两类 DoT 对最高一击和死亡处理的差异，见[总览第 5、6 节](combat-system-current.md)。玩家受击时次数盾整击抵挡，数值盾在护甲与抗性前吸收原伤。
+元素使灼烧和旧焦土用 applyEnemyDotDamage，旧 applyBurnDot 只作兼容。激光主束是连续 hit，导弹余烬和领域持续伤害是经 hurtEnemy 的 dot。两类 DoT 对最高一击和死亡处理的差异，见[总览第 5、6 节](combat-system-current.md)。
+
+玩家受击先查保护与属性闪避，再查次数盾。按来袭增伤、护甲或抗性、普通减伤和「赌命」易伤结算后，数值盾吸收剩余伤害。全挡不打断抬手。仅 `attributeDodged` 表示属性闪避，兼容字段 `dodged` 还包括免伤和脱离。实损读 `effectiveHpLoss`，战报检查 `hpLoss.fromWave`，不要用旧累计或输出统计的 `effectiveFromWave` 补算。详见[总览第 4 节](combat-system-current.md)。
 
 ## 5. 完成记录与验证
 

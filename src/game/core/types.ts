@@ -51,6 +51,22 @@ export type DamageCause =
   | "explosion"
   | "dot"
   | "unknown";
+/** v329 起独立统计。旧局只从下一场完整战斗开始，不能从最近受击补算。 */
+export interface PlayerHpLoss {
+  fromWave: number;
+  total: number;
+  byCause: Record<DamageCause, number>;
+}
+/** 穿盾后的单击结果。免死重设生命不抵扣本次损血，也不计入治疗。 */
+export interface PlayerHitOutcome {
+  hpLoss: number;
+  overkill: number;
+  lethal: boolean;
+  preventedBy: "mirror" | "unyielding" | null;
+  killed: boolean;
+  /** 本击与保命结算后的生命，独立的反伤吸血另计。 */
+  hpAfter: number;
+}
 export interface DamageTakenEvent {
   t: number;
   wave?: number;
@@ -58,6 +74,8 @@ export interface DamageTakenEvent {
   viaSummon?: boolean;
   amount: number;
   hpBefore: number;
+  /** 带结果时 amount 始终是穿盾后完整威力，旧记录只能按原口径展示。 */
+  outcome?: PlayerHitOutcome;
   cause: DamageCause;
   sourceType?: string;
   sourceElite?: boolean;
@@ -75,6 +93,7 @@ export interface RunSummary {
   effectiveDamageBySource?: DamageTotals;
   damageTaken: number;
   damageTakenByCause: Record<DamageCause, number>;
+  hpLoss?: PlayerHpLoss;
   recentHits: DamageTakenEvent[];
   death: DamageTakenEvent | null;
   highestHit: { amount: number; source: DamageSource };
@@ -185,14 +204,15 @@ export interface DamageResult extends DamageCalculation {
   /** Compound hit's primary component share of actual HP loss (domain lifesteal). */
   primaryHpLoss?: number;
   /**
-   * 按伤害封顶的实际损失量 = min(受击前 HP, max(0, settledDamage))；被闪避/
-   * 次数盾抵挡时为 0。注意这是封顶后的伤害口径，不是不屈、治疗等保命/回复
-   * 效果结算后的 HP 净变化（例：5 HP 受 20 伤触发不屈最终 HP=1，本字段为 5）。
+   * 受击直接扣除的生命。闪避和全挡为 0。明镜先保留 1 点，不屈先损血再重设。
+   * 例如 8/100 生命承受 20 点伤害，阵亡、明镜、不屈三种结果分别记 8、7、8。
    */
   effectiveHpLoss: number;
+  /** dodged 兼容旧的保护/脱离返回值。只有实际掷出属性闪避才置此标记。 */
+  attributeDodged?: true;
   dodged: boolean;
   shieldUsed: "none" | "temporary" | "normal";
-  /** 伤害使目标 HP 降至 ≤ 0（达到致死阈值）；与死亡结算是否已执行无关 */
+  /** 达到原本致死的阈值，免死保命时也为真。 */
   lethal: boolean;
   /**
    * 死亡结算已执行：hurtEnemy/damagePlayer 内同步完成（与 lethal 同真）；

@@ -1,6 +1,7 @@
 import { MAGE_BALANCE as MB } from "../data/mageBalance";
 import { getPlayerCombatStats } from "./CombatStats";
-import { FIXED_STEP } from "./FixedClock";
+import { FIXED_STEP, tickCountdown } from "./FixedClock";
+import { PLAYER_PROTECTION } from "../data/combatBalance";
 import { calculateEnemyDotDamage, canTargetEnemy } from "./EnemyDamageApplication";
 import {
   ELEMENTAL_MAGE,
@@ -822,6 +823,7 @@ export function triggerPhaseEscape(this: GameCore): boolean {
     if (!blocked) {
       p.x = nx;
       p.y = ny;
+      p.hurtCd = Math.max(p.hurtCd, PLAYER_PROTECTION.phaseLanding);
       core.addText(p.x, p.y - 12, "相位", "#57e6ff");
       core.audio.beep(900, 0.1, "sine", 0.05, 320);
       return true;
@@ -864,7 +866,7 @@ export function updateMageCasting(this: GameCore, dt: number) {
   updateGrandmasterFields(this, dt);
   // 值型限时护盾
   if (this.mageShieldT > 0) {
-    this.mageShieldT -= dt;
+    this.mageShieldT = tickCountdown(this.mageShieldT, dt);
     if (this.mageShieldT <= 0) {
       this.mageShieldT = 0;
       this.mageShield = 0;
@@ -872,9 +874,9 @@ export function updateMageCasting(this: GameCore, dt: number) {
     }
   }
   if (this.mageChargeFlashT > 0) this.mageChargeFlashT -= dt;
-  if (this.magePhaseCd > 0) this.magePhaseCd -= dt;
-  if (this.mageMirrorCd > 0) this.mageMirrorCd -= dt;
-  if (this.magePhaseT > 0) this.magePhaseT -= dt;
+  if (this.magePhaseCd > 0) this.magePhaseCd = tickCountdown(this.magePhaseCd, dt);
+  if (this.mageMirrorCd > 0) this.mageMirrorCd = tickCountdown(this.mageMirrorCd, dt);
+  if (this.magePhaseT > 0) this.magePhaseT = tickCountdown(this.magePhaseT, dt);
   if (this.magePrism) {
     this.magePrism.t -= dt;
     if (this.magePrism.t <= 0) this.magePrism = null;

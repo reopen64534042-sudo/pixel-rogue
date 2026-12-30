@@ -3,6 +3,7 @@ import { KATANA_BRANCHING_ENABLED, type KatanaRoute, KATANA_TALENT_RENAMES, SHAD
 import { KATANA_MAX_XP, katanaIaiCap, secondaryRoundSettled } from "../game/data/katanaGrowth";
 import type { AttributePoint } from "../game/core/AttributeSources";
 import { reachesDamageThreshold } from "../game/core/DamageMath";
+import { emptyHpLoss, validHitOutcome, validHpLoss } from "../game/meta/playerHpLoss";
 import {
   canTakeRouteCard, findTalentRoute, learnedFinals, legacyTalentRoute, nextRouteStep,
   progressingRoutes, TALENT_FINAL_LIMIT, talentSlotKey, type TalentRouteState,
@@ -28,6 +29,7 @@ import type {
   MageWeapon,
   ObeliskReward,
   Panel,
+  PlayerHpLoss,
   Profession,
   ShooterWeapon,
   Slot,
@@ -244,7 +246,7 @@ export interface ActiveRunSnapshot {
   };
   stats: {
     /** 早期 v1 断点只有整局累计值。 */
-    waveResult?: { elapsed: number; kills: number; damageTaken: number; obeliskReward?: ObeliskReward };
+    waveResult?: { elapsed: number; kills: number; damageTaken: number; hpLoss?: number; obeliskReward?: ObeliskReward };
     dmgBy: DamageTotals;
     waveStartDamage: DamageTotals;
     /** 旧断点恢复当波三项均为 null。只有从第一波起算才有整局有效扣血。 */
@@ -255,6 +257,8 @@ export interface ActiveRunSnapshot {
     mageWaveStartDmgBy: SavedMageDamage;
     runDamageTaken: number;
     runDamageTakenByCause: Record<DamageCause, number>;
+    /** v329 起按实际损血单独记账。起算波独立于对敌伤害和成长版本。 */
+    hpLoss?: PlayerHpLoss;
     runRecentHits?: DamageTakenEvent[];
     runHighestHit: { amount: number; source: DamageSource };
     runEliteKills: number;
@@ -570,8 +574,12 @@ function isValidDamageByCause(value: unknown): value is Record<DamageCause, numb
   return true;
 }
 
-function isValidRecentHits(value: unknown, time: number, wave: number): value is DamageTakenEvent[] {
+function isValidRecentHits(
+  value: unknown, time: number, wave: number, loss?: PlayerHpLoss, waveLoss?: number,
+): value is DamageTakenEvent[] {
   if (!Array.isArray(value) || value.length > RECENT_HIT_LIMIT) return false;
+  const recent = emptyHpLoss(1).byCause;
+  let current = 0;
   let previousTime = 0;
   for (const hit of value) {
     if (!isPlainObject(hit) || !isNonNegNumber(hit.t) || hit.t < previousTime || hit.t > time) return false;
@@ -579,6 +587,12 @@ function isValidRecentHits(value: unknown, time: number, wave: number): value is
     if (hit.wave !== undefined && !isIntInRange(hit.wave, 1, wave)) return false;
     if (!isNonNegNumber(hit.amount) || !isPosNumber(hit.hpBefore)) return false;
     if (!hasKey(VALID_DAMAGE_CAUSES, hit.cause)) return false;
+    if (loss && hit.wave !== undefined && hit.wave >= loss.fromWave) {
+      if (!validHitOutcome(hit.outcome, hit.hpBefore, hit.amount)) return false;
+      recent[hit.cause] += hit.outcome.hpLoss;
+      if (!reachesDamageThreshold(loss.byCause[hit.cause], recent[hit.cause])) return false;
+      if (hit.wave === wave) current += hit.outcome.hpLoss;
+    } else if (hit.outcome !== undefined || loss?.fromWave === 1) return false;
     if (typeof hit.type !== "string" || !Object.hasOwn(DAMAGE_TYPES, hit.type)) return false;
     if (hit.form !== "melee" && hit.form !== "ranged" && hit.form !== "spell" && hit.form !== "other") return false;
     if (hit.sourceType !== undefined &&
@@ -589,6 +603,9 @@ function isValidRecentHits(value: unknown, time: number, wave: number): value is
     if (hit.viaSummon !== undefined &&
         (typeof hit.viaSummon !== "boolean" || hit.skillId !== BOSS_ATTACK_PROFILES.chain.skillId)) return false;
   }
+  // DEV 可以带着旧记录反复跳到同一波，不能用波号认定都是本次战斗。
+  if (!import.meta.env.DEV && loss && waveLoss !== undefined &&
+      !reachesDamageThreshold(loss.total, loss.total - waveLoss + current)) return false;
   return true;
 }
 
@@ -1033,8 +1050,19 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   if (!isValidMageDamage(stats.mageWaveStartDmgBy)) return false;
   if (!isNonNegNumber(stats.runDamageTaken)) return false;
   if (!isValidDamageByCause(stats.runDamageTakenByCause)) return false;
-  if (stats.runRecentHits !== undefined &&
-      (!isIntInRange(value.waveN, 1) || !isValidRecentHits(stats.runRecentHits, value.time, value.waveN))) return false;
+  if (stats.hpLoss !== undefined) {
+    if (readLegacy || !isIntInRange(value.waveN, 1) ||
+        !validHpLoss(stats.hpLoss, value.waveN, stats.runDamageTaken, stats.runDamageTakenByCause))
+      return false;
+    if (!isPlainObject(result) || !isNonNegNumber(result.hpLoss) || !isNonNegNumber(result.damageTaken) ||
+        !reachesDamageThreshold(stats.hpLoss.total, result.hpLoss) ||
+        !reachesDamageThreshold(stats.runDamageTaken, stats.runDamageTaken - result.damageTaken + result.hpLoss) ||
+        (!import.meta.env.DEV && stats.hpLoss.fromWave === value.waveN && result.hpLoss !== stats.hpLoss.total))
+      return false;
+  } else if (result?.hpLoss !== undefined) return false;
+  if ((stats.hpLoss !== undefined || stats.runRecentHits !== undefined) &&
+      (!isIntInRange(value.waveN, 1) ||
+       !isValidRecentHits(stats.runRecentHits, value.time, value.waveN, stats.hpLoss, result?.hpLoss))) return false;
   if (!isPlainObject(stats.runHighestHit)) return false;
   if (!isNonNegNumber(stats.runHighestHit.amount) || !hasKey(DAMAGE_SOURCE_MAP, stats.runHighestHit.source)) {
     return false;
@@ -1200,6 +1228,7 @@ export class RunSaveService {
     if ("kind" in parsed) {
       if (parsed.kind !== "pending-defeat" ||
           Object.keys(parsed).length !== 3 || !isPendingDefeat(parsed.record) ||
+          (beforeRoutes && parsed.record.details?.hpLoss !== undefined) ||
           (parsed.v === 1 && parsed.record.effectiveDmg !== undefined)) {
         throw new Error("待补发结算记录损坏或不兼容，保留原数据");
       }
@@ -1236,6 +1265,8 @@ export class RunSaveService {
       }
     }
     if (beforeRoutes) {
+      if (isPlainObject(parsed.stats) && "hpLoss" in parsed.stats)
+        throw new Error("旧断点的损血记录版本冲突，保留原数据");
       const { player, rest, weapons } = parsed;
       if ("talentRoute" in parsed || !isPlainObject(player) || !Array.isArray(player.picks) ||
           !isPlainObject(rest) || !Array.isArray(rest.slots) || !isPlainObject(weapons) || !isPlainObject(weapons.mage))
