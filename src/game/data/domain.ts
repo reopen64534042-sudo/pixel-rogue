@@ -53,11 +53,13 @@ export type DomainTalentName=typeof DOMAIN_TALENT_NAMES[number];
 
 /** Per-entity immutable combat/art snapshot; never reads live upgrades after birth. */
 export interface DomainSnapshot {
-  damage:number;level:number;power:number;M:number;B:number;F:number;range:number;
+  damage:number;level:number;power:number;M:number;range:number;
   fieldR:number;fieldLife:number;fieldSlow:number;fieldPull:number;
   holeR:number;holeLife:number;holeSlow:number;holePull:number;holeMove:number;collapsePull:number;
   armorPen:number;cards:readonly DomainTalentName[];upgrades:readonly DomainUpgradeId[];
   attacker:Readonly<CombatStatsSnapshot>;
+  bossAttacker:Readonly<CombatStatsSnapshot>;
+  stunnedAttacker:Readonly<CombatStatsSnapshot>;
 }
 export interface GravityField extends Point {
   id:number;age:number;life:number;tick:number;stats:DomainSnapshot;

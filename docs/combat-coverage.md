@@ -122,7 +122,7 @@
 | [src/game/core/CombatSystem.ts:749](../src/game/core/CombatSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:shieldShock" |
 | [src/game/core/CombatSystem.ts:891](../src/game/core/CombatSystem.ts) | hurtEnemy | "physical" | "other" | "warrior:thorns" |
 | [src/game/core/CombatSystem.ts:936](../src/game/core/CombatSystem.ts) | applyEnemyDotDamage | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
-| [src/game/core/DomainSystem.ts:209](../src/game/core/DomainSystem.ts) | hurtEnemy | "gravity" | "spell" | "domain:field" \| "domain:hole" \| "domain:fieldSlash" \| "domain:holeSlash" \| "domain:terminal" |
+| [src/game/core/DomainSystem.ts:210](../src/game/core/DomainSystem.ts) | hurtEnemy | "gravity" | "spell" | "domain:field" \| "domain:hole" \| "domain:fieldSlash" \| "domain:holeSlash" \| "domain:terminal" |
 | [src/game/core/DomainSystem.ts:291](../src/game/core/DomainSystem.ts) | hurtEnemy | "gravity" | "spell" | "domain:birth" |
 | [src/game/core/MissileCombat.ts:16](../src/game/core/MissileCombat.ts) | hurtEnemy | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
 | [src/game/core/MissileCombat.ts:136](../src/game/core/MissileCombat.ts) | hurtEnemy | "physical" \| "lightning" | "ranged" | "missile:main" \| "missile:pursuit" \| "missile:swarm" |

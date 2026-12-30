@@ -15,7 +15,7 @@
 - src/game/rendering/weapons/ 在每个固定步只读 weaponEvents、mageVisualEvents 和武器状态，分层绘制六把武器的攻击、锁相与猎杀信标。太刀沿用专属表现。src/services/WeaponAudio.ts 通过 AudioService 的 SFX 总线播放攻击音，音频与索引由 `node scripts/build-weapon-sfx.mjs` 同时重建。不要用表现时钟触发伤害、改变战斗随机序列或将瞬时事件写进存档。
 - src/game/rendering/characters/：职业人物表现。KatanaCharacter / GreatswordCharacter / ShooterCharacter / MageCharacter 由 Scene 只读模拟状态取帧，射手身体与独立瞄准的武器分层、折光剪影复用同套素材，法师接入魔女人物本体。MageVfx 绘制状态、棱镜、分影与反应爆发，元素使的施法和主体落点交给 WeaponEffects。
 - data/katanaRework 统一控制太刀入口、旧卡别名和流派占位。正式版与开发版均开放极速流、残影流及对应断点。SHADOW_PRACTICE_ENABLED 仅在开发版开放残影六档专项练习。data/katanaGrowth 定义等级、积势上限与选卡。core/KatanaProgression 按击杀给经验，WarriorSystem 负责居合，KatanaShadow 管理前冲、牵影及三路共享命中，KatanaReturn 用两秒历史确定旧影，发动时从真身当前位置直线回斩。rendering/vfx/katanaShadow、katanaSever、katanaReturn 和 katanaShadowArt 只读模拟状态。KatanaUltimate 管理终极能量和施放，ShadowUltimate 负责影织与换影，rendering/vfx/shadowUltimateArt 负责表现。
-- DomainSystem / data/domain 管理法师独立坍缩领域武器；Simulation 调度，DamageMath 形成分量，CombatSystem 同次应用主爆发/真伤/生命压缩。DomainRenderer / DomainCharacter 只读实际状态；AudioService 缓存领域 OGG（兼容 WAV）并在暂停/清理时停播，见 docs/domain-weapon-design.md 与 docs/domain-character-art.md。
+- DomainSystem / data/domain 管理法师独立坍缩领域武器；Simulation 调度，DamageMath 计算分量和快照加成，CombatSystem 同次应用引力主爆发与真实生命压缩。DomainRenderer / DomainCharacter 只读实际状态；AudioService 缓存领域 OGG（兼容 WAV）并在暂停/清理时停播，见 docs/domain-weapon-design.md 与 docs/domain-character-art.md。
 - 领域保留三场合成，收拢中心锁定并跟随目标（范围内可攻击Boss→捕获目标→最近敌人），仅失效重选、无目标保留最后位置；捕获名单仍独立快照。W/M独立增强场/洞伤害，全域连斩去重，无量真实过载，形成后黑洞按实际位置向怪群巡游。V2四次强化已撤回。
 - codex/weaponCodex提供七武器归属与只读资料；升级/元素/反应从现有配置派生。CodexUI职业页合并武器资料和天赋、按武器分组；资料数量独立于v1天赋/敌人收藏进度。
 - TutorialSystem复用练习场提供领域八步教程，data/domainTutorial拥有步骤与观察状态；七武器已看记录独立，兼容原有职业记录，教程不授武器经验、结束重置演示构筑。

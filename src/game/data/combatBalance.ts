@@ -99,10 +99,11 @@ export const DOMAIN_DAMAGE = {
   field:.3, information:.08, levelGain:.12, overlap:.6, confluenceOverlap:.8, birth:2, currentHp:.04, currentHpCap:1,
   earlyPowerPenalty:.2, earlyPowerRecoveryLevel:5,
   holeTick:.12, fieldSlashDps:1.4, holeSlashDps:7/6, terminal:1.2, ember:.4,
-  coreBase:.08, corePerTarget:.02, coreCap:.30, projection:1.2,
-  boss:1.1, focus:1.25, armorPen:.30, lifesteal:.30, lifestealCap:.02,
+  // 普通增伤以小数加进适用技能的专精，不写入攻击基准或生命压缩。
+  coreBase:.08, corePerTarget:.02, coreCap:.30, projectionBonus:.20,
+  bossBonus:.10, focusBonus:.25, slashBonus:.25, stasisBonus:.20,
+  armorPen:.30, lifesteal:.30, lifestealCap:.02,
   siphonBase:.01, siphonTarget:.002, healingCap:.05,
-  slashEnhance:1.25, stasisEnhance:1.2,
 } as const;
 
 /** v141: approved missile design; damage factors stay out of system orchestration. */

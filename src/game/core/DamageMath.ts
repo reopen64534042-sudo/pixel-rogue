@@ -308,7 +308,7 @@ export function enemyGuardMultiplier(e: Enemy, origin: Readonly<Point>, type: Da
   return Math.abs(delta) <= g.arc / 2 ? g.mul : 1;
 }
 import { DOMAIN_DAMAGE as DD } from "../data/combatBalance";
-import { DOMAIN, domainHas, domainUpgrade, type DomainSnapshot } from "../data/domain";
+import { DOMAIN, domainUpgrade, type DomainSnapshot } from "../data/domain";
 
 /**
  * DamageMath —— 技能/派生 raw 伤害与最终承伤精度的纯函数计算层。
@@ -456,41 +456,59 @@ export function bossGroundTickDamage(attack: number, kind: "fire" | "frost"): nu
   return bossAttackDamage(attack, kind === "fire" ? "fireGround" : "frostGround") * BOSS.hazard.tick;
 }
 
-export const domainProjectionMultiplier=(s:DomainSnapshot)=>domainUpgrade(s,'projection')?DD.projection:1;
-export function domainBlackHoleMultiplier(s:DomainSnapshot,captured:number,boss=false) {
-  return (domainHas(s,'引力核心') ? 1+Math.min(DD.coreCap,DD.coreBase+DD.corePerTarget*captured) : 1)
-    * domainProjectionMultiplier(s)
-    * (boss && domainHas(s,'绝对引力') ? DD.boss : 1);
+const domainAttacks={
+  field:PA.domainField,fieldSlash:PA.domainFieldSlash,birth:PA.domainBirth,
+  holeTick:PA.domainHole,holeSlash:PA.domainHoleSlash,terminal:PA.domainTerminal,
+} as const;
+type DomainAttack=keyof typeof domainAttacks;
+
+/** 创建场/洞时锁定加成，命中时按实际目标选择。首领不吃过载停滞。 */
+export function domainAttackStats(base:CombatStatsSnapshot,cards:DomainSnapshot['cards'],upgrades:DomainSnapshot['upgrades'],captured:number) {
+  const projection=upgrades.includes('projection')?DD.projectionBonus:0;
+  const core=cards.includes('引力核心')?Math.min(DD.coreCap,DD.coreBase+DD.corePerTarget*captured):0;
+  const focus=cards.includes('质量聚焦')?DD.focusBonus:0;
+  const slash=cards.includes('裂界增幅')?DD.slashBonus:0;
+  function snapshot(boss:number,stasis:number):CombatStatsSnapshot {
+    const field=projection+stasis,hole=field+core+boss;
+    if (!hole && !focus && !slash) return base;
+    const skills={...base.skillDamageBonus};
+    const add=(kind:DomainAttack,bonus:number)=>{
+      const key=domainAttacks[kind].skillId;
+      if (bonus) skills[key]=(skills[key]??0)+bonus;
+    };
+    add('field',field);add('fieldSlash',field+slash);
+    add('birth',hole+focus);add('holeTick',hole);add('holeSlash',hole+slash);add('terminal',hole);
+    return {...base,skillDamageBonus:skills};
+  }
+  const attacker=snapshot(0,0);
+  return {attacker,bossAttacker:cards.includes('绝对引力')?snapshot(DD.bossBonus,0):attacker,
+    stunnedAttacker:cards.includes('静滞增幅')?snapshot(0,DD.stasisBonus):attacker};
 }
 export function domainWeaponMultiplier(level:number) {
   const levels=Math.max(0,Math.min(DOMAIN.maxLevel,level)-1);
   const earlyPenalty=DD.earlyPowerPenalty*Math.max(0,1-levels/(DD.earlyPowerRecoveryLevel-1));
   return 1+levels*DD.levelGain-earlyPenalty;
 }
-export const domainStasisMultiplier=(s:DomainSnapshot,stunned:boolean)=>stunned && domainHas(s,'静滞增幅')?DD.stasisEnhance:1;
-export function domainFieldDamage(s:DomainSnapshot,stunned=false) {
-  return s.damage*s.power*s.M*(DD.field+(domainUpgrade(s,'void')?DD.information:0))*domainProjectionMultiplier(s)*domainStasisMultiplier(s,stunned);
-}
-export function domainDamage(s:DomainSnapshot,kind:'birth'|'holeTick'|'fieldSlash'|'holeSlash'|'terminal',boss=false,stunned=false) {
-  const bonus=kind==='fieldSlash'?domainProjectionMultiplier(s):s.B*(boss && domainHas(s,'绝对引力')?DD.boss:1);
-  const slash=(kind==='fieldSlash'||kind==='holeSlash') && domainHas(s,'裂界增幅')?DD.slashEnhance:1;
-  const coefficient=kind==='fieldSlash'?DD.fieldSlashDps*DOMAIN.fieldSlash
+export function domainDamage(s:DomainSnapshot,kind:DomainAttack) {
+  const coefficient=kind==='field'?DD.field+(domainUpgrade(s,'void')?DD.information:0)
+    :kind==='fieldSlash'?DD.fieldSlashDps*DOMAIN.fieldSlash
     :kind==='holeSlash'?DD.holeSlashDps*DOMAIN.holeSlash:DD[kind];
-  return s.damage*s.power*s.M*coefficient*bonus*(kind==='birth'?s.F:1)*slash*domainStasisMultiplier(s,stunned);
+  return s.damage*s.power*s.M*coefficient;
+}
+export function domainAttackPower(s:DomainSnapshot,kind:DomainAttack,stats:Readonly<CombatStatsSnapshot>) {
+  return damageBeforeCritical(domainDamage(s,kind),stats,domainAttacks[kind]);
+}
+/** 面板单列全局增伤，预览不假设首领或停滞。 */
+export function domainPreviewDamage(s:DomainSnapshot,kind:DomainAttack) {
+  return domainAttackPower(s,kind,{...s.attacker,globalDamageBonus:0});
 }
 /** HP ratio stays 4%; the attack-based ceiling grows with weapon power. */
 export const domainCurrentHpDamage=(s:DomainSnapshot,hp:number)=>Math.min(hp*DD.currentHp,s.damage*s.power*DD.currentHpCap)*s.M;
 export const domainOverlapDamage=(first:number,second:number,confluence=false)=>first+second*(confluence?DD.confluenceOverlap:DD.overlap);
 export const domainEmberDamage=(damage:number)=>damage*DD.ember;
-export function domainTickDamage(s:DomainSnapshot,seconds:number,boss=false,remnant=false,stunned=false) {
-  const raw=domainDamage(s,'holeTick',boss,stunned)*seconds/DOMAIN.holeTick;
+export function domainTickDamage(s:DomainSnapshot,seconds:number,remnant=false) {
+  const raw=domainDamage(s,'holeTick')*seconds/DOMAIN.holeTick;
   return remnant?domainEmberDamage(raw):raw;
-}
-export function domainFieldPower(s:DomainSnapshot,stunned=false) {
-  return damageBeforeCritical(domainFieldDamage(s,stunned),s.attacker,PA.domainField);
-}
-export function domainFieldSlashPower(s:DomainSnapshot,raw:number) {
-  return damageBeforeCritical(raw,s.attacker,PA.domainFieldSlash);
 }
 export const domainPrimaryHealing=(loss:number,lifesteal:number,maxhp:number)=>Math.min(loss*lifesteal*DD.lifesteal,maxhp*DD.lifestealCap);
 export const domainSiphonHealing=(s:DomainSnapshot,count:number,maxhp:number)=>Math.min(DD.healingCap,DD.siphonBase+DD.siphonTarget*count)*s.M*maxhp;

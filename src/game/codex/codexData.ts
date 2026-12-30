@@ -290,7 +290,7 @@ export const ENEMY_ENTRIES: readonly CodexEntry[] = [
 export const WEAPON_ENTRIES:readonly CodexEntry[]=[
   ...OTHER_WEAPON_ENTRIES,
   {id:'w:domain',cat:'weapon',weapon:'domain',referenceKind:'overview',prof:'mage',name:'坍缩领域',icon:'✦',group:'法师',slot:'领域武器',status:'live',
-    desc:`自动预判最近敌人的位置并布场。落地时造成伤害，随后每 ${DOMAIN.fieldTick} 秒伤害一次。三个领域收拢成黑洞，收拢开始时圈内敌人算作捕获。收拢持续 ${DOMAIN.collapse} 秒，优先跟随射程内可攻击的首领，其次是捕获的敌人。两次开始收拢至少间隔 ${DOMAIN.collapseLock} 秒，称为坍缩锁。收拢结束即可继续布场。黑洞形成时伤敌才加武器经验。`},
+    desc:`预判最近可攻击敌人的位置布场。落地时造成伤害，随后每 ${DOMAIN.fieldTick} 秒伤害一次。三个领域收拢成黑洞，开始收拢时圈内敌人算作捕获。收拢持续 ${DOMAIN.collapse} 秒，优先跟随射程内可攻击的首领，其次是捕获的敌人。两次收拢至少间隔 ${DOMAIN.collapseLock} 秒，称为坍缩锁。收拢结束即可布场。已有三场时，第四场赶不及在解锁前落地就优先收拢。黑洞形成时伤敌才加武器经验。`},
   {id:'w:domain-growth',cat:'weapon',weapon:'domain',referenceKind:'mechanic',prof:'mage',name:'领域武器成长',icon:'✦',group:'法师',slot:'武器经验',status:'live',
     desc:`黑洞形成时，爆发让敌人损失生命就得 1 点武器经验。击杀也算，打中多个只计一次。普通领域、后续持续伤害和斩击不计。升级从之后新建的领域和黑洞开始生效。武器 Lv.${DOMAIN_UNLOCK_LEVELS.slash} 解锁斩击领域，Lv.${DOMAIN_UNLOCK_LEVELS.void} 解锁无量空处，其他等级随机获得一项不重复的升级。满级伤害倍率 ×${domainWeaponMultiplier(DOMAIN.maxLevel).toFixed(2)}。每级所需经验为 ${DOMAIN_XP.join(" / ")}。`},
   {id:'w:domain-hole',cat:'weapon',weapon:'domain',referenceKind:'mechanic',prof:'mage',name:'黑洞',icon:'🌀',group:'法师',slot:'领域技能',status:'live',
