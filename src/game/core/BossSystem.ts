@@ -1,7 +1,8 @@
 import { BOSS, BOSS_ATTACKS, BOSS_PHASES, BOSS_STOMP_RADIUS, THREE_HEADED_BEAST } from "../data/boss";
 import { WORLD, clamp } from "../data/constants";
 import { BOSS_ATTACK_PROFILES } from "../data/attackProfiles";
-import { bossAttackDamage, bossGroundTickDamage, bossRewardXp, reachesDamageThreshold } from "./DamageMath";
+import { bossAttackDamage, bossGroundTickDamage, bossRewardXp, bossVulnerability, reachesDamageThreshold } from "./DamageMath";
+import { tickCountdown } from "./FixedClock";
 import { frostSlowFactor } from "./ElementMath";
 import { tickDefenseReductions } from "./CombatStats";
 import { distanceToWall } from "./EnemyMovement";
@@ -25,8 +26,8 @@ export function bossInvulnerable(core: GameCore, e: Enemy): boolean {
 }
 
 export function bossDamageTakenMultiplier(core: GameCore, e: Enemy): number {
-  return e.boss && core.bossState?.enemy === e && core.bossState.action === "stagger"
-    ? bossAttackDamage(1, "vulnerability") : 1;
+  const s = core.bossState;
+  return e.boss && s?.enemy === e ? bossVulnerability(s.action === "stagger", s.openingT > 0) : 1;
 }
 
 function cooldowns(): BossState["cooldowns"] {
@@ -47,7 +48,7 @@ export function spawnBoss(core: GameCore): void {
     enemy: e, phase: 1, action: "intro", actionT: BOSS.intro,
     attack: null, lastAttack: null, cooldowns: cooldowns(), angle: a + Math.PI,
     targets: [], farT: 0, enraged: false, dashHit: false, summonedThrough: 1,
-    castRepeats: 0, castTickT: 0,
+    castRepeats: 0, castTickT: 0, openingT: 0,
   };
   core.shake = Math.max(core.shake, 2);
   core.audio.beep(65, 0.5, "sawtooth", 0.07, -25);
@@ -64,6 +65,7 @@ export function syncBossPhase(core: GameCore, e: Enemy): void {
   s.phase = phase;
   s.action = "transition";
   s.actionT = BOSS.transition;
+  s.openingT = 0;
   s.attack = null;
   s.lastAttack = null;
   s.targets = [];
@@ -222,6 +224,31 @@ function recover(s: BossState): void {
   s.actionT = BOSS.recover;
 }
 
+function chase(s: BossState): void {
+  s.action = "chase";
+  s.actionT = BOSS.actionInterval * (s.phase === 3 ? BOSS.finalIntervalMul : 1);
+  s.attack = null;
+}
+
+function hasOpening(attack: BossState["attack"]): boolean {
+  return attack === "breath" || attack === "nova" || attack === "marks";
+}
+
+/** 步末统一切换。巨兽行动前的普攻和之后的反震、千刃读取同一段破绽。 */
+export function advanceBossOpening(core: GameCore, playerDt: number): void {
+  const s = core.bossState;
+  if (!s || s.enemy.dead || core.ultimate.frozen(s.enemy)) return;
+  if (s.action === "cast" && hasOpening(s.attack)) {
+    // 施放计时、待喷吐或待锁定轮次、已锁定的直接打击都结束才可反打。余火独立。
+    if (s.actionT > 0 || s.castRepeats > 0 || core.bossStrikes.some(z => z.attack === s.attack)) return;
+    recover(s);
+    s.openingT = BOSS.openingDuration;
+  } else if (s.action === "recover" && s.openingT > 0) {
+    s.openingT = tickCountdown(s.openingT, playerDt);
+    if (s.openingT === 0 && s.actionT <= 0) chase(s);
+  }
+}
+
 function impact(core: GameCore, s: BossState, attack: NonNullable<BossState["attack"]>, at: Point = s.enemy,
   r = 0, innerR = 0, points: Point[] = []): void {
   if (core.bossState !== s || s.enemy.dead || s.action === "transition") return;
@@ -323,7 +350,7 @@ function updateHazards(core: GameCore, s: BossState, dt: number): void {
   // 每轮三个落点同步到期，下一轮另行锁定。先让整轮判完位置并显示，再处理一次伤害与脱离。
   let marksDamage: number | undefined;
   for (const strike of core.bossStrikes) {
-    strike.t -= dt;
+    strike.t = strike.attack === "spikes" ? strike.t - dt : tickCountdown(strike.t, dt);
     if (strike.t <= 0) {
       const d = Math.hypot(core.player.x - strike.x, core.player.y - strike.y);
       if (d >= strike.innerR && d <= strike.r) {
@@ -362,18 +389,17 @@ export function updateBosses(core: GameCore, dt: number): boolean {
   else s.farT = 0;
   if (s.farT >= BOSS.enrageTime) s.enraged = true;
   if (distance < BOSS.enrageEndDistance) s.enraged = false;
-  s.actionT -= dt;
+  s.actionT = hasOpening(s.attack) ? tickCountdown(s.actionT, dt) : s.actionT - dt;
   if (s.action === "intro" || s.action === "transition") {
     if (s.actionT <= 0) {
       if (s.action === "transition") summon(core, s);
-      s.action = "chase";
-      s.actionT = BOSS.actionInterval * (s.phase === 3 ? BOSS.finalIntervalMul : 1);
+      chase(s);
     }
   } else if (s.action === "windup") {
     if (s.actionT <= 0) resolveAttack(core, s);
   } else if (s.action === "cast") {
     s.castTickT -= dt;
-    if (s.castRepeats > 0 && s.castTickT <= 0) {
+    if (s.castRepeats > 0 && s.castTickT <= 1e-9) {
       s.castRepeats--;
       if (s.attack === "breath") {
         resolveBreath(core, s);
@@ -384,7 +410,7 @@ export function updateBosses(core: GameCore, dt: number): boolean {
       }
     }
     if (core.bossState !== s || core.state !== "play") return true;
-    if (s.action === "cast" && s.actionT <= 0) recover(s);
+    if (s.action === "cast" && s.actionT <= 0 && !hasOpening(s.attack)) recover(s);
   } else if (s.action === "dash") {
     const x0 = e.x, y0 = e.y;
     const lane = bossChargeLane(s, core.player.r, Math.min(dt, Math.max(0, s.actionT + dt)));
@@ -407,11 +433,7 @@ export function updateBosses(core: GameCore, dt: number): boolean {
       core.shake = Math.max(core.shake, 2);
     }
   } else if (s.action === "recover" || s.action === "stagger") {
-    if (s.actionT <= 0) {
-      s.action = "chase";
-      s.actionT = BOSS.actionInterval * (s.phase === 3 ? BOSS.finalIntervalMul : 1);
-      s.attack = null;
-    }
+    if (s.actionT <= 0 && s.openingT === 0) chase(s);
   } else {
     const attack = s.actionT <= 0 ? chooseAttack(s, distance) : null;
     if (attack) startAttack(core, s, attack);

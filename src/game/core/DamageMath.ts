@@ -505,6 +505,10 @@ export function missileGroundPower(dps: number, stats: CombatStatsSnapshot) {
 export function bossAttackDamage(attack: number, move: keyof typeof BOSS_DAMAGE): number {
   return attack * BOSS_DAMAGE[move];
 }
+/** 同类临时易伤只取最高一项。难度倍率仍在最终承伤层独立应用。 */
+export function bossVulnerability(stagger: boolean, opening: boolean): number {
+  return Math.max(stagger ? BOSS_DAMAGE.vulnerability : 1, opening ? BOSS_DAMAGE.openingVulnerability : 1);
+}
 export function bossRewardXp(wave: number, xpMul: number): number {
   return Math.round((25 + (wave - 1) * ELITE_XP_STEP) * BOSS.reward.xpMul * xpMul);
 }

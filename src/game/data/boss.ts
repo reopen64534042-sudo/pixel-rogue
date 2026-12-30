@@ -34,11 +34,12 @@ export const BOSS = {
   chargeMinDistance: 90,
   chargePriorityDistance: 220,
   recover: 0.28,
+  openingDuration: 0.8,
   charge: { duration: 0.65, speed: 440, stagger: 1, cooldowns: [5.6, 6.4, 4.8] },
   breath: { radius: 210, arc: 65 * Math.PI / 180, groundDistances: [100, 170], duration: 0.9, tick: 0.36, repeats: 2 },
-  nova: { innerRadius: 45, radius: 155, secondInnerRadius: 58, secondRadius: 185, repeatDelay: 0.65 },
+  nova: { innerRadius: 45, radius: 155, secondInnerRadius: 78, secondRadius: 185, repeatDelay: 0.65 },
   spikes: { radius: 36, spacing: 65, count: 3, stagger: 0.18 },
-  marks: { radius: 38, offset: 58, count: 3, salvos: 3, salvoGap: 0.18 },
+  marks: { radius: 32, offset: 58, count: 3, salvos: 3, salvoGap: 0.18 },
   chain: { length: 270, width: 18, jumpRange: 100 },
   hazard: { radius: 30, duration: 4, tick: 1, max: 4, slow: 0.4 },
   slowDuration: 3,
@@ -59,7 +60,7 @@ export const BOSS_ATTACKS: Record<BossAttackId, { name: string; windup: number; 
   breath: { name: "焚野吐息", windup: 0.7, cooldown: 4.6 },
   nova: { name: "双重霜环", windup: 0.85, cooldown: 5.8 },
   spikes: { name: "冰川连刺", windup: 0.65, cooldown: 4.2 },
-  marks: { name: "三轮雷罚", windup: 0.6, cooldown: 4.8 },
+  marks: { name: "三轮雷罚", windup: 0.8, cooldown: 4.8 },
   chain: { name: "贯雷锁链", windup: 0.55, cooldown: 5.6 },
 };
 

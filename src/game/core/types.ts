@@ -416,6 +416,8 @@ export interface BossState {
   phase: BossPhase;
   action: "intro" | "chase" | "windup" | "dash" | "stagger" | "recover" | "transition" | "cast";
   actionT: number;
+  /** 招牌技能的自然破绽。按玩家战斗时间计，与敌方时钟的收招并行。 */
+  openingT: number;
   attack: BossAttackId | null;
   lastAttack: BossAttackId | null;
   cooldowns: Record<BossAttackId, number>;

@@ -1,6 +1,6 @@
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { FIXED_STEP } from "./FixedClock";
-import { updateBosses } from "./BossSystem";
+import { advanceBossOpening, updateBosses } from "./BossSystem";
 import { updateHostileHazards } from "./HostileHazards";
 import { updateDomain } from './DomainSystem';
 import { BACKDROP_HEIGHT, VIEW, WORLD, clamp } from "../data/constants";
@@ -80,6 +80,7 @@ export function update(this: GameCore, dt: number) {
   if (updateBosses(this, enemyDt)) return;
   if (updateEnemies.call(this, enemyDt)) return;
   this.ultimate.update(this, dt);
+  advanceBossOpening(this, dt);
   updateProgression.call(this, dt);
   if (collecting) {
     updateWave.call(this, dt);

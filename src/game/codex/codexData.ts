@@ -170,7 +170,7 @@ export const ENEMY_ENTRIES: readonly CodexEntry[] = [
     desc: `${ELITE_DRUMMER_AURA.radius}px内友军移速+${Math.round((ELITE_DRUMMER_AURA.speedMul-1)*100)}%、伤害+${Math.round((ELITE_DRUMMER_AURA.dmgMul-1)*100)}%，光环同项取最高、不叠加。预警${MS.sonic.windup}秒后释放半径${MS.sonic.radius}px的物理音爆环，经过的友军获得${MS.sonic.rally}秒移速强化。分裂词缀产生普通战鼓手。` },
   {
     id: enemyId("boss_three"), cat: "enemy", name: "三首巨兽", spr: "boss_three", link: "boss_three", boss: true,
-    desc: `每 10 波出现。生命降至 ${BOSS.thresholds.map((ratio) => Math.round(ratio * 100) + "%").join(" / ")} 时转阶段，免伤 ${BOSS.transition} 秒并召唤随从。免疫硬控与击退，减速效果减半。冲锋结束硬直 ${BOSS.charge.stagger} 秒，承伤 +${Math.round((BOSS_DAMAGE.vulnerability - 1) * 100)}%。贴近可躲霜环。雷罚逐轮锁定，同轮重叠只算一击。贯雷会经随从跳电。随从无经验与掉落，清完才能过波。首领必掉 ${BOSS.reward.chests} 普通宝箱、${BOSS.reward.potions} 血包及 ${BOSS.reward.xpMul} 倍精英经验。`,
+    desc: `每 10 波出现。生命降至 ${BOSS.thresholds.map((ratio) => Math.round(ratio * 100) + "%").join(" / ")} 时转阶段，免伤 ${BOSS.transition} 秒并召唤随从。免疫硬控与击退，减速效果减半。冲撞后硬直 ${BOSS.charge.stagger} 秒，承伤 +${Math.round((BOSS_DAMAGE.vulnerability - 1) * 100)}%。吐息结束、第二道霜环或第三轮雷罚落下后露出破绽，${BOSS.openingDuration} 秒内承伤 +${Math.round((BOSS_DAMAGE.openingVulnerability - 1) * 100)}%。贴近可躲霜环。雷罚逐轮锁定，同轮重叠只算一击。贯雷会经随从跳电。随从无经验与掉落，清完才能过波。首领必掉 ${BOSS.reward.chests} 普通宝箱、${BOSS.reward.potions} 血包及 ${BOSS.reward.xpMul} 倍精英经验。`,
     status: "live",
   },
   {

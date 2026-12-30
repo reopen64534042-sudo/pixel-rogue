@@ -46,7 +46,7 @@
 | 怪物基础与生成 | data/enemies.ts：ETYPES；core/EnemyStatSources.ts / EnemySystem.spawnEnemy | HP/攻击/速度、防御和攻击增伤三类解析；波次与难度；保留 RNG 顺序 |
 | 怪物刷新与精英 | data/enemies.ts、data/waveBatches.ts、core/WaveBatches.ts、core/WaveSystem.ts | w0、主题权重、signature、固定阵容、接批条件、精英批次、词缀、Boss 波次替代 |
 | 怪物行为与危险区 | core/EnemyBehaviors.ts / EnemySystem.ts / HostileHazards.ts | behavior、发弹、接触、自爆、行动门禁、危险区所有者与快照；仅配置 dmg 不会创造技能 |
-| 难度与 Boss | data/difficulty.ts / boss.ts；core/BossSystem.ts | 生成时的 armorAdd 和 damageTakenMul，首领转阶段无敌、硬直易伤与独立生命曲线 |
+| 难度与 Boss | data/difficulty.ts / boss.ts / combatBalance.ts、core/BossSystem.ts / Simulation.ts | 生成时的 armorAdd 和 damageTakenMul，首领转阶段无敌、冲撞硬直、[收招破绽](boss-three-headed-beast.md#boss-opening)与独立生命曲线。原收招按敌方时间，新增破绽在固定步末按玩家时间更新 |
 | 统计与存储 | core/types.ts：DamageSource / DamageTotals；GameCore.dmgBy / resetGame / 报告 | 全局与本波、武器分项口径；保留旧战绩读取兼容，不改历史数据 |
 | 显示与图鉴 | ui/GameUI.ts / DomainStats.ts / CodexUI.ts；game/codex/weaponCodex.ts / codexData.ts / CodexSystem.ts | 伤害/防御/成长/技能说明；稳定 ID、记录与解锁；不让 UI 成为战斗来源 |
 | 模拟与清理 | core/Simulation.ts / GameCore.resetGame；对应系统清理函数 | 新状态更新、暂停、换波/重开清理；Scene/Renderer 只读表现 |

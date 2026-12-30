@@ -197,14 +197,25 @@ function fireStream(ctx: PixelPainter, origin: Point, angle: number, time: numbe
   }
 }
 
+/** 二环缺图时向外长出冰牙。留出像素取整和描边，尖端也不越过危险区。 */
+function frostTeeth(ctx: PixelPainter, at: Point, r: number, alpha: number, outer = Infinity, scale = 1): void {
+  for (let i = 0; i < 28; i++) {
+    const a = i / 28 * TAU;
+    const height = (7 + noise(i) * 8) * scale;
+    const d = Math.min(r, outer - height - 2);
+    shard(ctx, at.x + Math.cos(a) * d, at.y + Math.sin(a) * d, 2, height, a + Math.PI / 2, alpha);
+  }
+}
+
 function impactGround(ctx: PixelPainter, v: BossImpact, time: number): void {
   const elapsed = v.max - v.t;
-  if (v.attack === "nova" && drawImpactFloor(ctx,
-    v.innerR === BOSS.nova.secondInnerRadius ? "echo" : "frost", v, v.r, "release", elapsed)) return;
+  const echo = v.attack === "nova" && v.innerR === BOSS.nova.secondInnerRadius;
+  if (v.attack === "nova" && drawImpactFloor(ctx, echo ? "echo" : "frost", v, v.r, "release", elapsed)) return;
   if ((v.attack === "stomp" || v.attack === "spikes") &&
       drawImpactFloor(ctx, v.attack, v, v.r, "release", elapsed)) return;
   if (v.attack === "marks") stormBranches(ctx, v, v.r, 1, time, false, elapsed);
-  if (drawGeneratedImpact(ctx, v)) return;
+  // 旧图集只按外径缩放，不能表达二环扩大的安全内圈。
+  if (!echo && drawGeneratedImpact(ctx, v)) return;
   const k = 1 - sat(v.t / v.max), fade = sat(v.t / (v.max * 0.65));
   if (v.attack === "stomp" || v.attack === "charge") {
     ring(ctx, v.x, v.y, v.r * (0.3 + k * 0.7), P.pBrown, fade * 0.7, 2);
@@ -216,13 +227,12 @@ function impactGround(ctx: PixelPainter, v: BossImpact, time: number): void {
       shard(ctx, x, y - Math.sin(k * Math.PI) * 8, 2, 4 + noise(i) * 5, a, fade * 0.7, true);
     }
   } else if (v.attack === "nova") {
-    const r = v.innerR + (v.r - v.innerR) * Math.min(1, k * 3);
+    const inner = echo ? v.innerR + 4 : v.innerR;
+    const outer = echo ? v.r - 2 : v.r;
+    const r = inner + (outer - inner) * Math.min(1, k * 3);
     ring(ctx, v.x, v.y, r, P.iceDeep, fade * 0.6, 3);
     ring(ctx, v.x, v.y, r - 2, P.iceCyan, fade * 0.8);
-    for (let i = 0; i < 28; i++) {
-      const a = i / 28 * TAU;
-      shard(ctx, v.x + Math.cos(a) * r, v.y + Math.sin(a) * r, 2, 7 + noise(i) * 8, a + Math.PI / 2, fade);
-    }
+    frostTeeth(ctx, v, r, fade, echo ? v.r : Infinity);
   } else if (v.attack === "spikes") {
     const rise = Math.min(1, k * 7), fadeIce = Math.min(1, v.t / 0.28);
     ring(ctx, v.x, v.y, v.r, P.iceDeep, fadeIce * 0.35);
@@ -280,6 +290,8 @@ export function drawBossWorld(core: BossView, ctx: PixelPainter, highContrast = 
       lightningSeal(ctx, z, z.r, progress, highContrast);
     } else {
       const drawn = drawImpactFloor(ctx, z.attack === "nova" ? "echo" : "spikes", z, z.r, "windup", progress);
+      if (!drawn && z.attack === "nova")
+        frostTeeth(ctx, z, z.innerR + 3, 0.55 + progress * 0.4, z.r, 0.35 + progress * 0.4);
       if (!drawn || highContrast)
         dangerTicks(ctx, z.x, z.y, z.r, P.iceCyan, P, highContrast, z.innerR > 0 ? 16 : 6);
     }

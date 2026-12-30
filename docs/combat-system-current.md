@@ -83,7 +83,7 @@ StatModel **已经用于运行时**的玩家投影和敌人生成；StatSheets �
 | 护甲穿透 / 破甲 | 各减甲效果独立按原护甲计算，先取最低结果，再对剩余正甲应用穿透 | 不降低元素抗性，穿透由调用路径提供 |
 | 元素抗性穿透 | 敌方快照中的正抗性变为 `max(0, res - pen)`，再走原 floor/cap；负抗性不放大 | 不是护甲穿透；当前来源为元素使「破法」15% |
 | 难度承伤倍率 | `Enemy.damageTakenMul`，计算器之外最终乘算 | 真实、百分比生命伤害和 DoT 仍受影响 |
-| Boss 状态倍率 | 转阶段无敌；硬直时由 bossDamageTakenMultiplier 提供易伤 | 不应伪装成某一种抗性 |
+| Boss 状态倍率 | 转阶段无敌，`bossDamageTakenMultiplier` 读取冲撞硬直与收招破绽，同类易伤取最高 | 独立于防御与抗性 |
 
 例如原始伤害 100、无增伤/暴击、目标 DEF=50、火抗=25%、tough=20%：
 
@@ -106,7 +106,7 @@ StatModel **已经用于运行时**的玩家投影和敌人生成；StatSheets �
 图鉴显示基础配置。[spawnEnemy](../src/game/core/EnemySystem.ts) 读取 `ETYPES` 及[当前难度](../src/game/data/difficulty.ts)，由 [EnemyStatSources](../src/game/core/EnemyStatSources.ts) 分别解析生命、攻击与速度，防御，以及攻击增伤。怪物能造成某种属性的伤害，并不会自动获得对应抗性。
 
 - 已声明 `defense` 的配置从第 9 波起每波额外增加 1.2 护甲，最多增加 24。未声明该字段的配置跳过这部分成长。两者都可能获得难度阶层与深渊的 `armorAdd`。
-- 抗性可以为负。护甲、元素抗性与 `tough` 之后还有最终承伤倍率，含难度阶层、深渊和启用时的命运税。首领转阶段无敌，冲锋后硬直另有 1.15 倍易伤。
+- 抗性可以为负。护甲、元素抗性与 `tough` 之后还有最终承伤倍率，含难度阶层、深渊和启用时的命运税。首领转阶段无敌。冲撞硬直保留 1.15 倍，吐息、双重霜环和三轮雷罚结束后新增 0.8 秒破绽，试用 1.15 倍。直伤、真实分量和持续伤害均在实际结算时读取。详见[首领反击时机](boss-three-headed-beast.md#boss-opening)。
 - 岩石兽与精英岩石巨兽复用 `brute`。17 份基础配置对应 18 条图鉴，逐项查[覆盖清单](combat-coverage.md)和[怪物数值表](monster-numerics.md)。
 
 ## 4. 盾、无敌和控制独立处理
