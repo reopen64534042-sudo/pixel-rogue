@@ -1310,7 +1310,7 @@ export class StartMenuUI {
       if (step === DS.gems)
         return {
           title: "靠近蓝色经验球 · 人物经验",
-          body: "实战中人物升级得属性点和领域值。捡球不会增加武器经验。",
+          body: "人物升级提升基础伤害、生命、施法速度和领域值。捡球不会增加武器经验。",
         };
       return {
         title: "领域师教程完成",
@@ -1375,12 +1375,12 @@ export class StartMenuUI {
     if (greatsword && step === tutorialGemStep(prof, this.core.mageWeapon))
       return {
         title: "拾取经验球",
-        body: "靠近蓝色经验球。实战中人物升级得属性点。大剑没有单独等级，开局和第 3 波后可选天赋。",
+        body: "靠近蓝色经验球提升人物等级。大剑没有单独等级，开局和第 2 波后可选天赋。",
       };
     if (step === tutorialGemStep(prof, this.core.mageWeapon))
       return {
         title: "靠近蓝色经验球 · 人物经验",
-        body: "实战升级得属性点。休整强化一次，消耗 1 属性点和 1 次选择额度。",
+        body: "升级提升人物属性和抽卡品质。每次休整强化一次，首领波再加一次。",
       };
     return {
       title: "教程完成",

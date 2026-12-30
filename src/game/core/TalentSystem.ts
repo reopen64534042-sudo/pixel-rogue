@@ -2,7 +2,7 @@ import { KATANA_CORES, SHADOW_ADVANCED, SHADOW_ULTIMATES, SPEED_ADVANCED, SPEED_
 import { katanaPickLevel } from "../data/katanaGrowth";
 import { katanaDraft } from "../data/katanaDraft";
 import { hasKatanaShadow, isKatanaRun, isKatanaArt, KATANA_BRANCHING_ENABLED, shadowChoiceNames } from "../data/katanaRework";
-import { TALENT_FALLBACK_POINTS, hash01 } from "../data/constants";
+import { hash01 } from "../data/constants";
 import { DOMAIN_TALENT_AUDIO } from '../data/domainAudio';
 import { statBase } from "../data/stats";
 import { LIGHTNING_FLASH, RAMP, UPGRADES, talentMatchesBuild } from "../data/talents";
@@ -16,8 +16,7 @@ import {
   reconcileRuntimeToCaps,
   restoreRuntimeState,
 } from "./RuntimeStateProtection";
-import { attributeStatSources } from "./AttributeSources";
-import { applyTalentStatProjection } from "./TalentStatSources";
+import { applyGrowthProjection } from "./growth/AttributeProjection";
 import {
   canTakeRouteCard, findTalentRoute, isLegacyOffer, learnedFinals, nextRouteStep, progressingRoutes,
   TALENT_FINAL_LIMIT, talentSlotKey,
@@ -47,28 +46,28 @@ export function canOffer(this: GameCore, u: Talent) {
   return canTakeRouteCard(this.talentRoute, this.player.picks, u.n) && meetsRequirements.call(this, u);
 }
 
-function meetsRequirements(this: GameCore, u: Talent, original = false) {
+function meetsRequirements(this: GameCore, u: Talent, original = false, future = false) {
   // 阶段 0 隔离整个太刀旧池，含战士共享卡。大剑仍走原有判定。
   if (isKatanaRun(this)) return false;
   // retired / hidden：v165 已删除旧表与退役卡，保留判定防御异常数据。
   if (u.hidden || u.retired) return false;
   if ((this.player.upCounts[u.n] || 0) >= u.max) return false;
   // 旧原格可能在 v199 加入闪避门槛前抽到。仅重验持久前置，不倒套新抽条件。
-  if (!original && u.req && !u.req(this.player)) return false;
+  if (!original && !future && u.req && !u.req(this.player)) return false;
   if (!talentMatchesBuild(u, this)) return false;
   if (
-    u.mageRequiresReaction &&
+    !future && u.mageRequiresReaction &&
     (this.prof !== "mage" ||
       !this.mageReactionIds.includes(u.mageRequiresReaction))
   )
     return false;
   if (
-    u.mageMinElements &&
+    !future && u.mageMinElements &&
     (this.prof !== "mage" ||
       this.mageElements.length < u.mageMinElements)
   )
     return false;
-  if (u.requiresDomainUpgrade && (this.prof!=='mage' || this.mageWeapon!=='domain' || !this.domain.upgrades.includes(u.requiresDomainUpgrade))) return false;
+  if (!future && u.requiresDomainUpgrade && (this.prof!=='mage' || this.mageWeapon!=='domain' || !this.domain.upgrades.includes(u.requiresDomainUpgrade))) return false;
   const picks = this.player.picks;
   // S2 链式依赖（混合式抽取）：未持有前置时 L2/L3 不进池。
   if (u.requires && !picks.includes(u.requires)) return false;
@@ -119,18 +118,7 @@ export function recompute(this: GameCore) {
     if (!talent) throw new Error(`未知天赋: ${n}`);
     talent.f(this.player);
   }
-  const attributes = attributeStatSources(this.attributePicks);
-  applyTalentStatProjection(
-    this.player,
-    {
-      potionMaxHpGrow: this.potionMaxHpGrow,
-    },
-    attributes.scalars,
-    this.prof,
-    this.warriorStyle,
-    this.mageWeapon,
-    attributes.keyed,
-  );
+  applyGrowthProjection(this.player, this);
   restoreRuntimeState(this.player, runtime);
   reconcileRuntimeToCaps(this.player, capsBefore, effectiveCaps(this.player));
   this.player.hp = Math.max(0, Math.min(hpBefore, this.player.maxhp));
@@ -205,18 +193,7 @@ function applyTalent(this: GameCore, u: Talent) {
   // S4-C C1/C2/C3-A：学习后同步已迁移卡的权威属性投影（幂等，只取决于 picks
   // 与实例持久来源；persistent 必传，理由同 recompute 处注释）
   // S1：同理必须带上属性来源，否则学一张卡就把属性加点抹掉
-  const attributes = attributeStatSources(this.attributePicks);
-  applyTalentStatProjection(
-    this.player,
-    {
-      potionMaxHpGrow: this.potionMaxHpGrow,
-    },
-    attributes.scalars,
-    this.prof,
-    this.warriorStyle,
-    this.mageWeapon,
-    attributes.keyed,
-  );
+  applyGrowthProjection(this.player, this);
   applyOnAcquireEffect(u.n, this.player, lvBefore);
   if (u.n === "三段斩" && this.wavePhase === "rest") {
     // 原有格继续显示剩余时间，新增两格就绪。读档只恢复三个独立进度。
@@ -359,15 +336,15 @@ export function openLevelPanel(this: GameCore) {
     this.talentRoute.guarantee = null;
     this.talentRoute.round = null;
     syncPriority(this);
-    // 把剩余天赋次数转成属性点，避免空面板卡死。
-    const n = this.pendingLevels;
+    // 尚可由闪避、武器升级或元素解锁的牌才保留机会，互斥、上限和路线始终有效。
+    const later = UPGRADES.some(card => canTakeRouteCard(this.talentRoute, this.player.picks, card.n)
+      && meetsRequirements.call(this, card, false, true));
+    this.growth.talentDebt = later ? this.growth.talentDebt + this.pendingLevels : 0;
     this.pendingLevels = 0;
     this.startTalentPending = false;
-    const points = n * TALENT_FALLBACK_POINTS;
-    this.attributePoints += points;
     this.bpMode = null;
     this.slots = [];
-    showReward(this, `天赋已尽 · 属性点 +${points}`);
+    showReward(this, later ? "天赋待补 · 满足条件后补选" : "已学完可用天赋");
     if (this.wavePhase === "rest") this.advanceRestChoices();
     else if (this.boxPicks > 0) this.openBoxPanel();
     else this.view.level();

@@ -850,7 +850,7 @@ export interface BurnZone extends Point {
   t: number;
 }
 /** 方尖碑徽记的实际领取结果，只用于本波提示。 */
-export type ObeliskReward = "choice" | "overflow";
+export type ObeliskReward = "choice" | "carry" | "overflow";
 export interface Box extends Point {
   /** 机关掉落与普通成长徽记共用结算，拾取时据此标记来源。 */
   source?: "obelisk";

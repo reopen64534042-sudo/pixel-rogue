@@ -8,7 +8,7 @@ import { xpRequired, type GrowthRules } from "../game/data/growthRules";
 import { LASER_UPGRADES, LASER_XP } from "../game/data/laser";
 import { MISSILE_UPGRADES, MISSILE_XP } from "../game/data/missile";
 import { SPECIAL_LEVELS, SPECIAL_UPGRADES } from "../game/data/specialShot";
-import type { ActiveRunSnapshot } from "./RunSaveService";
+import type { RunSnapshotBase as ActiveRunSnapshot } from "./RunSaveService";
 
 type Weapons = ActiveRunSnapshot["weapons"];
 
@@ -36,7 +36,7 @@ function shooterHistory(
   });
 }
 
-function staffHistory(run: ActiveRunSnapshot, rules: GrowthRules, fresh: boolean): boolean {
+function staffHistory(run: ActiveRunSnapshot, rules: GrowthRules): boolean {
   const m = run.weapons.mage;
   const { elements, elementPickLevels: levels, staffLevel: level, mainElement, upgrades } = m;
   if (!belowNext(m.staffXp, xpRequired("staff", level, rules)) ||
@@ -46,7 +46,7 @@ function staffHistory(run: ActiveRunSnapshot, rules: GrowthRules, fresh: boolean
   const done = elements.length + Number(mainElement !== null);
   // 旧开发面板会清空时间线。缺失的前缀不补造，后续实际领悟仍可追加。
   const missing = elements.length - levels.length;
-  if (done > earned || missing < 0 || (fresh && missing > 0) ||
+  if (done > earned || missing < 0 ||
       levels.some((lv, i) => lv < gates[i + missing] || lv > level ||
         (i + missing === 0 && lv !== 1) || (i > 0 && lv < levels[i - 1]))) return false;
   if (mainElement === null ? m.subOrder.length > 0 :
@@ -75,10 +75,10 @@ function staffHistory(run: ActiveRunSnapshot, rules: GrowthRules, fresh: boolean
     unlocked.push(levels[(i === 0 ? 1 : 2) - missing]);
   }
   const lost = reactions.length - m.reactionUnlockLevels.length;
-  if (lost < 0 || (fresh && lost > 0) || (reactions.length === 3 && lost === 2) ||
+  if (lost !== (missing === 3 ? 3 : missing === 2 ? 1 : 0) ||
       m.suit !== (reactions.length ? MAGE_REACTIONS[reactions[0]].suit : null)) return false;
   // 无时间线的旧版预设从末元素到首元素开始登记，再依次登记相邻配对。
-  const rotated = !fresh && missing === 3 && lost === 3 &&
+  const rotated = missing === 3 && lost === 3 &&
     ordered([reactions[2], reactions[0], reactions[1]], m.reactionIds);
   if (!rotated && !ordered(reactions, m.reactionIds)) return false;
   if (m.reactionUnlockLevels.some((lv, i, history) => {
@@ -112,7 +112,7 @@ export function validWeaponHistory(run: ActiveRunSnapshot, rules: GrowthRules, f
         SPECIAL_UPGRADES.some(u => u.id === id && u.minPick <= i + 1));
   }
   if (run.prof !== "mage") return true;
-  if (run.mageWeapon === "arcane") return staffHistory(run, rules, fresh);
+  if (run.mageWeapon === "arcane") return staffHistory(run, rules);
   return belowNext(domain.xp, xpRequired("domain", domain.level, rules)) &&
     (rules !== "legacy" || Number.isInteger(domain.xp)) &&
     domain.upgrades.length === domain.level - 1 && domain.upgrades.every((id, i) => {

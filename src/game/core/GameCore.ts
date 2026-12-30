@@ -25,9 +25,7 @@ import {
   cloneCleanRecord,
   cloneDamageTotals,
   cloneMageDamage,
-  deserializeAttrChoices,
   deserializeTalentSlots,
-  serializeAttrChoices,
   serializeSlots,
   type ActiveRunSnapshot,
   type ActiveRunSummary,
@@ -77,15 +75,10 @@ import {
   killEnemy,
 } from "./CombatSystem";
 import type { AttributePoint } from "./AttributeSources";
-import {
-  attrPicksPerWave,
-  grantAttrPicks,
-  chooseAttr,
-  openAttrPanel,
-  refreshAttr,
-  restoreRangeChoice,
-  type AttrChoice,
-} from "./AttributeSystem";
+import { deserializeOffersV5, serializeOffersV5 } from "../../services/RunGrowthV5";
+import { grantAttrPicks, chooseAttr, openAttrPanel, refreshAttr } from "./growth/AttributeRuntime";
+import type { AttributeOffer } from "./growth/AttributeOffers";
+import { newGrowthLedger } from "./growth/GrowthLedger";
 import { nearestEnemy, spawnEnemy } from "./EnemySystem";
 import { updateMageElements } from "./ElementSystem";
 import {
@@ -101,7 +94,7 @@ import {
   updateMageCasting,
 } from "./MageSystem";
 import { meleeSwing } from "./MeleeSystem";
-import { grantOverflowReward, grantPlayerXp } from "./ProgressionSystem";
+import { grantOverflowReward, grantPlayerXp, settleGrowth } from "./ProgressionSystem";
 import { devSetSpecialLevel, gainSpecialXp } from "./SpecialSystem";
 import {
   warriorIaiCap,
@@ -312,9 +305,9 @@ export class GameCore {
   playerKnockVx = 0;
   playerKnockVy = 0;
   /**
-   * S2：本波是否已经发过节点天赋。
+   * 本波是否已处理普通天赋排期或补选。
    *
-   * 非太刀武器每 4 波在休整时发放天赋，同波只发一次。太刀按经验跨级入队。
+   * 普通天赋按排期发放，空闲休整至多补一次。太刀按经验跨级入队。
    */
   waveTalentGiven = false;
   /** Issue #71：剩余宝箱点数转为经验 + 血包（无强化项时的兜底） */
@@ -372,7 +365,7 @@ export class GameCore {
    */
   attributePicks: AttributePoint[] = [];
   /**
-   * 本局属性选择相对同级期望品质的累计偏离。
+   * 非功能卡原品质相对抽取时同级期望的累计偏离，祝福不改变计分。
    * 未勾选「命运税」时完全不参与任何难度计算；勾选后正向偏离透明转化为敌人强化。
    */
   qualityScore = 0;
@@ -690,7 +683,7 @@ export class GameCore {
   /* —— 元素法师 v2：法杖成长与轮盘 ——
    *
    * 元素/反应/法杖等级是**职业成长**，不放 Player.upCounts：upCounts 是
-   * 每 4 波三选一的天赋卡计数器，混用会让旧卡与元素进度互相污染。
+   * 普通天赋卡计数器，混用会让旧卡与元素进度互相污染。
    * 全部放 GameCore，与充能/相位/镜像一致，且 recompute 不会抹掉。
    */
   /** 已获得元素，按获得顺序（最多 3 个）。 */
@@ -817,27 +810,16 @@ export class GameCore {
     | null = null;
   /** 一波内连续触发多次选择时排队，休整时在 pending 之后依次处理。 */
   mageElementPickQueue: ("second" | "third" | "grandmaster")[] = [];
-  /**
-   * S1/v139：本次休整可用的属性消费额度（波次 + 成长徽记）。为 0 时属性面板不出现。
-   * 不进 parity 快照白名单：它只驱动面板流程，不参与任何数值计算。
-   */
+  growth = newGrowthLedger();
+  settleGrowth = settleGrowth.bind(this);
+  /** v5 两字段同步记录剩余次数。旧待选结清前分别表示额度和点数。 */
   attrPicks = 0;
-  /** 升级获得的属性点池（v139）：每级 +2，休整时按额度消费。 */
   attributePoints = 0;
-  /** 普通宝箱的品质祝福层数（v139，最多 2 层）。 */
   attrQualityBoosts = 0;
-  /** 已发放里程碑属性额度的波次（4/8/12…，防止面板重入重复发）。 */
+  /** 已正式发放属性的最后一次休整。胜利页仍是上一波。 */
   attrMilestoneWave = 0;
-  /**
-   * 本波已经**发放**的属性选择次数（#134 方案 B）。
-   *
-   * 用来把单波新增额度压在 `ATTR_WAVE_GRANT_CAP` 以内——基础额度与宝箱折算
-   * 两个来源共享同一个额度池。换波时清零（`startNextWave`）。
-   * `attrPicks` 本身仍是累加的，未用完的次数照旧可以留到下次。
-   */
   attrGrantedThisWave = 0;
-  /** 当前展示的四格候选（输出/生存/续航/功能 各一个） */
-  attrChoices: AttrChoice[] = [];
+  attrChoices: AttributeOffer[] = [];
   /** 本「次选择」的刷新额度是否已用掉（每次选择各有一次，选完重置） */
   attrRefreshUsed = false;
   chainCd = 0;
@@ -1235,7 +1217,7 @@ export class GameCore {
     this.playerKnockT = 0;
     this.playerKnockVx = 0;
     this.playerKnockVy = 0;
-    // S2：精英天赋发放（每波一次）
+    // 新局尚未处理波末天赋。
     this.waveTalentGiven = false;
     this.parts = [];
     this.texts = [];
@@ -1355,16 +1337,14 @@ export class GameCore {
     this.warriorBloodDebtStacks = 0;
     this.warriorBloodDebtT = 0;
     this.tutorialHeavyDone = false;
-    // S1：属性选择按波发放（本波次数在波末消费），新局从第 1 波的额度开始
+    this.growth = newGrowthLedger();
     this.attributePicks = [];
     this.attributePoints = 0;
     this.attrQualityBoosts = 0;
     this.attrMilestoneWave = 0;
     this.qualityScore = 0;
-    // #134：走统一入口，让「第 1 波基础额度」也受单波上限约束
     this.attrPicks = 0;
     this.attrGrantedThisWave = 0;
-    this.grantAttrPicks(attrPicksPerWave(1));
     this.attrChoices = [];
     this.attrRefreshUsed = false;
     this.chainCd = 0;
@@ -1493,7 +1473,7 @@ export class GameCore {
   togglePause() {
     this.combatInput.clear();
     if (this.state === "play") {
-      // 休整仍在回血、积势和回盾，返回主菜单前保留暂停时的进度。
+      // 休整回复只结算一次。返回主菜单前保留暂停时的进度。
       if (this.wavePhase === "rest") this.saveRunCheckpoint();
       this.state = "pause";
       this.view.paused(true);
@@ -1598,13 +1578,22 @@ export class GameCore {
 
   /** 只在进入休整或结清一轮选择后调用。已有候选的断点直接复用，不走重抽。 */
   advanceRestChoices(): void {
-    // 旧断点可能已经攒满经验。结清现有卡片后再补发，避免替换已保存的选择。
+    if (this.state !== "play" || this.wavePhase !== "rest" || this.growth.legacy?.phase === "victory") return;
+    if (this.bpMode === "attr" && this.attrChoices.length || this.bpMode === "level" && this.slots.length ||
+        this.bpMode === "box" && this.slots.length) return;
+    this.settleGrowth();
     if (this.player.xp >= this.player.xpNext) grantPlayerXp(this, 0);
     this.bpMode = null;
     this.attrChoices = [];
     this.slots = [];
     if (this.attributePoints > 0 && this.attrPicks > 0) return this.openAttrPanel();
     if (this.mageElementPickPending || this.pendingLevels > 0) return this.openLevelPanel();
+    if (!isKatanaRun(this) && !this.waveTalentGiven && this.growth.talentDebt > 0) {
+      this.waveTalentGiven = true;
+      this.growth.talentDebt--;
+      this.pendingLevels++;
+      return this.openLevelPanel();
+    }
     if (this.boxPicks > 0) return this.openBoxPanel();
     this.bpMode = "rest";
     this.saveRunCheckpoint();
@@ -2078,6 +2067,7 @@ export class GameCore {
     }
     return {
       v: ACTIVE_RUN_VERSION,
+      growth: structuredClone(this.growth),
       pendingRestHeal: awaitsEndlessChoice(this) ? this.pendingRestHeal ?? 0 : null,
       progressionSource: this.progressionSource,
       ...(this.talentRoute.round || this.player.picks.some(findTalentRoute)
@@ -2127,7 +2117,7 @@ export class GameCore {
         attrPicks: this.attrPicks,
         attrQualityBoosts: this.attrQualityBoosts,
         boxPicks: this.boxPicks,
-        attrChoices: serializeAttrChoices(this.attrChoices),
+        attrChoices: serializeOffersV5(this.attrChoices),
         attrRefreshUsed: this.attrRefreshUsed,
         slots: serializeSlots(this.slots),
       },
@@ -2152,6 +2142,7 @@ export class GameCore {
           xp: this.missile.xp,
           upgrades: [...this.missile.upgrades],
           rounds: this.missile.rounds,
+          chaseRemaining: Math.min(MISSILE.pursuitCooldown, Math.max(0, this.missile.chaseUntil - this.time)),
           ammo: Math.min(MISSILE.ammoCap, Math.max(0, Math.floor(this.missile.ammo))),
         },
         mage: {
@@ -2173,6 +2164,7 @@ export class GameCore {
         },
         ...(this.prof === "warrior" && {
           warrior: {
+            katanaSpinCd: this.katanaSpinCd,
             ...(isKatanaRun(this) && {
               katanaXp: this.katanaXp,
               ...(KATANA_BRANCHING_ENABLED && this.katanaRoute && { katanaRoute: this.katanaRoute }),
@@ -2295,12 +2287,9 @@ export class GameCore {
     const isElementSlotState =
       snap.rest.bpMode === "level" && snap.weapons.mage.elementPickPending !== null;
     try {
-      restoredAttrChoices = snap.rest.attrChoices.length
-        ? deserializeAttrChoices(snap.rest.attrChoices)
-        : [];
+      restoredAttrChoices = deserializeOffersV5(snap);
       restoredTalentSlots =
-        // 太刀按当前阶段重建候选，旧卡已在读取时折算。
-        !katana && !isElementSlotState && snap.rest.slots.length
+        !isElementSlotState && snap.rest.slots.length
           ? deserializeTalentSlots(snap.rest.slots)
           : [];
     } catch (error) {
@@ -2325,6 +2314,7 @@ export class GameCore {
     this.pendingRestHeal = snap.pendingRestHeal;
     this.runId = runId;
     this.progressionSource = snap.progressionSource;
+    this.growth = structuredClone(snap.growth);
     this.talentRoute = snap.talentRoute ? copyTalentRoute(snap.talentRoute) : createTalentRouteState();
     this.runTech = snap.tech ? copyRunTech(snap.tech) : createRunTech();
     this.runRecordTimestamp = snap.runRecordTimestamp;
@@ -2376,6 +2366,7 @@ export class GameCore {
       xp: snap.weapons.missile.xp,
       upgrades: [...snap.weapons.missile.upgrades],
       rounds: snap.weapons.missile.rounds,
+      chaseUntil: this.time + snap.weapons.missile.chaseRemaining,
       ammo: snap.weapons.missile.ammo ?? 0,
     };
     this.mageElements = [...snap.weapons.mage.elements];
@@ -2420,6 +2411,10 @@ export class GameCore {
     this.runEliteKills = snap.stats.runEliteKills;
     this.runBossKills = snap.stats.runBossKills;
 
+    if (katana) {
+      this.katanaXp = snap.weapons.warrior?.katanaXp ?? 0;
+      if (KATANA_BRANCHING_ENABLED) this.katanaRoute = snap.weapons.warrior?.katanaRoute;
+    }
     this.recompute();
     this.player.hp = Math.min(snap.player.hp, this.player.maxhp);
     const dash = snap.rest.dash;
@@ -2434,8 +2429,7 @@ export class GameCore {
     const warrior = snap.weapons.warrior;
     if (this.prof === "warrior" && warrior) {
       if (this.warriorStyle === "katana") {
-        this.katanaXp = warrior.katanaXp ?? 0;
-        if (KATANA_BRANCHING_ENABLED) this.katanaRoute = warrior.katanaRoute;
+        this.katanaSpinCd = warrior.katanaSpinCd;
         // 两槽按真实核心归属重建。最后恢复断点余额，避免首次解锁的满能覆盖存量。
         for (const name of this.player.picks) {
           if (isKatanaArt(name)) this.learnedUltimate.equipLearned(name, this.player.picks);
@@ -2498,13 +2492,9 @@ export class GameCore {
       restoredAttrChoices.length > 0
     ) {
       this.bpMode = "attr";
-      this.attrChoices = restoredAttrChoices.map(choice => restoreRangeChoice(this, choice));
+      this.attrChoices = restoredAttrChoices;
       this.slots = [];
       this.view.attr();
-      return true;
-    }
-    if (this.attributePoints > 0 && this.attrPicks > 0 && !this.talentRoute.round) {
-      this.advanceRestChoices();
       return true;
     }
     if (isElementSlotState && this.mageElementPickPending) {
@@ -2524,16 +2514,13 @@ export class GameCore {
     if (
       snap.rest.bpMode === "level" &&
       this.pendingLevels > 0 &&
-      restoredTalentSlots.length > 0
+      (katana || restoredTalentSlots.length > 0)
     ) {
       this.bpMode = "level";
       this.attrChoices = [];
-      this.slots = restoredTalentSlots;
+      this.slots = katana && !restoredTalentSlots.length
+        ? this.rollPicks().map(u => ({ u, used: false })) : restoredTalentSlots;
       this.view.level();
-      return true;
-    }
-    if (this.mageElementPickPending || this.pendingLevels > 0) {
-      this.advanceRestChoices();
       return true;
     }
     if (
@@ -2547,7 +2534,9 @@ export class GameCore {
       this.view.level();
       return true;
     }
-    if (this.boxPicks > 0 || this.player.xp >= this.player.xpNext) {
+    if (this.growth.legacy || this.boxPicks > 0 || this.player.xp >= this.player.xpNext ||
+        this.mageElementPickPending || this.pendingLevels > 0 || this.attrPicks > 0 ||
+        (!this.waveTalentGiven && this.growth.talentDebt > 0)) {
       this.advanceRestChoices();
       return true;
     }

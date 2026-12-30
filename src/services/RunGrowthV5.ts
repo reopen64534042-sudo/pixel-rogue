@@ -6,14 +6,14 @@ import { ATTRIBUTE_EPSILON, projectPermanentStats } from "../game/core/growth/At
 import { legacyTalentDebt, type GrowthLedger, type LegacyVersion } from "../game/core/growth/GrowthLedger";
 import { restoreAttributeOffers } from "../game/core/growth/LegacyOffers";
 import { isLegacyOffer } from "../game/core/TalentRoutes";
-import { convertLegacyXp, scheduledTalentCount, xpRequired } from "../game/data/growthRules";
+import { convertLegacyXp, planRest, scheduledTalentCount, xpRequired } from "../game/data/growthRules";
 import { katanaLevel } from "../game/data/katanaGrowth";
 import { MISSILE } from "../game/data/missile";
 import { statBase } from "../game/data/stats";
 import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
 import {
-  ACTIVE_RUN_VERSION, awaitsEndlessChoice, isActiveRunSnapshot,
-  type ActiveRunSnapshot, type SavedAttrChoice,
+  awaitsEndlessChoice, isRunSnapshotBase, hasUnconditionalTalent,
+  type RunSnapshotBase as ActiveRunSnapshot, type SavedAttrChoice,
 } from "./RunSaveService";
 import { validWeaponHistory } from "./RunWeaponHistory";
 
@@ -116,28 +116,49 @@ function offersFrom(run: ActiveRunSnapshot, growth: GrowthLedger, cards: SavedOf
 }
 
 export function deserializeOffersV5(snapshot: GrowthSnapshotV5): AttributeOffer[] {
-  return offersFrom({ ...snapshot, v: ACTIVE_RUN_VERSION }, snapshot.growth, snapshot.rest.attrChoices);
+  return offersFrom(snapshot, snapshot.growth, snapshot.rest.attrChoices);
 }
 
 function validLedger(run: ActiveRunSnapshot, g: unknown): g is GrowthLedger {
   if (!object(g) || Object.keys(g).length !== 4 || !count(g.source) || g.source < 1 || g.source > 5 ||
       !count(g.emblems) || !count(g.talentDebt)) return false;
-  const victory = awaitsEndlessChoice(run);
-  const last = victory ? 29 : run.waveN;
+  const victory = run.victory && !run.endlessMode;
+  const last = victory ? run.waveN - 1 : run.waveN;
+  const katana = isKatana(run);
+  const plan = planRest(run.waveN, g.emblems, katana);
   if (g.source === 1 && run.progressionSource !== "v1-unknown") return false;
   if (g.source === 5 && run.progressionSource !== "v317") return false;
-  if (g.emblems > (victory ? 3 : 1) || (isKatana(run) ? g.talentDebt !== 0 :
+  if ((victory ? plan.overflow > 0 : g.emblems > 1) || (katana ? g.talentDebt !== 0 :
       g.talentDebt > scheduledTalentCount("v5", last) - 1)) return false;
   const { player, rest } = run;
-  if (victory && (rest.bpMode !== null || rest.slots.length)) return false;
+  if (victory ? rest.bpMode !== null || rest.slots.length || run.attrMilestoneWave >= run.waveN ||
+      run.waveTalentGiven || run.attrGrantedThisWave : run.attrMilestoneWave !== run.waveN) return false;
+  if (run.weapons.mage.elementPickPending && (run.prof !== "mage" || run.mageWeapon !== "arcane")) return false;
+  if (rest.bpMode === "level" && !rest.pendingLevels && !run.weapons.mage.elementPickPending) return false;
+  if (g.source === 5) {
+    // 正式的新局最多留一个已发普通轮。只有空池且尚有条件未解锁，才可能积压欠选。
+    if (!katana && (rest.pendingLevels > 1 || (rest.pendingLevels && (!run.waveTalentGiven || victory)) ||
+        (!victory && plan.scheduled && !run.waveTalentGiven) ||
+        (run.waveTalentGiven && !plan.scheduled && hasUnconditionalTalent(run)) ||
+        (g.talentDebt && (hasUnconditionalTalent(run) ||
+          player.picks.length + rest.pendingLevels + g.talentDebt > scheduledTalentCount("v5", last))))) return false;
+    if (katana && run.waveTalentGiven) return false;
+    if (!victory && !import.meta.env.DEV &&
+        (run.attrGrantedThisWave < plan.picks || run.attrGrantedThisWave > (plan.scheduled ? 1 : 2) ||
+         rest.attrPicks > run.attrGrantedThisWave || (rest.attrPicks && rest.bpMode !== "attr"))) return false;
+  }
   if (g.legacy === null) {
     return player.xpNext === xpRequired("player", player.lvl, "v5") && player.xp < player.xpNext &&
-      rest.attributePoints === rest.attrPicks && (!victory || rest.attrPicks === 0);
+      rest.attributePoints === rest.attrPicks && (!victory || rest.attrPicks === 0) &&
+      (rest.bpMode !== "rest" || (!rest.attrPicks && !rest.pendingLevels && !rest.boxPicks &&
+        !run.weapons.mage.elementPickPending && (!g.talentDebt || run.waveTalentGiven))) &&
+      (rest.bpMode !== null || victory);
   }
   // 第 30 波的旧首领额度仅在正式进入休整时发。胜利页已有该标记无法判明是否已消费。
   if (run.attrMilestoneWave > run.waveN || (victory && run.attrMilestoneWave === run.waveN)) return false;
-  if (g.source === 5 || g.emblems !== 0 || !object(g.legacy) || Object.keys(g.legacy).length !== 2 ||
-      g.legacy.phase !== (victory ? "victory" : "rest") || typeof g.legacy.fullXp !== "boolean" ||
+  if (g.source === 5 || g.emblems !== 0 || run.attrGrantedThisWave !== 0 ||
+      run.waveTalentGiven !== !victory || !object(g.legacy) || Object.keys(g.legacy).length !== 2 ||
+      g.legacy.phase !== (awaitsEndlessChoice(run) ? "victory" : "rest") || typeof g.legacy.fullXp !== "boolean" ||
       g.talentDebt !== legacyTalentDebt(last, isKatana(run))) return false;
   return g.legacy.fullXp
     ? player.xpNext === xpRequired("player", player.lvl, "legacy") && player.xp >= player.xpNext
@@ -174,11 +195,11 @@ function validCooldowns(run: ActiveRunSnapshot): boolean {
     (spin === 0 || (isKatana(run) && katanaLevel(warrior.katanaXp ?? 0) >= WARRIOR_BALANCE.spin.level));
 }
 
-/** 复用正式断点结构检查。当前准备阶段仅对副本适配公共字段，不改变正式读写版本。 */
+/** 先校验公共字段，再解释 v5 账本。旧格式在迁移入口单独验证。 */
 export function assertGrowthSnapshotV5(value: unknown): asserts value is GrowthSnapshotV5 {
   requireValid(object(value) && value.v === 5 && !("kind" in value), "需要 v5 可续玩断点");
-  const base: unknown = { ...value, v: ACTIVE_RUN_VERSION };
-  requireValid(isActiveRunSnapshot(base), "断点公共字段不完整");
+  const base: unknown = value;
+  requireValid(isRunSnapshotBase(base), "断点公共字段不完整");
   requireValid(validLedger(base, value.growth), "成长账本与休整状态冲突");
   requireValid(validWeaponHistory(base, "v5", value.growth.source === 5), "武器成长历史冲突");
   requireValid(validCooldowns(base), "跨波冷却无效");
@@ -198,7 +219,7 @@ export function isGrowthSnapshotV5(value: unknown): value is GrowthSnapshotV5 {
 
 /** 输入是旧解析器完成别名、统计和休整兼容处理后的副本。source 必须在原始 v 被归一前取得。 */
 export function migrateRunGrowth(snapshot: ActiveRunSnapshot, source: LegacyVersion): GrowthSnapshotV5 {
-  requireValid(snapshot.v === ACTIVE_RUN_VERSION && isActiveRunSnapshot(snapshot) &&
+  requireValid(snapshot.v === 4 && isRunSnapshotBase(snapshot) &&
     [1, 2, 3, 4].includes(source), "旧断点公共字段不完整");
   const run = structuredClone(snapshot);
   const { weapons, player, rest } = run;
@@ -209,11 +230,16 @@ export function migrateRunGrowth(snapshot: ActiveRunSnapshot, source: LegacyVers
   requireValid(validWeaponHistory(run, "legacy", false), "旧武器等级、经验或已选升级不一致");
   requireValid(validPermanentSources(run, false), "旧属性来源或闪避候选不一致");
   requireValid(player.xpNext === xpRequired("player", player.lvl, "legacy"), "旧人物经验表无法确认");
-  const victory = awaitsEndlessChoice(run);
+  const victory = run.victory && !run.endlessMode;
+  requireValid(run.attrMilestoneWave <= run.waveN && (!victory || run.attrMilestoneWave < run.waveN),
+    "旧休整发放标记冲突");
+  run.attrGrantedThisWave = 0;
+  run.waveTalentGiven = !victory;
+  if (!victory) run.attrMilestoneWave = run.waveN;
   const fullXp = player.xp >= player.xpNext;
   const growth: GrowthLedger = {
-    source, emblems: 0, talentDebt: legacyTalentDebt(victory ? 29 : run.waveN, isKatana(run)),
-    legacy: { phase: victory ? "victory" : "rest", fullXp },
+    source, emblems: 0, talentDebt: legacyTalentDebt(victory ? run.waveN - 1 : run.waveN, isKatana(run)),
+    legacy: { phase: awaitsEndlessChoice(run) ? "victory" : "rest", fullXp },
   };
   if (!fullXp) {
     player.xp = convertLegacyXp("player", player.lvl, player.xp);

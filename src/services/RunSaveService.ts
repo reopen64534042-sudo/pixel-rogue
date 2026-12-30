@@ -90,13 +90,16 @@ import {
   type StorageService,
 } from "./StorageService";
 import { copyRunTech, isRunTech, type RunTech } from "../game/meta/techTree";
+import { isGrowthSnapshotV5, migrateRunGrowth, type GrowthSnapshotV5 } from "./RunGrowthV5";
 
 export const ACTIVE_RUN_KEY = "pixelrogue_active_run_v1";
-export const ACTIVE_RUN_VERSION = 4 as const;
+export const ACTIVE_RUN_VERSION = 5 as const;
+export type ActiveRunSnapshot = GrowthSnapshotV5;
 /** 每个旧格式只留一份迁移前的完整原文，供人工恢复。游戏不从备份续玩或补发。 */
 export const LEGACY_RUN_BACKUP_KEY = "pixelrogue_active_run_v1_backup";
 export const V2_RUN_BACKUP_KEY = "pixelrogue_active_run_v2_backup";
 export const V3_RUN_BACKUP_KEY = "pixelrogue_active_run_v3_backup";
+export const V4_RUN_BACKUP_KEY = "pixelrogue_active_run_v4_backup";
 
 export function awaitsEndlessChoice(run: Pick<ActiveRunSnapshot, "waveN" | "victory" | "endlessMode">): boolean {
   return run.waveN === STANDARD_VICTORY_WAVE && run.victory && !run.endlessMode;
@@ -143,8 +146,8 @@ export interface SavedSlot {
   used: boolean;
 }
 
-export interface ActiveRunSnapshot {
-  v: typeof ACTIVE_RUN_VERSION;
+export interface RunSnapshotBase {
+  v: 4 | 5;
   /** 仅 W30 胜利未选无尽时为数字，已含本波治疗效率。余药已结算，不存地面掉落。 */
   pendingRestHeal: number | null;
   progressionSource: ProgressionSource;
@@ -279,7 +282,7 @@ export interface ActiveRunSnapshot {
 }
 
 /** 旧存档没有局标识。区分已有战绩的通关时间与普通休整点，确保再次读取同一旧档可认回战绩。 */
-export function checkpointRunId(snapshot: ActiveRunSnapshot): string {
+export function checkpointRunId(snapshot: RunSnapshotBase): string {
   if (snapshot.runId) return snapshot.runId;
   return snapshot.runRecordTimestamp === null
     ? `legacy-s${Math.trunc(snapshot.savedAt)}`
@@ -706,7 +709,7 @@ type SavedBuild = Pick<ActiveRunSnapshot, "prof" | "warriorStyle" | "shooterWeap
 
 type ValidatedSummary = SavedBuild & Pick<ActiveRunSnapshot, "waveN" | "victory" | "endlessMode" | "difficultyTier" | "tech">;
 function isValidSummaryFields(data: Record<string, unknown>): data is Record<string, unknown> & ValidatedSummary {
-  if (data.v !== ACTIVE_RUN_VERSION) return false;
+  if (data.v !== 4 && data.v !== ACTIVE_RUN_VERSION) return false;
   if (data.runId !== undefined && !isRunId(data.runId)) return false;
   if (!isPosNumber(data.savedAt)) return false;
   if (!hasKey(VALID_PLAYABLE_PROFESSIONS, data.prof)) return false;
@@ -747,6 +750,15 @@ function validTalentHistory(build: SavedTalentBuild, picks: readonly string[], n
     return previous?.excludes?.includes(name) || u.excludes?.includes(n) ||
       (u.variant && !bypass && previous?.variant === u.variant);
   });
+}
+
+/** 仍有不依赖闪避、元素或武器解锁的可学卡时，新局不可能已经因空池产生欠选。 */
+export function hasUnconditionalTalent(run: RunSnapshotBase): boolean {
+  const { picks } = run.player;
+  const build = { ...run, domainUpgrades: [], mageElements: [], mageReactionIds: [] };
+  return UPGRADES.some(card => !card.req && !card.requires && !card.chainAlternatives &&
+    !picks.includes(card.n) && validTalentHistory(build, picks, card.n) &&
+    canTakeRouteCard({ legacyIon: false }, picks, card.n));
 }
 
 function validTalentRoutes(
@@ -803,7 +815,11 @@ function validTalentRoutes(
   return seen.size - current.size <= group.filter(slot => slot.used).length;
 }
 
-export function isActiveRunSnapshot(value: unknown, readLegacy = false): value is ActiveRunSnapshot {
+export function isActiveRunSnapshot(value: unknown): value is ActiveRunSnapshot {
+  return isGrowthSnapshotV5(value);
+}
+
+export function isRunSnapshotBase(value: unknown, readLegacy = false): value is RunSnapshotBase {
   if (!isPlainObject(value)) return false;
   if (!isValidSummaryFields(value)) return false;
   if (awaitsEndlessChoice(value)) {
@@ -1072,7 +1088,8 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
     !isNonNegNumber(result.damageTaken) ||
     (result.obeliskReward !== undefined && (
       !value.tech?.enabled.includes("A1") ||
-      (result.obeliskReward !== "choice" && result.obeliskReward !== "overflow")
+      (result.obeliskReward !== "choice" && result.obeliskReward !== "overflow" &&
+        !(value.v === 5 && result.obeliskReward === "carry"))
     ))
   )) return false;
   // 当前成长表只有两种来源。读档时核对身份，不靠成长表版本补造旧局缺失的伤害。
@@ -1193,7 +1210,7 @@ export function formatRunBuildLabel(
  * 波次休整断点续玩存档服务（WP-08）。
  *
  * 契约：
- * - 经由 SaveBackend 持久化，沿用原键。v1–3 只在副本上升级，首次写回或自动清除前分别保留原文；
+ * - 经由 SaveBackend 持久化，沿用原键。v1–4 只在副本上升级，首次写回或自动清除前分别保留原文；
  * - load / getSummary 严格校验结构，遇到损坏或不兼容数据时记录 lastError 且绝不覆写/删除原数据；
  * - save 和 clearIfValid 均保护无法解析的旧数据。局内生命周期不得直接调用无条件 clear()。
  */
@@ -1252,13 +1269,15 @@ export class RunSaveService {
 
   private parseSlot(raw: string): RunSlot {
     const parsed: unknown = JSON.parse(raw);
-    if (!isPlainObject(parsed) || (parsed.v !== 1 && parsed.v !== 2 && parsed.v !== 3 && parsed.v !== ACTIVE_RUN_VERSION)) {
+    if (!isPlainObject(parsed) || (parsed.v !== 1 && parsed.v !== 2 && parsed.v !== 3 && parsed.v !== 4 && parsed.v !== ACTIVE_RUN_VERSION)) {
       throw new Error("断点版本不兼容，保留原数据");
     }
     const beforeRoutes = parsed.v < 3;
     const beforeRest = parsed.v < 4;
-    if (beforeRest) this.legacyRaw = {
-      raw, backupKey: parsed.v === 1 ? LEGACY_RUN_BACKUP_KEY : parsed.v === 2 ? V2_RUN_BACKUP_KEY : V3_RUN_BACKUP_KEY,
+    const source = parsed.v;
+    if (source !== ACTIVE_RUN_VERSION) this.legacyRaw = {
+      raw, backupKey: source === 1 ? LEGACY_RUN_BACKUP_KEY : source === 2 ? V2_RUN_BACKUP_KEY :
+        source === 3 ? V3_RUN_BACKUP_KEY : V4_RUN_BACKUP_KEY,
     };
     if ("kind" in parsed) {
       if (parsed.kind !== "pending-defeat" ||
@@ -1269,7 +1288,11 @@ export class RunSaveService {
       }
       return { v: ACTIVE_RUN_VERSION, kind: "pending-defeat", record: parsed.record };
     }
-    const legacy = parsed.v === 1;
+    if (source === ACTIVE_RUN_VERSION) {
+      if (!isActiveRunSnapshot(parsed)) throw new Error("断点存档格式损坏或不兼容，保留原数据");
+      return parsed;
+    }
+    const legacy = source === 1;
     if (legacy) {
       if ("progressionSource" in parsed) throw new Error("旧断点的版本标记冲突，保留原数据");
       if (!isPlainObject(parsed.stats) || "effectiveDmgBy" in parsed.stats ||
@@ -1318,14 +1341,14 @@ export class RunSaveService {
       if ("pendingRestHeal" in parsed || !isPlainObject(parsed.rest) || "dash" in parsed.rest ||
           !isPlainObject(parsed.player) || !Array.isArray(parsed.player.picks))
         throw new Error("旧断点的休整状态损坏或版本冲突，保留原数据");
-      parsed.v = ACTIVE_RUN_VERSION;
+      parsed.v = 4;
       if (!isValidSummaryFields(parsed)) throw new Error("断点摘要损坏，保留原数据");
       parsed.pendingRestHeal = awaitsEndlessChoice(parsed) ? 0 : null;
       // 旧档没有存回充进度，沿用重建角色的初始值。真正开波时统一补满。
       parsed.rest.dash = parsed.prof === "warrior" && parsed.warriorStyle === "greatsword" &&
         parsed.player.picks.includes("三段斩") ? [0, 0, 0] : { charges: 1, recharge: 0 };
     }
-    if (!isActiveRunSnapshot(parsed, legacy)) {
+    if (!isRunSnapshotBase(parsed, legacy)) {
       throw new Error("断点存档格式损坏或不兼容，保留原数据");
     }
     if (beforeRest && awaitsEndlessChoice(parsed)) {
@@ -1354,7 +1377,14 @@ export class RunSaveService {
         w.iaiDist = 0;
       }
     }
-    return parsed;
+    // v300 允许副终极轮为空。进入严格校验前只补这轮的确定候选。
+    const warrior = parsed.weapons.warrior;
+    if (legacy && warrior?.katanaRoute && parsed.rest.bpMode === "level" && !parsed.rest.slots.length) {
+      const draft = katanaDraft(warrior.katanaXp ?? 0, parsed.rest.pendingLevels, parsed.player.picks, warrior.katanaRoute);
+      if (draft.kind === "secondaryUltimate")
+        parsed.rest.slots = draft.cards.map(card => ({ name: card.n, used: false }));
+    }
+    return migrateRunGrowth(parsed, source);
   }
 
   /** 只有回到主菜单、重新展示断点并撤销新局确认时，才允许接受别处的新进度。 */

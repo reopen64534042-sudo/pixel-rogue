@@ -60,7 +60,7 @@ export function smith(c: Ctx, s: Growth) {
   }
   function inset(x: number, y: number, width: number, height = 4, pal = p, ratio = s.ratio) {
     const [wh, hi, mid, lo, deep] = pal,
-      f = clamp(floor(ratio * width + 1e-8), 0, width);
+      f = clamp(floor(ratio * width + 1e-8), 0, ratio < 1 ? width - 1 : width);
     box(x - 1, y - 1, width + 2, height + 2, "#263453");
     r("#4a5c79", x, y, width);
     r("#121b32", x, y + height - 1, width);

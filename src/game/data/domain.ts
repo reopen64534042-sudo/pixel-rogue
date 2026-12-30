@@ -24,7 +24,7 @@ export function domainCastInterval(fireRate: number): number {
 }
 
 /** Per-level successful black-hole formation hits, not cumulative totals. */
-export const DOMAIN_XP=[8,12,18,24,32,42,54,68,84,102,122] as const;
+export const DOMAIN_XP=[8,12,18,24,26,26,26,26,26,26,26] as const;
 export const DOMAIN_UNLOCK_LEVELS={slash:4,void:5} as const;
 export const DOMAIN_UPGRADE_STATS={
   radius:1.15,pull:1.25,duration:.6,extensionRadius:1.15,extensionSlow:.05,

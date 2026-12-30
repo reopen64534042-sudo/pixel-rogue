@@ -893,15 +893,15 @@ export class StatsPanelUI {
       const lv = this.core.domain.level;
       const maxLv = DOMAIN.maxLevel;
       const need = domainXpNext(lv);
-      const pct = need ? Math.max(0, Math.min(100, (this.core.domain.xp / need) * 100)) : 100;
-      const txt = this.core.tutorialMode ? "练习不计" : need ? `${this.core.domain.xp}/${need} 点经验` : "已满级";
+      const pct = need ? displayProgress((this.core.domain.xp / need) * 100, 100, 1) : 100;
+      const txt = this.core.tutorialMode ? "练习不计" : need ? `${displayProgress(this.core.domain.xp, need)}/${need} 点经验` : "已满级";
       progressHtml = this.heroProgressBar(`武器 Lv.${lv}/${maxLv}`, txt, pct, "domain");
     } else if (isMage) {
       const lv = this.core.mageStaffLevel;
       const maxLv = STAFF_LEVELS.length;
       const need = STAFF_LEVELS[lv - 1]?.xpToNext ?? null;
-      const pct = need === null ? 100 : Math.max(0, Math.min(100, (this.core.mageStaffXp / need) * 100));
-      const txt = need === null ? "已满级" : `${this.core.mageStaffXp}/${need} 完成施法`;
+      const pct = need === null ? 100 : displayProgress((this.core.mageStaffXp / need) * 100, 100, 1);
+      const txt = need === null ? "已满级" : `${displayProgress(this.core.mageStaffXp, need)}/${need} 点经验`;
       progressHtml = this.heroProgressBar(`法杖 Lv.${lv}/${maxLv}`, txt, pct, "mage");
     } else if (isLaser) {
       const lv = this.core.laserLevel;

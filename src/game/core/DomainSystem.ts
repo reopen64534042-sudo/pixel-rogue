@@ -113,6 +113,7 @@ function gainBlackHoleHitXp(c:GameCore) {
   while (s.level<C.maxLevel && s.xp>=domainXpNext(s.level)) {
     s.xp-=domainXpNext(s.level);levelUp(c);
   }
+  if (s.level >= C.maxLevel) s.xp = 0;
 }
 /** Nearest live target wins each cast; existing fields never offset or reserve its landing. */
 function selectLanding(c:GameCore):Point|null {

@@ -224,11 +224,15 @@ export class DevPanel {
       tools.appendChild(b);
     };
     mk("属性 +5", () => {
-      this.core.attributePoints += 5;
-      this.core.attrPicks += 5;
-      // 立即弹出属性选择面板，不用等到休整环节；若当前已有面板，
-      // openAttrPanel 会早退，这 5 点仍排在波末使用。
-      if (this.core.state === "play") this.core.openAttrPanel();
+      const core = this.core;
+      if (core.state !== "play" || core.growth.legacy || core.tutorialMode) return;
+      core.grantAttrPicks(5);
+      if (core.bpMode === "rest") core.advanceRestChoices();
+      else if (!core.bpMode) core.openAttrPanel();
+      else if (core.bpMode === "attr") {
+        if (core.wavePhase === "rest") core.saveRunCheckpoint();
+        core.view.attr();
+      }
     });
     mk("重开本局", () => {
       this.core.startGame(this.core.prof, this.core.warriorStyle, this.core.shooterWeapon, this.core.mageWeapon);
@@ -755,6 +759,7 @@ export class DevPanel {
     c.state = "play";
     c.wavePhase = "rest";
     c.waveN = n - 1;
+    c.attrMilestoneWave = 0;
     c.startNextWave();
     for (const id of [
       "bp-level",

@@ -1944,7 +1944,7 @@ function drawTopHud(core: GameCore, ctx: PixelPainter, device: InputDevice = "ke
     core.player.xpNext > 0 && Number.isFinite(core.player.xp)
       ? Math.max(0, Math.min(1, core.player.xp / core.player.xpNext))
       : 1;
-  const xpFillW = Math.round(W * xpRatio);
+  const xpFillW = Math.floor(W * xpRatio);
   ctx.fillStyle = HUD_COLORS.groove;
   ctx.fillRect(0, 0, W, 2);
   ctx.fillStyle = HUD_COLORS.voidBg;

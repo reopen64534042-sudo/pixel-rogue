@@ -1,3 +1,4 @@
+import { emblemDropChance } from "../data/growthRules";
 import { katanaLevel } from "../data/katanaGrowth";
 import { isKatanaRun } from "../data/katanaRework";
 import { grantKatanaXp } from "./KatanaProgression";
@@ -13,8 +14,6 @@ import { PLAYER_ATTACK_PROFILES as PA, type ARENA_ATTACK_PROFILES } from "../dat
 import { applyEnemyDotDamage, applyEnemyHpDamage, applyStagger, compensateBossControl, canHitEnemy, resolveEnemyHitDamage } from "./EnemyDamageApplication";
 import type { GameCore } from "./GameCore";
 import {
-  BOX_DROP_CAP,
-  BOX_DROP_RATE,
   ELITE_BOX_DROP_RATE,
   ELITE_XP_STEP,
   RECENT_HIT_LIMIT,
@@ -537,8 +536,7 @@ export function killEnemy(this: GameCore, e: Enemy, _fromExplode?: boolean, supp
       // 这里必须用 hash01 而不是 Math.random —— 后者会推进随机序列，
       // 让 parity 的确定性模拟在后续所有随机点分叉。
       if (
-        this.boxDropsThisWave < BOX_DROP_CAP &&
-        hash01(e.seed, this.waveN) < BOX_DROP_RATE
+        hash01(e.seed, this.waveN) < emblemDropChance(this.waveN, this.boxDropsThisWave)
       ) {
         this.boxDropsThisWave++;
         this.boxes.push({ x: e.x, y: e.y, kind: "token" });

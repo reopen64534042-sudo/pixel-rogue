@@ -7,8 +7,7 @@ import { WARRIOR_BALANCE } from "./warriorBalance";
  * - 生命回复 10/秒：防止后期单次选择把续航堆到无伤；
  * - 攻速 / 移速按**本职业基础值**的相对倍率封顶，而不是固定绝对值，
  *   这样法师施法速度、战士太刀/大剑的差异不会被上限抹平；
- * - 暴击率按 100% 封顶，闪避仅在达到出卡限制后停止抽取，
- *   最后一次选择仍可超过限制。
+ * - 常驻暴击率和闪避分别封顶 100%、65%，候选与投影共用 permanentCap。
  *
  * 临时 Buff（狂热、战意、流、冲刺等）在消费点实时乘算，不进属性投影，
  * 因此不受这里的硬顶限制。
@@ -29,7 +28,7 @@ export const ATTRIBUTE_CAPS = {
   domainValue: 200,
 } as const;
 
-/** 闪避达到该值后停止提供新卡，既有数值和最后一次增量完整生效。 */
+/** 仅历史抽卡入口使用的停发线。正式闪避上限见 permanentCap。 */
 export const DODGE_OFFER_LIMIT = 0.6;
 
 /** Domain growth revision: white/green/purple/gold; shares the total cap with character growth. */

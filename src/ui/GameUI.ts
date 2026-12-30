@@ -1,4 +1,4 @@
-import { remainingAttrGrants } from "../game/core/AttributeSystem";
+import { nextEmblem } from "../game/core/ProgressionSystem";
 import type { GameCore } from "../game/core/GameCore";
 import { ARENA_OBJECTS } from "../game/data/arenaObjects";
 import { isBossWave } from "../game/data/boss";
@@ -69,10 +69,7 @@ function obeliskPauseDetail(core: GameCore): string {
     detail = `${when}时出现\n在圈内累计停留 ${spec.holdSeconds} 秒激活，离圈缓慢回退`;
   } else return "";
 
-  const room = remainingAttrGrants(core);
-  const reward = room > 0
-    ? `选择额度 +1，本波还可加 ${room} 次`
-    : obeliskRewardLabel("overflow");
+  const reward = obeliskRewardLabel(nextEmblem(core));
   return ` · ${detail}\n成长徽记 · ${reward}`;
 }
 
@@ -404,6 +401,7 @@ export class GameUI {
   }
 
   openAttrPanel(): void {
+    this.navigation.reset();
     this.restAndLevel.openAttrPanel();
   }
 

@@ -67,12 +67,12 @@ function capResistances(player: Player): void {
 
 /** 重建用于选卡的永久属性副本。调用者只消费投影，不将副本覆盖回运行中的玩家。 */
 export function projectPermanentStats(source: GrowthSources, extra?: AttributePoint): Player {
-  const { player, prof, warriorStyle, mageWeapon, potionMaxHpGrow } = source;
+  const { player, prof, warriorStyle, mageWeapon } = source;
   const points = extra ? [...source.attributePicks, extra] : source.attributePicks;
-  const attrs = attributeStatSources(points);
+
   const projected: Player = {
     ...player, ...statBase(prof, warriorStyle, mageWeapon),
-    rageT: 0, picks: [...player.picks], upCounts: { ...player.upCounts },
+    haste: 0, rageT: 0, picks: [...player.picks], upCounts: { ...player.upCounts },
   };
   delete projected.globalDamageBonus;
   delete projected.resistances;
@@ -80,6 +80,14 @@ export function projectPermanentStats(source: GrowthSources, extra?: AttributePo
   delete projected.formDamageBonus;
   delete projected.skillDamageBonus;
 
+  applyGrowthProjection(projected, source, points);
+  return projected;
+}
+
+/** 运行时只写受投影管理的字段，临时状态、计时和获得时效果由调用方维护。 */
+export function applyGrowthProjection(projected: Player, source: GrowthSources, points = source.attributePicks) {
+  const { prof, warriorStyle, mageWeapon, potionMaxHpGrow } = source;
+  const attrs = attributeStatSources(points);
   // 只汇总来自属性卡的护甲。职业、等级、天赋护甲不产生抗性点。
   const protection = points.reduce((sum, point) =>
     point.stat === "defense" && point.stage === "flat" ? sum + point.value : sum, 0);
@@ -93,7 +101,7 @@ export function projectPermanentStats(source: GrowthSources, extra?: AttributePo
     });
   }
   applyTalentStatProjection(
-    projected, { potionMaxHpGrow, growthTotal: growthAt(source, player.lvl) },
+    projected, { potionMaxHpGrow, growthTotal: growthAt(source, projected.lvl) },
     attrs.scalars, prof, warriorStyle, mageWeapon, attrs.keyed,
   );
   capResistances(projected);
@@ -108,7 +116,6 @@ export function projectPermanentStats(source: GrowthSources, extra?: AttributePo
   projected.regen = snap("regen", projected.regen);
   if (projected.laserRechargeEfficiency !== undefined)
     projected.laserRechargeEfficiency = snap("laserRechargeEfficiency", projected.laserRechargeEfficiency);
-  return projected;
 }
 
 /** 升级事件专用。重算及读档只夹紧已存生命，不能调用此函数补发成长。 */

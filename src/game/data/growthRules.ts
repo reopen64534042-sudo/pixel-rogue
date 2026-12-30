@@ -1,6 +1,6 @@
 import type { MageWeapon, Profession, ShooterWeapon, WarriorStyle } from "../core/types";
-import { levelGrowthFor, type LevelGrowth } from "./levelGrowth";
-import { OVERFLOW_REWARD_XP } from "./constants";
+import { GROWTH_NODES, levelGrowthFor, type LevelGrowth } from "./levelGrowth";
+import { BOX_DROP_CAP, BOX_DROP_RATE, OVERFLOW_REWARD_XP } from "./constants";
 
 export type GrowthRules = "legacy" | "v5";
 export type XpTrack = "player" | "staff" | "domain";
@@ -58,11 +58,7 @@ export function convertLegacyXp(track: XpTrack, level: number, xp: number): numb
   return xp * (xpRequired(track, level, "v5") ?? 0) / old;
 }
 
-export const GROWTH_NODES = [
-  { level: 15, attack: 3, maxHp: 10 },
-  { level: 30, attack: 7, maxHp: 10 },
-  { level: 40, attack: 5, maxHp: 16 },
-] as const;
+export { GROWTH_NODES };
 
 /** 角色总来源，不含基础值。只有真实升级才将前后 maxHp 差额加给当前生命。 */
 export function growthAt(context: GrowthContext, level: number): LevelGrowth {
@@ -71,7 +67,7 @@ export function growthAt(context: GrowthContext, level: number): LevelGrowth {
   if (!rate || !Number.isSafeInteger(level) || level < 1) throw new RangeError("无效成长上下文");
   const steps = level - 1;
   let maxHp = rate.maxHp * steps;
-  let attack = (rate.attack ?? 0.2) * steps; // 大剑每级 +0.2
+  let attack = (rate.attack ?? 0) * steps;
   for (const node of GROWTH_NODES) {
     if (level < node.level) break;
     maxHp += node.maxHp;
@@ -99,7 +95,7 @@ export function scheduledTalentCount(rules: GrowthRules, lastGrantedRestWave: nu
 }
 
 export function emblemDropChance(wave: number, normalDrops: number): number {
-  return normalDrops >= 2 ? 0 : wave <= 10 ? 0.01 : 0.005;
+  return normalDrops >= BOX_DROP_CAP ? 0 : wave <= 10 ? BOX_DROP_RATE : BOX_DROP_RATE / 2;
 }
 
 /** 只用于已确认进入的正式休整。总数含携带与方尖碑，补选不占原有加选机会。 */

@@ -9,7 +9,7 @@ import { eliteBatches } from "../data/waveBatches";
 import { WaveBatches } from "./WaveBatches";
 import { shieldRebuildSeconds } from "../data/warriorBalance";
 import { STANDARD_VICTORY_WAVE } from "../data/difficulty";
-import { attrPicksPerWave } from "./AttributeSystem";
+import { planRest } from "../data/growthRules";
 import { hasTriDash } from "./CombatInput";
 import { settleRestHealing, settleSurplusPotions } from "./Healing";
 import { showReward, showWaveStart } from "./ProgressNotices";
@@ -27,9 +27,9 @@ export function eliteQuotaForWave(n: number): number {
   return eliteBatches(n).length;
 }
 
-/** 标准局和无尽沿用同一节奏，候选耗尽的补偿由 TalentSystem 发放。 */
+/** 标准局和无尽沿用同一节奏，太刀独立处理。 */
 export function isTalentWave(wave: number): boolean {
-  return wave % 4 === 3;
+  return wave > 0 && planRest(wave, 0, false).scheduled;
 }
 
 export function startNextWave(this: GameCore) {
@@ -40,7 +40,8 @@ export function startNextWave(this: GameCore) {
     this.bpMode === "attr" ||
     this.bpMode === "box" ||
     this.bpMode === "level" ||
-    this.pendingLevels > 0 ||
+    this.pendingLevels > 0 || this.growth.legacy || this.boxPicks > 0 ||
+    this.attrPicks > 0 || this.attributePoints > 0 || this.attrChoices.length > 0 ||
     this.mageElementPickPending
   )
     return false;
@@ -77,10 +78,7 @@ export function startNextWave(this: GameCore) {
   this.themeGuarantee = isBossWave(this.waveN) ? null : theme.signature ?? null;
   // S2：每波重置节点天赋开关（同一波多只精英只发一次）
   this.waveTalentGiven = false;
-  // S1：属性次数按波发放，波末消费
-  // #134：换波清零单波额度，再走统一入口（基础额度与宝箱共享同一个 3 次上限）
   this.attrGrantedThisWave = 0;
-  this.grantAttrPicks(attrPicksPerWave(this.waveN));
   this.beginWaveReport();
   this.quota = this.waveQuota(this.waveN);
   this.spawnedThisWave = 0;
@@ -142,6 +140,7 @@ function endTemporaryEffects(core: GameCore) {
 }
 
 export function enterRest(this: GameCore) {
+  if (this.tutorialMode || this.state !== "play" || this.attrMilestoneWave === this.waveN) return;
   this.finishWaveReport();
   if (
     this.waveN >= STANDARD_VICTORY_WAVE &&
@@ -167,33 +166,19 @@ export function enterRest(this: GameCore) {
     this.katanaGales.length = 0;
   }
   this.bpMode = "rest";
-  // 太刀的待选已在击杀时登记。其他武器标准局开局一次，加上 W3/7/11/15/19/23/27 共八次，无尽从 W31 起继续。
-  if (!isKatanaRun(this) && isTalentWave(this.waveN) && !this.waveTalentGiven) {
+  this.attrMilestoneWave = this.waveN;
+  const plan = planRest(this.waveN, this.growth.emblems, isKatanaRun(this));
+  if (this.growth.legacy?.phase === "victory") {
+    // 旧胜利首次继续仅补旧额度并保底双选，不能再追加新局发放。
+    this.settleGrowth();
+  } else {
+    this.growth.emblems = plan.carry;
+    this.grantAttrPicks(plan.picks);
+  }
+  if (plan.scheduled && !this.waveTalentGiven) {
     this.waveTalentGiven = true;
     this.pendingLevels++;
     showReward(this, "天赋选择 +1");
-  }
-  // S2：宝箱改为「属性选择次数」。
-  // 天赋已是一次性获得（max=1），原来的「宝箱强化已学天赋」没有对象可强化，
-  // 且 rollBoxPicks 的 `lv > 0 && lv < max` 会恒假——不报错，只会静默退化成
-  // 「转经验 + 血包」（Issue #71 兜底）。在属性阶段之前折算，属性面板一次拿到
-  // 全部次数，休整链保持「属性 → 天赋 → 报告」三步。
-  if (this.boxPicks > 0) {
-    // #134：宝箱也走统一入口，受单波额度约束（基础 + 宝箱合计 ≤ 3）
-    const granted = this.grantAttrPicks(this.boxPicks);
-    const lost = this.boxPicks - granted;
-    showReward(this, lost > 0 ? `宝箱 +${granted} 次属性（本波已满）` : `宝箱 +${granted} 次属性`);
-    this.boxPicks = 0;
-  }
-  // v139：精英波（4/8/12/16/20/24/28）额外给 1 次属性消费额度，
-  // 让升级点有出口、不长期堆积；额度与精英刷新规则共用同一函数。
-  if (
-    (eliteQuotaForWave(this.waveN) > 0 || isBossWave(this.waveN)) &&
-    this.attrMilestoneWave !== this.waveN
-  ) {
-    this.attrMilestoneWave = this.waveN;
-    this.attrPicks += 1;
-    showReward(this, `${isBossWave(this.waveN) ? "首领波" : "精英波"} · 选择额度 +1`);
   }
   this.advanceRestChoices();
 }

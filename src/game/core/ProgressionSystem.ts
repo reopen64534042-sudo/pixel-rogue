@@ -1,8 +1,11 @@
 import {
-  ATTRIBUTE_POINTS_PER_LEVEL, CHEST_BLESSING_CAP, CHEST_HEAL,
+  CHEST_BLESSING_CAP, CHEST_HEAL,
   OVERFLOW_REWARD_XP, hitAmountText, potionHealAmount,
 } from "../data/constants";
-import { levelGrowthFor } from "../data/levelGrowth";
+import { planRest, xpRequired } from "../data/growthRules";
+import { isKatanaRun } from "../data/katanaRework";
+import { settleLegacyGrowth } from "./growth/GrowthLedger";
+import { hpAfterLevel } from "./growth/AttributeProjection";
 import { showLevelGain, showReward } from "./ProgressNotices";
 import { reachesDamageThreshold } from "./DamageMath";
 import { applyDirectHealing, currentHealingEfficiency } from "./Healing";
@@ -17,20 +20,34 @@ export function grantPlayerXp(core: GameCore, amount: number) {
   while (p.xp >= p.xpNext) {
     p.xp -= p.xpNext;
     p.lvl++;
-    p.xpNext = Math.ceil(p.xpNext * 1.13);
+    p.xpNext = xpRequired("player", p.lvl, "v5")!;
     gained++;
-    // v139：等级是属性点来源，但只在休整期消费；升级不打断战斗。
-    core.attributePoints += ATTRIBUTE_POINTS_PER_LEVEL;
   }
-  if (gained > 0) {
-    // 上限由属性投影重建，本次成长再等量加给当前生命，不计入治疗。
-    core.recompute();
-    if (p.hp > 0) p.hp = Math.min(
-      p.maxhp,
-      p.hp + (levelGrowthFor(core.prof, core.mageWeapon, core.warriorStyle)?.maxHp ?? 0) * gained,
-    );
-    showLevelGain(core);
-  }
+  if (gained > 0) applyLevelGain(core, gained);
+}
+
+function applyLevelGain(core: GameCore, gained: number) {
+  const p = core.player;
+  const hp = p.hp;
+  core.recompute();
+  p.hp = hpAfterLevel(core, hp, p.lvl - gained, p.lvl, p.maxhp);
+  showLevelGain(core);
+}
+
+export function settleGrowth(this: GameCore) {
+  if (!this.growth.legacy) return;
+  const result = settleLegacyGrowth(this);
+  this.growth = result.growth;
+  this.attributePoints = result.attributePoints;
+  this.attrPicks = result.attrPicks;
+  Object.assign(this.player, result.player);
+  if (result.gained) applyLevelGain(this, result.gained);
+}
+
+/** 拾取前后按同一排期判断。先预留本次加选，再留一枚到下一波。 */
+export function nextEmblem(core: GameCore) {
+  const plan = planRest(core.waveN, core.growth.emblems + 1, isKatanaRun(core));
+  return plan.overflow ? "overflow" : plan.carry ? "carry" : "choice";
 }
 
 function consumePotion(core: GameCore) {
@@ -118,16 +135,15 @@ export function updateProgression(this: GameCore, dt: number) {
       this.boxes.splice(i, 1);
       // 满血时宝箱与徽记仍发放其他奖励。治疗只在显示时格式化。
       if (b.kind === "token") {
-        const granted = this.grantAttrPicks(1);
-        // 同批回收时两种徽记可能各得不同奖励，按来源分开合并飘字。
-        const fromObelisk = b.source === "obelisk";
-        const source = fromObelisk ? "方尖碑" : "成长徽记";
-        if (fromObelisk) this.obeliskReward = granted > 0 ? "choice" : "overflow";
-        if (granted > 0) {
-          showReward(this, `${source} · 选择额度 +1`, "#57e6ff");
-        } else {
+        const outcome = nextEmblem(this);
+        const source = b.source === "obelisk" ? "方尖碑" : "成长徽记";
+        if (b.source === "obelisk") this.obeliskReward = outcome;
+        if (outcome === "overflow") {
           grantOverflowReward(this);
-          showReward(this, `${source} · 本波新增额度已满 · 经验 +${OVERFLOW_REWARD_XP} · 血包`, "#9aa3c7");
+          showReward(this, `${source} · 经验 +${OVERFLOW_REWARD_XP} · 血包`, "#9aa3c7");
+        } else {
+          this.growth.emblems++;
+          showReward(this, source + (outcome === "choice" ? " · 本波加选一次" : " · 留到下波"), "#57e6ff");
         }
       } else {
         const healed = applyDirectHealing(this, CHEST_HEAL);

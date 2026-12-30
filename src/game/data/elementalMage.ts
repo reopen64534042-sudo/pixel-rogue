@@ -214,10 +214,10 @@ export const STAFF_LEVELS: readonly StaffLevelDef[] = [
   { xpToNext: 48, note: "强化首个反应" },
   { xpToNext: 56, note: "元素棱镜·史诗" },
   { xpToNext: 64, note: "选择第三元素，补齐两个反应" },
-  { xpToNext: 72, note: "随机强化一个新反应" },
-  { xpToNext: 80, note: "强化剩下的反应" },
-  { xpToNext: 88, note: "分影" },
-  { xpToNext: 96, note: "双影协奏" },
+  { xpToNext: 65, note: "随机强化一个新反应" },
+  { xpToNext: 66, note: "强化剩下的反应" },
+  { xpToNext: 67, note: "分影" },
+  { xpToNext: 68, note: "双影协奏" },
   { xpToNext: null, note: "元素大法师觉醒：选择主元素" },
 ];
 
