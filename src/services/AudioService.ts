@@ -293,9 +293,41 @@ export class AudioService {
       const fallback = alternateAudioUrl(url);
       if (!fallback) throw primaryError;
       return this.fetchAndDecode(fallback);
+    }).catch((error) => {
+      if (cache.get(file) === pending) cache.delete(file);
+      throw error;
     });
     cache.set(file, pending);
     return pending;
+  }
+
+  private autoplayUnlockArmed = false;
+
+  private readonly unlockAutoplay = () => {
+    if (!this.context || this.context.state === "running") {
+      this.disarmAutoplayUnlock();
+      return;
+    }
+    if (this.context.state === "suspended" && (this.audible || this.bgmAudible)) {
+      void this.context.resume().then(() => {
+        if (this.context?.state === "running") this.disarmAutoplayUnlock();
+      }).catch((error) => this.report(error));
+    }
+  };
+
+  private armAutoplayUnlock(): void {
+    if (this.autoplayUnlockArmed) return;
+    this.autoplayUnlockArmed = true;
+    const options = { passive: true, capture: true };
+    window.addEventListener("pointerdown", this.unlockAutoplay, options);
+    window.addEventListener("keydown", this.unlockAutoplay, options);
+  }
+
+  private disarmAutoplayUnlock(): void {
+    if (!this.autoplayUnlockArmed) return;
+    this.autoplayUnlockArmed = false;
+    window.removeEventListener("pointerdown", this.unlockAutoplay, true);
+    window.removeEventListener("keydown", this.unlockAutoplay, true);
   }
 
   // ---- Scene-driven BGM controller ----
@@ -334,15 +366,18 @@ export class AudioService {
 
     if (!scene || typeof window === "undefined") return;
     const track = BGM_CATALOG[scene];
-    // No external BGM asset registered yet -> skip fetch completely (zero 404).
     if (!track.file) return;
 
-    void this.loadExternalBuffer(this.bgmBuffers, track.file)
+    const loading = this.loadExternalBuffer(this.bgmBuffers, track.file);
+    // Capture gestures during the download, before decoding completes.
+    if (this.context?.state === "suspended") this.armAutoplayUnlock();
+    void loading
       .then((buffer) => {
         if (epoch !== this.bgmEpoch || this.bgmScene !== scene) return;
         const { ac } = this.ensureBuses();
-        if (ac.state === "suspended" && this.bgmAudible) {
-          void ac.resume().catch((error) => this.report(error));
+        if (ac.state === "suspended") {
+          this.armAutoplayUnlock();
+          if (this.bgmAudible) this.unlockAutoplay();
         }
         const source = ac.createBufferSource();
         const gain = ac.createGain();
@@ -734,6 +769,7 @@ export class AudioService {
   }
 
   dispose() {
+    this.disarmAutoplayUnlock();
     this.weapon.dispose();
     this.stopAllBgm();
     this.stopDomainAudio();

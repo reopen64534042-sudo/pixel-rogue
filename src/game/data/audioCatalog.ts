@@ -78,48 +78,47 @@ export const AUDIO_MIX_DEFAULTS = Object.freeze({
 });
 
 /**
- * External BGM manifest.
- * Leave `file: null` until commercial-licensed OGG/MP3/WAV assets are placed in `public/assets/audio/bgm/`.
- * No network fetch is attempted when `file` is `null` (zero console 404 errors).
+ * Route B dark sci-fi electronic MP3 tracks (CC0 1.0, commercial use permitted).
+ * See public/THIRD_PARTY_NOTICES.md for credits.
  */
 export const BGM_CATALOG: Readonly<Record<BgmSceneId, BgmTrackConfig>> = {
   menu: {
-    file: null,
+    file: "assets/audio/bgm/menu.mp3",
     label: "主界面",
     volume: 0.72,
     loop: true,
     crossfadeSec: 0.8,
   },
   combat: {
-    file: null,
+    file: "assets/audio/bgm/combat.mp3",
     label: "常规战",
     volume: 0.65,
     loop: true,
     crossfadeSec: 0.8,
   },
   abyss: {
-    file: null,
+    file: "assets/audio/bgm/abyss.mp3",
     label: "深渊战",
     volume: 0.7,
     loop: true,
     crossfadeSec: 0.9,
   },
   boss: {
-    file: null,
+    file: "assets/audio/bgm/boss.mp3",
     label: "首领战",
     volume: 0.75,
     loop: true,
     crossfadeSec: 0.6,
   },
   rest: {
-    file: null,
+    file: "assets/audio/bgm/rest.mp3",
     label: "休整",
     volume: 0.58,
     loop: true,
     crossfadeSec: 0.8,
   },
   victory: {
-    file: null,
+    file: "assets/audio/bgm/victory.mp3",
     label: "胜利",
     volume: 0.75,
     loop: true,
