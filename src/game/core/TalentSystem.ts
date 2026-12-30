@@ -1,7 +1,7 @@
 import { KATANA_CORES, SHADOW_ADVANCED, SHADOW_ULTIMATES, SPEED_ADVANCED, SPEED_ULTIMATES } from "../data/talents/warrior";
 import { katanaPickLevel } from "../data/katanaGrowth";
 import { katanaDraft } from "../data/katanaDraft";
-import { hasKatanaShadow, isKatanaRun, isKatanaArt, KATANA_BRANCHING_ENABLED, shadowChoiceNames } from "../data/katanaRework";
+import { hasCounter, hasKatanaShadow, isKatanaRun, isKatanaArt, KATANA_BRANCHING_ENABLED, shadowChoiceNames } from "../data/katanaRework";
 import { hash01 } from "../data/constants";
 import { DOMAIN_TALENT_AUDIO } from '../data/domainAudio';
 import { statBase } from "../data/stats";
@@ -126,14 +126,14 @@ export function recompute(this: GameCore) {
 
 /** 开局与旧存档保持单派处理。选项一律按队首等级计算，不取当前最终等级。 */
 export function activeKatanaDraft(core: GameCore) {
-  if (!KATANA_BRANCHING_ENABLED || !core.katanaRoute || !isKatanaRun(core) ||
+  if (hasCounter(core) || !KATANA_BRANCHING_ENABLED || !core.katanaRoute || !isKatanaRun(core) ||
       core.startTalentPending || core.pendingLevels <= 0 || core.bpMode !== "level") return;
   return katanaDraft(core.katanaXp, core.pendingLevels, core.player.picks, core.katanaRoute);
 }
 
 /** 按已跨过的等级倒推当前排队位置，避免同波连升让早期选择提前出现终极。 */
 export function katanaChoices(core: GameCore): Talent[] {
-  if (core.pendingLevels <= 0) return [];
+  if (core.pendingLevels <= 0 || hasCounter(core)) return [];
   const draft = activeKatanaDraft(core);
   if (draft) return draft.cards;
   const owned = core.player.upCounts;
@@ -141,7 +141,7 @@ export function katanaChoices(core: GameCore): Talent[] {
     const choices = shadowChoiceNames(core.katanaXp, core.pendingLevels, name => !!owned[name]);
     return [...SHADOW_ADVANCED, ...SHADOW_ULTIMATES].filter(card => choices.includes(card.n));
   }
-  // 只有新局允许选残影。旧版核心补选仍只给雷光。
+  // 只有新局允许选残影和反击。旧版核心补选仍只给雷光。
   if (!owned[LIGHTNING_FLASH.n]) return core.startTalentPending ? [...KATANA_CORES] : [LIGHTNING_FLASH];
   const level = katanaPickLevel(core.katanaXp, core.pendingLevels);
   if (level < 3) return [];
@@ -189,6 +189,7 @@ function applyTalent(this: GameCore, u: Talent) {
   u.f(this.player);
   this.player.upCounts[u.n] = lvBefore + 1;
   this.player.picks.push(u.n);
+  if (hasCounter(this)) this.katanaRoute = undefined;
   if (isKatanaArt(u.n)) this.learnedUltimate.equipLearned(u.n, this.player.picks);
   // S4-C C1/C2/C3-A：学习后同步已迁移卡的权威属性投影（幂等，只取决于 picks
   // 与实例持久来源；persistent 必传，理由同 recompute 处注释）

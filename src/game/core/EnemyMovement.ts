@@ -98,7 +98,7 @@ export function keepDistance(
 /** 仅限制同伴造成的推挤。技能击退、控制打断和领域牵引仍由各自系统决定。 */
 function holdsPosition(e: Enemy, core: GameCore): boolean {
   const { time } = core;
-  return !!e.noKnock || isStaggered(core, e) || e.frozenT > 0 || isFrozen(e) || isFrostLocked(e) ||
+  return core.counter.pulling(e) || !!e.noKnock || isStaggered(core, e) || e.frozenT > 0 || isFrozen(e) || isFrostLocked(e) ||
     (e.stunT ?? 0) > 0 || (e.domainRootUntil ?? 0) > time || (e.domainStunUntil ?? 0) > time ||
     e.chargeState !== undefined || e.action !== undefined || e.fuse > 0;
 }

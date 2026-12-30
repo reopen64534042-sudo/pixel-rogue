@@ -95,7 +95,7 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter, highContrast 
         const y = clamp(a.y + Math.sin(a.angle) * S.blink.distance, 20, WORLD.h - 20);
         drawMonsterEffect(ctx, "rift", k * 0.7, { x, y, radius: 12, seed, time }, C);
       } else if (a.kind === "lob" || a.kind === "stomp" || a.kind === "collapse" || a.kind === "sonic") {
-        const radius = S[a.kind].radius;
+        const radius = a.kind === "stomp" && !e.elite ? S.heavy.radius : S[a.kind].radius;
         if (a.kind === "stomp" && drawImpactFloor(ctx, "stomp", a, radius, "windup", k)) {
           if (highContrast) dangerTicks(ctx, a.x, a.y, radius, C.fireOrange, C, true, 8);
         } else {

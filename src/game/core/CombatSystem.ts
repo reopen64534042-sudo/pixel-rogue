@@ -1,6 +1,7 @@
 import { emblemDropChance } from "../data/growthRules";
 import { katanaLevel } from "../data/katanaGrowth";
 import { isKatanaRun } from "../data/katanaRework";
+import { blockedContactDamage } from "./DamageMath";
 import { grantKatanaXp } from "./KatanaProgression";
 import { BOSS } from "../data/boss";
 import { CHARGER_CHARGE, enemyCodexKey, ETYPES } from "../data/enemies";
@@ -10,7 +11,7 @@ import { interruptEnemyAction } from "./EnemyBehaviors";
 import { emitEnemyVisual } from "./EnemyVisualEvents";
 import { clearBossTransient, syncBossPhase } from "./BossSystem";
 import { CONDITIONAL_DAMAGE as CD, PLAYER_DEFENSE, PLAYER_PROTECTION } from "../data/combatBalance";
-import { PLAYER_ATTACK_PROFILES as PA, type ARENA_ATTACK_PROFILES } from "../data/attackProfiles";
+import { HOSTILE_ATTACK_PROFILES as HA, PLAYER_ATTACK_PROFILES as PA, type ARENA_ATTACK_PROFILES } from "../data/attackProfiles";
 import { applyEnemyDotDamage, applyEnemyHpDamage, applyStagger, compensateBossControl, canHitEnemy, resolveEnemyHitDamage } from "./EnemyDamageApplication";
 import type { GameCore } from "./GameCore";
 import {
@@ -759,6 +760,8 @@ export function damagePlayer(
   }
   // 来袭增伤按出手快照结算。普通减伤只进一次通用乘区，真伤跳过，赌命另乘。
   const kind = opts.kind ?? "hit";
+  const blocked = this.counter.guarding && opts.cause === "contact" && opts.skillId === HA.contact.skillId;
+  if (blocked) dmg = blockedContactDamage(dmg);
   const defenderStats = getPlayerCombatStats(p);
   defenderStats.tough = activePlayerMitigation(this, kind);
   const calc = calculateDamage(DAMAGE_TYPES, {
@@ -827,6 +830,7 @@ export function damagePlayer(
     this.addText(p.x, p.y - 30, "明镜止水", "#8fffff", true);
   }
   p.hp -= outcome.hpLoss;
+  if (outcome.hpLoss > 0) this.counter.damaged(this, blocked, opts.src);
   if (outcome.preventedBy === "mirror") p.hp = outcome.hpAfter;
   if (this.prof === "mage" && this.mageWeapon === "domain") this.domain.hurtUntil = this.time + .25;
   // 写入完整末击后才能调用会同步复制死亡摘要的 gameOver。

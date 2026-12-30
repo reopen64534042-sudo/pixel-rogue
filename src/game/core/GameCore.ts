@@ -1,8 +1,10 @@
+import { KatanaCounter } from "./KatanaCounter";
+import type { CounterRank } from "./DamageMath";
 import type { KatanaShadow } from "./KatanaShadow";
 import { KatanaFootprints } from "./KatanaReturn";
 import { KatanaUltimate } from "./KatanaUltimate";
 import { clearDevKatanaTrial } from "./KatanaProgression";
-import { isKatanaRun, isKatanaArt, KATANA_ENTRY_PAUSED, KATANA_BRANCHING_ENABLED, type KatanaRoute } from "../data/katanaRework";
+import { hasCounter, isKatanaRun, isKatanaArt, KATANA_ENTRY_PAUSED, KATANA_BRANCHING_ENABLED, type KatanaRoute } from "../data/katanaRework";
 import { clearBossTransient } from "./BossSystem";
 import { accumulateDamage, reachesDamageThreshold } from "./DamageMath";
 import { restHealingAmount } from "./Healing";
@@ -347,6 +349,7 @@ export class GameCore {
   /** 敌人行动与表现共用的时钟，神速期间以敌方流速推进。 */
   enemyTime = 0;
   /** 太刀累计击杀经验。等级由门槛表推导，待选次数独立持久化。 */
+  counter = new KatanaCounter();
   katanaXp = 0;
   /** 无标记的局沿用原单修。主副顺序直接由实际核心的学习顺序确定。 */
   declare katanaRoute?: KatanaRoute;
@@ -502,6 +505,10 @@ export class GameCore {
   declare devKatanaDual?: ReadonlySet<string>;
   readonly katanaShadows: KatanaShadow[] = [];
   readonly katanaFootprints = new KatanaFootprints();
+  clearKatanaActions() {
+    this.counter = new KatanaCounter(this.counter.tenths, this.counter.rank);
+    this.clearKatanaShadows();
+  }
   clearKatanaShadows() {
     this.katanaShadows.length = 0;
     this.katanaFootprints.clear();
@@ -516,7 +523,7 @@ export class GameCore {
   }
   /** 换影回身与居合都独占位移，仅居合触发自身的派生和积势规则。 */
   get inKatanaMotion(): boolean {
-    return this.inIaiStep || this.ultimate.returning;
+    return this.inIaiStep || this.ultimate.returning || this.counter.inStep(this);
   }
   get dashProtected(): boolean {
     return this.player.dashT > 0 || this.inKatanaMotion;
@@ -1251,6 +1258,7 @@ export class GameCore {
     this.hurtFlash = 0;
     this.learnedUltimate = new KatanaUltimate();
     this.enemyTime = 0;
+    this.counter = new KatanaCounter();
     this.katanaXp = 0;
     if (KATANA_BRANCHING_ENABLED) this.katanaRoute = undefined;
     this.katanaLevelUpAt = -Infinity;
@@ -1313,7 +1321,7 @@ export class GameCore {
     this.warriorIaiEventSeq = 0;
     this.iaiStar = null;
     this.iaiAfterblades.length = 0;
-    this.clearKatanaShadows();
+    this.clearKatanaActions();
     this.warriorIaiRush = null;
     this.combatInput.clear();
     this.warriorIaiLanded = false;
@@ -1545,8 +1553,13 @@ export class GameCore {
     if (
       this.state === "play" &&
       !(this.startTalentPending && this.bpMode === "level")
-    )
+    ) {
+      if (this.counter.stop > 0) {
+        this.counter.stop = Math.max(0, this.counter.stop - dt);
+        return;
+      }
       this.update(dt);
+    }
   }
   get katanaOpening(): boolean {
     return isKatanaRun(this) && this.startTalentPending && this.bpMode === "level";
@@ -1614,7 +1627,7 @@ export class GameCore {
     this.warriorLeapState = null;
     this.iaiStar = null;
     this.iaiAfterblades.length = 0;
-    this.clearKatanaShadows();
+    this.clearKatanaActions();
     this.warriorIaiRush = null;
     this.combatInput.clear();
     this.warriorIaiLanded = false;
@@ -1733,7 +1746,7 @@ export class GameCore {
     this.warriorIaiEventSeq = 0;
     this.iaiStar = null;
     this.iaiAfterblades.length = 0;
-    this.clearKatanaShadows();
+    this.clearKatanaActions();
     this.warriorIaiRush = null;
     this.combatInput.clear();
     this.warriorIaiLanded = false;
@@ -2027,7 +2040,7 @@ export class GameCore {
     this.wavePhase = "rest";
     this.iaiStar = null;
     this.iaiAfterblades.length = 0;
-    this.clearKatanaShadows();
+    this.clearKatanaActions();
     this.state = "over";
     this.bpMode = null;
     this.enemyVisualEvents = [];
@@ -2167,6 +2180,7 @@ export class GameCore {
             katanaSpinCd: this.katanaSpinCd,
             ...(isKatanaRun(this) && {
               katanaXp: this.katanaXp,
+              ...(hasCounter(this) && { counterTenths: this.counter.tenths, counterRank: this.counter.rank }),
               ...(KATANA_BRANCHING_ENABLED && this.katanaRoute && { katanaRoute: this.katanaRoute }),
               ultimateEnergy: this.learnedUltimate.charge.energy,
               clarityCount: this.katanaClarityCount,
@@ -2429,6 +2443,7 @@ export class GameCore {
     const warrior = snap.weapons.warrior;
     if (this.prof === "warrior" && warrior) {
       if (this.warriorStyle === "katana") {
+        if (hasCounter(this)) this.counter = new KatanaCounter(warrior.counterTenths, warrior.counterRank as CounterRank);
         this.katanaSpinCd = warrior.katanaSpinCd;
         // 两槽按真实核心归属重建。最后恢复断点余额，避免首次解锁的满能覆盖存量。
         for (const name of this.player.picks) {
@@ -2554,7 +2569,7 @@ export class GameCore {
     this.katanaThrusts.length = 0;
     this.iaiStar = null;
     this.iaiAfterblades.length = 0;
-    this.clearKatanaShadows();
+    this.clearKatanaActions();
     this.arena.clearOnRest(this);
     clearDomainTransient(this);
     this.clearBossEncounter();

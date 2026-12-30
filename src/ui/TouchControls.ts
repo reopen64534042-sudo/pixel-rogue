@@ -1,3 +1,4 @@
+import { hasCounter } from "../game/data/katanaRework";
 import type { GameCore } from "../game/core/GameCore";
 import { canDash, canUseSkill, dashCount, canControlPlayer, weaponSkill, type CombatAction } from "../game/core/CombatInput";
 import { readUltimateSlot } from "../game/rendering/weaponHud/ultimateState";
@@ -25,6 +26,7 @@ export class TouchControls {
   private readonly base: HTMLElement;
   private readonly knob: HTMLElement;
   private readonly dash: HTMLButtonElement;
+  private readonly dashLabel: HTMLElement;
   private readonly dashCount: HTMLElement;
   private readonly commands = new Map<CombatAction, HTMLButtonElement>();
   private readonly previewTouch = devTouchOverride(location.search) === true;
@@ -46,6 +48,7 @@ export class TouchControls {
     this.base = element("joy-base");
     this.knob = element("joy-knob");
     this.dash = element("btn-dash") as HTMLButtonElement;
+    this.dashLabel = this.dash.querySelector<HTMLElement>(".dash-label")!;
     this.dashCount = element("dash-count");
     this.settingsOverlay = element("ov-input");
     this.modeDesc = element("joy-mode-desc");
@@ -273,8 +276,13 @@ export class TouchControls {
         event.preventDefault();
         const target = event.currentTarget as HTMLButtonElement;
         if (target.hidden || target.disabled || this.layer.closest(".modal-open")) return;
+        if (action === "guard") this.capture(target, event.pointerId);
         this.core.combatInput.press(this.core, action);
       };
+      if (action === "guard") {
+        button.onpointerup = () => this.core.combatInput.releaseGuard();
+        button.onpointercancel = () => this.core.combatInput.cancelGuard();
+      }
       this.layer.appendChild(button);
       this.commands.set(action, button);
     }
@@ -286,7 +294,7 @@ export class TouchControls {
       button.lastElementChild!.textContent = name;
       const prefix = action === "skill" ? "武器技" : action.startsWith("secondary") ? "副" : "主";
       const title = action === "skill" ? prefix : prefix + (action === "finish" || action === "secondaryFinish" ? "收招" : "终极");
-      button.setAttribute("aria-label", title + " " + name);
+      button.setAttribute("aria-label", action === "guard" ? name : title + " " + name);
     }
     return button;
   }
@@ -310,9 +318,20 @@ export class TouchControls {
       for (const action of this.commands.keys()) this.hideCommand(action);
       return;
     }
-    this.dash.classList.toggle("empty", !canDash(core));
+    const follow = core.counter.followWindow(core);
+    const label = follow ? "见切" : "冲刺";
+    if (this.dashLabel.textContent !== label) {
+      this.dashLabel.textContent = label;
+      this.dash.setAttribute("aria-label", label);
+    }
+    this.dash.classList.toggle("empty", follow ? !core.counter.canFollow(core) : !canDash(core));
     const count = String(dashCount(core));
     if (this.dashCount.textContent !== count) this.dashCount.textContent = count;
+    if (hasCounter(core)) {
+      this.command("guard", core.counter.replyReady(core) ? "松开" : "振刀", "sword", core.combatActive);
+    } else {
+      this.hideCommand("guard");
+    }
     const skill = weaponSkill(core);
     if (skill) {
       const icon = skill === "居合" ? "sword" : skill === "跃击" ? "leap" : skill === "旋斩" ? "swirl" : "dagger";

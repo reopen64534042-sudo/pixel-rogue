@@ -184,3 +184,12 @@ export const LEGACY_DAMAGE = {
   counterShot: 1.5,
   chargeContact: 1.3,
 } as const;
+
+/** 反击流首版试值。按成功时的普攻基数计算，不叠道场旧整圈伤害。 */
+export const COUNTER_DAMAGE = {
+  first: [1.5, 3, 4.2, 6.3],
+  collateral: 0.5,
+  follow: [1.5, 1.5, 2.1, 3.15],
+  returnCut: 1,
+  block: 0.25,
+} as const;

@@ -666,7 +666,7 @@ export class GameUI {
     this.core.clearBossEncounter();
     this.core.clearArenaObjects();
     this.core.ultimate.cancel();
-    this.core.clearKatanaShadows();
+    this.core.clearKatanaActions();
     this.core.state = "start";
     if (this.core.tutorialMode) {
       const g = this.core;

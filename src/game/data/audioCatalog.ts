@@ -16,6 +16,7 @@ export interface BgmTrackConfig {
 }
 
 export type SfxEventId =
+  | "katana.cue" | "katana.40" | "katana.80" | "katana.120" | "katana.counter" | "katana.guard" | "katana.cut"
   | "ui.click"
   | "ui.confirm"
   | "ui.cancel"
@@ -136,6 +137,13 @@ export const SFX_CATALOG: Readonly<Record<SfxEventId, SfxCatalogEntry>> = {
   "ui.confirm": { file: null, volume: 0.65, cooldownMs: 50, pitchJitter: 0, priority: 50 },
   "ui.cancel": { file: null, volume: 0.55, cooldownMs: 50, pitchJitter: 0, priority: 45 },
   "ui.levelup": { file: null, volume: 0.75, cooldownMs: 120, pitchJitter: 0, priority: 90 },
+  "katana.cue": { file: "assets/counter/strikecue.ogg", volume: 1, cooldownMs: 200, maxVoices: 3, priority: 80 },
+  "katana.40": { file: "assets/counter/strike40.ogg", volume: 1, cooldownMs: 50, maxVoices: 3, priority: 80 },
+  "katana.80": { file: "assets/counter/strike80.ogg", volume: 1, cooldownMs: 50, maxVoices: 3, priority: 80 },
+  "katana.120": { file: "assets/counter/strike120.ogg", volume: 1, cooldownMs: 50, maxVoices: 3, priority: 80 },
+  "katana.counter": { file: "assets/counter/strikecounter.ogg", volume: 1, cooldownMs: 50, maxVoices: 3, priority: 80 },
+  "katana.guard": { file: "assets/counter/strikeguard.ogg", volume: 1, cooldownMs: 50, maxVoices: 3, priority: 80 },
+  "katana.cut": { file: "assets/counter/strikecut.ogg", volume: 1, cooldownMs: 50, maxVoices: 3, priority: 80 },
   "pickup.xp": { file: null, volume: 0.45, cooldownMs: 32, pitchJitter: 0, maxVoices: 4, priority: 35 },
   "pickup.potion": { file: null, volume: 0.65, cooldownMs: 80, pitchJitter: 0.04, priority: 60 },
   "pickup.chest": { file: null, volume: 0.75, cooldownMs: 100, pitchJitter: 0, priority: 80 },

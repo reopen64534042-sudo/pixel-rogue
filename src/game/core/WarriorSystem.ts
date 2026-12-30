@@ -27,7 +27,7 @@ import { pointSegmentDistance, iaiDamageRatio, warriorFlurryDamage, warriorWaveD
   warriorTriDamage, warriorAfterbladeDamage, warriorFlashDamage, warriorStarDamage, warriorResolvedDamage, warriorEchoDamage,
   warriorGaleDamage, warriorSpinDamage, warriorBladeEdgeDamage, isWarriorBladeEdgeOuter } from "./DamageMath";
 
-function captureWarriorAttack(core: GameCore): WarriorAttackSnapshot {
+export function captureWarriorAttack(core: GameCore): WarriorAttackSnapshot {
   return {
     attackerStats: getPlayerCombatStats(core.player),
     gambleAtLaunch: core.dodgeProcT > 0,
@@ -1370,6 +1370,7 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
 
   // 路径斩击已结算，落地这一步也不补普通挥砍。
   if (this.inKatanaMotion) return;
+  if (this.counter.busy(this)) return;
   // 残影练习只演示一次主动居合及其三条影路，避免普攻抢先击杀或遮住飘字。
   if (this.tutorialMode && hasKatanaShadow(this)) return;
   const leap = this.warriorLeapState;
@@ -1506,6 +1507,7 @@ function resolveWarriorSwing(
   const { angle, spread, radius, dmg, knock, heavy, resolveReady } = swing;
 
   const katanaOwnedNow = isKatanaRun(this);
+  this.counter.swing(this, angle);
   const bladeEdgeOwned =
     katanaOwnedNow && swing.bladeLevel >= WB.bladeEdge.level;
   const chainOwned =

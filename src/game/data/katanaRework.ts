@@ -12,6 +12,12 @@ export const SHADOW_ENABLED = true;
 export const KATANA_BRANCHING_ENABLED = import.meta.env.DEV && SHADOW_ENABLED;
 export type KatanaRoute = "branch" | "solo";
 export const SHADOW_PRACTICE_ENABLED = SHADOW_ENABLED && import.meta.env.DEV;
+export const COUNTER_CORE = "八方振刀";
+
+export function hasCounter(run: { prof: Profession; warriorStyle: WarriorStyle; player: Player }): boolean {
+  return isKatanaRun(run) && run.player.upCounts[COUNTER_CORE] === 1;
+}
+
 export const SHADOW_CORE = "分身突斩";
 export const SHADOW_RETURN = "原路回斩";
 export const SHADOW_SEVER = "斩影";
@@ -68,7 +74,7 @@ export function hasKatanaTechnique(
 }
 
 export const KATANA_OPENING_PLACEHOLDERS = [
-  ["残影流", SHADOW_CORE], ["反击流", "见切"], ["剑气流", "剑气"], ["猎杀流", "追猎"],
+  ["残影流", SHADOW_CORE], ["反击流", COUNTER_CORE], ["剑气流", "剑气"], ["猎杀流", "追猎"],
 ] as const;
 
 // 正式版与开发版共用入口开关，选人、教程和继续冒险同步开放。

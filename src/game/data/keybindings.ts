@@ -10,8 +10,9 @@ export type KeyAction = CombatAction | "pause" | "stats" | "nextWave" | "skipTut
 export type KeyBindings = typeof FIXED_MOVEMENT & Record<KeyAction, string>;
 
 export const KEY_ACTIONS: readonly { action: KeyAction; label: string }[] = [
-  { action: "dash", label: "普通冲刺" },
+  { action: "dash", label: "冲刺 / 见切" },
   { action: "skill", label: "武器技" },
+  { action: "guard", label: "振刀 / 格挡" },
   { action: "ultimate", label: "主终极" },
   { action: "finish", label: "主收招" },
   { action: "secondaryUltimate", label: "副终极" },
@@ -27,6 +28,7 @@ export const DEFAULT_KEYBINDS: KeyBindings = {
   ...FIXED_MOVEMENT,
   dash: " ",
   skill: "shiftleft",
+  guard: "j",
   ultimate: "q",
   secondaryUltimate: "e",
   finish: "r",

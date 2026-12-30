@@ -1,5 +1,6 @@
+import { validCounterSave } from "../game/data/katanaCounter";
 import { katanaDraft, katanaSchools } from "../game/data/katanaDraft";
-import { KATANA_BRANCHING_ENABLED, type KatanaRoute, KATANA_TALENT_RENAMES, SHADOW_ADVANCED_NAMES, SHADOW_CORE, SHADOW_ARTS, shadowChoiceNames, SHADOW_ENABLED } from "../game/data/katanaRework";
+import { COUNTER_CORE, KATANA_BRANCHING_ENABLED, type KatanaRoute, KATANA_TALENT_RENAMES, SHADOW_ADVANCED_NAMES, SHADOW_CORE, SHADOW_ARTS, shadowChoiceNames, SHADOW_ENABLED } from "../game/data/katanaRework";
 import { KATANA_MAX_XP, katanaIaiCap, secondaryRoundSettled } from "../game/data/katanaGrowth";
 import { attributeModifiers, type AttributePoint } from "../game/core/AttributeSources";
 import { restHealingAmount } from "../game/core/Healing";
@@ -240,6 +241,8 @@ export interface RunSnapshotBase {
     /** 非限时的挥刀、积势、三段斩和护盾进度。早期 v1 断点没有此组。 */
     warrior?: {
       katanaXp?: number;
+      counterTenths?: number;
+      counterRank?: number;
       /** 缺省沿用旧单修候选。开发版的分流机会与保持单修只在新局登记。 */
       katanaRoute?: KatanaRoute;
       ultimateEnergy?: number;
@@ -422,6 +425,15 @@ const DAMAGE_SOURCE_MAP: Record<DamageSource, true> = {
   blades: true,
   shadow: true,
   shadowCross: true,
+  counterGuard: true,
+  counter0: true,
+  counter1: true,
+  counter2: true,
+  counter3: true,
+  follow0: true,
+  follow1: true,
+  follow2: true,
+  follow3: true,
   shadowRush: true,
   shadowSever: true,
   shadowReturn: true,
@@ -435,7 +447,7 @@ const DAMAGE_SOURCE_MAP: Record<DamageSource, true> = {
 
 const DAMAGE_SOURCES = Object.keys(DAMAGE_SOURCE_MAP) as DamageSource[];
 const OPTIONAL_DAMAGE_SOURCES: ReadonlySet<DamageSource> = new Set<OptionalDamageSource>([
-  "domain", "blades", "shadow", "shadowCross", "shadowRush", "shadowReturn", "shadowSever", "shadowWeave", "shadowSwap",
+  "domain", "blades", "shadow", "shadowCross", "counterGuard", "counter0", "counter1", "counter2", "counter3", "follow0", "follow1", "follow2", "follow3", "shadowRush", "shadowReturn", "shadowSever", "shadowWeave", "shadowSwap",
 ]);
 const DAMAGE_CAUSE_KEYS = Object.keys(VALID_DAMAGE_CAUSES) as DamageCause[];
 const INCOMING_SKILL_IDS = new Set<string>([
@@ -870,12 +882,13 @@ export function isRunSnapshotBase(value: unknown, readLegacy = false): value is 
   for (const name of player.picks) counts.set(name, (counts.get(name) ?? 0) + 1);
   for (const [name, count] of counts) if (player.upCounts[name] !== count) return false;
   for (const [name, count] of Object.entries(player.upCounts)) if ((counts.get(name) ?? 0) !== count) return false;
-  for (const name of [SHADOW_CORE, ...SHADOW_ADVANCED_NAMES, ...SHADOW_ARTS, "雷光一闪", "居合·折返", "居合·残刃", "神速", "千刃"]) {
+  for (const name of [COUNTER_CORE, SHADOW_CORE, ...SHADOW_ADVANCED_NAMES, ...SHADOW_ARTS, "雷光一闪", "居合·折返", "居合·残刃", "神速", "千刃"]) {
     const count = player.picks.filter(pick => pick === name).length;
     if (count > 1 || count !== (player.upCounts[name] ?? 0) || (count && !katana)) return false;
   }
   const has = (name: string) => (player.picks as string[]).includes(name);
   if (SHADOW_ADVANCED_NAMES.some(has) && !has(SHADOW_CORE)) return false;
+  if (has(COUNTER_CORE) && (!currentKatana || has(SHADOW_CORE) || has("雷光一闪"))) return false;
   const paired = has(SHADOW_CORE) && has("雷光一闪");
   if (has(SHADOW_CORE) && (!SHADOW_ENABLED || !currentKatana)) return false;
   if (!currentKatana && !legacyKatana && (has("居合·折返") || has("居合·残刃"))) return false;
@@ -964,6 +977,9 @@ export function isRunSnapshotBase(value: unknown, readLegacy = false): value is 
   if (weapons.warrior !== undefined) {
     const w = weapons.warrior;
     if (!isPlainObject(w) || value.prof !== "warrior") return false;
+    if (has(COUNTER_CORE)) {
+      if (w.katanaRoute !== undefined || !validCounterSave(w.counterTenths, w.counterRank)) return false;
+    } else if (w.counterTenths !== undefined || w.counterRank !== undefined) return false;
     if (w.katanaRoute !== undefined) {
       if (!KATANA_BRANCHING_ENABLED || !currentKatana ||
           (w.katanaRoute !== "branch" && w.katanaRoute !== "solo")) return false;
@@ -1058,6 +1074,8 @@ export function isRunSnapshotBase(value: unknown, readLegacy = false): value is 
   if (!validTalentRoutes(build, value.talentRoute, player.picks, ordinary ? rest.slots : null)) return false;
 
   // 老局已跳过的空轮没有槽位；有槽位的局必须与本轮所有合法候选逐张一致。
+  if (rest.slots.some(slot => isPlainObject(slot) && slot.name === COUNTER_CORE) ||
+      (has(COUNTER_CORE) && (rest.slots.length || !weapons.warrior))) return false;
   if (katanaRoute) {
     if (rest.bpMode === "level") {
       if (!rest.pendingLevels || allowElementSlot) return false;

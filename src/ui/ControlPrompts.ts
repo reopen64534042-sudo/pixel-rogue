@@ -94,9 +94,14 @@ export class ControlPrompts {
         (skill ? prompt(blade, buttonLabel(device, keys, "skill"), skill) : "");
     }
     if (this.bar.hidden) this.bar.hidden = false;
-    this.bar.firstElementChild?.classList.toggle("spent", !canDash(core));
+    const follow = core.counter.followWindow(core);
+    const dashPrompt = this.bar.firstElementChild;
+    const label = follow ? "见切" : "冲刺";
+    if (dashPrompt?.lastElementChild && dashPrompt.lastElementChild.textContent !== label)
+      dashPrompt.lastElementChild.textContent = label;
+    dashPrompt?.classList.toggle("spent", follow ? !core.counter.canFollow(core) : !canDash(core));
     this.bar.children[1]?.classList.toggle("spent", !canUseSkill(core));
-    this.bar.classList.toggle("compact", core.time - this.shownAt >= 2.15);
+    this.bar.classList.toggle("compact", !follow && core.time - this.shownAt >= 2.15);
     this.bar.classList.toggle("raised", right);
     // 提示固定在右下。武器栏移到右侧避让玩家时，提示抬到它上方。
     const x = core.player.x - core.cam.x, y = core.player.y - core.cam.y;

@@ -1,4 +1,5 @@
 import { isStaggered } from "./Stagger";
+import { COUNTER } from "../data/katanaCounter";
 import { WORLD, clamp, hash01 } from "../data/constants";
 import {
   BOMBER_RADIUS,
@@ -16,7 +17,7 @@ import {
   ELITE_DRUMMER_AURA,
 } from "../data/enemies";
 import { interruptEnemyAction, updateEnemyBehavior } from "./EnemyBehaviors";
-import { chase, distanceToWall, keepDistance, moveOnGround, pursuitTarget, separateEnemies } from "./EnemyMovement";
+import { chargeLaneLength, chase, distanceToWall, keepDistance, moveOnGround, pursuitTarget, separateEnemies } from "./EnemyMovement";
 import { emitEnemyVisual } from "./EnemyVisualEvents";
 import { ELEMENTAL_MAGE } from "../data/elementalMage";
 import { resolveDifficulty } from "../data/difficulty";
@@ -144,6 +145,7 @@ export function spawnEnemy(
     ...resolveEnemyAttackBonuses(T),
   });
   const spawned = this.enemies[this.enemies.length - 1];
+  this.counter.pounces.register(this, spawned);
   if (T.behavior === "bulwark") spawned.guard = {
     angle: Math.atan2(this.player.y - sy, this.player.x - sx), ...BULWARK_GUARD, downT: 0,
   };
@@ -220,7 +222,8 @@ export function updateEnemies(this: GameCore, dt: number) {
     e.slowT -= dt;
     tickDefenseReductions(e, dt);
     // 击退位移（近战模块写入，先于 AI 移动结算）
-    applyKnockback(e, dt);
+    const pulled = this.counter.pulling(e);
+    if (!pulled) applyKnockback(e, dt);
     if (e.thrustContactUntil !== undefined) releaseThrustContact(e, p, this.time);
     // S5：陨星/法阵的落点提前量必须用**敌人真实速度**——旧实现假设
     // 「朝玩家移动」，射手后撤/横移时落点会落在玩家与敌人中间，永远打空。
@@ -276,7 +279,7 @@ export function updateEnemies(this: GameCore, dt: number) {
       }
       delete e.stunT;
     }
-    if ((e.domainStunUntil??0)>this.time || isStaggered(this, e)) continue;
+    if (pulled || (e.domainStunUntil??0)>this.time || isStaggered(this, e)) continue;
     // 明镜锁定最后可见位置。法师残影仍只改变原本受嘲讽的攻击。
     const visible = this.hostileTarget;
     const target = pursuitTarget(this, e, visible);
@@ -362,9 +365,11 @@ export function updateEnemies(this: GameCore, dt: number) {
       (e.slowT > 0 ? 1 - e.slowF : 1) *
       (1 - frostSlowFactor(e)) *
       (isParalyzed(e) ? 1 - ELEMENTAL_MAGE.paralyze.moveSlow : 1) * domainMove;
-    if (updateEnemyBehavior(this, e, target, spd, aura.dmg, dt)) {
+    if (this.counter.pounces.advance(this, e)) {
+      if (e.dead || (e.stunT ?? 0) > 0) continue;
+    } else if (updateEnemyBehavior(this, e, target, spd, aura.dmg, dt)) {
       if (this.state !== "play" || this.enemies !== waveEnemies) return true;
-      if (e.dead) continue;
+      if (e.dead || (e.stunT ?? 0) > 0) continue;
     } else if (e.type === "shooter") {
       // 远程: 远则靠近、近则后撤、中距离横向游走并射击
       // 距离与射击方向共用当前可见目标。
@@ -505,6 +510,9 @@ export function updateEnemies(this: GameCore, dt: number) {
         }
       } else if (e.burrowState === "surface") {
         e.burrowT = (e.burrowT ?? 0) - dt;
+        // 预警只接受预按。破土后才重新成为可命中的实体，不另造地面伤害。
+        const inCircle = Math.hypot(p.x - e.x, p.y - e.y) <= COUNTER.radius;
+        if (inCircle && e.burrowT > 0) this.counter.pounces.offer(this, e, "emerge", e.burrowT);
         if (e.burrowT <= 0) {
           e.burrowState = undefined;
           e.burrowT = 0;
@@ -522,6 +530,7 @@ export function updateEnemies(this: GameCore, dt: number) {
               c: "#5a3a20",
             });
           }
+          if (inCircle && this.counter.pounces.catchAttack(this, e, "emerge")) continue;
         }
       } else {
         e.burrowCd = Math.max(0, (e.burrowCd ?? 0) - dt);
@@ -566,6 +575,8 @@ export function updateEnemies(this: GameCore, dt: number) {
           e.chargeT = CHARGER_CHARGE.dash;
           this.audio.beep(90, 0.18, "sawtooth", 0.06, 80);
         }
+        this.counter.pounces.lane(this, e, "charge", e.chargeDx ?? 1, e.chargeDy ?? 0,
+          chargeLaneLength(e, this.time), CHARGER_CHARGE.speed, e.chargeState === "windup" ? e.chargeT : 0, e.r + p.r);
       } else if (e.chargeState === "dash") {
         const dx = e.chargeDx ?? 0;
         const dy = e.chargeDy ?? 0;
@@ -579,11 +590,22 @@ export function updateEnemies(this: GameCore, dt: number) {
           this.arena.sweep(this, { source: "enemy", once: e, profile: HA.chargeContact },
             moveX0, moveY0, e, e.r);
         }
-        if (hitWall || e.chargeT <= 1e-8) {
+        // 本步已经走过的路径仍可击中机关。玩家只能接住尚未消耗伤害机会的这一趟。
+        const parried = !e.chargeHit && this.counter.pounces.lane(this, e, "charge", dx, dy,
+          chargeLaneLength(e, this.time), CHARGER_CHARGE.speed * domainMove, 0, e.r + p.r) &&
+          this.counter.pounces.catchAttack(this, e, "charge");
+        if (e.dead) continue;
+        if (parried || hitWall || e.chargeT <= 1e-8) {
           e.chargeState = "stun";
           emitEnemyVisual(this, e, "charge", e, 24, Math.atan2(e.chargeDy ?? 0, e.chargeDx ?? 1));
           e.chargeT = CHARGER_CHARGE.stun;
           e.chargeCd = CHARGER_CHARGE.cooldown * paraActionMul(e);
+          if (parried) {
+            e.chargeHit = true;
+            // 震退保留。冲锋硬直已覆盖本次振刀眩晕，不叠两段计时。
+            delete e.stunT;
+            continue;
+          }
           this.shake = Math.min(this.shake + 1.5, 6);
           this.audio.beep(70, 0.2, "square", 0.05, -40);
           for (let i = 0; i < 6; i++) {
@@ -690,7 +712,7 @@ export function updateEnemies(this: GameCore, dt: number) {
       }
       // 伤害次数与上述身体接触天赋分开。角兽在检查保护前就消耗本趟机会。
       if (
-        damageReady &&
+        damageReady && !this.counter.pounces.bracedAgainst(e) &&
         this.time > this.warriorIaiContactUntil + 1e-8 &&
         p.hurtCd <= 0 &&
         !this.dashProtected &&
@@ -711,6 +733,7 @@ export function updateEnemies(this: GameCore, dt: number) {
     } else if (e.thrustContactUntil !== undefined) delete e.thrustContactUntil;
   }
   separateEnemies(this);
+  this.counter.pounces.finish(this);
   for (const e of waveEnemies) {
     if (e.thrustContactUntil !== undefined) releaseThrustContact(e, p, this.time);
   }
