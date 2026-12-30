@@ -207,7 +207,7 @@ export class StartMenuUI {
       katana.setAttribute("aria-label", "太刀流 · " + KATANA_PAUSE_LABEL);
       role.textContent = KATANA_PAUSE_LABEL;
     } else {
-      role.textContent = SHADOW_ENABLED ? "极速流 / 残影流 · 各两种终极" : "极速流 · 神速 / 千刃";
+      role.textContent = SHADOW_ENABLED ? "极速流 / 残影流 / 反击流" : "极速流 · 神速 / 千刃";
       katana.onclick = () => this.chooseWarriorStyle("katana");
     }
     element("btn-warrior-greatsword").onclick = () =>

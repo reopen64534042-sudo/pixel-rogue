@@ -26,6 +26,20 @@ export function syncPlayerCamera(core: GameCore, dt = 0): void {
   const cy = practice ? clamp(core.tutorialStartY, core.player.y - 62, core.player.y + 62) : core.player.y;
   const x = clamp(cx - VIEW.w / 2, 0, WORLD.w - VIEW.w);
   const y = clamp(cy - VIEW.h / 2, -BACKDROP_HEIGHT, WORLD.h - VIEW.h);
+  // 见切的化身留在起点。落刃前保留部分旧视野，滑回时仍给真身留出走位空间。
+  const path = core.counter.paths.at(-1);
+  if (path && dt > 0 && !core.inIaiStep && core.combatStep < path.hitAt + 48) {
+    const age = core.combatStep - path.hitAt;
+    const weight = clamp((40-age)/32, 0, 1);
+    const fx = clamp((path.x-cx)*.53,-106,106) * weight;
+    const fy = clamp((path.y-cy)*.53,-66,54) * weight;
+    const ease = 1-Math.exp(-dt/.095);
+    const aimX = clamp(cx+fx-VIEW.w/2,0,WORLD.w-VIEW.w);
+    const aimY = clamp(cy+fy-VIEW.h/2,-BACKDROP_HEIGHT,WORLD.h-VIEW.h);
+    core.cam.x = clamp(core.cam.x+(aimX-core.cam.x)*ease,x-112,x+112);
+    core.cam.y = clamp(core.cam.y+(aimY-core.cam.y)*ease,y-72,y+60);
+    return;
+  }
   const release = core.warriorIaiTrailRelease;
   const shadow = core.ultimate.shadow;
   const sinceReturn = shadow?.motion?.body ? (shadow.step - shadow.finish) * FIXED_STEP : Infinity;
@@ -63,6 +77,7 @@ export function update(this: GameCore, dt: number) {
   this.arena.update(this, dt);
   if (this.katanaShadows.length) updateKatanaShadows(this);
   this.ultimate.shadow?.resolve(this);
+  this.counter.update(this);
   syncPlayerCamera(this, dt);
   updateAttacks.call(this, dt);
   // S3 法师：施法状态机（射手路径直接返回）与元素印记推进。

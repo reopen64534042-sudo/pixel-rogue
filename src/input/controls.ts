@@ -8,6 +8,7 @@ type BattleButton = CombatAction | "stats" | "pause";
 export const BATTLE_BUTTONS = {
   dash: PAD.rightBumper,
   skill: PAD.leftBumper,
+  guard: PAD.accept,
   ultimate: PAD.rightTrigger,
   secondaryUltimate: PAD.leftTrigger,
   finish: PAD.refresh,
@@ -36,7 +37,7 @@ export function buttonLabel(device: InputDevice, keys: KeyBindings, action: Batt
   if (isPad(device)) return padLabel(device, BATTLE_BUTTONS[action]);
   if (device === "keyboard") return keyLabel(keys[action]);
   return {
-    dash: "冲刺", skill: "武器技", ultimate: "主终极", secondaryUltimate: "副终极",
+    dash: "冲刺", skill: "武器技", guard: "振刀", ultimate: "主终极", secondaryUltimate: "副终极",
     finish: "主收招", secondaryFinish: "副收招", stats: "属性", pause: "暂停",
   }[action];
 }

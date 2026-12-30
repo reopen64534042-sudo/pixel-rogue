@@ -1,3 +1,5 @@
+import type { CounterCharacter } from "./characters/CounterCharacter";
+import { counterCues, counterEffects, counterHud } from "./vfx/katanaCounter";
 import { isStaggered } from "../core/Stagger";
 import { drawBattlefield } from "./Battlefield";
 import { iaiFlashProgress, iaiRushProgress } from "../core/IaiMotion";
@@ -20,7 +22,7 @@ import { MAGE_STATUS, type MageVfx } from "./vfx/MageVfx";
 import { W, H, VIEW, WORLD, clamp, fmtTime, fmtHp } from "../data/constants";
 import { CONDITIONAL_DAMAGE } from "../data/combatBalance";
 import { katanaLevel } from "../data/katanaGrowth";
-import { isKatanaRun } from "../data/katanaRework";
+import { hasCounter, isKatanaRun } from "../data/katanaRework";
 import { PALETTE_HEX as P } from "../data/palette";
 import { buttonLabel } from "../../input/controls";
 import type { InputDevice } from "../../input/GamepadSource";
@@ -192,8 +194,9 @@ function drawFrozenOverlay(
 
 export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => boolean, character?: CharacterDrawing,
   heldWeapon?: (playerAlpha: number, fxAlpha: number) => void, shooterEcho?: ShooterEchoDrawing, mageVfx?: MageVfx, domainNumber?: (t: FloatingText) => boolean, monsterDrawing?: (e: Enemy) => boolean, viewY = this.cam.y, weaponHud?: WeaponHud,
-  weaponEffects?: WeaponEffects) {
+  weaponEffects?: WeaponEffects, counter?: CounterCharacter) {
   const displayPrefs = getDisplayPreferences();
+  const counterRun = hasCounter(this);
   const allyFxAlpha = Math.max(0.3, Math.min(1, displayPrefs.allyFxOpacity));
   const highContrast = displayPrefs.highContrastTelegraph;
   const damageMode = displayPrefs.damageNumbers;
@@ -839,6 +842,17 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     }
   }
 
+  if (counterRun && counter) {
+    ctx.globalAlpha = 1;
+    for (const f of this.counter.paths) {
+      if (f.rank !== 2) continue;
+      const face = Math.cos(f.angle) < -.01 ? -1 : 1;
+      counter.atlas.paint(ctx,"break",this.combatStep-f.hitAt-2,f.x,f.y+5,face,1,
+        face === 1 ? f.angle : f.angle-Math.PI,f.reach/128);
+    }
+    counter.behind(this,ctx);
+  }
+
   // 玩家 (冲刺时半透明残影感)
   const leapPose = greatswordLeapPose(this.warriorLeapState);
   if (this.warriorLeapState)
@@ -979,6 +993,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     const k = Math.max(0, s.life / s.max);
     const sx = Math.round(s.x),
       sy = Math.round(s.y);
+    if (counterRun && counter?.ready && s.weapon === "katana" && !s.spin && !s.dashSlash) continue;
     if (s.weapon === "katana" && drawKatanaSlash(ctx, s)) continue;
     if (s.weapon === "greatsword") {
       if (s.spin) {
@@ -1152,6 +1167,15 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
   }
 
   weaponEffects?.drawForeground(this, ctx, viewY);
+  if (counterRun && counter) {
+    ctx.globalAlpha = 1;
+    ctx.alphaScale = allyFxAlpha;
+    counterEffects(this,ctx,counter.atlas);
+    const path = this.counter.paths.at(-1);
+    if (path?.rank === 3 && !weaponHud?.reducedMotion)
+      counter.atlas.paint(ctx,"eye",this.combatStep-path.hitAt+79,cx+W/2,cy,
+        Math.cos(path.angle)<0 ? -1 : 1, this.counter.pounces.threat ? .28 : 1);
+  }
   ctx.alphaScale = 1;
 
   drawFrostRingGuide(this, ctx, highContrast);
@@ -1398,6 +1422,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     drawMonsterProjectile(ctx, b, this.enemyTime);
   }
 
+  if (counterRun) counterCues(this,ctx);
   ctx.screen(); // 结束镜头缩放，以下 HUD 用全分辨率绘制
 
   // ---- HUD (整数坐标保证清晰；辅助函数与纯表现层状态置于文件末尾，不触及 ctx.screen() 之前代码) ----
@@ -1410,6 +1435,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     const showUltimate = iaiOwned(this) && (!this.tutorialMode || !!this.ultimate.art) &&
       this.wavePhase !== "rest" && !this.startTalentPending;
     const dock = weaponHud?.drawPlate(this, ctx, viewY, showUltimate);
+    if (counterRun && dock) counterHud(this, ctx, HUD_EDGE_PAD + dock.offset, dock.y, weaponHud?.device);
     if (showUltimate) drawUltimateHud(this, ctx, HUD_EDGE_PAD + (dock?.offset ?? 0), dock?.y ?? H - 41,
       measureHudText, weaponHud);
     drawBossHud(this, ctx);

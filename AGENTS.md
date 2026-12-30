@@ -14,7 +14,7 @@
 - src/game/rendering/weaponHud/ 从固定步采样现有资源，按相同快照显示脚下计数与左下成长仪表。大剑没有武器经验。太刀的 katanaLevelHud 绘制经验与状态，katanaLight 按流派沿同一刃口绘制积势，脚下势条独立。仪表不得反写计数、触发攻击或更改玩家攻击特效。
 - src/game/rendering/weapons/ 在每个固定步只读 weaponEvents、mageVisualEvents 和武器状态，分层绘制六把武器的攻击、锁相与猎杀信标。太刀沿用专属表现。src/services/WeaponAudio.ts 通过 AudioService 的 SFX 总线播放攻击音，音频与索引由 `node scripts/build-weapon-sfx.mjs` 同时重建。不要用表现时钟触发伤害、改变战斗随机序列或将瞬时事件写进存档。
 - src/game/rendering/characters/：职业人物表现。KatanaCharacter / GreatswordCharacter / ShooterCharacter / MageCharacter 由 Scene 只读模拟状态取帧，射手身体与独立瞄准的武器分层、折光剪影复用同套素材，法师接入魔女人物本体。MageVfx 绘制状态、棱镜、分影与反应爆发，元素使的施法和主体落点交给 WeaponEffects。
-- data/katanaRework 统一控制太刀入口、旧卡别名和流派占位。正式版与开发版均开放极速流、残影流及对应断点。SHADOW_PRACTICE_ENABLED 仅在开发版开放残影六档专项练习。data/katanaGrowth 定义等级、积势上限与选卡。core/KatanaProgression 按击杀给经验，WarriorSystem 负责居合，KatanaShadow 管理前冲、牵影及三路共享命中，KatanaReturn 用两秒历史确定旧影，发动时从真身当前位置直线回斩。rendering/vfx/katanaShadow、katanaSever、katanaReturn 和 katanaShadowArt 只读模拟状态。KatanaUltimate 管理终极能量和施放，ShadowUltimate 负责影织与换影，rendering/vfx/shadowUltimateArt 负责表现。
+- data/katanaRework 统一控制太刀入口、旧卡别名和流派占位。正式版与开发版均开放极速流、残影流、反击流及对应断点。反击流由 KatanaCounter、CounterPounce、CounterCut 分管动作资源、蓄力扑击与定向命中。CounterWindows 管振刀预按与同步去重，敌人和首领在各自真实攻击步骤消费。CounterCharacter 和 vfx/katanaCounter 读取固定步事件，专属图集按阶位加载。SHADOW_PRACTICE_ENABLED 仅在开发版开放残影六档专项练习。data/katanaGrowth 定义等级、积势上限与选卡。core/KatanaProgression 按击杀给经验，WarriorSystem 负责居合，KatanaShadow 管理前冲、牵影及三路共享命中，KatanaReturn 用两秒历史确定旧影，发动时从真身当前位置直线回斩。rendering/vfx/katanaShadow、katanaSever、katanaReturn 和 katanaShadowArt 只读模拟状态。KatanaUltimate 管理终极能量和施放，ShadowUltimate 负责影织与换影，rendering/vfx/shadowUltimateArt 负责表现。
 - DomainSystem / data/domain 管理法师独立坍缩领域武器；Simulation 调度，DamageMath 计算分量和快照加成，CombatSystem 同次应用引力主爆发与真实生命压缩。DomainRenderer / DomainCharacter 只读实际状态；AudioService 缓存领域 OGG（兼容 WAV）并在暂停/清理时停播，见 docs/domain-weapon-design.md 与 docs/domain-character-art.md。
 - 领域保留三场合成，收拢中心锁定并跟随目标（范围内可攻击Boss→捕获目标→最近敌人），仅失效重选、无目标保留最后位置；捕获名单仍独立快照。W/M独立增强场/洞伤害，全域连斩去重，无量真实过载，形成后黑洞按实际位置向怪群巡游。V2四次强化已撤回。
 - codex/weaponCodex提供七武器归属与只读资料；升级/元素/反应从现有配置派生。CodexUI职业页合并武器资料和天赋、按武器分组；资料数量独立于v1天赋/敌人收藏进度。
@@ -34,7 +34,7 @@
 战斗代码交付前执行 `node scripts/audit-combat-contracts.mjs`，源路径变化后以 `--write` 刷新覆盖清单，再完成本文件规定的类型检查、构建与 diff 核对；静态核对不能代替玩法验收。提交、推送、PR 和合并仍各自需要用户对应授权。
 
 ## 游戏系统规范
-- **所有武器的操作规则**。固定移动、冲刺独立、主动技能独立、战斗按键不复用。键盘只用物理 WASD，手柄只用左摇杆八向移动，触屏用虚拟摇杆。方向键和十字键只导航，左摇杆也可导航。普通冲刺不会因满势、习得主动技或处于收招窗口而变招。冲刺被动可随冲刺触发，武器连段由武器技推进。不同主动技、主副终极及其手动收招各占独立键和触控入口。未解锁、资源不足或受限就不执行，禁止回退为其他动作。
+- **所有武器的操作规则**。固定移动、冲刺独立、主动技能独立、战斗按键不复用。键盘只用物理 WASD，手柄只用左摇杆八向移动，触屏用虚拟摇杆。方向键和十字键只导航，左摇杆也可导航。普通冲刺不会因满势、习得主动技或处于收招窗口而变招。反击流有一项已确认的例外，振刀成功后 48 步内冲刺键只尝试见切，窗口外恢复普通冲刺。冲刺被动可随冲刺触发，武器连段由武器技推进。不同主动技、主副终极及其手动收招各占独立键和触控入口。未解锁、资源不足或受限就不执行，禁止回退为其他动作。
 - 新武器或天赋先列可同时使用的动作、按键和共享资源，核对 `core/CombatInput`、`data/keybindings`、`input/controls`、`InputRouter`、触控与教学提示。短按在下一固定步消费，按住不连发，面板和设备切换不带入旧操作。面板的确认、返回、刷新仅在对应上下文生效。默认映射见 README 第 4 节。
 - 数据配置与运行状态、数值与表现分离；规则输入、输出和状态变化明确。
 - Core 不依赖 DOM/Phaser；UI 通过 chooseSlot/refreshSlot/startNextWave 等命令修改状态，不直接改内部字段。

@@ -1,10 +1,10 @@
-import { isKatanaRun } from "../data/katanaRework";
+import { hasCounter, isKatanaRun } from "../data/katanaRework";
 import { WARRIOR_BALANCE, warriorTriDashCd } from "../data/warriorBalance";
 import type { GameCore } from "./GameCore";
 
 /** 面板导航和持续移动不占动作位。每个动作只有一种战斗语义。 */
 export const COMBAT_ACTIONS = [
-  "dash", "skill", "ultimate", "secondaryUltimate", "finish", "secondaryFinish",
+  "dash", "skill", "guard", "ultimate", "secondaryUltimate", "finish", "secondaryFinish",
 ] as const;
 export type CombatAction = typeof COMBAT_ACTIONS[number];
 type Motion = "dash" | "skill" | undefined;
@@ -80,30 +80,61 @@ export function canUseSkill(c: GameCore): boolean {
 export class CombatInput {
   private readonly pending = new Set<CombatAction>();
 
+  private guardOwner?: GameCore["counter"];
+  private released = false;
+
+  releaseGuard() {
+    if (this.guardOwner) this.released = true;
+  }
+
+  cancelGuard() {
+    this.guardOwner?.cancelGuard();
+    this.guardOwner = undefined;
+    this.released = false;
+    this.pending.delete("guard");
+  }
+
   press(c: GameCore, action: CombatAction) {
+    if (action === "guard" && !hasCounter(c)) return;
+    if (action === "guard" && fighting(c)) this.guardOwner = c.counter;
     const finish = action === "finish" || action === "secondaryFinish";
     if (action === "dash" ? canControlPlayer(c) : finish ? canFinishArt(c) : fighting(c)) this.pending.add(action);
   }
 
-  clear() { this.pending.clear(); }
+  clear() { this.pending.clear(); this.cancelGuard(); }
 
   consume(c: GameCore): Motion {
-    if (!this.pending.size) return;
+    if (!this.pending.size && !this.released) return;
     const action = canControlPlayer(c) ? this.resolve(c) : undefined;
-    this.clear();
+    if (this.released) {
+      if (fighting(c)) c.counter.release(c);
+      else c.counter.cancelGuard();
+      if (!c.counter.pounces.armed) this.guardOwner = undefined;
+      this.released = false;
+    }
+    this.pending.clear();
     return action;
   }
 
   private resolve(c: GameCore): Motion {
     const held = this.pending;
-    if (held.has("dash") && canDash(c)) return "dash";
+    if (held.has("dash")) {
+      // 窗口内冲刺键只尝试见切，不再额外执行普通冲刺。
+      if (c.counter.followWindow(c)) {
+        if (c.counter.canFollow(c)) { c.counter.follow(c); return; }
+      } else if (canDash(c)) {
+        c.counter.cancelGuard();
+        return "dash";
+      }
+    }
+    if (held.has("guard") && fighting(c)) { c.counter.press(c); return; }
     // 收招先于本步计时，保留换影的最后一步。双修同类指令按主、副顺序各检查一次。
     const primary = held.has("finish") && c.ultimate.finish(c, "primary");
     const secondary = held.has("secondaryFinish") && c.ultimate.finish(c, "secondary");
     if (primary || secondary) return;
     if (held.has("skill") && canUseSkill(c)) {
       if (!isKatanaRun(c)) return "skill";
-      if (c.releaseIai()) return;
+      if (c.releaseIai()) { c.counter.cancelGuard(); return; }
     }
     if (held.has("ultimate")) c.ultimate.activate(c, "primary");
     if (held.has("secondaryUltimate")) c.ultimate.activate(c, "secondary");

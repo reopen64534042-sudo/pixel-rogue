@@ -107,6 +107,7 @@ export class InputRouter {
     if (!canControlPlayer(core)) return false;
     const action = COMBAT_ACTIONS.find(name => core.keybinds[name] === key);
     if (action) {
+      if (action === "guard") this.heldKeys.set(code || key, key);
       core.combatInput.press(core, action);
       return true;
     }
@@ -124,6 +125,7 @@ export class InputRouter {
     if (!key) return;
     this.heldKeys.delete(id);
     if ([...this.heldKeys.values()].includes(key)) return;
+    if (key === this.core.keybinds.guard) this.core.combatInput.releaseGuard();
     if (this.unsampledKeys.has(key)) this.unsampledKeys.set(key, false);
     else this.core.keys[key] = false;
   }
@@ -192,6 +194,7 @@ export class InputRouter {
     if (pad.x || pad.y) this.movePulse = true;
     if (pad.x || pad.y || !this.movePulse) core.setMoveAxis(pad.x, pad.y);
 
+    if (!(pad.held & BATTLE_BUTTONS.guard)) core.combatInput.releaseGuard();
     if (pad.pressed) {
       for (const action of COMBAT_ACTIONS) {
         if (pad.pressed & BATTLE_BUTTONS[action]) core.combatInput.press(core, action);

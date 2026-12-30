@@ -1,6 +1,6 @@
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { KATANA_ARTS, KATANA_MAX_XP, KATANA_PICK_LEVELS, KATANA_THRESHOLDS, katanaIaiCap, katanaLevel, secondaryRoundSettled } from "../data/katanaGrowth";
-import { isShadowPrimary, isKatanaRun, isShadowArt, SHADOW_RETURN, type KatanaArt } from "../data/katanaRework";
+import { hasCounter, isShadowPrimary, isKatanaRun, isShadowArt, SHADOW_RETURN, type KatanaArt } from "../data/katanaRework";
 import { LIGHTNING_FLASH, SPEED_ADVANCED, SPEED_ULTIMATES, SHADOW_OPENING, SHADOW_ADVANCED, SHADOW_ULTIMATES } from "../data/talents/warrior";
 import type { GameCore } from "./GameCore";
 import { KatanaUltimate } from "./KatanaUltimate";
@@ -75,6 +75,7 @@ export function devSetKatanaLevel(core: GameCore, level: number) {
 
 function trialBlock(core: GameCore): string {
   if (!canDevEquipKatana(core)) return "请进入太刀对局";
+  if (hasCounter(core)) return "反击流尚未开放双修和终极";
   if (core.startTalentPending || (!core.player.upCounts[LIGHTNING_FLASH.n] && !core.player.upCounts[SHADOW_OPENING.n]))
     return "先选雷光一闪或分身突斩";
   if ((core.bpMode && core.bpMode !== "rest") || core.wavePhase === "collect")
@@ -135,6 +136,7 @@ export function devSetKatanaTrialEnergy(core: GameCore, segments: 0 | 1 | 2): st
 /** F2 给当前流派补齐前置并切换终极，不占用正常排队的选卡。 */
 export function devEquipKatanaArt(core: GameCore, art: KatanaArt | "充满"): string {
   if (!canDevEquipKatana(core)) return "请进入太刀对局";
+  if (hasCounter(core)) return "反击流尚未开放双修和终极";
   if (art !== "充满" && core.devKatanaUltimate) return "请先撤下双终极试装";
   const shadow = isShadowPrimary(core.player.picks);
   if (art !== "充满" && shadow !== isShadowArt(art)) return "请选择本流派的终极";

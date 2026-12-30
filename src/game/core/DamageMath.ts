@@ -1,5 +1,5 @@
 import { BOSS } from "../data/boss";
-import { BLADE_DAMAGE, BOSS_DAMAGE, SHADOW_DAMAGE_RATIO, SHADOW_ART_DAMAGE, STAGGER } from "../data/combatBalance";
+import { COUNTER_DAMAGE, BLADE_DAMAGE, BOSS_DAMAGE, SHADOW_DAMAGE_RATIO, SHADOW_ART_DAMAGE, STAGGER } from "../data/combatBalance";
 import { ELITE_XP_STEP } from "../data/constants";
 import type { DamageTypeId } from "../data/damageTypes";
 import type { LaserLane } from "../data/laser";
@@ -587,3 +587,15 @@ export function domainTickDamage(s:DomainSnapshot,seconds:number,remnant=false) 
 export const domainPrimaryHealing=(loss:number,lifesteal:number,maxhp:number)=>Math.min(loss*lifesteal*DD.lifesteal,maxhp*DD.lifestealCap);
 export const domainSiphonHealing=(s:DomainSnapshot,count:number,maxhp:number)=>Math.min(DD.healingCap,DD.siphonBase+DD.siphonTarget*count)*s.M*maxhp;
 export const domainHealingCap=(maxhp:number)=>maxhp*DD.healingCap;
+
+export type CounterRank = 0 | 1 | 2 | 3;
+
+export function counterDamage(base: number, rank: CounterRank, cut: "first" | "side" | "follow" | "guard"): number {
+  if (cut === "guard") return base * COUNTER_DAMAGE.returnCut;
+  if (cut === "follow") return base * COUNTER_DAMAGE.follow[rank];
+  return base * COUNTER_DAMAGE.first[rank] * (cut === "side" ? COUNTER_DAMAGE.collateral : 1);
+}
+
+export function blockedContactDamage(raw: number): number {
+  return raw * COUNTER_DAMAGE.block;
+}

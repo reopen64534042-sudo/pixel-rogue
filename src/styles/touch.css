@@ -100,6 +100,10 @@
   --art-rim: #65ede5;
   --art-base: #0a3042;
 }
+.touch-command[data-action="guard"] {
+  --art-rim: #f5bc42;
+  --art-base: #30292c;
+}
 .touch-finish { bottom: 63%; }
 #touch-layer:has(.touch-ultimate[data-slot="secondary"]:not([hidden])) .touch-command[data-slot]::before {
   content: "主";

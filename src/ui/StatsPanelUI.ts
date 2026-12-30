@@ -8,7 +8,7 @@ import { ATTRIBUTE_CAPS } from "../game/data/attributeBalance";
 import { FIXED_STEP } from "../game/core/FixedClock";
 import { SHADOW_ART_DAMAGE, SHADOW_DAMAGE_RATIO } from "../game/data/combatBalance";
 import { katanaSchools } from "../game/data/katanaDraft";
-import { hasKatanaTechnique, isKatanaRun, SHADOW_CORE, SHADOW_SEVER, SHADOW_RETURN } from "../game/data/katanaRework";
+import { hasCounter, hasKatanaTechnique, isKatanaRun, SHADOW_CORE, SHADOW_SEVER, SHADOW_RETURN } from "../game/data/katanaRework";
 import { iaiDamageRatio, lifestealLimit, playerMitigation, playerResistance } from "../game/core/DamageMath";
 import { activePlayerMitigation } from "../game/core/CombatStats";
 import { chargedFireRate } from "../game/core/AttackSystem";
@@ -1275,6 +1275,10 @@ export class StatsPanelUI {
                     lbl("sword", "居合") + command(this.core, "skill"),
                     `${+(iaiDamageRatio(iaiStacks, katanaLv >= extreme.level) * 100).toFixed(1)}% · ${iaiStacks >= iai.cap ? "可释放" : iai.cap + " 层可用"}`,
                   ],
+                  ...(hasCounter(this.core) ? [
+                    [lbl("sword", "反击流") + command(this.core,"guard"), `修罗 ${this.core.counter.points.toFixed(1)}/20 · ${this.core.counter.rank} 阶 · 黄光振刀，按住格挡接触`],
+                    [lbl("dagger", "见切") + command(this.core,"dash"), "振刀后 0.8 秒内穿阵 · 需一格冲刺，原数返还"],
+                  ] : []),
                   ...(schools ? [[lbl("sword", "太刀流派"), schools.paired
                     ? `主修${schools.primary.name} · 副修${schools.other.name}`
                     : this.core.katanaRoute === "solo" ? `${schools.primary.name} · 单修` : `主修${schools.primary.name}`]] : []),

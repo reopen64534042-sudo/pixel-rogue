@@ -1,3 +1,4 @@
+import { CounterCharacter } from "../rendering/characters/CounterCharacter";
 import { WeaponHud } from "../rendering/weaponHud/WeaponHud";
 import { WeaponEffects } from "../rendering/weapons/WeaponEffects";
 import { CampCamera } from "../rendering/CampCamera";
@@ -89,6 +90,7 @@ export class GameScene extends Phaser.Scene {
   private focused = false;
   private readonly laserBridge = new LaserV137Bridge();
   private readonly laserPlayer = new LaserVfxPlayer();
+  private readonly counterCharacter = new CounterCharacter();
   private readonly katanaCharacter = new KatanaCharacter();
   private readonly greatswordCharacter = new GreatswordCharacter();
   private readonly domainCharacter = new DomainCharacter();
@@ -108,10 +110,10 @@ export class GameScene extends Phaser.Scene {
   private hasRenderedPlayFrame = false;
   private readonly drawMonster = (e: Enemy) => this.monsterAnimation.draw(this.painter, e);
   private readonly drawCharacter = (x: number, y: number, deferWeapon = false) =>
-    this.domainCharacter.draw(this.painter, x, y) || this.katanaCharacter.draw(this.painter, x, y, deferWeapon) || this.greatswordCharacter.draw(this.painter, x, y) || this.shooterCharacter.drawBody(this.painter, x, y) || this.mageCharacter.draw(this.painter, x, y);
+    this.domainCharacter.draw(this.painter, x, y) || this.counterCharacter.body(this.core, this.painter, x, y) || this.katanaCharacter.draw(this.painter, x, y, deferWeapon) || this.greatswordCharacter.draw(this.painter, x, y) || this.shooterCharacter.drawBody(this.painter, x, y) || this.mageCharacter.draw(this.painter, x, y);
   private readonly drawHeldWeapon = (playerAlpha: number, fxAlpha: number) => {
     this.shooterCharacter.drawWeapon(this.painter);
-    this.katanaCharacter.drawWeapon(this.painter, playerAlpha, fxAlpha);
+    if (!this.counterCharacter.ready) this.katanaCharacter.drawWeapon(this.painter, playerAlpha, fxAlpha);
   };
   private readonly drawShooterEcho = (x: number, y: number, angle: number, alpha: number) =>
     this.shooterCharacter.drawEcho(this.painter, x, y, angle, alpha);
@@ -834,6 +836,7 @@ export class GameScene extends Phaser.Scene {
         this.core.step(dt);
         this.weaponEffects.capture(this.core);
         this.controls.afterStep();
+        this.counterCharacter.capture(this, this.core);
         this.katanaCharacter.capture(this.core);
         this.greatswordCharacter.capture(this.core);
         this.domainCharacter.capture(this.core);
@@ -849,6 +852,7 @@ export class GameScene extends Phaser.Scene {
     this.touch?.syncActions();
     // Also observe UI/DEV resets and paused states on frames without a fixed step.
     this.captureLaserAnimation();
+    this.counterCharacter.capture(this, this.core);
     this.katanaCharacter.capture(this.core);
     this.greatswordCharacter.capture(this.core);
     this.domainCharacter.capture(this.core);
@@ -911,7 +915,7 @@ export class GameScene extends Phaser.Scene {
           Math.round(this.core.cam.x + (shake ? (Math.random() - 0.5) * shake : 0)),
           Math.round(viewY + (shake ? (Math.random() - 0.5) * shake : 0)),
         );
-        draw.call(this.core, this.painter, this.drawLaserAnimation, this.drawCharacter, this.drawHeldWeapon, this.drawShooterEcho, this.mageVfx, this.drawDomainNumber, this.drawMonster, viewY, this.weaponHud, this.weaponEffects);
+        draw.call(this.core, this.painter, this.drawLaserAnimation, this.drawCharacter, this.drawHeldWeapon, this.drawShooterEcho, this.mageVfx, this.drawDomainNumber, this.drawMonster, viewY, this.weaponHud, this.weaponEffects, this.counterCharacter);
         if (this.core.state === "play") this.hasRenderedPlayFrame = true;
       }
     }

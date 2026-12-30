@@ -1,5 +1,5 @@
 import type { Player, Talent } from "../../core/types";
-import { SHADOW_CORE, SHADOW_SEVER, SHADOW_ENABLED, SHADOW_RETURN, SHADOW_WEAVE, SHADOW_SWAP } from "../katanaRework";
+import { COUNTER_CORE, SHADOW_CORE, SHADOW_SEVER, SHADOW_ENABLED, SHADOW_RETURN, SHADOW_WEAVE, SHADOW_SWAP } from "../katanaRework";
 import { FIXED_STEP } from "../../core/FixedClock";
 import { CONDITIONAL_DAMAGE, SHADOW_DAMAGE_RATIO, SHADOW_ART_DAMAGE } from "../combatBalance";
 import { WARRIOR_BALANCE as WB, dashRechargeSeconds, warriorTriDashCd } from "../warriorBalance";
@@ -75,7 +75,16 @@ export const SHADOW_OPENING: Talent = {
   f: () => {},
 };
 
-export const KATANA_CORES = SHADOW_ENABLED ? [LIGHTNING_FLASH, SHADOW_OPENING] : [LIGHTNING_FLASH];
+export const COUNTER_OPENING: Talent = {
+  n: COUNTER_CORE, ico: "⚔", t: 1, cat: "核心", prof: "warrior", warriorStyle: "katana",
+  max: 1, mech: 1,
+  d: "黄光时按振刀震退来敌，成功后 0.8 秒内可见切穿阵。按住格挡普通接触，挡后半秒内松开反斩。积至 2、8、20 点唤醒修罗。",
+  pv: () => "反击流 · 墨骨修罗",
+  cur: () => "振刀、见切各 +1，格挡 +0.2，受伤 −0.5",
+  f: () => {},
+};
+
+export const KATANA_CORES = [LIGHTNING_FLASH, ...(SHADOW_ENABLED ? [SHADOW_OPENING] : []), COUNTER_OPENING];
 
 function shadowCard(n: string, ico: string, d: string, summary: string): Talent {
   return {

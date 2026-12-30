@@ -1625,3 +1625,22 @@
   .katana-two-cores .talent-card { grid-area: 1 / auto / 2 / span 3; }
   #bp-cards.katana-two-cores .katana-blank:disabled { grid-column: span 2; min-height: 48px; }
 }
+
+/* 三张实卡保持相同宽度，未开放的两派各占半行。 */
+#bp-cards.katana-three-cores {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, .65fr);
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+#bp-cards.katana-three-cores .katana-blank:disabled { min-height: 0; padding: 3px; }
+@container stage (max-width: 780px) {
+  #bp-cards.katana-three-cores {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-rows: auto auto;
+  }
+  .katana-three-cores .talent-card { grid-area: 1 / auto / 2 / span 2; }
+  #bp-cards.katana-three-cores .katana-blank:disabled { grid-column: span 3; flex-direction: row; }
+}
+@container stage (max-width: 480px) {
+  #bp-cards.katana-three-cores { display: flex; flex-direction: column; }
+  #bp-cards.katana-three-cores > * { flex: none; width: 100%; }
+}

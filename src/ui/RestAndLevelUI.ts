@@ -1,7 +1,8 @@
+import { actionLabel } from "./inputHints";
 import { katanaLevel } from "../game/data/katanaGrowth";
 import { activeKatanaDraft, branchChoices } from "../game/core/TalentSystem";
 import { canTakeRouteCard, isLegacyOffer } from "../game/core/TalentRoutes";
-import { hasKatanaShadow, isKatanaRun, KATANA_OPENING_PLACEHOLDERS, SHADOW_CORE } from "../game/data/katanaRework";
+import { COUNTER_CORE, hasCounter, hasKatanaShadow, isKatanaRun, KATANA_OPENING_PLACEHOLDERS, SHADOW_CORE } from "../game/data/katanaRework";
 import { ENEMY_ENTRIES, ENEMY_ID_PREFIX } from "../game/codex/codexData";
 import { resolveOffer, type AttributeOffer } from "../game/core/growth/AttributeOffers";
 import { ATTRIBUTE_EPSILON, permanentCap, permanentValue as readStatValue } from "../game/core/growth/AttributeProjection";
@@ -115,6 +116,15 @@ const DMG_BAR_COLOR: Readonly<Record<string, string>> = {
   blades: "#7af1d7",
   shadow: "#c699ff",
   shadowCross: "#99f7e2",
+  counterGuard: "#f5bc42",
+  counter0: "#f5bc42",
+  counter1: "#f5bc42",
+  counter2: "#f5bc42",
+  counter3: "#f5bc42",
+  follow0: "#ffe5a1",
+  follow1: "#ffe5a1",
+  follow2: "#ffe5a1",
+  follow3: "#ffe5a1",
   shadowRush: "#c699ff",
   shadowReturn: "#93b8ff",
   shadowSever: "#99f7e2",
@@ -657,6 +667,7 @@ export class RestAndLevelUI {
     box.classList.toggle("katana-opening", offerSchools);
     box.classList.toggle("katana-two-cores", joining || (opening && this.core.slots.length === 2));
     box.classList.toggle("katana-branch", joining);
+    box.classList.toggle("katana-three-cores", opening && this.core.slots.length === 3);
     if (this.core.blankKatanaChoice) {
       for (let i = 0; i < 3; i++) box.appendChild(katanaPlaceholder());
       return;
@@ -673,7 +684,9 @@ export class RestAndLevelUI {
       const lv = this.core.player.upCounts[u.n] || 0;
       // 选卡先说明触发、收益和代价，完整细节保留在已学天赋与图鉴。
       const greatsword = u.prof === "warrior" && this.core.prof === "warrior" && this.core.warriorStyle === "greatsword";
-      const desc = offer?.desc ?? (oldIon ? `旧局每 ${MISSILE.cycle} 轮主爆全额转雷。${u.pv(this.core.player)}`
+      const desc = u.n === COUNTER_CORE
+        ? `黄光按 ${actionLabel(this.core.keybinds,"guard")} 振刀，0.8 秒内按 ${actionLabel(this.core.keybinds,"dash")} 见切。长按振刀键格挡，挡后松开反斩。积至 2、8、20 点唤醒修罗。`
+        : offer?.desc ?? (oldIon ? `旧局每 ${MISSILE.cycle} 轮主爆全额转雷。${u.pv(this.core.player)}`
         : u.max === 1 && (greatsword || (!u.dyn && (u.prof === "shooter" || u.mageWeapon === "domain")))
         ? u.pv(this.core.player)
         : talentDescription(u, this.core));
@@ -687,7 +700,7 @@ export class RestAndLevelUI {
       const joinCore = joining && u === draft.other.core;
       const categoryName = branch !== null && branchLabel[u.n] ? u.cat + " · " + branchLabel[u.n]
         : joining ? (joinCore ? `副修 · ${draft.other.name}` : `主修 · ${draft.primary.name}`)
-        : opening ? (u.n === SHADOW_CORE ? u.pv(this.core.player) : "极速流") : isElementPick ? u.pv(this.core.player) : u.cat;
+        : opening ? (u.n === SHADOW_CORE || u.n === COUNTER_CORE ? u.pv(this.core.player) : "极速流") : isElementPick ? u.pv(this.core.player) : u.cat;
       const catColor = joining ? (joinCore ? "#93daff" : "#ffda80") : CAT_COLOR[u.cat] ?? "#eef1fb";
       const el = document.createElement("div");
       el.className =
@@ -836,6 +849,9 @@ export class RestAndLevelUI {
         hint.classList.remove("hidden");
       } else if (katanaStage === "终极") {
         hint.textContent = `首次获得时充满能量，战斗中按主终极键消耗 ${WARRIOR_BALANCE.ultimate.cost} 点释放。两种终极互斥。`;
+        hint.classList.remove("hidden");
+      } else if (blank && hasCounter(this.core)) {
+        hint.textContent = "反击流本轮天赋尚未开放。跳过只结清本轮，修罗阶位保留。";
         hint.classList.remove("hidden");
       } else if (blank && hasKatanaShadow(this.core)) {
         hint.textContent = this.core.learnedUltimate.art

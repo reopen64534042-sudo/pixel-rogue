@@ -69,6 +69,7 @@ export function updatePlayer(this: GameCore, dt: number, motion?: "dash" | "skil
   this.warriorIaiLanded = false;
   updateWarriorIaiRush.call(this, dt);
   this.ultimate.shadow?.beginStep(this);
+  this.counter.walk(this);
   // 三格各自回充。普通冲刺与武器技都从已充好的格子中消费。
   const triOwned = hasTriDash(this);
   const resting = this.wavePhase === "rest";
@@ -232,7 +233,7 @@ export function updatePlayer(this: GameCore, dt: number, motion?: "dash" | "skil
   } else if (!this.warriorLeapState && !this.inKatanaMotion) {
     // S2「滞空」：闪避成功后 0.5 秒的移速加成
     // 机动链基础层：冲刺后 dashBoostWindow 秒内线性衰减的移速爆发
-    const moveSpeed = playerMoveSpeed(this);
+    const moveSpeed = playerMoveSpeed(this) * (this.counter.guarding ? 0.36 : 1);
     p.x += mx * moveSpeed * dt;
     p.y += my * moveSpeed * dt;
 
@@ -242,7 +243,7 @@ export function updatePlayer(this: GameCore, dt: number, motion?: "dash" | "skil
   }
   // #246 受击退：按剩余时间比例线性衰减推进（梯形中点采样，总位移≈登记距离）；
   // 不计入「势」，世界边界由下方统一 clamp 处理。
-  if (!resting && this.playerKnockT > 0) {
+  if (!resting && this.playerKnockT > 0 && !this.counter.inStep(this)) {
     const damp = Math.max(0, (this.playerKnockT - dt * 0.5) / PLAYER_KNOCK_TIME);
     p.x += this.playerKnockVx * damp * dt;
     p.y += this.playerKnockVy * damp * dt;

@@ -1,5 +1,7 @@
 import { BOSS, BOSS_ATTACKS, BOSS_PHASES, BOSS_STOMP_RADIUS, THREE_HEADED_BEAST } from "../data/boss";
 import { WORLD, clamp } from "../data/constants";
+import { COUNTER } from "../data/katanaCounter";
+import { hasCounter } from "../data/katanaRework";
 import { BOSS_ATTACK_PROFILES } from "../data/attackProfiles";
 import { bossAttackDamage, bossGroundTickDamage, bossRewardXp, bossVulnerability, reachesDamageThreshold } from "./DamageMath";
 import { tickCountdown } from "./FixedClock";
@@ -215,6 +217,29 @@ function circleContains(core: GameCore, target: Point, r: number): boolean {
   return Math.hypot(core.player.x - target.x, core.player.y - target.y) <= r;
 }
 
+/** 黄光只给本轮仍可打到玩家的冲撞。沿锁定路径计算进刀圈时间，撞墙处截断。 */
+function chargeEntry(core: GameCore, s: BossState): number {
+  const windup = s.action === "windup";
+  const lane = bossChargeLane(s, core.player.r, windup ? BOSS.charge.duration : Math.max(0, s.actionT));
+  if (!bossLineContains(lane, s.angle, core.player, lane.length, lane.width)) return Infinity;
+  const x = core.player.x - s.enemy.x, y = core.player.y - s.enemy.y;
+  const side = x * lane.dy - y * lane.dx;
+  const reach = Math.sqrt(Math.max(0, COUNTER.radius ** 2 - side ** 2));
+  const entry = Math.max(0, x * lane.dx + y * lane.dy - reach);
+  return (windup ? s.actionT : 0) + entry / BOSS.charge.speed;
+}
+
+function offerBossCounter(core: GameCore, s: BossState): void {
+  if (!hasCounter(core) || s.enemy.dead || core.bossState !== s) return;
+  if (s.action === "windup" && s.attack === "stomp") {
+    if (circleContains(core, s.enemy, BOSS_STOMP_RADIUS))
+      core.counter.pounces.offer(core, s.enemy, "bossStomp", s.actionT);
+  } else if ((s.action === "windup" && s.attack === "charge") || (s.action === "dash" && !s.dashHit)) {
+    const eta = chargeEntry(core, s);
+    if (Number.isFinite(eta)) core.counter.pounces.offer(core, s.enemy, "bossCharge", eta);
+  }
+}
+
 function addHazard(core: GameCore, s: BossState, kind: "fire" | "frost", at: Point, r: number): void {
   if (core.bossState !== s || s.enemy.dead || s.action === "transition") return;
   addHostileHazard(core, {
@@ -303,7 +328,8 @@ function resolveAttack(core: GameCore, s: BossState): void {
     return;
   }
   if (attack === "stomp") {
-    if (circleContains(core, e, BOSS_STOMP_RADIUS)) hitPlayer(core, s, bossAttackDamage(e.dmg, "stomp"), "stomp");
+    if (circleContains(core, e, BOSS_STOMP_RADIUS) && !core.counter.pounces.catchAttack(core, e, "bossStomp"))
+      hitPlayer(core, s, bossAttackDamage(e.dmg, "stomp"), "stomp");
     impact(core, s, "stomp", e, BOSS_STOMP_RADIUS);
   }
   if (attack === "breath") {
@@ -427,13 +453,18 @@ export function updateBosses(core: GameCore, dt: number): boolean {
       core.arena.sweep(core, { source: "enemy", once: e, profile: BOSS_ATTACK_PROFILES.charge },
         x0, y0, e, e.r);
     }
-    if (!s.dashHit && bossLineContains(lane, s.angle, core.player, lane.length, lane.width)) {
+    const hits = !s.dashHit && bossLineContains(lane, s.angle, core.player, lane.length, lane.width);
+    const caught = !s.dashHit && hasCounter(core) && (hits || chargeEntry(core, s) === 0) &&
+      core.counter.pounces.catchAttack(core, e, "bossCharge");
+    // 零阶反击可以当步击杀或触发转场，不能把转场覆盖成撞墙硬直。
+    if (hits && !caught) {
       s.dashHit = true;
       hitPlayer(core, s, bossAttackDamage(e.dmg, "charge"), "charge");
     }
     if (core.bossState !== s || core.state !== "play") return true;
-    if (s.action !== "dash") return false;
-    if (s.actionT <= 1e-8 || lane.hitWall) {
+    if (e.dead || s.action !== "dash") return false;
+    if (caught || s.actionT <= 1e-8 || lane.hitWall) {
+      if (caught) s.dashHit = true;
       s.action = "stagger";
       s.actionT = BOSS.charge.stagger;
       impact(core, s, "charge", e, 55);
@@ -453,6 +484,7 @@ export function updateBosses(core: GameCore, dt: number): boolean {
       e.y = clamp(e.y + Math.sin(s.angle) * speed * dt, BOSS.margin, WORLD.h - BOSS.margin);
     }
   }
+  offerBossCounter(core, s);
   if (core.prof === "mage" && dt > 0) {
     e.vx = (e.x - moveX) / dt;
     e.vy = (e.y - moveY) / dt;
