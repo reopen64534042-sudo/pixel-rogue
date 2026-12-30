@@ -7,14 +7,10 @@ import {
 } from "../data/specialShot";
 import { KNOCK } from "../data/knockback";
 import type { GameCore } from "./GameCore";
-import type { Bullet } from "./types";
 import { HOSTILE_ATTACK_PROFILES as HA, PLAYER_ATTACK_PROFILES as PA, withDamageType } from "../data/attackProfiles";
-import { projectileTrailDamage, projectileHitDamage, projectilePierceDamage } from "./DamageMath";
-
-// 在每个接触点读取当前强化，不改变穿透弹命中敌人后才获得升级的顺序。
-function isTrueBullet(core: GameCore, b: Bullet): boolean {
-  return (b.special === true && core.specialUpgrades.includes("trueDamage")) || b.inheritTrue === true;
-}
+import { projectileTrailDamage, projectileBodyDamage, projectileHpComponents, projectilePierceDamage } from "./DamageMath";
+import { canCollideWithEnemy, canHitEnemy, canTargetEnemy } from "./EnemyDamageApplication";
+import { launchFission, projectileSnapshot } from "./SpecialSystem";
 
 export function updateProjectiles(this: GameCore, dt: number, enemyDt = dt) {
   const p = this.player;
@@ -27,14 +23,11 @@ export function updateProjectiles(this: GameCore, dt: number, enemyDt = dt) {
       this.bullets.splice(i, 1);
       continue;
     }
-    if (
-      (b.special || b.inheritHoming) &&
-      this.specialUpgrades.includes("homing")
-    ) {
+    if (b.round?.homing) {
       let target = null;
       let best = HOMING_RANGE * HOMING_RANGE;
       for (const e of this.enemies) {
-        if (e.dead || b.hitList.includes(e)) continue;
+        if (!canTargetEnemy(this, e) || b.hitList.includes(e)) continue;
         const d = (e.x - b.x) ** 2 + (e.y - b.y) ** 2;
         if (d < best) {
           best = d;
@@ -54,15 +47,16 @@ export function updateProjectiles(this: GameCore, dt: number, enemyDt = dt) {
         b.vy = Math.sin(next) * speed;
       }
     }
+    const origin = { x: b.x, y: b.y };
     b.x += b.vx * travelTime;
     b.y += b.vy * travelTime;
     b.life -= travelTime;
+    const isTrue = b.round?.trueDamage === true;
     if (this.arena.acceptsHits) {
       const profile = b.attackProfile ?? (b.special ? PA.chargedBullet : PA.bullet);
-      const isTrue = isTrueBullet(this, b);
       this.arena.sweep(this, {
         source: "player", once: b, profile: isTrue ? withDamageType(profile, "true") : profile,
-      }, b.x - b.vx * travelTime, b.y - b.vy * travelTime, b, b.size);
+      }, origin.x, origin.y, b, b.size);
     }
     // S2「贯穿轨迹」：沿路径投放能量线节点（节流 0.05s，寿命 0.6s）。
     // 用节点而不是连续几何，是为了让结算保持 O(节点数 × 敌人数) 的简单上界。
@@ -77,13 +71,16 @@ export function updateProjectiles(this: GameCore, dt: number, enemyDt = dt) {
           t: 0.6,
           dmg: projectileTrailDamage(b.dmg),
           hit: [],
+          ...projectileSnapshot(this),
           ...(b.special ? { lifestealMul: SPECIAL_LIFESTEAL_MUL } : {}),
         });
       }
     }
     let remove = false;
-    for (const e of this.enemies) {
-      if (e.dead || b.hitList.includes(e)) continue;
+    // 每枚弹本步只检查开始时的名单。下一枚弹、下一步推进都能击中新生成的子体。
+    for (let j = 0, count = this.enemies.length; j < count; j++) {
+      const e = this.enemies[j];
+      if (!canCollideWithEnemy(this, e) || b.hitList.includes(e)) continue;
       const dx = e.x - b.x,
         dy = e.y - b.y;
       const rr = e.r + b.size;
@@ -100,33 +97,35 @@ export function updateProjectiles(this: GameCore, dt: number, enemyDt = dt) {
             ? { ...b.stats, critChance: b.stats.critChance + b.critBonus }
             : b.stats;
         const special = b.special === true;
-        const isTrue = isTrueBullet(this, b);
-        const hitDmg = projectileHitDamage(b.dmg, e.hp, e.maxhp,
-          special && this.specialUpgrades.includes("currentHpDamage"),
-          special && this.specialUpgrades.includes("maxHpDamage"), isTrue);
-        const partialTrue =
-          special && this.specialUpgrades.includes("partialTrue");
-        // 完全真实伤害：无视防御，但直伤只结算 80%；分裂/穿透衰减仍作用在 b.dmg 上。
-        // 强化普通弹继承真伤时同样吃 80%，但仍不是 special（不叠标记/裂变/强化弹经验）。
+        const contactBase = b.dmg;
+        const round = special ? b.round : undefined;
+        // 每次接触只结算一击。弹体和附真共用暴击，物理生命附伤不随它们放大。
         const x = e.x, y = e.y;
-        const hit = this.hurtEnemy(e, hitDmg, kx, ky, {
+        const hit = this.hurtEnemy(e, projectileBodyDamage(contactBase, isTrue), kx, ky, {
           src: "bullet",
           ...withDamageType(b.attackProfile ?? (special ? PA.chargedBullet : PA.bullet),
             isTrue ? "true" : b.attackProfile?.type ?? "physical"),
           attackerStats: stats,
-          specialHit: special,
+          origin,
+          gambleAtLaunch: b.gambleAtLaunch,
+          specialHit: round,
+          stagger: b.round?.stagger,
+          components: projectileHpComponents(contactBase, e, round),
           ...(special
             ? { lifestealMul: SPECIAL_LIFESTEAL_MUL }
             : {}),
-          ...(partialTrue ? { trueFraction: PARTIAL_TRUE_FRACTION } : {}),
+          ...(round?.partialTrue ? { trueFraction: PARTIAL_TRUE_FRACTION } : {}),
         });
         if (hit && hit.effectiveHpLoss > 0 && this.prof === "shooter" && this.shooterWeapon === "charged") {
           this.weaponEvents.push({ kind: "contact", at: this.time, x, y, angle: Math.atan2(b.vy, b.vx), special });
         }
-        if (special) {
+        if (special && hit && hit.effectiveHpLoss > 0) {
+          const split = hit.killed && round?.fission;
           if (this.tutorialMode) this.tutorialSpecialHits += 1;
           else this.gainSpecialXp(1);
+          if (split) launchFission(this, e, contactBase);
         }
+        // 已出膛的弹丸碰上转场首领仍会消耗贯穿，不能等到无敌结束再补打。
         b.hitList.push(e);
         if (b.pierce > 0) {
           b.pierce--;
@@ -157,8 +156,9 @@ export function updateProjectiles(this: GameCore, dt: number, enemyDt = dt) {
       this.trailZones.splice(i, 1);
       continue;
     }
-    for (const e of this.enemies) {
-      if (e.dead || z.hit.includes(e)) continue;
+    for (let j = 0, count = this.enemies.length; j < count; j++) {
+      const e = this.enemies[j];
+      if (!canHitEnemy(this, e) || z.hit.includes(e)) continue;
       const dx = e.x - z.x,
         dy = e.y - z.y;
       const rr = z.R + e.r;
@@ -167,6 +167,9 @@ export function updateProjectiles(this: GameCore, dt: number, enemyDt = dt) {
         this.hurtEnemy(e, z.dmg, 0, 0, {
           src: "bullet",
           ...PA.trail,
+          origin: z,
+          attackerStats: z.stats,
+          gambleAtLaunch: z.gambleAtLaunch,
           ...(z.lifestealMul !== undefined
             ? { lifestealMul: z.lifestealMul }
             : {}),
@@ -176,6 +179,7 @@ export function updateProjectiles(this: GameCore, dt: number, enemyDt = dt) {
   }
 
   // ---- 敌方弹幕 ----
+  if (this.waveCleared) return;
   for (let i = this.ebullets.length - 1; i >= 0; i--) {
     const b = this.ebullets[i];
     b.x += b.vx * enemyDt;
@@ -188,15 +192,11 @@ export function updateProjectiles(this: GameCore, dt: number, enemyDt = dt) {
     const dx = p.x - b.x,
       dy = p.y - b.y,
       rr = p.r + b.r;
-    if (
-      dx * dx + dy * dy < rr * rr &&
-      p.hurtCd <= 0 &&
-      !this.dashProtected &&
-      this.warriorLeapInvulnT <= 0 &&
-      this.warriorLeapState?.phase !== "fall" &&
-      this.warriorLeapState?.triStage3 !== true
-    ) {
+    if (dx * dx + dy * dy < rr * rr) {
+      // 首次重叠就用完本弹。不计入导弹清弹额度，保护结束后也不补判。
       this.ebullets.splice(i, 1);
+      if (p.hurtCd > 0 || this.dashProtected || this.warriorLeapInvulnT > 0 ||
+          this.warriorLeapState?.phase === "fall" || this.warriorLeapState?.triStage3) continue;
       const hit = this.damagePlayer(b.dmg, {
         ...(b.attackProfile ?? HA.projectile),
         cause: "projectile",
@@ -204,6 +204,7 @@ export function updateProjectiles(this: GameCore, dt: number, enemyDt = dt) {
         attackerStats: b.stats,
       });
       if (hit.killed) return true;
+      if (this.waveCleared) break; // 本弹触发碎盾反震，剩余弹幕已撤销。
     }
   }
 }

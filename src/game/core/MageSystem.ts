@@ -1,4 +1,10 @@
+import { StaggerAction } from "./Stagger";
 import { MAGE_BALANCE as MB } from "../data/mageBalance";
+import { phaseLanding } from "./PhaseLanding";
+import { getPlayerCombatStats } from "./CombatStats";
+import { FIXED_STEP, tickCountdown } from "./FixedClock";
+import { PLAYER_PROTECTION } from "../data/combatBalance";
+import { calculateEnemyDotDamage, canTargetEnemy } from "./EnemyDamageApplication";
 import {
   ELEMENTAL_MAGE,
   MAGE_CASTS_PER_ELEMENT,
@@ -11,6 +17,7 @@ import {
   mageCastSpeedMul,
   mageCircleRangeMul,
   mageCurrentElement,
+  mageShadowElements,
   mageBeatKind,
   mageIsGrandmaster,
   mageDirectDamageMul,
@@ -23,21 +30,25 @@ import {
   applyFrost,
   applyLightningStatus,
   applyElementalBodyHit,
+  canReceiveElement,
   mageReactionAvailableForHit,
+  mageSpellPen,
 } from "./ElementSystem";
 import type { GameCore } from "./GameCore";
 import { PLAYER_ATTACK_PROFILES as PA, withDamageType } from "../data/attackProfiles";
 import type { Enemy, MageCastPhase } from "./types";
-import { mageElementDamageBase, mageDirectHitDamage, mageRefractedBase, mageBeatDamageMul } from "./DamageMath";
+import { mageElementDamageBase, mageDirectHitDamage, mageRefractedBase, mageBeatDamageMul, mageGroundAmount } from "./DamageMath";
+
+const TIMER_EPSILON = 1e-8;
 
 /**
  * 元素法师施法系统。
  *
  * 门控仍是**时间**：熬过前摇与施法间隔，被打断则这一发作废。
- * v2 起，成功命中还会：
+ * 锁定并完成施法后，即使落空也会：
  * - 推进元素轮盘（每 4 次成功施法切换）；
  * - 累积法杖经验（Lv1–12，发放元素与能力池）；
- * - 由 ElementSystem 结算当前元素的反应与状态。
+ * - 实际击中的目标再由 ElementSystem 结算反应与状态。
  *
  * 运行态全部放在 GameCore（不放 Player）：`recompute` 会用
  * `Object.assign(player, statBase())` 重建 Player，计时类状态会被抹掉。
@@ -100,7 +111,7 @@ function findNearest(core: GameCore, range: number): Enemy | null {
   let best: Enemy | null = null;
   let bestD = range;
   for (const e of core.enemies) {
-    if (e.dead || e.burrowState !== undefined) continue;
+    if (!canTargetEnemy(core, e)) continue;
     const d = Math.hypot(e.x - p.x, e.y - p.y);
     if (d <= bestD) {
       bestD = d;
@@ -140,6 +151,7 @@ function explodeCircle(
   if (!el) return { hits: 0 };
   // 直伤另乘 directDamageMul：状态 DoT / 闪电链 / 反应仍用完整元素基准。
   const dmg = mageDirectHitDamage(base, mageDirectDamageMul(core), el, directMul);
+  const stagger = StaggerAction.regular("spell", core.castRateAtStart);
   core.mageVisualEvents.push({
     kind: "body",
     at: core.time,
@@ -149,23 +161,25 @@ function explodeCircle(
     radius: R,
   });
   let hits = 0;
-  for (const e of core.enemies) {
+  for (const e of core.enemies.slice()) {
     if (e.dead) continue;
     const dx = e.x - x;
     const dy = e.y - y;
     if (dx * dx + dy * dy > R * R) continue;
-    hits++;
     const hit = core.hurtEnemy(e, dmg, 0, 0, {
       origin: { x, y },
       noChain: true,
       src: "cast",
       ...withDamageType(PA.mageBody, el),
+      stagger,
       // 有会造成伤害的已领悟反应时，直伤最多留 1 HP，让反应完成击杀。
       lethalCap: mageReactionAvailableForHit(core, e, el, reactionBudget),
     });
-    if (hit) core.mageDmgBy.body += hit.effectiveHpLoss;
+    if (!hit) continue;
+    hits++;
+    core.mageDmgBy.body += hit.effectiveHpLoss;
     if (e.dead) continue;
-    applyElementalBodyHit(core, e, el, base, { reactionBudget });
+    applyElementalBodyHit(core, e, el, base, { directHitAccepted: true, reactionBudget, stagger });
   }
   if (hits) {
     core.shake = Math.min(core.shake + 1.5, 5);
@@ -211,8 +225,7 @@ function prismTargets(
   const near = core.enemies
     .filter(
       (e) =>
-        !e.dead &&
-        e.burrowState === undefined &&
+        canTargetEnemy(core, e) &&
         Math.hypot(e.x - prism.x, e.y - prism.y) <= p.searchRange,
     )
     .sort(
@@ -284,12 +297,11 @@ function refractPrism(
     });
   let hits = 0;
   for (const point of targets) {
-    for (const e of core.enemies) {
+    for (const e of core.enemies.slice()) {
       if (e.dead) continue;
       const dx = e.x - point.x;
       const dy = e.y - point.y;
       if (dx * dx + dy * dy > R * R) continue;
-      hits++;
       const hit = core.hurtEnemy(e, dmg, 0, 0, {
         origin: point,
         noChain: true,
@@ -303,9 +315,12 @@ function refractPrism(
           reactionBudget,
         ),
       });
-      if (hit) core.mageDmgBy.refract += hit.effectiveHpLoss;
+      if (!hit) continue;
+      hits++;
+      core.mageDmgBy.refract += hit.effectiveHpLoss;
       if (e.dead) continue;
       applyElementalBodyHit(core, e, element, refractedBase, {
+        directHitAccepted: true,
         reactionBudget,
         allowChain: false,
         noLifesteal: true,
@@ -329,8 +344,7 @@ function splitShadowTargets(core: GameCore): { x: number; y: number }[] {
   const near = core.enemies
     .filter(
       (e) =>
-        !e.dead &&
-        e.burrowState === undefined &&
+        canTargetEnemy(core, e) &&
         Math.hypot(e.x - point.x, e.y - point.y) <= p.searchRange,
     )
     .sort(
@@ -351,11 +365,11 @@ function splitShadowTargets(core: GameCore): { x: number; y: number }[] {
 }
 
 /**
- * 分影 / 双影协奏：按元素第 4 下（进阶为第 2、第 4 下）召唤残影。
+ * 分影在每轮第 2 拍出现，双影协奏再增加第 4 拍。
  *
- * - 使用轮盘中除当前元素外的另外两种元素；
+ * - 选主前沿用学习顺序，选主后从本拍元素沿套装顺序接力；
  * - 不结算直伤，只施加元素附着/触发反应；
- * - 残影拥有独立反应预算并忽略本体 ICD；每怪每拍最多一次，不递归；
+ * - 两个残影各有一次独立反应机会，不递归；
  * - 基础：80% 法阵、60% 反应伤害；进阶：100% 法阵、80% 反应伤害。
  */
 function triggerSplitShadows(
@@ -368,9 +382,9 @@ function triggerSplitShadows(
   const basic = hasMageUpgrade(core, "splitShadow");
   if (!basic && !plus) return;
   const phase = core.mageCastsInPhase;
-  const shouldTrigger = plus ? phase === 1 || phase === 3 : phase === 3;
+  const shouldTrigger = phase === 1 || (plus && phase === 3);
   if (!shouldTrigger) return;
-  const others = core.mageElements.filter((el) => el !== current);
+  const others = mageShadowElements(core, current);
   if (!others.length) return;
   const p = ELEMENTAL_MAGE.shadow;
   const radius = R * (plus ? p.radiusMulPlus : p.radiusMulBasic);
@@ -396,7 +410,7 @@ function triggerSplitShadows(
       radius,
     });
     const budget = new Set<Enemy>();
-    for (const e of core.enemies) {
+    for (const e of core.enemies.slice()) {
       if (e.dead) continue;
       const dx = e.x - point.x;
       const dy = e.y - point.y;
@@ -405,7 +419,6 @@ function triggerSplitShadows(
         reactionBudget: budget,
         allowChain: false,
         noLifesteal: true,
-        ignoreReactionIcd: true,
         reactionDamageScale: reactionScale,
       });
     }
@@ -439,24 +452,26 @@ function resolveGrandmasterBlast(
     y: blast.y,
     radius: blast.R,
   });
-  for (const e of core.enemies) {
+  for (const e of core.enemies.slice()) {
     if (e.dead) continue;
     const dx = e.x - blast.x;
     const dy = e.y - blast.y;
     if (dx * dx + dy * dy > blast.R * blast.R) continue;
     const hit = core.hurtEnemy(e, blast.damage, 0, 0, {
       origin: { x: blast.x, y: blast.y },
+      attackerStats: blast.attackerStats,
+      resistancePen: blast.resistancePen,
       noCrit: true,
       noChain: true,
       noLifesteal: true,
       src: "cast",
-      ...withDamageType(PA.mageBody, blast.element),
+      ...withDamageType(blast.kind === "meteor" ? PA.mageMeteor : PA.mageBody, blast.element),
     });
-    if (hit) core.mageDmgBy.body += hit.effectiveHpLoss;
+    if (!hit) continue;
+    core.mageDmgBy.body += hit.effectiveHpLoss;
     if (e.dead) continue;
     if (blast.kind === "meteor") {
-      applyBurn(core, e);
-      applyBurn(core, e);
+      for (let i = 0; i < forms.fire.burnStacks; i++) applyBurn(core, e);
     } else {
       applyFrost(core, e, forms.frost.frostStacks);
     }
@@ -472,6 +487,8 @@ function resolveGrandmasterBlast(
       element: "fire",
       kind: "burn",
       damage: blast.damage * forms.fire.ground.tickDamageMul,
+      attackerStats: blast.attackerStats,
+      resistancePen: blast.resistancePen,
     });
     core.shake = Math.min(core.shake + 4, 8);
     core.audio.beep(110, 0.22, "sawtooth", 0.08, -50);
@@ -479,6 +496,15 @@ function resolveGrandmasterBlast(
     core.shake = Math.min(core.shake + 2, 6);
     core.audio.beep(980, 0.12, "triangle", 0.05, 180);
   }
+}
+
+/** 下一拍是普通拍。三个计时段分别消耗整步，不沿用第四拍缩短的前摇。 */
+function meteorDelay(core: GameCore): number {
+  const speed = castRate(core, core.player.fireRate);
+  const steps = (duration: number) => Math.ceil(duration / FIXED_STEP - TIMER_EPSILON);
+  const next = steps(MB.castInterval / speed) + steps(MB.castWindupInterruptible / speed) +
+    steps((MB.castWindup - MB.castWindupInterruptible) / speed);
+  return Math.min(steps(ELEMENTAL_MAGE.grandmaster.forms.fire.delay), next) * FIXED_STEP;
 }
 
 /** 主强形态：陨火天降 / 极寒新星 / 雷暴。 */
@@ -493,12 +519,15 @@ function triggerGrandmasterForm(
   const forms = ELEMENTAL_MAGE.grandmaster.forms;
   if (element === "fire") {
     const cfg = forms.fire;
+    const delay = meteorDelay(core);
     core.mageDelayedBlasts.push({
       x,
       y,
       R: R * cfg.radiusMul,
-      t: cfg.delay,
-      maxT: cfg.delay,
+      t: delay,
+      maxT: delay,
+      attackerStats: getPlayerCombatStats(core.player),
+      resistancePen: mageSpellPen(core),
       element: "fire",
       kind: "meteor",
       damage: base * cfg.damageMul,
@@ -508,18 +537,22 @@ function triggerGrandmasterForm(
   }
   if (element === "frost") {
     const cfg = forms.frost;
-    for (let i = 0; i < cfg.points; i++) {
-      const a = -Math.PI / 2 + (i / cfg.points) * Math.PI * 2;
+    const attackerStats = getPlayerCombatStats(core.player);
+    const resistancePen = mageSpellPen(core);
+    for (const [i, steps] of cfg.delaySteps.entries()) {
+      const a = -Math.PI / 2 + (i / cfg.delaySteps.length) * Math.PI * 2;
       const px = x + Math.cos(a) * R * 0.55;
       const py = y + Math.sin(a) * R * 0.55;
       core.mageDelayedBlasts.push({
         x: px,
         y: py,
         R: R * cfg.pointRadiusMul,
-        t: cfg.delay + i * 0.06,
-        maxT: cfg.delay + i * 0.06,
+        t: steps * FIXED_STEP,
+        maxT: steps * FIXED_STEP,
         element: "frost",
         kind: "nova",
+        attackerStats,
+        resistancePen,
         damage: base * cfg.pointDamageMul,
       });
     }
@@ -540,7 +573,7 @@ function triggerGrandmasterForm(
   const cfg = forms.lightning;
   const targets = core.enemies
     .filter((e) => {
-      if (e.dead) return false;
+      if (!canReceiveElement(core, e)) return false;
       const dx = e.x - x;
       const dy = e.y - y;
       return dx * dx + dy * dy <= (R * cfg.radiusMul) ** 2;
@@ -560,7 +593,8 @@ function triggerGrandmasterForm(
       src: "cast",
       ...withDamageType(PA.mageBody, "lightning"),
     });
-    if (hit) core.mageDmgBy.body += hit.effectiveHpLoss;
+    if (!hit) continue;
+    core.mageDmgBy.body += hit.effectiveHpLoss;
     core.mageVisualEvents.push({
       kind: "burst",
       at: core.time,
@@ -583,40 +617,99 @@ function triggerGrandmasterForm(
   core.audio.beep(1200, 0.18, "sawtooth", 0.06, -500);
 }
 
-/** 推进大法师主强的延迟落点、地面场与主球连线表现。 */
+type GroundZone = GameCore["mageGroundZones"][number];
+
+function covers(zone: GroundZone, e: Enemy): boolean {
+  const dx = e.x - zone.x, dy = e.y - zone.y;
+  return dx * dx + dy * dy <= zone.R * zone.R;
+}
+
+function groundPower(core: GameCore, e: Enemy, zone: GroundZone): number {
+  return calculateEnemyDotDamage(core, e, zone.damage, {
+    ...PA.mageGround, src: "element", attackerStats: zone.attackerStats, resistancePen: zone.resistancePen,
+  }).settledDamage;
+}
+
+/** 在每个覆盖区间选强。旧地面消失后才用次强，不让重入或切换来源重置节拍。 */
+function advanceFireGround(core: GameCore, dt: number): void {
+  const grounds = core.mageGroundZones.filter(zone => zone.kind === "burn" && zone.t > TIMER_EPSILON);
+  if (!grounds.length) {
+    core.mageFirePulse = null;
+    return;
+  }
+  const tick = ELEMENTAL_MAGE.grandmaster.forms.fire.ground.tick;
+  const pulse = core.mageFirePulse ??= { remaining: grounds[0].tickT, coverage: new Map() };
+  let start = 0;
+  const end = Math.min(dt, Math.max(...grounds.map(zone => zone.t)));
+  while (start < end - TIMER_EPSILON) {
+    // 已经到跳点的场先交付该跳，不能推迟至下一周期。
+    const due = pulse.remaining <= TIMER_EPSILON;
+    const stop = due ? end : Math.min(end, start + pulse.remaining,
+      ...grounds.map(zone => zone.t).filter(t => t > start + TIMER_EPSILON));
+    const seconds = due ? tick : stop - start;
+    for (const e of core.enemies) {
+      if (!canReceiveElement(core, e)) continue;
+      let best: GroundZone | undefined;
+      for (const zone of grounds) {
+        if (zone.t <= start + TIMER_EPSILON || !covers(zone, e)) continue;
+        if (!best || groundPower(core, e, zone) > groundPower(core, e, best)) best = zone;
+      }
+      if (!best) continue;
+      const covered = pulse.coverage.get(e) ?? new Map<GroundZone, number>();
+      covered.set(best, (covered.get(best) ?? 0) + seconds);
+      pulse.coverage.set(e, covered);
+    }
+    start = stop;
+    pulse.remaining -= seconds;
+    const finished = grounds.every(zone => zone.t <= stop + TIMER_EPSILON);
+    if (pulse.remaining > TIMER_EPSILON && !finished) continue;
+    // 先合并同一跳的所有时段，再扣一次血。新生子体不能补领当前跳。
+    for (const [e, covered] of pulse.coverage) {
+      if (!canReceiveElement(core, e)) continue;
+      const parts = Array.from(covered, ([zone, coveredTime]) => ({
+        rawAmount: mageGroundAmount(zone.damage, coveredTime),
+        attackerStats: zone.attackerStats,
+        resistancePen: zone.resistancePen,
+      }));
+      applyDotDamage(core, e, parts, "fire", PA.mageGround);
+    }
+    pulse.coverage.clear();
+    pulse.remaining = tick;
+    if (finished) core.mageFirePulse = null;
+  }
+  for (const zone of grounds) zone.tickT = pulse.remaining;
+}
+
+/** 已经存在的地面先推进。本步刚落下的陨火从下步开始算覆盖。 */
 function updateGrandmasterFields(core: GameCore, dt: number): void {
   if (core.mageBridgeFx) {
     core.mageBridgeFx.t -= dt;
     if (core.mageBridgeFx.t <= 0) core.mageBridgeFx = null;
   }
-  for (let i = core.mageDelayedBlasts.length - 1; i >= 0; i--) {
-    const blast = core.mageDelayedBlasts[i];
-    blast.t -= dt;
-    if (blast.t > 0) continue;
-    core.mageDelayedBlasts.splice(i, 1);
-    resolveGrandmasterBlast(core, blast);
-  }
+  if (core.mageGroundZones.length || core.mageFirePulse) advanceFireGround(core, dt);
   const forms = ELEMENTAL_MAGE.grandmaster.forms;
   for (let i = core.mageGroundZones.length - 1; i >= 0; i--) {
     const zone = core.mageGroundZones[i];
     zone.t -= dt;
-    zone.tickT -= dt;
-    if (zone.tickT <= 0) {
-      zone.tickT += zone.kind === "burn" ? forms.fire.ground.tick : 0.25;
-      for (const e of core.enemies) {
-        if (e.dead) continue;
-        const dx = e.x - zone.x;
-        const dy = e.y - zone.y;
-        if (dx * dx + dy * dy > zone.R * zone.R) continue;
-        if (zone.kind === "burn") {
-          applyDotDamage(core, e, zone.damage, "fire");
-        } else {
+    if (zone.kind === "frost") {
+      zone.tickT -= dt;
+      if (zone.tickT <= TIMER_EPSILON) {
+        zone.tickT += 0.25;
+        for (const e of core.enemies) {
+          if (!canReceiveElement(core, e) || !covers(zone, e)) continue;
           e.slowT = Math.max(e.slowT, forms.frost.field.slowT);
           e.slowF = Math.max(e.slowF, forms.frost.field.slowF);
         }
       }
     }
-    if (zone.t <= 0) core.mageGroundZones.splice(i, 1);
+    if (zone.t <= TIMER_EPSILON) core.mageGroundZones.splice(i, 1);
+  }
+  for (let i = core.mageDelayedBlasts.length - 1; i >= 0; i--) {
+    const blast = core.mageDelayedBlasts[i];
+    blast.t -= dt;
+    if (blast.t > TIMER_EPSILON) continue;
+    core.mageDelayedBlasts.splice(i, 1);
+    resolveGrandmasterBlast(core, blast);
   }
 }
 
@@ -644,7 +737,7 @@ function detonate(core: GameCore) {
     directMul,
   );
   const prismHits = refractPrism(core, el, base, R, reactionBudget);
-  // 分影按元素第 4 下（进阶第 2/4 下）触发，不再要求本体先触发反应。
+  // 即使本体没有反应，两影仍按先后各自读取现存附着。
   triggerSplitShadows(core, el, base, R);
   // 大法师：副元素拍留下主球→落点连线与主元素盖章；主强触发三形态。
   if (beatKind === "sub" && core.mageMainElement) {
@@ -712,9 +805,9 @@ export function interruptMageCast(this: GameCore): boolean {
 }
 
 /**
- * 相位：受击时传送到附近没有敌人的位置；找不到落点时原地短暂无敌。
+ * 相位：避开已知危险后尽量顺当前输入传送，找不到落点时原地短暂保护。
  *
- * 两种结果都规避触发本次伤害；当前施法仍按受击打断（由调用方先处理）。
+ * 两种结果都规避触发本次伤害；仅抬手会被打断，已收束的法阵继续（由调用方先处理）。
  *
  * @returns true = 已触发相位（传送或原地无敌），本次伤害被规避
  */
@@ -724,20 +817,14 @@ export function triggerPhaseEscape(this: GameCore): boolean {
   if ((p.upCounts["相位"] || 0) <= 0) return false;
   if (core.magePhaseCd > 0) return false;
   core.magePhaseCd = MB.phaseCooldown;
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2;
-    const nx = clamp(p.x + Math.cos(a) * MB.phaseRange, 24, WORLD.w - 24);
-    const ny = clamp(p.y + Math.sin(a) * MB.phaseRange, 24, WORLD.h - 24);
-    const blocked = core.enemies.some(
-      (e) => !e.dead && Math.hypot(e.x - nx, e.y - ny) < e.r + 20,
-    );
-    if (!blocked) {
-      p.x = nx;
-      p.y = ny;
-      core.addText(p.x, p.y - 12, "相位", "#57e6ff");
-      core.audio.beep(900, 0.1, "sine", 0.05, 320);
-      return true;
-    }
+  const landing = phaseLanding(core);
+  if (landing) {
+    p.x = landing.x;
+    p.y = landing.y;
+    p.hurtCd = Math.max(p.hurtCd, PLAYER_PROTECTION.phaseLanding);
+    core.addText(p.x, p.y - 12, "相位", "#57e6ff");
+    core.audio.beep(900, 0.1, "sine", 0.05, 320);
+    return true;
   }
   p.hurtCd = Math.max(p.hurtCd, MB.phaseInvuln);
   core.addText(p.x, p.y - 12, "相位失灵", "#ff9a3d");
@@ -776,7 +863,7 @@ export function updateMageCasting(this: GameCore, dt: number) {
   updateGrandmasterFields(this, dt);
   // 值型限时护盾
   if (this.mageShieldT > 0) {
-    this.mageShieldT -= dt;
+    this.mageShieldT = tickCountdown(this.mageShieldT, dt);
     if (this.mageShieldT <= 0) {
       this.mageShieldT = 0;
       this.mageShield = 0;
@@ -784,9 +871,9 @@ export function updateMageCasting(this: GameCore, dt: number) {
     }
   }
   if (this.mageChargeFlashT > 0) this.mageChargeFlashT -= dt;
-  if (this.magePhaseCd > 0) this.magePhaseCd -= dt;
-  if (this.mageMirrorCd > 0) this.mageMirrorCd -= dt;
-  if (this.magePhaseT > 0) this.magePhaseT -= dt;
+  if (this.magePhaseCd > 0) this.magePhaseCd = tickCountdown(this.magePhaseCd, dt);
+  if (this.mageMirrorCd > 0) this.mageMirrorCd = tickCountdown(this.mageMirrorCd, dt);
+  if (this.magePhaseT > 0) this.magePhaseT = tickCountdown(this.magePhaseT, dt);
   if (this.magePrism) {
     this.magePrism.t -= dt;
     if (this.magePrism.t <= 0) this.magePrism = null;
@@ -806,9 +893,9 @@ export function updateMageCasting(this: GameCore, dt: number) {
     d.t -= dt;
     if (d.t <= 0) this.mageDecoys.splice(i, 1);
   }
-  // 虚影期间不能施法
-  if (this.magePhaseT > 0) {
-    this.castPhase = "idle";
+  // 镜像阻止新起手，已收束的法阵仍在原时点、原落点完成一次。
+  if (this.magePhaseT > TIMER_EPSILON && this.castPhase !== "cast") {
+    if (this.castPhase === "windup") this.interruptMageCast();
     return;
   }
   // 还没有元素（开局选择面板期间）时不施法。元素待选（Lv4/7）时
@@ -820,23 +907,24 @@ export function updateMageCasting(this: GameCore, dt: number) {
   switch (this.castPhase as MageCastPhase) {
     case "idle": {
       this.castCd -= dt;
-      if (this.castCd > 0) break;
+      if (this.castCd > TIMER_EPSILON) break;
       const target = findNearest(this, p.attackRange);
       if (!target) {
-        this.castCd = MB.castIdleRetry;
+        this.castCd = 0;
         break;
       }
       const point = resolveCastPoint(this, target);
       this.castX = point.x;
       this.castY = point.y;
       this.castPhase = "windup";
+      this.castRateAtStart = (MB.castWindup + MB.castInterval) / (mageWindup(this) + mageInterval(this));
       this.castT =
         mageWindup(this) * (MB.castWindupInterruptible / MB.castWindup);
       break;
     }
     case "windup": {
       this.castT -= dt;
-      if (this.castT > 0) break;
+      if (this.castT > TIMER_EPSILON) break;
       this.castPhase = "cast";
       this.castT =
         mageWindup(this) * (1 - MB.castWindupInterruptible / MB.castWindup);
@@ -844,7 +932,7 @@ export function updateMageCasting(this: GameCore, dt: number) {
     }
     case "cast": {
       this.castT -= dt;
-      if (this.castT > 0) break;
+      if (this.castT > TIMER_EPSILON) break;
       this.castPhase = "idle";
       this.castCd = mageInterval(this);
       detonate(this);

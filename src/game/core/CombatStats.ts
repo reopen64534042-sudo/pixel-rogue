@@ -1,5 +1,16 @@
-import { critMultiplier } from "./DamageMath";
-import type { CombatStatsSnapshot, Enemy, Player } from "./types";
+import { critMultiplier, enemyDefenseAfterPenetration, playerMitigation } from "./DamageMath";
+import type { CombatStatsSnapshot, DamageKind, DefenseReduction, Enemy, Player } from "./types";
+import type { GameCore } from "./GameCore";
+
+/** 面板与受击共用条件。只修正本击快照，不把临时减伤写回玩家。 */
+export function activePlayerMitigation(core: GameCore, kind: DamageKind): number {
+  const p = core.player;
+  const laser = core.prof === "shooter" && core.shooterWeapon === "laser" &&
+    core.laser.phase === "recharge" && !!p.upCounts["冷凝护甲"];
+  const missile = core.prof === "shooter" && core.shooterWeapon === "missile" && kind !== "dot" &&
+    core.missile.reload > 0 && core.time < core.missile.armorUntil && !!p.upCounts["应急装甲"];
+  return playerMitigation(p.tough, laser, missile);
+}
 
 /**
  * Combat Foundation S3-A 实体战斗属性适配层（任务书 §3-A）。
@@ -28,10 +39,31 @@ export function getPlayerCombatStats(p: Player): CombatStatsSnapshot {
     globalDamageBonus: p.globalDamageBonus ?? 0,
     typeDamageBonus: { ...p.typeDamageBonus },
     formDamageBonus: { ...p.formDamageBonus },
+    ...(p.damageBonusEntries && { damageBonusEntries: p.damageBonusEntries.map(entry =>
+      "features" in entry ? { ...entry, features: [...entry.features] } : { ...entry, types: [...entry.types] }) }),
     skillDamageBonus: p.skillDamageBonus
       ? { ...p.skillDamageBonus }
       : undefined,
   };
+}
+
+/** 同源刷新不改动其他来源，同一减抗招式可分别覆盖多个元素。 */
+export function applyDefenseReduction(e: Enemy, effect: DefenseReduction): void {
+  const active = e.defenseReductions ??= [];
+  const index = active.findIndex(old => old.source === effect.source && old.kind === effect.kind &&
+    (old.kind !== "resistance" || (effect.kind === "resistance" && old.type === effect.type)));
+  if (index === -1) active.push({ ...effect });
+  else active[index] = { ...effect };
+}
+
+export function tickDefenseReductions(e: Enemy, dt: number): void {
+  const effects = e.defenseReductions;
+  if (!effects) return;
+  for (let i = effects.length - 1; i >= 0; i--) {
+    effects[i].remaining -= dt;
+    if (effects[i].remaining <= 1e-9) effects.splice(i, 1);
+  }
+  if (!effects.length) delete e.defenseReductions;
 }
 
 export function getEnemyCombatStats(
@@ -39,27 +71,14 @@ export function getEnemyCombatStats(
   armorPen = 0,
   resistancePen = 0,
 ): CombatStatsSnapshot {
-  const armorBreak =
-    e && (e.armorBreakT ?? 0) > 0 ? (e.armorBreakPct ?? 0) : 0;
-  const pen = Math.max(0, Math.min(1, armorPen));
-  const resistances = { ...e?.resistances };
-  const resPen = Math.max(0, Math.min(1, resistancePen));
-  if (resPen > 0) {
-    for (const key of Object.keys(resistances) as (keyof typeof resistances)[]) {
-      const value = resistances[key];
-      // 只削正抗性；负抗性是弱点，穿透不能把它变成更大的弱点。
-      if (value !== undefined && value > 0)
-        resistances[key] = Math.max(0, value - resPen);
-    }
-  }
   return {
     attack: e ? e.dmg : 0,
-    defense: (e?.defense ?? 0) * (1 - armorBreak) * (1 - pen),
+    ...enemyDefenseAfterPenetration(e, armorPen, resistancePen),
+    ...(e?.materialBonuses && { materialBonuses: { ...e.materialBonuses } }),
     // 敌人不暴击；作为攻击方时三个增伤乘区随发射/引爆时快照固化
     critChance: 0,
     critMultiplier: 1,
     tough: e?.tough ?? 0,
-    resistances,
     globalDamageBonus: e?.globalDamageBonus ?? 0,
     typeDamageBonus: { ...e?.typeDamageBonus },
     formDamageBonus: { ...e?.formDamageBonus },

@@ -2,6 +2,8 @@ export const W = 480,
   H = 270;
 export const VIEW = { w: W, h: H };
 export const WORLD = { w: 1392, h: 1040 };
+/** 玩家冲刺基础速度（像素/秒），位移与大剑剩余路程预判共用。 */
+export const DASH_SPEED = 280;
 /** 上墙外的远景高度。只供场景贴图和相机取景，不计入世界坐标和移动范围。 */
 export const BACKDROP_HEIGHT = 72;
 /**
@@ -11,9 +13,9 @@ export const BACKDROP_HEIGHT = 72;
 export const SHAKE_MAX = 4;
 /** 结算页与波末断点共用的最近受击记录上限。 */
 export const RECENT_HIT_LIMIT = 5;
-/** 天赋候选耗尽时，每次选择机会折算为属性点。 */
+/** 历史规则：空池折点。正式普通天赋暂缺时记待补次数。 */
 export const TALENT_FALLBACK_POINTS = 2;
-/** 人物升级给属性点，休整强化还需单独的选择额度。 */
+/** 仅旧档满经验条结清时补算旧点数。新局升级不发点。 */
 export const ATTRIBUTE_POINTS_PER_LEVEL = 2;
 /** 历史基线：满血血包转生命上限已移除；保留给旧测试编译，运行时不再消费。 */
 export const POTION_GROW_CAP = 10;
@@ -21,6 +23,9 @@ export const POTION_GROW_CAP = 10;
 export const POTION_HEAL_BASE = 10;
 export const POTION_HEAL_STEP = 4;
 export const POTION_HEAL_CAP = 30;
+/** 整波清空后的供给试值。余药只取一笔，休整不实际推进模拟时钟。 */
+export const SURPLUS_POTION_RATIO = 0.1;
+export const REST_HEAL_SECONDS = 5;
 export function potionHealAmount(wave: number): number {
   const steps = Math.floor((Math.max(1, wave) - 1) / 4);
   return Math.min(
@@ -36,7 +41,7 @@ export const CHEST_BLESSING_CAP = 2;
 export const OVERFLOW_REWARD_XP = 8;
 /** 每波普通怪成长徽记掉落上限；精英普通宝箱不占此名额 */
 export const BOX_DROP_CAP = 2;
-/** 普通怪单只掉成长徽记概率 */
+/** 普通怪单只掉成长徽记的基础概率，第 11 波起减半 */
 export const BOX_DROP_RATE = 0.01;
 /**
  * 精英（含 BOSS）宝箱掉落概率。
@@ -50,7 +55,7 @@ export const ELITE_BOX_DROP_RATE = 0.5;
 export const ELITE_BOX_GAIN = 1;
 /**
  * 每波**精英**宝箱可贡献的强化点数上限；超出部分转为经验 + 血包。
- * 只约束精英宝箱，普通宝箱（1% 掉率、每波 BOX_DROP_CAP 个）独立计算、互不挤占。
+ * 只约束精英宝箱，普通怪成长徽记（每波最多 BOX_DROP_CAP 枚）独立计算、互不挤占。
  */
 export const ELITE_BOX_POINT_CAP = 2;
 /** 精英经验 = 25 + (波次-1) × 该系数，随难度同步成长 */
@@ -74,12 +79,13 @@ export function fmtTime(t: number) {
   return m + ":" + String(s).padStart(2, "0");
 }
 
-/**
- * 生命值文本：上限为整数时保持旧的向上取整当前值；
- * 等级成长会产生 0.5 上限，此时两侧统一保留一位小数，
- * 避免当前 21.5 被 ceil 成 22、显示成 22/21.5。
- */
+/** 受击、回顾和战报只在显示时取舍小数，微量正值不能显示成零。 */
+export function hitAmountText(n: number): string {
+  return n > 0 && n < 0.01 ? "＜0.01" : String(Number(n.toFixed(2)));
+}
+
 export function fmtHp(hp: number, maxhp: number) {
-  if (Number.isInteger(maxhp)) return `${Math.ceil(hp)}/${maxhp}`;
-  return `${hp.toFixed(1)}/${maxhp.toFixed(1)}`;
+  const current = hitAmountText(hp), maximum = hitAmountText(maxhp);
+  const almostFull = hp > 0 && hp < maxhp && current === maximum;
+  return `${almostFull ? "＜" : ""}${current}/${maximum}`;
 }

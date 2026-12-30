@@ -1,10 +1,10 @@
 import { isKatanaRun } from "../data/katanaRework";
 /** 现役职业天赋、角色成长与属性点共用一次投影。血瓶成长来自持久状态。 */
-import { ATTRIBUTE_CAPS, lifestealCap } from "../data/attributeBalance";
+import { ATTRIBUTE_CAPS, clampLifesteal } from "../data/attributeBalance";
 import { statBase } from "../data/stats";
 import { WARRIOR_BALANCE } from "../data/warriorBalance";
 import { KEYED_STAT_FAMILIES, resolveStats, type StatModifier } from "./StatModel";
-import { levelGrowthFor, levelGrowthSteps } from "../data/levelGrowth";
+import { levelGrowthFor, levelGrowthSteps, type LevelGrowth } from "../data/levelGrowth";
 import type { TypeDamageBonusModifier } from "./StatKeyedMap";
 import { applyPlayerCombatSources, type PlayerKeyedStatSource } from "./PlayerCombatSources";
 import type { Player, Profession, WarriorStyle, MageWeapon } from "./types";
@@ -24,6 +24,8 @@ export interface TalentStatContribution {
  */
 export interface PersistentStatSources {
   readonly potionMaxHpGrow: number;
+  /** 显式传入的是当前等级累计值（含节点），缺省沿用旧逐级表。 */
+  readonly growthTotal?: LevelGrowth;
 }
 const ELEMENT_TDB_KEYS = ["fire", "lightning"] as const;
 
@@ -196,8 +198,8 @@ export function applyTalentStatProjection(
     warriorStyle,
   );
   // v149：等级自动成长与属性点同一次解析，避免 recompute 覆盖或双写。
-  const growth = levelGrowthFor(prof, mageWeapon, warriorStyle);
-  const growthSteps = levelGrowthSteps(p.lvl);
+  const growth = persistent.growthTotal ?? levelGrowthFor(prof, mageWeapon, warriorStyle);
+  const growthSteps = persistent.growthTotal ? 1 : levelGrowthSteps(p.lvl);
   const growthModifiers: StatModifier[] = [];
   if (growth && growthSteps > 0) {
     growthModifiers.push({
@@ -349,7 +351,7 @@ export function applyTalentStatProjection(
   // 全局增伤进入战斗快照前必须投影；只写已有来源，保留缺省字段形状。
   if (resolved.globalDamageBonus !== undefined)
     p.globalDamageBonus = resolved.globalDamageBonus;
-  p.lifesteal = Math.min(p.lifesteal, lifestealCap(prof));
+  p.lifesteal = clampLifesteal(p.lifesteal);
   p.regen = Math.min(p.regen, ATTRIBUTE_CAPS.regen);
   // defense 无 base（键缺席 = 0），有来源才出现——与旧 f 的键存在性一致
   if (resolved.defense !== undefined) p.defense = resolved.defense;

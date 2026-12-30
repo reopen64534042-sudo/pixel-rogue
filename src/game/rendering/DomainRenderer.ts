@@ -185,13 +185,13 @@ export class DomainNumbers {
   }
   private keyFor(t:FloatingText) {
     const kind=t.domainDmg==='collapse'&&t.critDmg?'critical':t.domainDmg;
-    const suffix=(t.domainTrue??0)>0?`+${Math.max(1,Math.round(t.domainTrue!))}`:'';
+    const suffix=t.domainTrue?`+${t.domainTrue}`:'';
     return `${kind}:${t.s}:${suffix}`;
   }
   draw(p:PixelPainter,t:FloatingText):boolean {
     if (!t.domainDmg) return false;
     const kind=t.domainDmg==='collapse'&&t.critDmg?'critical':t.domainDmg;
-    const style=DOMAIN_NUMBER_STYLES[kind],trueText=(t.domainTrue??0)>0?`+${Math.max(1,Math.round(t.domainTrue!))}`:'';
+    const style=DOMAIN_NUMBER_STYLES[kind],trueText=t.domainTrue?`+${t.domainTrue}`:'';
     const value=t.s,key=`${kind}:${value}:${trueText}`;
     let textureKey=this.cache.get(key);
     if (!textureKey) {

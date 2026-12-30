@@ -12,7 +12,7 @@ export type MitigationStrategy = "armor" | "resistance" | "none";
 
 export interface DamageTypeInfo {
   /**
-   * armor：护甲 K/(K+max(0,DEF))，物理/引力使用，受通用减伤影响
+   * armor：物理/能量/引力使用，正甲减伤、负甲增伤，受通用减伤影响
    * resistance：元素抗性 1-clamp(res,弱点下限,抗性上限)，受通用减伤影响
    * none：真实伤害，绕过护甲、抗性与通用减伤
    */
@@ -34,6 +34,7 @@ export type DamageTypeRegistry = Readonly<Record<string, DamageTypeInfo>>;
  */
 export const DAMAGE_TYPES = {
   physical: { mitigation: "armor", label: "物理" },
+  energy: { mitigation: "armor", label: "能量" },
   gravity: { mitigation: "armor", label: "引力" },
   fire: { mitigation: "resistance", label: "火焰" },
   frost: { mitigation: "resistance", label: "冰霜" },

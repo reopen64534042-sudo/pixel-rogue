@@ -2,7 +2,7 @@ import { KATANA_CORES, SHADOW_ADVANCED, SHADOW_ULTIMATES, SPEED_ADVANCED, SPEED_
 import { katanaPickLevel } from "../data/katanaGrowth";
 import { katanaDraft } from "../data/katanaDraft";
 import { hasKatanaShadow, isKatanaRun, isKatanaArt, KATANA_BRANCHING_ENABLED, shadowChoiceNames } from "../data/katanaRework";
-import { TALENT_FALLBACK_POINTS, hash01 } from "../data/constants";
+import { hash01 } from "../data/constants";
 import { DOMAIN_TALENT_AUDIO } from '../data/domainAudio';
 import { statBase } from "../data/stats";
 import { LIGHTNING_FLASH, RAMP, UPGRADES, talentMatchesBuild } from "../data/talents";
@@ -16,8 +16,11 @@ import {
   reconcileRuntimeToCaps,
   restoreRuntimeState,
 } from "./RuntimeStateProtection";
-import { attributeStatSources } from "./AttributeSources";
-import { applyTalentStatProjection } from "./TalentStatSources";
+import { applyGrowthProjection } from "./growth/AttributeProjection";
+import {
+  canTakeRouteCard, findTalentRoute, isLegacyOffer, learnedFinals, nextRouteStep, progressingRoutes,
+  TALENT_FINAL_LIMIT, talentSlotKey,
+} from "./TalentRoutes";
 import type { Talent } from "./types";
 export function tierWeights(this: GameCore) {
   // S2：按**波次**分档（v40 按 player.lvl）。见 data/talents/common.ts 的 RAMP 注释。
@@ -40,29 +43,35 @@ export function availTalents(this: GameCore, t: number) {
 }
 
 export function canOffer(this: GameCore, u: Talent) {
+  return canTakeRouteCard(this.talentRoute, this.player.picks, u.n) && meetsRequirements.call(this, u);
+}
+
+function meetsRequirements(this: GameCore, u: Talent, original = false, future = false) {
   // 阶段 0 隔离整个太刀旧池，含战士共享卡。大剑仍走原有判定。
   if (isKatanaRun(this)) return false;
   // retired / hidden：v165 已删除旧表与退役卡，保留判定防御异常数据。
   if (u.hidden || u.retired) return false;
   if ((this.player.upCounts[u.n] || 0) >= u.max) return false;
-  if (u.req && !u.req(this.player)) return false;
+  // 旧原格可能在 v199 加入闪避门槛前抽到。仅重验持久前置，不倒套新抽条件。
+  if (!original && !future && u.req && !u.req(this.player)) return false;
   if (!talentMatchesBuild(u, this)) return false;
   if (
-    u.mageRequiresReaction &&
+    !future && u.mageRequiresReaction &&
     (this.prof !== "mage" ||
       !this.mageReactionIds.includes(u.mageRequiresReaction))
   )
     return false;
   if (
-    u.mageMinElements &&
+    !future && u.mageMinElements &&
     (this.prof !== "mage" ||
       this.mageElements.length < u.mageMinElements)
   )
     return false;
-  if (u.requiresDomainUpgrade && (this.prof!=='mage' || this.mageWeapon!=='domain' || !this.domain.upgrades.includes(u.requiresDomainUpgrade))) return false;
+  if (!future && u.requiresDomainUpgrade && (this.prof!=='mage' || this.mageWeapon!=='domain' || !this.domain.upgrades.includes(u.requiresDomainUpgrade))) return false;
   const picks = this.player.picks;
   // S2 链式依赖（混合式抽取）：未持有前置时 L2/L3 不进池。
   if (u.requires && !picks.includes(u.requires)) return false;
+  if (u.chainAlternatives && !u.chainAlternatives.some(name => picks.includes(name))) return false;
   // S2 互斥：双向判定——本卡声明的排斥 + 别处声明排斥本卡的。
   // 双向是必须的：只在单侧写 excludes 会让「先抽到 B 后 A 仍可抽」漏网。
   if (u.excludes?.some((n) => picks.includes(n))) return false;
@@ -109,21 +118,10 @@ export function recompute(this: GameCore) {
     if (!talent) throw new Error(`未知天赋: ${n}`);
     talent.f(this.player);
   }
-  const attributes = attributeStatSources(this.attributePicks);
-  applyTalentStatProjection(
-    this.player,
-    {
-      potionMaxHpGrow: this.potionMaxHpGrow,
-    },
-    attributes.scalars,
-    this.prof,
-    this.warriorStyle,
-    this.mageWeapon,
-    attributes.keyed,
-  );
+  applyGrowthProjection(this.player, this);
   restoreRuntimeState(this.player, runtime);
   reconcileRuntimeToCaps(this.player, capsBefore, effectiveCaps(this.player));
-  this.player.hp = Math.max(1, Math.min(hpBefore, this.player.maxhp));
+  this.player.hp = Math.max(0, Math.min(hpBefore, this.player.maxhp));
 }
 
 /** 开局与旧存档保持单派处理。选项一律按队首等级计算，不取当前最终等级。 */
@@ -156,7 +154,14 @@ export function katanaChoices(core: GameCore): Talent[] {
 export function learnTalent(this: GameCore, u: Talent) {
   if (u.warriorStyle === "katana" && !isKatanaRun(this)) return false;
   if (isKatanaRun(this) && (this.bpMode !== "level" || !katanaChoices(this).includes(u))) return false;
-  return applyTalent.call(this, u);
+  if (!canTakeRouteCard(this.talentRoute, this.player.picks, u.n)) return false;
+  if (!applyTalent.call(this, u)) return false;
+  if (!isKatanaRun(this) && !this.talentRoute.round) {
+    const { current } = syncPriority(this);
+    if (!current || nextRouteStep(current, this.player.picks) !== this.talentRoute.guarantee)
+      this.talentRoute.guarantee = null;
+  }
+  return true;
 }
 
 export function canDevEquipShadow(core: GameCore): boolean {
@@ -188,27 +193,114 @@ function applyTalent(this: GameCore, u: Talent) {
   // S4-C C1/C2/C3-A：学习后同步已迁移卡的权威属性投影（幂等，只取决于 picks
   // 与实例持久来源；persistent 必传，理由同 recompute 处注释）
   // S1：同理必须带上属性来源，否则学一张卡就把属性加点抹掉
-  const attributes = attributeStatSources(this.attributePicks);
-  applyTalentStatProjection(
-    this.player,
-    {
-      potionMaxHpGrow: this.potionMaxHpGrow,
-    },
-    attributes.scalars,
-    this.prof,
-    this.warriorStyle,
-    this.mageWeapon,
-    attributes.keyed,
-  );
+  applyGrowthProjection(this.player, this);
   applyOnAcquireEffect(u.n, this.player, lvBefore);
+  if (u.n === "三段斩" && this.wavePhase === "rest") {
+    // 原有格继续显示剩余时间，新增两格就绪。读档只恢复三个独立进度。
+    this.warriorTriSlotRe = [Math.max(0, this.player.dashRe), 0, 0];
+    this.player.dashCharges = 1;
+    this.player.dashRe = 0;
+  }
   if (this.prof==='mage' && this.mageWeapon==='domain') {
     const sound=DOMAIN_TALENT_AUDIO[u.n as keyof typeof DOMAIN_TALENT_AUDIO];
     if (sound) this.audio.domainSound(sound);
   }
   return true;
 }
+/** 同路线双终阶只占一格，并保留原表顺序和抽取权重。 */
+function distinctOffers(core: GameCore, exclude: readonly string[] = []) {
+  const taken = new Set(exclude.map(talentSlotKey));
+  return UPGRADES.filter(u => {
+    const key = talentSlotKey(u.n);
+    if (taken.has(key) || !core.canOffer(u)) return false;
+    taken.add(key);
+    return true;
+  });
+}
+
+/** 只读展开。旧组原格严格保留单张原名，即使两种旧终阶同时在场。 */
+export function branchChoices(core: GameCore, index: number): Talent[] {
+  const card = core.slots[index]?.u, round = core.talentRoute.round;
+  if (!card || core.bpMode !== "level" || !round || isLegacyOffer(core.talentRoute, index, card.n, core.slots[index].used)) return [];
+  const route = findTalentRoute(card.n);
+  if (!route || !route.last.includes(card.n) || route.last.length < 2) return [];
+  const cards = route.last.flatMap(n => {
+    const u = UPGRADES.find(item => item.n === n);
+    return u && core.canOffer(u) ? [u] : [];
+  });
+  if (cards.length !== 2) return [];
+  return route.name === "离子" ? cards.reverse() : cards;
+}
+
+export function eligibleRoutes(core: GameCore) {
+  const picks = core.player.picks;
+  return progressingRoutes(picks).filter(route => {
+    const key = nextRouteStep(route, picks);
+    return UPGRADES.some(u => talentSlotKey(u.n) === key && core.canOffer(u));
+  });
+}
+
+function syncPriority(core: GameCore) {
+  const routes = eligibleRoutes(core);
+  const current = routes.find(r => r.first[0] === core.talentRoute.priority) ?? routes[0];
+  core.talentRoute.priority = current?.first[0] ?? null;
+  return { routes, current };
+}
+
+function rememberOffer(core: GameCore, card: Talent) {
+  const round = core.talentRoute.round;
+  const key = talentSlotKey(card.n);
+  if (round?.eligible.includes(key) && !round.seen.includes(key)) round.seen.push(key);
+}
+
+function beginRound(core: GameCore, cards: Talent[]) {
+  const { routes } = syncPriority(core);
+  const state = core.talentRoute;
+  state.guarantee = null;
+  state.round = {
+    complete: true, legacySlots: [], seen: [],
+    eligible: routes.map(route => nextRouteStep(route, core.player.picks)),
+  };
+  for (const card of cards) rememberOffer(core, card);
+}
+
+function completeRound(core: GameCore) {
+  const state = core.talentRoute, round = state.round;
+  const { current } = syncPriority(core);
+  const key = current && nextRouteStep(current, core.player.picks);
+  state.guarantee = key && round?.complete && round.eligible.includes(key) && !round.seen.includes(key) ? key : null;
+  state.round = null;
+  core.branchIndex = core.priorityDraft = null;
+}
+
+export function editTalentPriority(this: GameCore, name: string) {
+  if (this.state !== "play" || this.bpMode !== "level" || !this.talentRoute.round || this.branchIndex !== null ||
+      !eligibleRoutes(this).some(route => route.first[0] === name)) return false;
+  this.priorityDraft = name;
+  this.view.level();
+  return true;
+}
+
+export function closeTalentDetail(this: GameCore) {
+  if (this.state !== "play" || this.bpMode !== "level" ||
+      (this.branchIndex === null && this.priorityDraft === null)) return false;
+  this.branchIndex = this.priorityDraft = null;
+  this.view.level();
+  return true;
+}
+
+export function confirmTalentPriority(this: GameCore) {
+  const name = this.priorityDraft;
+  if (!name || this.state !== "play" || this.bpMode !== "level" || !this.talentRoute.round ||
+      !eligibleRoutes(this).some(route => route.first[0] === name)) return false;
+  this.talentRoute.priority = name;
+  if (this.wavePhase === "rest") this.saveRunCheckpoint();
+  return this.closeTalentDetail();
+}
+
 export function openLevelPanel(this: GameCore) {
   if (this.bpMode) return;
+  this.branchIndex = this.priorityDraft = null;
   this.bpMode = "level";
   // 法杖元素选择优先于普通三选一。
   if (this.mageElementPickPending) {
@@ -241,32 +333,36 @@ export function openLevelPanel(this: GameCore) {
       this.view.level();
       return;
     }
-    // 把剩余天赋次数转成属性点，避免空面板卡死。
-    const n = this.pendingLevels;
+    this.talentRoute.guarantee = null;
+    this.talentRoute.round = null;
+    syncPriority(this);
+    // 尚可由闪避、武器升级或元素解锁的牌才保留机会，互斥、上限和路线始终有效。
+    const later = UPGRADES.some(card => canTakeRouteCard(this.talentRoute, this.player.picks, card.n)
+      && meetsRequirements.call(this, card, false, true));
+    this.growth.talentDebt = later ? this.growth.talentDebt + this.pendingLevels : 0;
     this.pendingLevels = 0;
     this.startTalentPending = false;
-    const points = n * TALENT_FALLBACK_POINTS;
-    this.attributePoints += points;
     this.bpMode = null;
     this.slots = [];
-    showReward(this, `天赋已尽 · 属性点 +${points}`);
+    showReward(this, later ? "天赋待补 · 满足条件后补选" : "已学完可用天赋");
     if (this.wavePhase === "rest") this.advanceRestChoices();
     else if (this.boxPicks > 0) this.openBoxPanel();
     else this.view.level();
     return;
   }
   this.slots = picks.map((u) => ({ u, used: false }));
+  if (!isKatanaRun(this)) beginRound(this, picks);
   if (this.wavePhase === "rest") this.saveRunCheckpoint();
   this.view.level();
 }
 
 function replacementPool(core: GameCore, exclude: string[]) {
-  return UPGRADES.filter((u) => !exclude.includes(u.n) && core.canOffer(u));
+  return distinctOffers(core, exclude);
 }
 
 /** 面板查询不抽卡、不中断当前随机序列。所有槽都排除当前整组卡。 */
 export function hasTalentReplacement(this: GameCore) {
-  return this.bpMode === "level" && !this.mageElementPickPending &&
+  return this.bpMode === "level" && !this.mageElementPickPending && this.branchIndex === null && this.priorityDraft === null &&
     replacementPool(this, this.slots.map((s) => s.u.n)).length > 0;
 }
 
@@ -274,28 +370,33 @@ export function refreshSlot(this: GameCore, index: number) {
   this.ensurePlay(); // Issue #34
   const slot = this.slots[index];
   if (this.state !== "play" || this.bpMode !== "level" ||
-      this.mageElementPickPending || !slot || slot.used)
+      this.mageElementPickPending || this.branchIndex !== null || this.priorityDraft !== null || !slot || slot.used)
     return false;
   const next = this.rollOne(this.slots.map((s) => s.u.n));
   if (!next) return false;
   slot.u = next;
   slot.used = true;
+  const round = this.talentRoute.round;
+  if (round) round.legacySlots = round.legacySlots.filter(s => s.index !== index);
+  rememberOffer(this, next);
   if (this.wavePhase === "rest") this.saveRunCheckpoint();
   this.view.level();
   this.audio.beep(500, 0.06, "square", 0.04, 150);
   return true;
 }
+function canUpgradeFromBox(core: GameCore, u: Talent) {
+  const level = core.player.upCounts[u.n] ?? 0;
+  return !isKatanaRun(core) && !u.retired && !u.hidden && talentMatchesBuild(u, core) &&
+    level > 0 && level < u.max && core.player.picks.includes(u.n);
+}
+
 /**
  * 宝箱候选（#15 方案 C）：只从**已学且未满级**的天赋里抽 3 个不同项。
  * 用确定性伪随机而非 Math.random —— 开箱可能发生在 parity 模拟的采集阶段，
  * 消耗随机数会让后续对照分叉。
  */
 export function rollBoxPicks(this: GameCore) {
-  if (isKatanaRun(this)) return [];
-  const pool = UPGRADES.filter((u) => {
-    const lv = this.player.upCounts[u.n] || 0;
-    return !u.retired && lv > 0 && lv < u.max;
-  });
+  const pool = UPGRADES.filter(u => canUpgradeFromBox(this, u));
   const picks: Talent[] = [];
   const seed = this.kills * 7.77 + this.waveN * 3.13;
   while (picks.length < 3 && pool.length) {
@@ -320,17 +421,20 @@ export function openBoxPanel(this: GameCore) {
 }
 export function chooseSlot(this: GameCore, index: number) {
   this.ensurePlay(); // Issue #34
-  if (this.state !== "play") return false;
+  if (this.state !== "play" || this.priorityDraft !== null) return false;
+  const branch = this.branchIndex;
+  const selected = branch !== null ? branchChoices(this, branch)[index] : null;
+  if (branch !== null && !selected) return false;
   const draft = activeKatanaDraft(this);
   // 分流面板的第二项是路线操作，不是天赋或空白卡。只在唯一真实候选仍是副核心时接受。
   const stay = index === 1 && this.slots.length === 1 && this.slots[0].u === draft?.other.core
     ? draft.stay : undefined;
-  const slot = this.slots[index];
+  const slot = this.slots[branch ?? index];
   if (!slot && !stay) return false;
 
   // ---- 宝箱：强化已学天赋 ----
   if (this.bpMode === "box") {
-    if (this.boxPicks <= 0 || !this.learnTalent(slot.u)) return false;
+    if (this.boxPicks <= 0 || slot.used || !canUpgradeFromBox(this, slot.u) || !this.learnTalent(slot.u)) return false;
     this.syncRunCodex("talents");
     this.boxPicks--;
     this.audio.beep(880, 0.12, "square", 0.07, 300);
@@ -362,7 +466,23 @@ export function chooseSlot(this: GameCore, index: number) {
     // 选元素不消耗天赋次数，可能还有排队的下一次选择。
     if (!chooseMageElement(this, slot.u.n)) return false;
   } else {
-    if (this.pendingLevels <= 0 || !this.learnTalent(slot.u)) return false;
+    if (this.pendingLevels <= 0) return false;
+    if (branch === null && branchChoices(this, index).length) {
+      this.branchIndex = index;
+      this.view.level();
+      return true;
+    }
+    const card = selected ?? slot.u;
+    const routeState = this.talentRoute;
+    if (branch === null && isLegacyOffer(routeState, index, card.n, slot.used)) {
+      // 只给仍在原格的旧候选保留权益；刷新所得和直接学习都不享受例外。
+      if (!meetsRequirements.call(this, card, true) ||
+          !canTakeRouteCard(routeState, this.player.picks, card.n, true) || !applyTalent.call(this, card)) return false;
+      if (card.n === "离子战斗部") routeState.legacyIon = true;
+      const extra = learnedFinals(this.player.picks).slice(TALENT_FINAL_LIMIT);
+      if (extra.length) routeState.legacyFinals = extra;
+    } else if ((routeState.round && !this.canOffer(card)) || !this.learnTalent(card)) return false;
+    if (!isKatanaRun(this)) completeRound(this);
     this.syncRunCodex("talents");
     this.pendingLevels--;
     this.startTalentPending = false;
@@ -386,10 +506,12 @@ export function rollPicks(this: GameCore) {
       return card && this.canOffer(card) ? [card] : [];
     });
   }
-  const avail = UPGRADES.filter(this.canOffer);
+  const avail = distinctOffers(this);
   const w = this.tierWeights();
   const picks: Talent[] = [];
-  for (let i = 0; i < 3; i++) {
+  const guaranteed = avail.find(u => talentSlotKey(u.n) === this.talentRoute.guarantee);
+  if (guaranteed) picks.push(guaranteed);
+  for (let i = picks.length; i < 3; i++) {
     let cand = null;
     // 按稀有度权重抽档位，档内随机；该档抽空则重抽
     for (let tries = 0; tries < 12 && !cand; tries++) {

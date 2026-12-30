@@ -2,8 +2,9 @@ import { isShadowPrimary, isKatanaRun, isShadowArt, KATANA_BRANCHING_ENABLED, SH
 import { ShadowUltimate } from "./ShadowUltimate";
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { applyEnemyHpDamage } from "./EnemyDamageApplication";
+import { accumulateDamage, effectiveEnemyDamage, reachesDamageThreshold } from "./DamageMath";
 import { syncBossPhase } from "./BossSystem";
-import { fighting } from "./CombatInput";
+import { canFinishArt, fighting } from "./CombatInput";
 import { BladeField } from "./KatanaBlades";
 import type { GameCore } from "./GameCore";
 import type { DamageSource, Enemy, Point } from "./types";
@@ -44,6 +45,8 @@ export class UltimateCharge {
 
 interface LedgerEntry {
   damage: number;
+  error?: number;
+  pending: { source: DamageSource; settled: number; limit: number }[];
   hits: number;
   lastHit: number;
   frozenAt?: number;
@@ -54,33 +57,48 @@ export class TimeCut {
   remaining: number = WB.ultimate.speedDuration;
   readonly marks = new Map<Enemy, LedgerEntry>();
   readonly trail: (Point & { born: number; dx: number; dy: number })[] = [];
-  private totals = new Map<DamageSource, number>();
-  private highest = { amount: 0, source: "melee" as DamageSource };
+  private closed = false;
 
-  record(core: GameCore, enemy: Enemy, amount: number, rawHit: number, source?: DamageSource) {
-    const entry = this.marks.get(enemy) ?? { damage: 0, hits: 0, lastHit: 0 };
+  record(core: GameCore, enemy: Enemy, amount: number, source: DamageSource) {
+    if (this.closed || enemy.dead) return 0;
+    const entry: LedgerEntry = this.marks.get(enemy) ?? { damage: 0, hits: 0, lastHit: 0, pending: [] };
+    if (entry.frozenAt !== undefined) return 0;
     const before = Math.max(0, enemy.hp - entry.damage);
     if (amount > 0 && before > 0) {
       entry.hits++;
       entry.lastHit = core.time;
-      entry.damage += amount;
-      if (entry.damage >= enemy.hp) entry.frozenAt = core.enemyTime;
+      const change = accumulateDamage(entry.damage, amount, entry.error);
+      entry.damage = change.value;
+      entry.error = change.error;
+      entry.pending.push({ source, settled: amount, limit: effectiveEnemyDamage(before, amount) });
+      if (reachesDamageThreshold(entry.damage, enemy.hp)) entry.frozenAt = core.enemyTime;
       this.marks.set(enemy, entry);
-      if (source) this.totals.set(source, (this.totals.get(source) ?? 0) + amount);
-      if (rawHit > this.highest.amount) this.highest = { amount: rawHit, source: source ?? "melee" };
     }
     return before;
   }
 
+  cancel() {
+    this.closed = true;
+    this.marks.clear();
+  }
+
   settle(core: GameCore) {
-    for (const [source, damage] of this.totals)
-      core.dmgBy[source] = (core.dmgBy[source] ?? 0) + damage;
-    if (this.highest.amount > core.runHighestHit.amount) core.runHighestHit = this.highest;
+    if (this.closed) return;
+    this.closed = true;
     // 先应用所有已算好防御与最终倍率的命中，再同步首领和死亡。绝不重发攻击。
     for (const [enemy, entry] of this.marks) {
-      if (enemy.dead) continue;
-      applyEnemyHpDamage(enemy, entry.damage);
-      core.addText(enemy.x, enemy.y - enemy.r - 4, Math.round(entry.damage), "#abfaff", true);
+      // 非致死暂记期间可能已自爆。按原顺序兑现每击，不能多扣或把溢出转给另一来源。
+      if (enemy.dead || enemy.hp <= 0) continue;
+      let applied = 0, error = 0;
+      for (const hit of entry.pending) {
+        const effective = effectiveEnemyDamage(enemy.hp - applied, hit.limit);
+        core.recordDamage(hit.source, hit.settled, effective);
+        const change = accumulateDamage(applied, effective, error);
+        applied = change.value;
+        error = change.error;
+      }
+      applyEnemyHpDamage(enemy, applied);
+      core.addText(enemy.x, enemy.y - enemy.r - 4, Math.max(1, Math.round(entry.damage)), "#abfaff", true);
       enemy.flash = 0.1;
     }
     for (const enemy of this.marks.keys()) {
@@ -141,6 +159,7 @@ export class KatanaUltimate {
 
   cancel() {
     this.shadow = null;
+    this.cut?.cancel();
     this.cut = this.blades = null;
     this.charge.cancel();
     this.releasedAt = this.bladeFinishedAt = -Infinity;
@@ -150,7 +169,7 @@ export class KatanaUltimate {
 
   private availableArt(core: GameCore, slot: UltimateSlot) {
     const art = this.arts[slot];
-    if (!art || !isKatanaRun(core) || !fighting(core) || slotForArt(art, core.player.picks) !== slot) return false;
+    if (!art || !isKatanaRun(core) || slotForArt(art, core.player.picks) !== slot) return false;
     if (slot === "secondary" && (!KATANA_BRANCHING_ENABLED || !this.art || core.tutorialMode ||
         (core.katanaRoute !== "branch" && core.devKatanaUltimate !== this))) return false;
     const shadowArt = isShadowArt(art);
@@ -161,7 +180,7 @@ export class KatanaUltimate {
 
   /** 收招不要求余量，只能作用于已发动且允许主动结束的本槽。 */
   finish(core: GameCore, slot: UltimateSlot) {
-    if (!this.availableArt(core, slot) || !this.charge.isRunning(slot)) return false;
+    if (!canFinishArt(core) || !this.availableArt(core, slot) || !this.charge.isRunning(slot)) return false;
     if (this.shadow?.slot === slot && this.shadow.waiting) return this.shadow.requestReturn(core);
     if (this.blades?.slot !== slot || this.blades.requested) return false;
     this.blades.requestRecall(core);
@@ -169,6 +188,7 @@ export class KatanaUltimate {
   }
 
   activate(core: GameCore, slot: UltimateSlot) {
+    if (!fighting(core)) return false;
     const art = this.availableArt(core, slot);
     if (!art) return false;
     const shadowArt = isShadowArt(art);
@@ -184,7 +204,7 @@ export class KatanaUltimate {
 
   update(core: GameCore, dt: number) {
     if (!this.charge.cap) return;
-    if (core.wavePhase === "fight") this.charge.gain(WB.ultimate.passive * dt);
+    if (core.combatActive) this.charge.gain(WB.ultimate.passive * dt);
     if (this.shadow) {
       if (this.shadow.step === this.shadow.finish) this.charge.finish(this.shadow.slot);
       if (this.shadow.expired || core.wavePhase !== "fight") this.clearShadow();

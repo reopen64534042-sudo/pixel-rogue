@@ -1,3 +1,4 @@
+import { isStaggered } from "../core/Stagger";
 import type Phaser from "phaser";
 import type { GameCore } from "../core/GameCore";
 import type { Enemy, EnemyVisualEvent } from "../core/types";
@@ -35,6 +36,7 @@ export class MonsterAnimation {
       const dx = e.x - m.x, dy = e.y - m.y, moved = Math.hypot(dx, dy);
       const controlled = isFrozen(e) || isFrostLocked(e) || (e.stunT ?? 0) > 0 || (e.domainStunUntil ?? 0) > core.time;
       m.x = e.x; m.y = e.y;
+      if (isStaggered(core, e)) { m.pose = "hurt"; continue; }
       if (core.ultimate.frozen(e) || controlled || core.state !== "play") continue;
       m.age += dt;
       if (moved > 0.01) { m.distance += Math.min(moved, 8); m.angle = Math.atan2(dy, dx); }

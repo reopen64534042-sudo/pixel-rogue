@@ -4,19 +4,21 @@ import { DOMAIN_UPGRADE_AUDIO, type DomainSoundId } from '../data/domainAudio';
 import { DOMAIN_DAMAGE } from '../data/combatBalance';
 import { PLAYER_ATTACK_PROFILES as PA } from '../data/attackProfiles';
 import { WORLD, clamp } from '../data/constants';
-import { currentHealingEfficiency } from './CombatSystem';
+import { applyDirectHealing } from './Healing';
 import { getPlayerCombatStats } from './CombatStats';
-import { bossInvulnerable } from './BossSystem';
-import { domainBlackHoleMultiplier, domainCurrentHpDamage, domainDamage, domainTickDamage, domainFieldDamage, domainFieldPower, domainWeaponMultiplier, domainAttackPower,
-  domainHealingCap, domainOverlapDamage, domainPrimaryHealing, domainSiphonHealing } from './DamageMath';
+import { applyCoverage, compensateBossControl, canHitEnemy, canTargetEnemy } from './EnemyDamageApplication';
+import { StaggerAction } from './Stagger';
+import { domainAttackPower, domainAttackStats, domainCurrentHpDamage, domainDamage, domainTickDamage, domainWeaponMultiplier,
+  domainHealingCap, domainOverlapDamage, domainPrimaryHealing, domainSiphonHealing, guardedHitPower } from './DamageMath';
 import type { GameCore } from './GameCore';
 import { showReward } from './ProgressNotices';
 import type { Enemy, Point } from './types';
 
 export const isDomain=(c:GameCore)=>c.prof==='mage' && c.mageWeapon==='domain';
-const valid=(e:Enemy)=>!e.dead && e.burrowState===undefined;
+const canCaptureOrControl=(e:Enemy)=>!e.dead && e.burrowState===undefined;
 const near=(e:Point,p:Point,r:number)=>Math.hypot(e.x-p.x,e.y-p.y)<=r;
 const domainStunned=(c:GameCore,e:Enemy)=>!e.boss && (e.domainStunUntil??0)>c.time;
+const attackerFor=(c:GameCore,e:Enemy,s:DomainSnapshot)=>e.boss?s.bossAttacker:domainStunned(c,e)?s.stunnedAttacker:s.attacker;
 export const domainFieldRadius=(c:GameCore,f:GravityField)=>f.stats.fieldR*(c.domain.collapse?Math.max(.1,1-c.domain.collapse.age/C.collapse):1);
 
 export function domainSnapshot(c:GameCore,captured=0):DomainSnapshot {
@@ -24,7 +26,7 @@ export function domainSnapshot(c:GameCore,captured=0):DomainSnapshot {
   const has=(n:DomainTalentName)=>cards.includes(n), up=(id:typeof upgrades[number])=>upgrades.includes(id);
   const M=clamp(p.domainValue??100,100,C.valueCap)/100;
   const pull=C.fieldPull*M, theory=has('坍缩理论')?1.25:1, binding=has('禁锢')?1.2:1;
-  const s:DomainSnapshot={damage:p.damage,level:c.domain.level,power:domainWeaponMultiplier(c.domain.level),M,B:1,F:has('质量聚焦')?DOMAIN_DAMAGE.focus:1,range:p.attackRange,
+  return {damage:p.damage,level:c.domain.level,power:domainWeaponMultiplier(c.domain.level),M,range:p.attackRange,
     fieldR:C.fieldRadius*p.area*(up('radius')?U.radius:1)*(up('extension')?U.extensionRadius:1)*(has('质量聚焦')?.85:1),
     fieldLife:C.fieldLife+(has('视界共振') && c.domain.blackHole?.life ? .5:0),
     fieldSlow:Math.min(C.slowCap,(C.fieldSlow+(up('extension')?U.extensionSlow:0)+(up('horizon')?U.horizonSlow:0))*M),
@@ -35,9 +37,8 @@ export function domainSnapshot(c:GameCore,captured=0):DomainSnapshot {
     holePull:pull*C.holePullMul*theory*binding*(up('pull')?U.pull:1),
     holeMove:C.holeMove*(up('pull')?U.pull:1),
     collapsePull:pull*1.6*theory*binding*(up('confluence')?U.confluencePull:1),
-    armorPen:has('重力碾压')?DOMAIN_DAMAGE.armorPen:0,cards,upgrades,attacker:getPlayerCombatStats(p)};
-  s.B=domainBlackHoleMultiplier(s,captured);
-  return s;
+    armorPen:has('重力碾压')?DOMAIN_DAMAGE.armorPen:0,cards,upgrades,
+    ...domainAttackStats(getPlayerCombatStats(p),cards,upgrades,captured)};
 }
 export function domainSound(c:GameCore,id:DomainSoundId,gap=.08) {
   if ((c.domain.soundAt.get(id)??-Infinity)>c.time-gap) return;
@@ -112,10 +113,11 @@ function gainBlackHoleHitXp(c:GameCore) {
   while (s.level<C.maxLevel && s.xp>=domainXpNext(s.level)) {
     s.xp-=domainXpNext(s.level);levelUp(c);
   }
+  if (s.level >= C.maxLevel) s.xp = 0;
 }
 /** Nearest live target wins each cast; existing fields never offset or reserve its landing. */
 function selectLanding(c:GameCore):Point|null {
-  const p=c.player,target=c.nearestEnemy(p.x,p.y,p.attackRange);
+  const p=c.player,target=c.nearestEnemy(p.x,p.y,p.attackRange,undefined,canTargetEnemy);
   if (!target) return null;
   // Keep the existing deployment lead, clamped to the world and cast range.
   const dx=clamp(target.x+(target.vx??0)*C.deploy,20,WORLD.w-20)-p.x;
@@ -125,7 +127,7 @@ function selectLanding(c:GameCore):Point|null {
 }
 
 function canFocusCollapse(c:GameCore,e:Enemy,range:number):boolean {
-  return valid(e) && e.hp>0 && !bossInvulnerable(c,e) && near(e,c.player,range);
+  return canTargetEnemy(c,e) && near(e,c.player,range);
 }
 /** Boss first, then captured enemies, then other nearby enemies; nearest wins each tier. */
 function selectCollapseTarget(c:GameCore,targets:readonly Enemy[],range:number):Enemy|null {
@@ -156,13 +158,13 @@ function updateCollapseFocus(c:GameCore) {
 
 type CcRequest={stun:number;root:number};
 function request(cc:Map<Enemy,CcRequest>,e:Enemy,kind:keyof CcRequest,base:number,M:number) {
-  if (e.boss || !valid(e)) return;
+  if (e.boss || !canCaptureOrControl(e)) return;
   const r=cc.get(e)??{stun:0,root:0};
   r[kind]=Math.max(r[kind],Math.min(C.ccCap,base*M)*(e.elite?.5:1));cc.set(e,r);
 }
 function applyCc(c:GameCore,cc:Map<Enemy,CcRequest>) {
   for (const [e,r] of cc) {
-    if (!valid(e) || (e.domainImmuneUntil??0)>c.time) continue;
+    if (!canCaptureOrControl(e) || (e.domainImmuneUntil??0)>c.time) continue;
     const level=e.domainCcLevel??0, mul=C.ccDiminishing[level];
     if (!r.stun && !r.root) continue;
     const stunEnd=r.stun?Math.max(e.domainStunUntil??0,c.time+r.stun*mul):e.domainStunUntil??0;
@@ -178,10 +180,24 @@ function applyCc(c:GameCore,cc:Map<Enemy,CcRequest>) {
   }
 }
 /** One information load per target, even when several fields/the hole overlap. */
-function information(c:GameCore,dt:number,cc:Map<Enemy,CcRequest>) {
+function information(c:GameCore,dt:number,cc:Map<Enemy,CcRequest>,bossLoad:number) {
   const d=c.domain;
   for (const e of c.enemies) {
-    if (!valid(e) || e.boss) {e.domainInfo=0;continue;}
+    if (!canCaptureOrControl(e)) {e.domainInfo=0;continue;}
+    // 首领只记录真实覆盖和一次机会后的恢复，不写入眩晕、递减或静滞增伤。
+    if (e.boss) {
+      if (!canHitEnemy(c,e)) continue;
+      // 到达恢复截止时，刚走完的一步仍属于恢复期，下一步才重新蓄积。
+      if ((e.domainImmuneUntil??0)>c.time || (e.domainOverloadReadyAt??0)>c.time-dt+1e-8 ||
+        (e.domainStunUntil??0)>c.time) {e.domainInfo=0;continue;}
+      e.domainInfo=bossLoad>0?Math.min(1,(e.domainInfo??0)+bossLoad/C.infoBuild):Math.max(0,(e.domainInfo??0)-dt/C.infoDecay);
+      if (e.domainInfo>=1-1e-8) {
+        e.domainInfo=0;
+        e.domainOverloadReadyAt=c.time+C.infoRecovery;
+        compensateBossControl(c,e);
+      }
+      continue;
+    }
     let M=0;
     if (!d.collapse) for (const f of d.fields)
       if (domainUpgrade(f.stats,'void') && near(e,f,f.stats.fieldR)) M=Math.max(M,f.stats.M);
@@ -207,7 +223,7 @@ function hit(c:GameCore,e:Enemy,s:DomainSnapshot,amount:number,kind:'dot'|'slash
   const profile=kind==='terminal'?PA.domainTerminal:kind==='slash'
     ?hole?PA.domainHoleSlash:PA.domainFieldSlash:hole?PA.domainHole:PA.domainField;
   const result=c.hurtEnemy(e,amount,0,0,{src:'domain',...profile,continuous:true,
-    kind:kind==='dot'?'dot':'hit',attackerStats:s.attacker,noCrit:kind!=='slash',noOnHit:true,
+    kind:kind==='dot'?'dot':'hit',attackerStats:attackerFor(c,e,s),noCrit:kind!=='slash',noOnHit:true,
     noChain:true,noLifesteal:true,silent:kind==='dot'||kind==='slash',silentSound:true,noFlash:kind==='slash',
     armorPen:hole?s.armorPen:0,domainHit:kind==='dot'?undefined:kind,origin});
   if (kind==='dot' && !hole && result && result.effectiveHpLoss>0) {
@@ -233,7 +249,7 @@ function refund(c:GameCore,s:DomainSnapshot,killed:boolean) {
   domainSound(c,'mass-recycle',.2);
 }
 function slash(c:GameCore,e:Enemy,s:DomainSnapshot,h?:DomainHole,origin?:Point) {
-  const result=hit(c,e,s,domainDamage(s,h?'holeSlash':'fieldSlash',!!e.boss,domainStunned(c,e)),'slash',!!h,h??origin);
+  const result=hit(c,e,s,domainDamage(s,h?'holeSlash':'fieldSlash'),'slash',!!h,h??origin);
   if (!result || c.state!=='play') return;
   if (result.settledDamage>0) {
     // Every accepted hit owns its cut, including the killing hit. No decorative empty-space cuts.
@@ -250,8 +266,9 @@ function fieldSlashVolley(c:GameCore) {
   const selected=new Map<Enemy,{stats:DomainSnapshot;power:number;origin:Point}>();
   for (const f of c.domain.fields) if (domainUpgrade(f.stats,'slash')) {
     const radius=domainFieldRadius(c,f);
-    for (const e of c.enemies) if (valid(e) && near(e,f,radius)) {
-      const power=domainAttackPower(f.stats,domainDamage(f.stats,'fieldSlash',!!e.boss,domainStunned(c,e)));
+    for (const e of targetsIn(c,f,radius)) {
+      const attack=domainAttackPower(f.stats,'fieldSlash',attackerFor(c,e,f.stats));
+      const power=guardedHitPower(attack,e,f,PA.domainFieldSlash.type);
       const old=selected.get(e);
       if (!old || power>old.power) selected.set(e,{stats:f.stats,power,origin:f});
     }
@@ -261,7 +278,7 @@ function fieldSlashVolley(c:GameCore) {
 }
 function startCollapse(c:GameCore,cc:Map<Enemy,CcRequest>) {
   const d=c.domain,s=domainSnapshot(c),point={x:d.fields.reduce((v,f)=>v+f.x,0)/3,y:d.fields.reduce((v,f)=>v+f.y,0)/3};
-  const targets=c.enemies.filter(e=>valid(e) && d.fields.some(f=>near(e,f,f.stats.fieldR)));
+  const targets=c.enemies.filter(e=>canCaptureOrControl(e) && d.fields.some(f=>near(e,f,f.stats.fieldR)));
   const target=selectCollapseTarget(c,targets,s.range);
   d.collapse={x:target?.x??point.x,y:target?.y??point.y,age:0,fromAge:0,target,targets,stats:s};
   d.collapseLockedUntil=c.time+C.collapseLock;d.refundUsed=0;
@@ -284,24 +301,23 @@ function birth(c:GameCore) {
   const h:DomainHole={x:collapse.x,y:collapse.y,id:d.nextId++,age:0,life:s.holeLife,tick:0,slash:0,pulse:0,extension:0,stats:s};
   d.fields=[];d.collapse=null;d.blackHole=h;
   let primaryLoss=0,count=0,critical=false,bossHit=false;
-  for (const e of c.enemies) {
-    if (!valid(e) || !near(e,h,s.holeR) || bossInvulnerable(c,e)) continue;
-    const stunned=domainStunned(c,e);
-    const result=c.hurtEnemy(e,domainDamage(s,'birth',!!e.boss,stunned),0,0,{src:'domain',...PA.domainBirth,continuous:true,
-      attackerStats:s.attacker,noOnHit:true,noChain:true,noLifesteal:true,silentSound:true,armorPen:s.armorPen,domainHit:'collapse',origin:h,
-      components:[{rawAmount:domainDamage(s,'true',!!e.boss,stunned),type:PA.domainTrue.type,skillId:PA.domainTrue.skillId,inheritBonuses:true},
-        {rawAmount:domainCurrentHpDamage(s,e.hp),type:PA.domainCompression.type,skillId:PA.domainCompression.skillId,inheritBonuses:false}]});
+  const stagger=StaggerAction.formation();
+  // 固定本次形成爆发的目标。主爆击杀后分裂的新对象不追加进同一击。
+  for (const e of targetsIn(c,h,s.holeR)) {
+    const result=c.hurtEnemy(e,domainDamage(s,'birth'),0,0,{src:'domain',...PA.domainBirth,continuous:true,
+      stagger,
+      attackerStats:attackerFor(c,e,s),noOnHit:true,noChain:true,noLifesteal:true,silentSound:true,armorPen:s.armorPen,domainHit:'collapse',origin:h,
+      components:[{rawAmount:domainCurrentHpDamage(s,e.hp),...PA.domainCompression,inheritBonuses:false}]});
     if (!result) continue;
     if (c.domain!==d || c.state!=='play') return;
     primaryLoss+=result.primaryHpLoss??0;if (result.effectiveHpLoss>0) count++;
     bossHit ||=!!e.boss && result.effectiveHpLoss>0;
     critical ||=result.isCritical;echo(c,h,result.killed);
   }
-  const healEff=currentHealingEfficiency(c);
-  const steal=domainPrimaryHealing(primaryLoss,c.player.lifesteal,c.player.maxhp)*healEff;
-  const siphon=count && domainHas(s,'质量虹吸')?domainSiphonHealing(s,count,c.player.maxhp)*healEff:0;
-  const heal=Math.min(domainHealingCap(c.player.maxhp)*healEff,steal+siphon,c.player.maxhp-c.player.hp);
-  if (heal>0) {c.player.hp+=heal;if (siphon) {effect(c,'siphon',c.player,20,.4);domainSound(c,'mass-siphon');}}
+  const steal=domainPrimaryHealing(primaryLoss,c.player.lifesteal,c.player.maxhp);
+  const siphon=count && domainHas(s,'质量虹吸')?domainSiphonHealing(s,count,c.player.maxhp):0;
+  const heal=applyDirectHealing(c,Math.min(domainHealingCap(c.player.maxhp),steal+siphon));
+  if (heal>0 && siphon) {effect(c,'siphon',c.player,20,.4);domainSound(c,'mass-siphon');}
   effect(c,'birth',h,s.holeR,.45);c.shake=Math.min(6,c.shake+3);
   announceVoid(c,h,s,s.holeR);
   domainSound(c,'blackhole-impact');
@@ -321,7 +337,7 @@ function birth(c:GameCore) {
 /** Follow a dense nearby group with a bounded speed; never teleport or repeat the birth hit. */
 function moveHole(c:GameCore,h:DomainHole,dt:number) {
   if (!h.seek || h.seek.target.dead || c.time>=h.seek.nextAt) {
-    const candidates=c.enemies.filter(e=>valid(e) && !bossInvulnerable(c,e) && near(e,h,C.holeSeekRange));
+    const candidates=c.enemies.filter(e=>canTargetEnemy(c,e) && near(e,h,C.holeSeekRange));
     if (!candidates.length) {h.seek=undefined;return;}
     const previous=h.seek?.target;
     const ordered=previous && candidates.includes(previous)?[previous,...candidates.filter(e=>e!==previous)]:candidates;
@@ -342,10 +358,49 @@ function moveHole(c:GameCore,h:DomainHole,dt:number) {
   h.x=clamp(h.x+dx/distance*step,20,WORLD.w-20);
   h.y=clamp(h.y+dy/distance*step,20,WORLD.h-20);
 }
+/** 每次范围攻击独立固定名单。钻地不免疫已有覆盖，上一击产生的子体可进入下一击。 */
+function targetsIn(c:GameCore,center:Point,radius:number) {
+  return c.enemies.filter(e=>near(e,center,radius) && canHitEnemy(c,e));
+}
+/** 计入走完的时间。按当前位置和实际半径取目标，收拢牵引名单不替代覆盖。 */
+function cover(c:GameCore,center:Point,radius:number,seconds:number,s:DomainSnapshot,phaseBefore=c.bossState?.phase) {
+  if (seconds<=0) return 0;
+  let load=0;
+  for (const e of c.enemies) if ((e.elite || e.boss) && near(e,center,radius)) {
+    applyCoverage(c,e,{coverage:'domain',seconds},phaseBefore);
+    if (e.boss && domainUpgrade(s,'void') && canHitEnemy(c,e)) load=seconds*s.M;
+  }
+  return load;
+}
+function tickFields(c:GameCore) {
+  const d=c.domain;
+  if (!d.fields.some(f=>f.tick>=C.fieldTick-1e-8)) return;
+  // 每片场各自计时。未到点的强场仍占覆盖名额，过载目标按静滞增幅重新排强弱。
+  const live=d.fields.filter(f=>f.age<=f.life+1e-8);
+  const order=(key:'attacker'|'stunnedAttacker')=>[...live].sort((a,b)=>
+    domainAttackPower(b.stats,'field',b.stats[key])-domainAttackPower(a.stats,'field',a.stats[key]) || a.id-b.id);
+  const normal=order('attacker'),stunned=order('stunnedAttacker');
+  for (const f of normal) {
+    if (f.tick<C.fieldTick-1e-8) continue;
+    f.tick-=C.fieldTick;
+    const full=domainDamage(f.stats,'field');
+    const second=domainOverlapDamage(0,full,domainUpgrade(f.stats,'confluence'));
+    for (const e of targetsIn(c,f,f.stats.fieldR)) {
+      let rank=0;
+      for (const other of domainStunned(c,e)?stunned:normal) {
+        if (other===f) break;
+        if (near(e,other,other.stats.fieldR)) rank++;
+      }
+      if (rank>=2) continue;
+      refund(c,f.stats,hit(c,e,f.stats,rank===0?full:second,'dot')?.killed??false);
+      if (c.domain!==d || c.state!=='play') return;
+    }
+  }
+}
 function tickHole(c:GameCore,h:DomainHole,amount:number,remnant=false) {
-  for (const e of c.enemies) if (valid(e) && near(e,h,h.stats.holeR)) {
+  const raw=domainTickDamage(h.stats,amount,remnant);
+  for (const e of targetsIn(c,h,h.stats.holeR)) {
     if (c.state!=='play') return;
-    const raw=domainTickDamage(h.stats,amount,!!e.boss,remnant,domainStunned(c,e));
     const result=hit(c,e,h.stats,raw,'dot',true);
     if (!remnant && result) echo(c,h,result.killed);
   }
@@ -353,7 +408,7 @@ function tickHole(c:GameCore,h:DomainHole,amount:number,remnant=false) {
 function endHole(c:GameCore,h:DomainHole) {
   const s=h.stats;
   if (domainUpgrade(s,'terminal')) {
-    for (const e of c.enemies) if (valid(e) && near(e,h,s.holeR)) hit(c,e,s,domainDamage(s,'terminal',!!e.boss,domainStunned(c,e)),'terminal',true,h);
+    for (const e of targetsIn(c,h,s.holeR)) hit(c,e,s,domainDamage(s,'terminal'),'terminal',true,h);
     effect(c,'terminal',h,s.holeR,.4);domainSound(c,'terminal-impact');
   } else domainSound(c,'blackhole-release');
   if (domainUpgrade(s,'ember')) c.domain.remnant={x:h.x,y:h.y,id:c.domain.nextId++,age:0,life:C.remnantLife,tick:0,stats:s};
@@ -363,7 +418,7 @@ function endHole(c:GameCore,h:DomainHole) {
 function pullEnemies(c:GameCore,dt:number) {
   const d=c.domain;
   for (const e of c.enemies) {
-    if (!valid(e)) continue;
+    if (!canCaptureOrControl(e)) continue;
     let best:{point:Point;force:number;kind:'field'|'hole'|'collapse'|'other'}|null=null,slow=0;
     const consider=(p:Point,force:number,s:DomainSnapshot|null,kind:'field'|'hole'|'collapse'|'other')=>{
       const absolute=s && domainHas(s,'绝对引力');
@@ -422,6 +477,7 @@ export function updateDomain(this:GameCore,dt:number) {
   flushSlashNumbers(this);
   if (this.wavePhase!=='fight') return;
   const cc=new Map<Enemy,CcRequest>();
+  let bossLoad=0;
   for (const e of this.enemies) {
     if ((e.domainImmuneUntil??0)>0 && this.time>=e.domainImmuneUntil!) {e.domainImmuneUntil=0;e.domainCcLevel=0;}
     else if (!(e.domainImmuneUntil??0) && this.time>=(e.domainCcResetAt??Infinity)) e.domainCcLevel=0;
@@ -444,16 +500,20 @@ export function updateDomain(this:GameCore,dt:number) {
   if (h) {
     const step=Math.min(dt,Math.max(0,h.life-h.age));h.age+=step;h.tick+=step;h.slash+=step;h.pulse+=step;
     moveHole(this,h,step);
+    const phaseBefore=this.bossState?.phase;
     if (h.tick>=C.holeTick-1e-8 || h.age>=h.life-1e-8) {tickHole(this,h,h.tick);h.tick=0;}
+    bossLoad=cover(this,h,h.stats.holeR,step,h.stats,phaseBefore);
     if (domainUpgrade(h.stats,'slash') && h.slash>=C.holeSlash-1e-8) {
-      h.slash-=C.holeSlash;let n=0;
-      for (const e of this.enemies) if (valid(e) && near(e,h,h.stats.holeR)) {slash(this,e,h.stats,h);n++;}
-      if (n) slashSound(this);
+      h.slash-=C.holeSlash;
+      const targets=targetsIn(this,h,h.stats.holeR);
+      for (const e of targets) slash(this,e,h.stats,h);
+      if (targets.length) slashSound(this);
     }
     if (h.age>=h.life-1e-8) endHole(this,h);
   }
   if (this.domain!==d || this.state!=='play') return;
   if (d.collapse) {
+    const step=Math.min(dt,Math.max(0,C.collapse-d.collapse.age));
     d.collapse.age+=dt;
     updateCollapseFocus(this);
     pullEnemies(this,dt);
@@ -462,6 +522,7 @@ export function updateDomain(this:GameCore,dt:number) {
     const remaining=C.collapse-d.collapse.fromAge;
     const t=remaining>1e-8?clamp((d.collapse.age-d.collapse.fromAge)/remaining,0,1):1,ease=t*t*(3-2*t);
     for (const f of d.fields) {f.x=f.fromX+(d.collapse.x-f.fromX)*ease;f.y=f.fromY+(d.collapse.y-f.fromY)*ease;}
+    for (const f of d.fields) bossLoad=Math.max(bossLoad,cover(this,f,domainFieldRadius(this,f),step,f.stats));
     if (d.collapse.age>=C.collapse-1e-8) birth(this);
   } else {
     let landed:GravityField|null=null;
@@ -478,21 +539,16 @@ export function updateDomain(this:GameCore,dt:number) {
       }
     }
     for (const f of d.fields) if (f!==landed) {f.age+=dt;f.tick+=Math.min(dt,Math.max(0,f.life-f.age+dt));}
-    for (const e of this.enemies) if (valid(e)) {
-      const stunned=domainStunned(this,e);
-      const fields=d.fields.filter(f=>f.age<=f.life+1e-8 && near(e,f,f.stats.fieldR))
-        .sort((a,b)=>domainFieldPower(b.stats,stunned)-domainFieldPower(a.stats,stunned)||a.id-b.id);
-      for (let i=0;i<Math.min(2,fields.length);i++) {
-        const f=fields[i];if (f.tick<C.fieldTick-1e-8) continue;
-        const raw=i===0?domainFieldDamage(f.stats,stunned):domainOverlapDamage(0,domainFieldDamage(f.stats,stunned),domainUpgrade(f.stats,'confluence'));
-        refund(this,f.stats,hit(this,e,f.stats,raw,'dot')?.killed??false);
-      }
-    }
-    for (const f of d.fields) if (f.tick>=C.fieldTick-1e-8) f.tick-=C.fieldTick;
+    const phaseBefore=this.bossState?.phase;
+    tickFields(this);
     if (this.domain!==d || this.state!=='play') return;
+    for (const f of d.fields) if (f!==landed) bossLoad=Math.max(bossLoad,
+      cover(this,f,f.stats.fieldR,Math.min(dt,f.life-f.age+dt),f.stats,phaseBefore));
     d.fields=d.fields.filter(f=>f.age<f.life-1e-8);
-    if (!d.deployment && d.fields.length===3 && this.time>=d.collapseLockedUntil) startCollapse(this,cc);
-    if (!d.collapse && !d.deployment && d.castCd<=0) {
+    if (!d.deployment && d.fields.length===3 && this.time+1e-8>=d.collapseLockedUntil) startCollapse(this,cc);
+    // 第四场须在解锁前落地。同一步优先收拢，不消费就绪或打断已起手的部署。
+    const canDeploy=d.fields.length<3 || this.time+C.deploy<d.collapseLockedUntil-1e-8;
+    if (!d.collapse && !d.deployment && d.castCd<=0 && canDeploy) {
       const point=selectLanding(this);
       if (point) {d.deployment={...point,age:0};d.castCd=domainCastInterval(this.player.fireRate);domainSound(this,'field-deploy');}
     }
@@ -503,6 +559,6 @@ export function updateDomain(this:GameCore,dt:number) {
   if (d.fieldSlash>=C.fieldSlash-1e-8) {
     d.fieldSlash=Math.max(0,d.fieldSlash-C.fieldSlash);fieldSlashVolley(this);
   }
-  information(this,dt,cc);
+  information(this,dt,cc,bossLoad);
   applyCc(this,cc);
 }

@@ -14,7 +14,7 @@ const counter = WB.counterChain;
 const { armorBreakStackCap, armorBreakBurstMul, armorBreakPct, armorBreakDuration } = CONDITIONAL_DAMAGE;
 const armorBreak = `近战每命中同一目标 ${armorBreakStackCap} 次，末击伤害 +${Math.round((armorBreakBurstMul - 1) * 100)}%，随后减甲 ${armorBreakPct * 100}%，持续 ${armorBreakDuration} 秒。`;
 const heavyBreak = `重斩命中后减甲 ${WB.heavyArmorBreakPct * 100}%，持续 ${WB.heavyArmorBreakT} 秒。`;
-const sharedBreak = "「破甲」和「裂甲」的减甲不叠加，后触发的替换先前的效果。同一刀触发两者时，以「破甲」为准。";
+const sharedBreak = "「破甲」和「裂甲」各自计时，只取较强的减甲。再次触发只刷新自身。";
 
 function leapRecharge(dashMax: number): number {
   return dashRechargeSeconds({ dashMax, upCounts: { "跃击": 1 } });
@@ -147,7 +147,7 @@ export const WARRIOR_TALENTS: Talent[] = [
     mech: 1,
     d: `${heavyBreak}学会后可选「剑气」。${sharedBreak}`,
     max: 1,
-    pv: (p) => heavyBreak + (p.upCounts["裂甲"] ? "与「裂甲」不叠加。" : ""),
+    pv: (p) => heavyBreak + (p.upCounts["裂甲"] ? "与「裂甲」各自计时，取强。" : ""),
     f: () => {},
     cur: () => "重斩附带破甲",
   },
@@ -162,9 +162,9 @@ export const WARRIOR_TALENTS: Talent[] = [
     warriorStyle: "greatsword",
     requires: "破甲",
     mech: 1,
-    d: `自动锁敌距离变为 ${qi.targetRangeMul} 倍，挥砍范围不变。重斩即使挥空，也会向前发出一道剑气。剑气飞行约 ${Math.round(qi.speed * qi.life / 10) * 10}px，可穿透多个敌人，造成 ${qi.dmgMul * 100}% 伤害并强力击退。`,
+    d: `优先砍近敌，够不到时可向 ${qi.targetRangeMul} 倍射程内的敌人挥刀。普通冲刺能追上就等靠近再砍。重斩即使挥空，也会向前发出一道穿透剑气，飞行约 ${Math.round(qi.speed * qi.life / 10) * 10}px，造成 ${qi.dmgMul * 100}% 伤害并强力击退。`,
     max: 1,
-    pv: () => `锁敌距离 ×${qi.targetRangeMul}，挥砍范围不变。重斩发出 ${qi.dmgMul * 100}% 伤害的穿透剑气。`,
+    pv: () => `锁敌距离 ×${qi.targetRangeMul}，普通冲刺能追上就留刀。重斩发出 ${qi.dmgMul * 100}% 伤害的穿透剑气。`,
     f: () => {},
     cur: () => "重斩后放出平推剑气",
   },
@@ -179,9 +179,9 @@ export const WARRIOR_TALENTS: Talent[] = [
     warriorStyle: "greatsword",
     requires: "剑气",
     mech: 1,
-    d: `重斩的正面剑气改为向四个斜角发射。每个敌人最多受到一次 ${fissure.dmgMul * 100}% 伤害和强击退，非首领眩晕 ${fissure.stunT} 秒。对已被「破甲」或「裂甲」降低护甲的目标，剑气伤害 +${fissure.armorBonus * 100}%。`,
+    d: `重斩改为沿刀锋向前、后、左、右各发一道剑气。每个敌人最多受到一次 ${fissure.dmgMul * 100}% 伤害和强击退，非首领眩晕 ${fissure.stunT} 秒。目标已有「破甲」或「裂甲」减甲时，剑气伤害 +${fissure.armorBonus * 100}%，两者同在也只加一次。`,
     max: 1,
-    pv: () => `改发四道斜向剑气，每个敌人只中一次。伤害 ${fissure.dmgMul * 100}%，晕非首领 ${fissure.stunT} 秒。`,
+    pv: () => `沿刀锋前后左右发四道剑气，每敌只中一次。伤害 ${fissure.dmgMul * 100}%，晕非首领 ${fissure.stunT} 秒。`,
     f: () => {},
     cur: () => "重斩后四方强化剑气",
   },
@@ -198,9 +198,9 @@ export const WARRIOR_TALENTS: Talent[] = [
     warriorStyle: "greatsword",
     excludes: ["荆棘重铠"],
     mech: 1,
-    d: `获得 1 层护盾，上限 +1。每波开始至少有 1 层。每层抵挡一次伤害，消耗后 ${shield.rebuild} 秒恢复 1 层。与「荆棘重铠」互斥。`,
+    d: `获得 1 层护盾，上限 +1。每层挡一次伤害，消耗后战斗 ${shield.rebuild} 秒恢复 1 层。开波无盾补 1 层，有盾保留进度。与「荆棘重铠」互斥。`,
     max: 1,
-    pv: () => `开波至少 1 层盾，可挡一次伤害，${shield.rebuild} 秒恢复。与「荆棘重铠」互斥。`,
+    pv: () => `开波至少 1 层盾，每层挡一次伤害，战斗 ${shield.rebuild} 秒恢复。与「荆棘重铠」互斥。`,
     f: () => {},
     cur: (p) => `护盾 ${p.shield}/${p.shieldMax} 层`,
   },
@@ -215,7 +215,7 @@ export const WARRIOR_TALENTS: Talent[] = [
     warriorStyle: "greatsword",
     requires: "铁壁",
     mech: 1,
-    d: `获得 1 层护盾，上限 +1。每消耗 1 层，对 80px 内敌人造成 ${shield.shockDmgMul * 100}% 近战伤害，非首领眩晕 ${shield.shockStunT} 秒。再次消耗护盾时，恢复时间重新计算。`,
+    d: `获得 1 层护盾，上限 +1。每消耗 1 层，对 80px 内敌人造成 ${shield.shockDmgMul * 100}% 近战伤害，非首领眩晕 ${shield.shockStunT} 秒。反震不能吸血。再次消耗护盾时重新计时恢复。`,
     max: 1,
     pv: () => `护盾上限 +1。破盾对周围造成 ${shield.shockDmgMul * 100}% 伤害，非首领眩晕 ${shield.shockStunT} 秒。`,
     f: () => {},
@@ -251,7 +251,7 @@ export const WARRIOR_TALENTS: Talent[] = [
     warriorStyle: "greatsword",
     excludes: ["铁壁"],
     mech: 1,
-    d: `被敌人近身碰伤时，向它反弹相当于你近战伤害 ${counter.thornsMeleeMul * 100}% 的伤害。反伤不会暴击。与「铁壁」互斥。`,
+    d: `被近身碰伤时，反弹自身近战伤害的 ${counter.thornsMeleeMul * 100}%。反伤不暴击，只有本次受伤未达到致死量时能吸血。与「铁壁」互斥。`,
     max: 1,
     pv: () => `被敌人碰伤时，反弹自身近战伤害的 ${counter.thornsMeleeMul * 100}%。与「铁壁」互斥。`,
     f: () => {},
@@ -286,7 +286,7 @@ export const WARRIOR_TALENTS: Talent[] = [
     warriorStyle: "greatsword",
     requires: "血偿",
     mech: 1,
-    d: "每波一次，受到致命伤害时免死，生命回到最大生命的 20%。",
+    d: "每波一次，受到致命伤害时免死，生命重设为上限的 20%，挡住本击附带的控制。",
     max: 1,
     pv: () => "每波可免死 1 次，生命恢复到上限的 20%。",
     // nd 由 TalentStatSources 声明；f 保持空操作，避免 recompute 重放。
@@ -395,7 +395,7 @@ export const WARRIOR_TALENTS: Talent[] = [
     mech: 1,
     d: `${armorBreak}每个目标分别计数，剑气和跃击也算近战。${sharedBreak}`,
     max: 1,
-    pv: (p) => armorBreak + (p.upCounts["破甲"] ? "与「破甲」不叠加。" : ""),
+    pv: (p) => armorBreak + (p.upCounts["破甲"] ? "与「破甲」各自计时，取强。" : ""),
     f: () => {},
     cur: () => "近战命中叠裂甲，3 层引爆",
   },

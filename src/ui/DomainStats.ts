@@ -1,9 +1,10 @@
 import type { GameCore } from "../game/core/GameCore";
 import {
   domainCurrentHpDamage,
-  domainDamage,
-  domainFieldDamage,
+  domainPreviewDamage,
   domainWeaponMultiplier,
+  playerMitigation,
+  playerResistance,
 } from "../game/core/DamageMath";
 import { currentHealingEfficiency } from "../game/core/CombatSystem";
 import { domainSnapshot } from "../game/core/DomainSystem";
@@ -12,7 +13,7 @@ import {
   ATTRIBUTE_CAPS,
   DOMAIN_VALUE_GAINS,
 } from "../game/data/attributeBalance";
-import { COMBAT_BALANCE, DOMAIN_DAMAGE } from "../game/data/combatBalance";
+import { DOMAIN_DAMAGE } from "../game/data/combatBalance";
 import { fmtHp } from "../game/data/constants";
 import { DAMAGE_TYPES, RESISTANCE_TYPES } from "../game/data/damageTypes";
 import { difficultyPercent } from "../game/data/difficulty";
@@ -94,8 +95,7 @@ const icons: Readonly<Record<string, IconId>> = {
   普通敌人首次停滞: "dizzy",
   过载恢复间隔: "hourglass",
   形成主爆发: "explosion",
-  附带真伤: "gem",
-  生命压缩比例: "swirl",
+  "生命压缩（真伤）": "swirl",
   生命压缩上限: "ruler",
   持续跳伤: "repeat",
   黑洞半径: "galaxy",
@@ -248,17 +248,12 @@ export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
   put("stat-defense", [
     ["生命", fmtHp(p.hp, p.maxhp)],
     ["护甲", f(p.defense ?? 0)],
-    ["通用减伤", pct(p.tough)],
+    ["当前普通减伤", pct(playerMitigation(p.tough))],
     ["闪避", pct(p.dodge)],
     ...RESISTANCE_TYPES.filter((type) => (p.resistances?.[type] ?? 0) !== 0).map(
       (type): Row => [
         `${DAMAGE_TYPES[type].label}抗性`,
-        pct(
-          Math.max(
-            COMBAT_BALANCE.resistanceFloor,
-            Math.min(COMBAT_BALANCE.resistanceCap, p.resistances?.[type] ?? 0),
-          ),
-        ),
+        pct(playerResistance(p.resistances?.[type] ?? 0)),
       ],
     ),
     [
@@ -269,7 +264,7 @@ export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
   ]);
 
   put("stat-sustain", [
-    ["生命回复", `${(p.regen * healing).toFixed(2)}/s`],
+    ["生命回复", `战斗中 ${(p.regen * healing).toFixed(2)}/秒`],
     ["本波治疗和吸血效率", difficultyPercent(healing)],
     ["吸血属性", pct(p.lifesteal)],
     ["爆发吸血基础效率", pct(DOMAIN_DAMAGE.lifesteal)],
@@ -308,9 +303,9 @@ export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
 
   const special = domainReadout(c);
   special.push(
-    ["领域每跳伤害", f(domainFieldDamage(next))],
+    ["领域每跳伤害", f(domainPreviewDamage(next, "field"))],
     ["跳伤间隔", `${DOMAIN.fieldTick} 秒`],
-    ["空间斩伤害", slash ? f(domainDamage(next, "fieldSlash")) : `Lv.${DOMAIN_UNLOCK_LEVELS.slash} 解锁`],
+    ["空间斩伤害", slash ? f(domainPreviewDamage(next, "fieldSlash")) : `Lv.${DOMAIN_UNLOCK_LEVELS.slash} 解锁`],
     ["无量空处", voidActive ? "已解锁" : `Lv.${DOMAIN_UNLOCK_LEVELS.void} 解锁`],
   );
   if (slash) special.push(["连斩间隔", `${DOMAIN.fieldSlash} 秒`]);
@@ -329,11 +324,10 @@ export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
     : d.collapse ? "即将形成的黑洞" : domainHas(next, "引力核心") ? "黑洞预览 · 按捕获 0 个敌人计算" : "黑洞预览";
 
   const holeRows: Row[] = [
-    ["形成主爆发", f(domainDamage(s, "birth"))],
-    ["附带真伤", f(domainDamage(s, "true"))],
-    ["生命压缩比例", pct(DOMAIN_DAMAGE.currentHp * s.M)],
+    ["形成主爆发", f(domainPreviewDamage(s, "birth"))],
+    ["生命压缩（真伤）", pct(DOMAIN_DAMAGE.currentHp * s.M)],
     ["生命压缩上限", f(domainCurrentHpDamage(s, Number.MAX_VALUE))],
-    ["持续跳伤", f(domainDamage(s, "holeTick"))],
+    ["持续跳伤", f(domainPreviewDamage(s, "holeTick"))],
     ["跳伤间隔", `${DOMAIN.holeTick} 秒`],
     ["黑洞半径", `${f(s.holeR)} px`],
     ["基础持续", `${f(s.holeLife)} 秒`],
@@ -341,10 +335,10 @@ export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
   ];
   if (hole && domainHas(s, "回响奇点")) holeRows.push(["击杀续时", `${Number(hole.extension.toFixed(2))} 秒`]);
   if (holeSlash) holeRows.push(
-    ["黑洞斩击", f(domainDamage(s, "holeSlash"))],
+    ["黑洞斩击", f(domainPreviewDamage(s, "holeSlash"))],
     ["连斩间隔", `${DOMAIN.holeSlash} 秒`],
   );
-  if (domainUpgrade(s, "terminal")) holeRows.push(["结束爆发", f(domainDamage(s, "terminal"))]);
+  if (domainUpgrade(s, "terminal")) holeRows.push(["结束爆发", f(domainPreviewDamage(s, "terminal"))]);
   put("stat-special-status-list", holeRows);
 
   const progress = document.getElementById("stat-special-progress");
@@ -383,11 +377,11 @@ export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
     ],
     [
       "领域落点",
-      `自动瞄准最近的敌人，预判它 ${DOMAIN.deploy} 秒后的位置。落地后固定在原地，吸入途中和中心都有伤害。`,
+      `自动瞄准最近的可攻击敌人，预判它 ${DOMAIN.deploy} 秒后的位置。落地后固定在原地，吸入途中和中心都有伤害。`,
     ],
     [
       "收拢间隔",
-      `三个领域收拢成黑洞。每次开始收拢后，至少等 ${DOMAIN.collapseLock} 秒才能再次收拢，称为坍缩锁。收拢结束就可以继续布场。已有三个领域时，新领域会替换最早的一个。` +
+      `三个领域收拢成黑洞。两次开始收拢至少间隔 ${DOMAIN.collapseLock} 秒，称为坍缩锁。收拢结束即可布场。场满时，只有能在解锁前落地，才会布新场替换最早的一个。否则保留一次布场，优先收拢。` +
         (domainHas(next, "质量回收") ? `质量回收只减少布场冷却，每轮最多减 ${DOMAIN.refundCap} 秒，开始收拢时重置额度。` : ""),
     ],
     [
@@ -404,15 +398,15 @@ export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
     ],
     [
       "数值说明",
-      "面板列出伤害基准，未计全局增伤、暴击、敌人状态或防御。普通领域显示下次施放的数值。收拢时按已捕获的数量预览黑洞，形成后显示当前黑洞的数值。",
+      "同一招适用的普通增伤相加。面板未计全局增伤、暴击、首领加成、停滞或防御。普通领域显示下次布场的数值。收拢时按捕获数量预览黑洞，形成后显示当前黑洞的数值。",
     ],
     [
       "形成爆发",
-      "黑洞形成时同时造成引力主爆发、附带真伤和生命压缩。主爆发和空间斩可暴击，真伤、生命压缩、持续伤害和结束爆发不暴击。",
+      "黑洞形成时，引力主爆发与生命压缩同时命中一次。主爆发和空间斩可暴击，生命压缩、持续伤害和结束爆发不暴击。",
     ],
     [
       "生命压缩",
-      "按敌人受击前的当前生命计算，最多造成面板所列的压缩上限。属于引力伤害，仍受护甲、减伤与无敌影响。捕获加成、质量聚焦和全局增伤不提高这部分伤害。",
+      "按受击前的当前生命计算，基准伤害不超过面板所列上限。压缩造成真实伤害，无视护甲和普通减伤，仍受无敌、难度与易伤影响。捕获加成、质量聚焦和全局增伤不提高压缩伤害。",
     ],
     [
       "无量空处",

@@ -7,6 +7,7 @@ import { warriorIaiStep, warriorIaiCap } from "../../core/WarriorSystem";
 import { SPECIAL_SHOT_EVERY } from "../../data/constants";
 import { DOMAIN } from "../../data/domain";
 import { isShadowPrimary } from "../../data/katanaRework";
+import { equippedLaserUpgrades } from "../../data/laser";
 import { MAGE_CASTS_PER_ELEMENT } from "../../data/elementalMage";
 import { MAGE_BALANCE as MB, type MageElement } from "../../data/mageBalance";
 import { MISSILE } from "../../data/missile";
@@ -325,7 +326,7 @@ export class ResourceSampler {
           charging,
           idle,
           laser: idle ? 1 : charging ? 1 - left : left,
-          triple: c.laserUpgrades.includes("triple"),
+          triple: equippedLaserUpgrades(c).includes("triple"),
         };
       }
       case 2: {

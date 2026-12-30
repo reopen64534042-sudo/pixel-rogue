@@ -62,6 +62,8 @@ export interface DifficultyTierConfig {
   readonly hpBonus: number;
   /** 精英额外生命比例（乘算）。 */
   readonly eliteHpBonus: number;
+  /** 第 10 波首领替换普通难度生命加成，仍叠加命运税。 */
+  readonly firstBossHpBonus: number;
   /** 敌人攻击额外比例。 */
   readonly attackBonus: number;
   /** 敌人移速额外比例。 */
@@ -89,6 +91,7 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierConfig[] = [
     shortLabel: "T0 标准",
     hpBonus: 0,
     eliteHpBonus: 0,
+    firstBossHpBonus: 0,
     attackBonus: 0,
     speedBonus: 0,
     armorAdd: 0,
@@ -107,18 +110,20 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierConfig[] = [
     name: "进阶",
     shortLabel: "T1 进阶",
     hpBonus: 0.12,
-    eliteHpBonus: 0.05,
-    attackBonus: 0.08,
+    eliteHpBonus: 0.03,
+    firstBossHpBonus: 0.05,
+    attackBonus: 0.06,
     speedBonus: 0.03,
-    armorAdd: 4,
+    armorAdd: 2,
     drBonus: 0,
     abyssHealingDecayBonus: 0.04,
     eliteAffixFrom: 8,
     xpBonus: 0.05,
     summary: "敌人小幅强化，W30 治疗和吸血降低 34%",
     rules: [
-      "敌人生命 +12% · 攻击 +8% · 护甲 +4 · 移速 +3%",
-      "精英生命额外 +5%",
+      "普通怪与精英生命 +12% · 攻击 +6% · 护甲 +2 · 移速 +3%",
+      "精英生命另乘 1.03 · W10 首领生命 +5% · 击杀经验 +5%",
+      "W8 起精英获得额外能力（词缀）",
     ],
   },
   {
@@ -126,18 +131,20 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierConfig[] = [
     name: "苦难",
     shortLabel: "T2 苦难",
     hpBonus: 0.25,
-    eliteHpBonus: 0.1,
-    attackBonus: 0.16,
+    eliteHpBonus: 0.06,
+    firstBossHpBonus: 0.1,
+    attackBonus: 0.12,
     speedBonus: 0.06,
-    armorAdd: 8,
+    armorAdd: 4,
     drBonus: 0,
     abyssHealingDecayBonus: 0.08,
     eliteAffixFrom: 4,
     xpBonus: 0.1,
     summary: "精英从 W4 起获得额外能力，敌潮全面增强",
     rules: [
-      "敌人生命 +25% · 攻击 +16% · 护甲 +8 · 移速 +6%",
-      "W4 起精英获得额外能力，精英生命额外 +10%",
+      "普通怪与精英生命 +25% · 攻击 +12% · 护甲 +4 · 移速 +6%",
+      "精英生命另乘 1.06 · W10 首领生命 +10% · 击杀经验 +10%",
+      "W4 起精英获得额外能力（词缀）",
     ],
   },
   {
@@ -145,18 +152,20 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierConfig[] = [
     name: "噩梦",
     shortLabel: "T3 噩梦",
     hpBonus: 0.4,
-    eliteHpBonus: 0.15,
-    attackBonus: 0.25,
+    eliteHpBonus: 0.09,
+    firstBossHpBonus: 0.15,
+    attackBonus: 0.18,
     speedBonus: 0.09,
-    armorAdd: 12,
+    armorAdd: 6,
     drBonus: 0.04,
     abyssHealingDecayBonus: 0.12,
     eliteAffixFrom: 4,
     xpBonus: 0.15,
     summary: "敌人基础减伤 4%，精英从 W4 起获得额外能力",
     rules: [
-      "敌人生命 +40% · 攻击 +25% · 护甲 +12 · 移速 +9%",
-      "敌人基础减伤 4%，精英生命额外 +15%，W4 起精英获得额外能力",
+      "普通怪与精英生命 +40% · 攻击 +18% · 护甲 +6 · 移速 +9%",
+      "精英生命另乘 1.09 · W10 首领生命 +15% · 击杀经验 +15%",
+      "敌人基础减伤 4% · W4 起精英获得额外能力（词缀）",
     ],
   },
   {
@@ -164,18 +173,20 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierConfig[] = [
     name: "炼狱",
     shortLabel: "T4 炼狱",
     hpBonus: 0.55,
-    eliteHpBonus: 0.2,
-    attackBonus: 0.35,
+    eliteHpBonus: 0.12,
+    firstBossHpBonus: 0.2,
+    attackBonus: 0.24,
     speedBonus: 0.12,
-    armorAdd: 16,
+    armorAdd: 8,
     drBonus: 0.08,
     abyssHealingDecayBonus: 0.16,
     eliteAffixFrom: 4,
     xpBonus: 0.2,
     summary: "敌人基础减伤 8%，W30 治疗和吸血降低 46%",
     rules: [
-      "敌人生命 +55% · 攻击 +35% · 护甲 +16 · 移速 +12%",
-      "敌人基础减伤 8%，精英生命额外 +20%，W4 起精英获得额外能力",
+      "普通怪与精英生命 +55% · 攻击 +24% · 护甲 +8 · 移速 +12%",
+      "精英生命另乘 1.12 · W10 首领生命 +20% · 击杀经验 +20%",
+      "敌人基础减伤 8% · W4 起精英获得额外能力（词缀）",
     ],
   },
   {
@@ -183,18 +194,20 @@ export const DIFFICULTY_TIERS: readonly DifficultyTierConfig[] = [
     name: "绝境",
     shortLabel: "T5 绝境",
     hpBonus: 0.75,
-    eliteHpBonus: 0.3,
-    attackBonus: 0.48,
+    eliteHpBonus: 0.15,
+    firstBossHpBonus: 0.25,
+    attackBonus: 0.3,
     speedBonus: 0.16,
-    armorAdd: 22,
+    armorAdd: 11,
     drBonus: 0.12,
     abyssHealingDecayBonus: 0.2,
     eliteAffixFrom: 4,
     xpBonus: 0.25,
     summary: "敌人基础减伤 12%，W30 治疗和吸血降低 50%",
     rules: [
-      "敌人生命 +75% · 攻击 +48% · 护甲 +22 · 移速 +16%",
-      "敌人基础减伤 12%，精英生命额外 +30%，W4 起精英获得额外能力",
+      "普通怪与精英生命 +75% · 攻击 +30% · 护甲 +11 · 移速 +16%",
+      "精英生命另乘 1.15 · W10 首领生命 +25% · 击杀经验 +25%",
+      "敌人基础减伤 12% · W4 起精英获得额外能力（词缀）",
     ],
   },
 ];
@@ -216,6 +229,8 @@ export interface DifficultyState {
   readonly hpMul: number;
   /** 精英额外生命倍率（乘算）。 */
   readonly eliteHpMul: number;
+  /** 首领本体的难度生命倍率。W20 起独立生命表不叠加难度或命运税。 */
+  readonly bossHpMul: number;
   /** 敌人攻击最终倍率。 */
   readonly attackMul: number;
   /** 敌人移速最终倍率。 */
@@ -340,6 +355,7 @@ export function resolveDifficulty(
       (1 + cfg.hpBonus) *
       (1 + fateTaxHpBonus),
     eliteHpMul: 1 + cfg.eliteHpBonus,
+    bossHpMul: wave === 10 ? (1 + cfg.firstBossHpBonus) * (1 + fateTaxHpBonus) : 1,
     attackMul:
       (1 + ABYSS_RULES.attackMax * abyssProgress) *
       (1 + cfg.attackBonus) *

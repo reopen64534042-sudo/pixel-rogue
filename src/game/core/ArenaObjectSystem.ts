@@ -50,7 +50,7 @@ export class ArenaObjectSystem {
   get acceptsHits(): boolean { return this.targets.size > 0; }
 
   update(core: GameCore, dt: number): void {
-    if (core.state !== "play" || core.wavePhase !== "fight" || core.tutorialMode ||
+    if (!core.combatActive || core.tutorialMode ||
         core.runTech.pure || !core.runTech.enabled.length) return;
     if (this.wave !== core.waveN) {
       this.clearOnRest(core);
@@ -83,7 +83,7 @@ export class ArenaObjectSystem {
 
   /** 只通知可受击的机关。弹道、穿透、索敌、伤害统计继续由原系统独立管理。 */
   onHit(core: GameCore, hit: ArenaHit, intersects: (at: Readonly<Point>, radius: number) => boolean): void {
-    if (core.wavePhase !== "fight" || core.state !== "play" || core.tutorialMode) return;
+    if (!core.combatActive || core.tutorialMode) return;
     for (const [target, seen] of this.targets) {
       if (hit.once && seen.has(hit.once)) continue;
       if (!intersects(target, target.hitRadius ?? 0)) continue;

@@ -1,6 +1,6 @@
 import type { GameCore } from "../core/GameCore";
 import type { LaserLane, LaserLine } from "../data/laser";
-import { LASER, LASER_XP, getLaserAim } from "../data/laser";
+import { LASER, LASER_XP, equippedLaserUpgrades, getLaserAim } from "../data/laser";
 import { PALETTE_HEX as C } from "../data/palette";
 import type { PixelPainter } from "./PixelPainter";
 import type { ShooterEchoDrawing } from "./characters/ShooterCharacter";
@@ -58,7 +58,7 @@ function drawMain(core: GameCore, ctx: PixelPainter, line: LaserLine) {
   const aim = getLaserAim(l, line.lane);
   const age = Math.max(0, l.total - l.remaining);
   const envelope = Math.min(clamp01(age / 0.035), clamp01(l.remaining / 0.04));
-  const release = core.laserUpgrades.includes("collapse") ||
+  const release = equippedLaserUpgrades(core).includes("collapse") ||
     (!!core.player.upCounts["熔断"] && aim.focus >= 1);
   const compress = release ? clamp01(1 - l.remaining / 0.12) : 0;
   const body = line.width * (0.78 + aim.focus * 0.12 - compress * 0.16);
@@ -177,7 +177,7 @@ function drawContacts(core: GameCore, ctx: PixelPainter, main: LaserLine) {
 
 function drawEmitter(core: GameCore, ctx: PixelPainter) {
   const l = core.laser, p = core.player;
-  const lanes: LaserLane[] = core.laserUpgrades.includes("triple") ? [0, -1, 1] : [0];
+  const lanes: LaserLane[] = equippedLaserUpgrades(core).includes("triple") ? [0, -1, 1] : [0];
   const charging = l.phase === "recharge" && l.total > 0 ? 1 - l.remaining / l.total : 0;
   for (const lane of lanes) {
     const aim = getLaserAim(l, lane);

@@ -174,6 +174,8 @@ export class ControllerNavigation {
       return;
     }
 
+    // 同一面板连续发牌也必须先松开方向，避免下一轮沿用前一轮的确认或刷新。
+    if (this.repeatAt === Infinity && (pad.x || pad.y) && (root.id === "bp-attr" || root.id === "bp-level")) return;
     const { pressed } = pad;
     if (this.select.active && !active.matches("select[data-editing]")) this.cancelEdit();
     if (pressed & (PAD.accept | PAD.refresh | PAD.leftBumper | PAD.rightBumper)) {

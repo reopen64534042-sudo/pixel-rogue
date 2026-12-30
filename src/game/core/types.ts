@@ -1,3 +1,4 @@
+import type { StaggerAction, StaggerState } from "./Stagger";
 import type { DamageTypeId } from "../data/damageTypes";
 import type { MageElement, MageReactionId } from "../data/elementalMage";
 export type Mode = "start" | "play" | "stats" | "pause" | "over";
@@ -51,6 +52,22 @@ export type DamageCause =
   | "explosion"
   | "dot"
   | "unknown";
+/** v329 起独立统计。旧局只从下一场完整战斗开始，不能从最近受击补算。 */
+export interface PlayerHpLoss {
+  fromWave: number;
+  total: number;
+  byCause: Record<DamageCause, number>;
+}
+/** 穿盾后的单击结果。免死重设生命不抵扣本次损血，也不计入治疗。 */
+export interface PlayerHitOutcome {
+  hpLoss: number;
+  overkill: number;
+  lethal: boolean;
+  preventedBy: "mirror" | "unyielding" | null;
+  killed: boolean;
+  /** 本击与保命结算后的生命，独立的反伤吸血另计。 */
+  hpAfter: number;
+}
 export interface DamageTakenEvent {
   t: number;
   wave?: number;
@@ -58,6 +75,8 @@ export interface DamageTakenEvent {
   viaSummon?: boolean;
   amount: number;
   hpBefore: number;
+  /** 带结果时 amount 始终是穿盾后完整威力，旧记录只能按原口径展示。 */
+  outcome?: PlayerHitOutcome;
   cause: DamageCause;
   sourceType?: string;
   sourceElite?: boolean;
@@ -71,8 +90,11 @@ export interface RunSummary {
   kills: number;
   totalDamage: number;
   damageBySource: DamageTotals;
+  /** 仅在整局可核实时提供。上面两个旧字段始终包含溢出。 */
+  effectiveDamageBySource?: DamageTotals;
   damageTaken: number;
   damageTakenByCause: Record<DamageCause, number>;
+  hpLoss?: PlayerHpLoss;
   recentHits: DamageTakenEvent[];
   death: DamageTakenEvent | null;
   highestHit: { amount: number; source: DamageSource };
@@ -89,21 +111,31 @@ export interface RunSummary {
 }
 /* ---------- Combat Foundation：运行时共用的伤害契约 ---------- */
 /** 攻击方式：决定近战/远程增伤乘区适用范围；由技能显式指定，不按距离推断 */
-export type AttackForm = "melee" | "ranged" | "other";
+export type AttackForm = "melee" | "ranged" | "spell" | "other";
+/** 攻击特征由招式明确声明，不从伤害属性、弹道或范围反推。 */
+export type AttackFeature = "slash" | "pierce" | "impact" | "beam" | "explosion";
+/** 每条只加一次，任一候选匹配即可。两条独立词条可以分别命中。 */
+export type DamageBonusEntry<T extends string = DamageTypeId> =
+  | { readonly features: readonly AttackFeature[]; readonly bonus: number }
+  | { readonly types: readonly T[]; readonly bonus: number };
+export type MaterialBonuses = Readonly<Partial<Record<AttackFeature, number>>>;
+/** 一个来源的同类减防只保留最新时长，所有效果均从基础防御独立计算。 */
+export type DefenseReduction = { readonly source: string; remaining: number } & (
+  | { readonly kind: "armor"; readonly flat: number }
+  | { readonly kind: "armorRatio"; readonly ratio: number }
+  | { readonly kind: "resistance"; readonly type: DamageTypeId; readonly points: number }
+);
 /** 技能明确声明属性、形式及技能增伤键，三个维度不能相互推断。 */
 export interface AttackProfile {
   readonly type: DamageTypeId;
   readonly form: AttackForm;
   readonly skillId: string;
+  readonly features?: readonly AttackFeature[];
 }
 /** 结算方式：hit=离散命中；dot=持续伤害（固定 preserve-float 且不得暴击，运行时校验） */
 export type DamageKind = "hit" | "dot";
 /**
- * 结算精度（§3.3）。与 kind 正交：现有规则对敌方命中与玩家受击不同
- * （hurtEnemy 取整保底 1 点，damagePlayer 保留浮点），必须由调用方显式声明，
- * 不设默认值正是为了避免 S2 接入时静默选错语义。
- * round-min-one：末尾一次取整且正伤害保底 1 点（对齐 hurtEnemy 现行规则）。
- * preserve-float：保留浮点（玩家受击的浮点 HP 扣除习惯，UI 取整仅用于显示；dot 固定此值）。
+ * 正式命中与持续扣血均保留小数。round-min-one 只供旧计算契约对照。
  */
 export type DamagePrecision = "round-min-one" | "preserve-float";
 /** 按伤害属性索引的抗性映射，未声明视为 0；T 支持扩展注册表（如 frost） */
@@ -114,7 +146,7 @@ export type ResistanceMap<T extends string = DamageTypeId> = Partial<
 export interface CombatStatsSnapshot<T extends string = DamageTypeId> {
   /** 统一攻击力。S1 计算不消费：rawAmount 已含技能系数，禁止再叠 ATK */
   attack: number;
-  /** 护甲（physical / gravity 的 armor 策略使用） */
+  /** 护甲（physical / energy / gravity 的 armor 策略使用） */
   defense: number;
   /** 暴击率与暴伤倍率由编排层判定使用；纯计算只按 isCritical 应用 critMultiplier */
   critChance: number;
@@ -122,12 +154,14 @@ export interface CombatStatsSnapshot<T extends string = DamageTypeId> {
   /** 通用减伤：所有非 none 策略生效，true 无视；与控制抗性无关 */
   tough: number;
   resistances: ResistanceMap<T>;
-  /** 增伤乘区（§3.1 同乘区加算、跨乘区乘算）：适配器先把同区来源聚合为单一数值，默认 0 */
+  /** 全局单独相乘，属性、形式、技能及多选词条共同加算。 */
   globalDamageBonus: number;
   typeDamageBonus: Partial<Record<T, number>>;
   formDamageBonus: Partial<Record<AttackForm, number>>;
   /** 技能额外增伤（不是技能自身系数），按 skillId 查找 */
   skillDamageBonus?: Readonly<Record<string, number>>;
+  damageBonusEntries?: readonly DamageBonusEntry<T>[];
+  materialBonuses?: MaterialBonuses;
 }
 /**
  * 伤害计算请求。泛型 T 绑定到所用注册表的属性 ID，扩展注册表（如 frost）
@@ -144,6 +178,11 @@ export interface DamageRequest<T extends string = DamageTypeId> {
   /** 结算精度（§3.3）：hit 两种可选；dot 固定 preserve-float（运行时校验） */
   precision: DamagePrecision;
   skillId?: string;
+  features?: readonly AttackFeature[];
+  /** 反应中的旧附着元素，只参与增伤匹配，防御仍按 type。 */
+  pairedType?: T;
+  /** 独立的生命压缩等分量不使用普通增伤。 */
+  skipBonuses?: boolean;
   /** 机制元数据标签（area/projectile/dot 等），只表达事实，不自动参与乘伤 */
   tags?: readonly string[];
   attackerStats: Readonly<CombatStatsSnapshot<T>>;
@@ -165,15 +204,18 @@ export interface DamageCalculation {
 export interface DamageResult extends DamageCalculation {
   /** Compound hit's primary component share of actual HP loss (domain lifesteal). */
   primaryHpLoss?: number;
+  /** 本次命中实际回到玩家生命的普通吸血，不含独立回复。 */
+  lifestealHealed?: number;
   /**
-   * 按伤害封顶的实际损失量 = min(受击前 HP, max(0, settledDamage))；被闪避/
-   * 次数盾抵挡时为 0。注意这是封顶后的伤害口径，不是不屈、治疗等保命/回复
-   * 效果结算后的 HP 净变化（例：5 HP 受 20 伤触发不屈最终 HP=1，本字段为 5）。
+   * 受击直接扣除的生命。闪避和全挡为 0。明镜先保留 1 点，不屈先损血再重设。
+   * 例如 8/100 生命承受 20 点伤害，阵亡、明镜、不屈三种结果分别记 8、7、8。
    */
   effectiveHpLoss: number;
+  /** dodged 兼容旧的保护/脱离返回值。只有实际掷出属性闪避才置此标记。 */
+  attributeDodged?: true;
   dodged: boolean;
   shieldUsed: "none" | "temporary" | "normal";
-  /** 伤害使目标 HP 降至 ≤ 0（达到致死阈值）；与死亡结算是否已执行无关 */
+  /** 达到原本致死的阈值，免死保命时也为真。 */
   lethal: boolean;
   /**
    * 死亡结算已执行：hurtEnemy/damagePlayer 内同步完成（与 lethal 同真）；
@@ -292,6 +334,7 @@ export interface Player extends Point, LegacyTalentFields {
   typeDamageBonus?: Partial<Record<DamageTypeId, number>>;
   formDamageBonus?: Partial<Record<AttackForm, number>>;
   skillDamageBonus?: Readonly<Record<string, number>>;
+  damageBonusEntries?: readonly DamageBonusEntry[];
 }
 export interface Talent {
   hidden?: number;
@@ -374,6 +417,8 @@ export interface BossState {
   phase: BossPhase;
   action: "intro" | "chase" | "windup" | "dash" | "stagger" | "recover" | "transition" | "cast";
   actionT: number;
+  /** 招牌技能的自然破绽。按玩家战斗时间计，与敌方时钟的收招并行。 */
+  openingT: number;
   attack: BossAttackId | null;
   lastAttack: BossAttackId | null;
   cooldowns: Record<BossAttackId, number>;
@@ -421,6 +466,8 @@ export interface EnemyAction extends Point {
   tickT: number;
   ticks: number;
   hit: boolean;
+  /** 晶甲虫首次扫中后，等待身体真正贴近才交给同怪的连续接触。 */
+  thrustUntil?: number;
 }
 export interface BossStrike extends Point {
   attack: "marks" | "spikes" | "nova";
@@ -443,6 +490,7 @@ export interface BossImpact extends Point {
   points: Point[];
 }
 export interface Enemy extends Point {
+  stagger?: StaggerState;
   action?: EnemyAction;
   actionCd?: number;
   secondaryCd?: number;
@@ -454,6 +502,8 @@ export interface Enemy extends Point {
   type: string;
   spr: string;
   hp: number;
+  /** 本目标逐次扣血的浮点尾差，仅在战斗中保留。 */
+  hpDamageError?: number;
   maxhp: number;
   speed: number;
   dmg: number;
@@ -528,11 +578,6 @@ export interface Enemy extends Point {
   elemFrostLockTotal?: number;
   /** 上一次霜牢延长的时间点：0.2 秒内最多延长一次。 */
   elemFrostLockExtendAt?: number;
-  /**
-   * 元素反应内置冷却：每只敌人两次普通反应之间的剩余秒数。
-   * 基础 0.5 秒；分影/双影协奏的派生反应无视此冷却。
-   */
-  elemReactionCd?: number;
   /** 最近一次施加的元素附着：死亡传播据此选择传播元素；只在有实际状态时读取。 */
   elemLastAura?: MageElement;
   seed: number;
@@ -545,6 +590,11 @@ export interface Enemy extends Point {
   damageTakenMul?: number;
   /** 角兽冲锋状态：windup 预警 / dash 冲刺 / stun 撞墙硬直。 */
   chargeState?: "windup" | "dash" | "stun";
+  /** 本次冲锋已真实碰到玩家，保护期间碰到也算。 */
+  chargeHit?: true;
+  /** 玩家时钟。普通接触闪避即使分开仍计时，突进后的连续接触则分开即止。 */
+  contactDodgeUntil?: number;
+  thrustContactUntil?: number;
   /** 当前冲锋状态剩余秒数。 */
   chargeT?: number;
   /** 下一次冲锋冷却；只有 charger 会物化。 */
@@ -582,9 +632,8 @@ export interface Enemy extends Point {
   noKnock?: boolean;
   /** 练习场木桩不触发接触伤害、受击冷却或施法打断。 */
   tutorialDummy?: true;
-  /** 战士重斩「破甲」：剩余护甲削减时间与比例。 */
-  armorBreakT?: number;
-  armorBreakPct?: number;
+  defenseReductions?: DefenseReduction[];
+  materialBonuses?: MaterialBonuses;
   /** 战士「裂甲」：近战命中叠层（0-2；第 3 层引爆后清空）。 */
   lieJiaStacks?: number;
   dead?: boolean;
@@ -664,8 +713,11 @@ export interface IaiEventRecord {
  * 全路径连续扫掠（每目标一次），攻击快照在释放时固化。
  */
 export interface WarriorIaiRushState {
+  readonly stagger: StaggerAction;
+  snapshot: WarriorAttackSnapshot;
   /** 以出刀时为准，击杀升级不追溯本刀。 */
   extreme?: boolean;
+  hasteReady: boolean;
   countsForClarity?: boolean;
   /** 本段实际扫过的路径，仅学会残刃时记录。 */
   bladePath?: IaiBladeSegment[];
@@ -704,12 +756,25 @@ export interface EnemyConfig {
   wt: number;
   /* —— Combat Foundation S3-A：可选战斗属性，spawnEnemy 在存在时拷贝到实体 —— */
   defense?: number;
+  materialBonuses?: MaterialBonuses;
   resistances?: ResistanceMap;
   tough?: number;
   globalDamageBonus?: number;
   typeDamageBonus?: Partial<Record<DamageTypeId, number>>;
   formDamageBonus?: Partial<Record<AttackForm, number>>;
   skillDamageBonus?: Readonly<Record<string, number>>;
+}
+/** 一次射击只创建一份，齐射与连发共用对象身份。逆矢独立一轮，碎片和轨迹没有此身份。 */
+export interface ChargedRound {
+  readonly stagger?: StaggerAction;
+  readonly trueDamage: boolean;
+  readonly homing: boolean;
+  readonly partialTrue: boolean;
+  readonly currentHpDamage: boolean;
+  readonly maxHpDamage: boolean;
+  readonly fission: boolean;
+  readonly execution: boolean;
+  readonly markCap: 0 | 1 | 2;
 }
 export interface Bullet extends Point {
   /** 发射时保留攻击身份，派生弹与普通弹不混用技能增伤键。 */
@@ -736,10 +801,8 @@ export interface Bullet extends Point {
   critBonus?: number;
   /** 射手强化弹标记；普通弹不写该键，保持旧对象形状。 */
   special?: boolean;
-  /** 强化普通弹：继承真伤（发射时固化）。 */
-  inheritTrue?: boolean;
-  /** 强化普通弹：继承完全追踪（发射时固化）。 */
-  inheritHoming?: boolean;
+  round?: ChargedRound;
+  gambleAtLaunch?: boolean;
   /**
    * 发射时攻击者快照（Combat Foundation S3-B 定稿接口）：
    * 与 EnemyBullet.stats 对称——增伤等攻击方属性按发射时固化，
@@ -787,7 +850,7 @@ export interface BurnZone extends Point {
   t: number;
 }
 /** 方尖碑徽记的实际领取结果，只用于本波提示。 */
-export type ObeliskReward = "choice" | "overflow";
+export type ObeliskReward = "choice" | "carry" | "overflow";
 export interface Box extends Point {
   /** 机关掉落与普通成长徽记共用结算，拾取时据此标记来源。 */
   source?: "obelisk";
@@ -903,14 +966,40 @@ export interface DamageComponent {
   readonly rawAmount: number;
   readonly type: DamageTypeId;
   readonly inheritBonuses: boolean;
+  /** 同击各束可有不同来向，未指定时沿用主段入射点。 */
+  readonly origin?: Readonly<Point>;
+  /** 默认为独立附伤，不共用主伤暴击，也不自动继承主伤特征。 */
+  readonly shareCritical?: boolean;
+  readonly features?: readonly AttackFeature[];
+  readonly pairedType?: DamageTypeId;
+  readonly form?: AttackForm;
+  readonly armorPen?: number;
+  readonly resistancePen?: number;
+  readonly attackerStats?: Readonly<CombatStatsSnapshot>;
   /** 继承增伤时可覆盖主攻击的技能键；否则不应用技能增伤。 */
   readonly skillId?: string;
 }
+/** 同一招的延迟段共用出手属性，逐次命中另算目标防御、层数和暴击。 */
+export interface WarriorAttackSnapshot {
+  readonly attackerStats: Readonly<CombatStatsSnapshot>;
+  readonly gambleAtLaunch: boolean;
+  readonly warriorAtLaunch: {
+    readonly bloodDebtStacks: number;
+    readonly ruiShi: boolean;
+    readonly lieJia: boolean;
+  };
+}
+
 export interface HitOptions {
+  stagger?: StaggerAction;
+  staggerFallback?: boolean;
+  warriorAtLaunch?: WarriorAttackSnapshot["warriorAtLaunch"];
   /** Incoming direction for shields. Direct attacks default to player position; AoE passes its center. */
   origin?: Readonly<Point>;
   /** Extra components settle atomically with the primary hit, never as recursive hits. */
   components?: readonly DamageComponent[];
+  features?: readonly AttackFeature[];
+  pairedType?: DamageTypeId;
   armorPen?: number;
   /** 元素抗性穿透（0–1）：只削正抗性，负抗性不放大；缺省按玩家破法来源。 */
   resistancePen?: number;
@@ -924,6 +1013,8 @@ export interface HitOptions {
   continuous?: boolean;
   /** 由持续武器按时间窗复用暴击结果，不额外掷骰。 */
   critical?: boolean;
+  /** 弹体发射、碎片生成或轨迹落下时锁定赌命，不预先消费一次性必暴。 */
+  gambleAtLaunch?: boolean;
   /** 附属光束与非触发时间窗不施加命中特效。 */
   noOnHit?: boolean;
   /** 持续武器合并飘字与音效。 */
@@ -932,12 +1023,14 @@ export interface HitOptions {
   noChain?: boolean;
   /** 导弹/激光/爆炸等附加效果不参与生命汲取 */
   noLifesteal?: boolean;
-  /** 吸血效率倍率；缺省 1，强化弹直击/轨迹为 0.3 */
+  /** 导弹主爆与溅射使用齐射时的吸血率，其余取结算时的属性。 */
+  lifestealRate?: number;
+  /** 招式吸血系数。缺省 1，强化弹直击、轨迹、主束和主弹爆炸为 0.3。 */
   lifestealMul?: number;
-  /** 「附带真实伤害」：按原始伤害的该比例额外结算真实伤害 */
+  /** 「附带真实伤害」：按转真、标记与余韵生效后的弹体计算，不含生命附伤。 */
   trueFraction?: number;
-  /** 强化弹直击：伤害数字用金色，便于和导弹/爆炸区分 */
-  specialHit?: boolean;
+  /** 只有强化弹直击传入这一轮的标记和处决资格。 */
+  specialHit?: ChargedRound;
   /** 太刀「居合斩」：伤害数字用专属大字样式（见 FloatingText.iaiDmg） */
   iaiHit?: boolean;
   /** 大剑三段斩：伤害数字用暗金大字样式（见 FloatingText.triDmg） */
@@ -955,8 +1048,8 @@ export interface HitOptions {
   /** 发射时攻击者快照（S3-B）：玩家弹丸命中按发射时属性结算；缺省读当前实体 */
   attackerStats?: Readonly<CombatStatsSnapshot>;
   /**
-   * v74 法师反应保护：目标满足反应条件、且这一发会击杀时，直伤最多
-   * 留 1 HP（整数伤害），让后续反应完成击杀。只允许法阵/陨星直伤使用；
+   * 法师反应保护：目标生命大于 1、满足反应条件且这一发会击杀时，
+   * 本体法阵或棱镜直伤最多留 1 HP，小数生命可以留不足 1；
    * 反应、连锁、灼烧等伤害不得传本选项（否则反应永远收不了尾）。
    */
   lethalCap?: boolean;
@@ -1013,6 +1106,7 @@ export const silentView: GameView = {
 };
 
 export interface IaiStar {
+  snapshot: WarriorAttackSnapshot;
   /** 折返开始时锁定的强敌或角色坐标，残刃复斩仍使用同一阵心。 */
   center: Readonly<Point>;
   vertices: Point[];
@@ -1031,6 +1125,7 @@ export interface IaiBladeSegment {
 
 /** 一次突进共用一个计时和伤害快照，沿墙拐弯也只斩一次。 */
 export interface IaiAfterblade {
+  snapshot: WarriorAttackSnapshot;
   eventId: number;
   segments: readonly IaiBladeSegment[];
   age: number;

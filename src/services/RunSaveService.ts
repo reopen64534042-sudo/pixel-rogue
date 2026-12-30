@@ -1,7 +1,15 @@
 import { katanaDraft, katanaSchools } from "../game/data/katanaDraft";
 import { KATANA_BRANCHING_ENABLED, type KatanaRoute, KATANA_TALENT_RENAMES, SHADOW_ADVANCED_NAMES, SHADOW_CORE, SHADOW_ARTS, shadowChoiceNames, SHADOW_ENABLED } from "../game/data/katanaRework";
 import { KATANA_MAX_XP, katanaIaiCap, secondaryRoundSettled } from "../game/data/katanaGrowth";
-import type { AttributePoint } from "../game/core/AttributeSources";
+import { attributeModifiers, type AttributePoint } from "../game/core/AttributeSources";
+import { restHealingAmount } from "../game/core/Healing";
+import { ATTRIBUTE_CAPS } from "../game/data/attributeBalance";
+import { reachesDamageThreshold } from "../game/core/DamageMath";
+import { emptyHpLoss, validHitOutcome, validHpLoss } from "../game/meta/playerHpLoss";
+import {
+  canTakeRouteCard, findTalentRoute, learnedFinals, legacyTalentRoute, nextRouteStep,
+  progressingRoutes, TALENT_FINAL_LIMIT, talentSlotKey, type TalentRouteState,
+} from "../game/core/TalentRoutes";
 import {
   ATTR_DEFS,
   type AttrChoice,
@@ -10,6 +18,7 @@ import {
 } from "../game/core/AttributeSystem";
 import {
   KEYED_STAT_FAMILIES,
+  resolveStats,
   STAT_IDS,
   type ModifierStage,
   type StatId,
@@ -23,6 +32,7 @@ import type {
   MageWeapon,
   ObeliskReward,
   Panel,
+  PlayerHpLoss,
   Profession,
   ShooterWeapon,
   Slot,
@@ -69,17 +79,33 @@ import {
   SPECIAL_UPGRADES,
   type SpecialUpgradeId,
 } from "../game/data/specialShot";
-import { UPGRADES } from "../game/data/talents";
+import { talentMatchesBuild, UPGRADES } from "../game/data/talents";
 import {
   getSaveBackend,
   saveErrorMessage,
   type SyncSaveStore,
 } from "./SaveBackend";
-import { isPendingDefeat, isRunId, type PendingDefeat, type RunRecord } from "./StorageService";
+import {
+  isPendingDefeat, isRunId, recordIdentity, type PendingDefeat, type RunIdentity, type RunRecord,
+  type StorageService,
+} from "./StorageService";
 import { copyRunTech, isRunTech, type RunTech } from "../game/meta/techTree";
+import { isGrowthSnapshotV5, migrateRunGrowth, type GrowthSnapshotV5 } from "./RunGrowthV5";
 
 export const ACTIVE_RUN_KEY = "pixelrogue_active_run_v1";
-export const ACTIVE_RUN_VERSION = 1 as const;
+export const ACTIVE_RUN_VERSION = 5 as const;
+export type ActiveRunSnapshot = GrowthSnapshotV5;
+/** 每个旧格式只留一份迁移前的完整原文，供人工恢复。游戏不从备份续玩或补发。 */
+export const LEGACY_RUN_BACKUP_KEY = "pixelrogue_active_run_v1_backup";
+export const V2_RUN_BACKUP_KEY = "pixelrogue_active_run_v2_backup";
+export const V3_RUN_BACKUP_KEY = "pixelrogue_active_run_v3_backup";
+export const V4_RUN_BACKUP_KEY = "pixelrogue_active_run_v4_backup";
+
+export function awaitsEndlessChoice(run: Pick<ActiveRunSnapshot, "waveN" | "victory" | "endlessMode">): boolean {
+  return run.waveN === STANDARD_VICTORY_WAVE && run.victory && !run.endlessMode;
+}
+/** 断点格式与成长表分别演进。v1 没有卡表或经验表版本，不能推定为 v317。 */
+export type ProgressionSource = "v1-unknown" | "v317";
 
 /** 同一存档槽在结算失败时只保留终局凭据。此类型不含可供继续冒险的玩家状态。 */
 interface DefeatSlot {
@@ -120,8 +146,13 @@ export interface SavedSlot {
   used: boolean;
 }
 
-export interface ActiveRunSnapshot {
-  v: typeof ACTIVE_RUN_VERSION;
+export interface RunSnapshotBase {
+  v: 4 | 5;
+  /** 仅 W30 胜利未选无尽时为数字，已含本波治疗效率。余药已结算，不存地面掉落。 */
+  pendingRestHeal: number | null;
+  progressionSource: ProgressionSource;
+  /** 没学过主路线且没有打开普通天赋候选时省略。比较页和改选草稿不写入。 */
+  talentRoute?: TalentRouteState;
   runId?: string;
   /** 旧断点缺省时禁用机关，不推算过去阶段的残片。 */
   tech?: RunTech;
@@ -154,6 +185,8 @@ export interface ActiveRunSnapshot {
   };
   attributePicks: AttributePoint[];
   rest: {
+    /** 普通冲刺逐格回充，三段斩的三个共用格分别计时。只记录休整时的读数。 */
+    dash: { charges: number; recharge: number } | [number, number, number];
     bpMode: Panel;
     pendingLevels: number;
     attributePoints: number;
@@ -228,13 +261,19 @@ export interface ActiveRunSnapshot {
   };
   stats: {
     /** 早期 v1 断点只有整局累计值。 */
-    waveResult?: { elapsed: number; kills: number; damageTaken: number; obeliskReward?: ObeliskReward };
+    waveResult?: { elapsed: number; kills: number; damageTaken: number; hpLoss?: number; obeliskReward?: ObeliskReward };
     dmgBy: DamageTotals;
     waveStartDamage: DamageTotals;
+    /** 旧断点恢复当波三项均为 null。只有从第一波起算才有整局有效扣血。 */
+    effectiveDmgBy: DamageTotals | null;
+    waveStartEffectiveDamage: DamageTotals | null;
+    effectiveFromWave: number | null;
     mageDmgBy: SavedMageDamage;
     mageWaveStartDmgBy: SavedMageDamage;
     runDamageTaken: number;
     runDamageTakenByCause: Record<DamageCause, number>;
+    /** v329 起按实际损血单独记账。起算波独立于对敌伤害和成长版本。 */
+    hpLoss?: PlayerHpLoss;
     runRecentHits?: DamageTakenEvent[];
     runHighestHit: { amount: number; source: DamageSource };
     runEliteKills: number;
@@ -243,7 +282,7 @@ export interface ActiveRunSnapshot {
 }
 
 /** 旧存档没有局标识。区分已有战绩的通关时间与普通休整点，确保再次读取同一旧档可认回战绩。 */
-export function checkpointRunId(snapshot: ActiveRunSnapshot): string {
+export function checkpointRunId(snapshot: RunSnapshotBase): string {
   if (snapshot.runId) return snapshot.runId;
   return snapshot.runRecordTimestamp === null
     ? `legacy-s${Math.trunc(snapshot.savedAt)}`
@@ -253,6 +292,7 @@ export function checkpointRunId(snapshot: ActiveRunSnapshot): string {
 export interface ActiveRunSummary {
   tech?: RunTech;
   runId: string;
+  runRecordTimestamp: number | null;
   savedAt: number;
   waveN: number;
   lvl: number;
@@ -266,6 +306,22 @@ export interface ActiveRunSummary {
   victory: boolean;
   /** 只有通关断点缺登记时间时才需要核对，不能据此推断战绩一定不存在。 */
   checkVictory?: true;
+}
+
+type RunBuild = Pick<ActiveRunSnapshot, "warriorStyle" | "shooterWeapon" | "mageWeapon" | "difficultyTier" | "fateTax">;
+
+export function runIdentity(build: RunBuild & { prof: Profession }, runId: string, registeredAt: number | null): RunIdentity {
+  const weapon = build.prof === "shooter" ? build.shooterWeapon : build.prof === "mage" ? build.mageWeapon
+    : build.prof === "warrior" ? build.warriorStyle : undefined;
+  return { runId, registeredAt, prof: build.prof, weapon, difficulty: build.difficultyTier, fateTax: build.fateTax };
+}
+
+export function checkpointIdentity(data: ActiveRunSnapshot | ActiveRunSummary): RunIdentity {
+  return runIdentity(data, "player" in data ? checkpointRunId(data) : data.runId, data.runRecordTimestamp);
+}
+
+function slotIdentity(slot: RunSlot): RunIdentity {
+  return "kind" in slot ? recordIdentity(slot.record) : checkpointIdentity(slot);
 }
 
 const VALID_PLAYABLE_PROFESSIONS: Record<PlayableProfession, true> = {
@@ -456,6 +512,11 @@ function isNonNegNumber(value: unknown): value is number {
   return isFiniteNumber(value) && value >= 0;
 }
 
+/** 最高为 1 级三段斩。已花格子的旧周期不会随升级缩短。 */
+function isDashTime(value: unknown): value is number {
+  return isNonNegNumber(value) && value <= WARRIOR_BALANCE.triDash.cdLv1;
+}
+
 function isPosNumber(value: unknown): value is number {
   return isFiniteNumber(value) && value > 0;
 }
@@ -464,7 +525,7 @@ function isIntInRange(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER
   return isFiniteNumber(value) && Number.isInteger(value) && value >= min && value <= max;
 }
 
-function isUniqueStringArrayInSet(value: unknown, set: ReadonlySet<string>, maxLen?: number): boolean {
+function isUniqueStringArrayInSet(value: unknown, set: ReadonlySet<string>, maxLen?: number): value is string[] {
   if (!Array.isArray(value)) return false;
   if (maxLen !== undefined && value.length > maxLen) return false;
   const seen = new Set<string>();
@@ -477,9 +538,40 @@ function isUniqueStringArrayInSet(value: unknown, set: ReadonlySet<string>, maxL
 
 function isValidDamageTotals(value: unknown): value is DamageTotals {
   if (!isPlainObject(value)) return false;
+  if (!Object.keys(value).every(key => hasKey(DAMAGE_SOURCE_MAP, key))) return false;
+  let total = 0;
   for (const key of DAMAGE_SOURCES) {
-    if (value[key] === undefined && OPTIONAL_DAMAGE_SOURCES.has(key)) continue;
-    if (!isNonNegNumber(value[key])) return false;
+    const amount = value[key];
+    if (amount === undefined && OPTIONAL_DAMAGE_SOURCES.has(key)) continue;
+    if (!isNonNegNumber(amount)) return false;
+    total += amount;
+  }
+  return Number.isFinite(total);
+}
+
+function isValidDamageReport(stats: Record<string, unknown>, wave: unknown): boolean {
+  const { dmgBy, waveStartDamage, effectiveDmgBy, waveStartEffectiveDamage, effectiveFromWave } = stats;
+  if (!isValidDamageTotals(dmgBy) || !isValidDamageTotals(waveStartDamage)) return false;
+  for (const key of DAMAGE_SOURCES) {
+    if (!reachesDamageThreshold(dmgBy[key] ?? 0, waveStartDamage[key] ?? 0)) return false;
+  }
+  if (effectiveFromWave === null)
+    return effectiveDmgBy === null && waveStartEffectiveDamage === null;
+  if (!isIntInRange(wave, 1) || !isIntInRange(effectiveFromWave, 1, wave) ||
+      !isValidDamageTotals(effectiveDmgBy) || !isValidDamageTotals(waveStartEffectiveDamage)) return false;
+  for (const key of DAMAGE_SOURCES) {
+    const settled = dmgBy[key] ?? 0, start = waveStartDamage[key] ?? 0;
+    const effective = effectiveDmgBy[key] ?? 0, before = waveStartEffectiveDamage[key] ?? 0;
+    // DEV 复活或回跳起算波时保留本局累计，波初可能已有扣血。
+    if (!import.meta.env.DEV && effectiveFromWave === wave && before > 0) return false;
+    // 只有从第一波就开始记录时，旧来源的键才一定成对存在，且会写入整局战绩。
+    if (effectiveFromWave === 1 &&
+        (Object.hasOwn(dmgBy, key) !== Object.hasOwn(effectiveDmgBy, key) ||
+         Object.hasOwn(waveStartDamage, key) !== Object.hasOwn(waveStartEffectiveDamage, key))) return false;
+    if (!reachesDamageThreshold(effective, before) || !reachesDamageThreshold(settled, effective) ||
+        !reachesDamageThreshold(start, before)) return false;
+    // 以原累计值的精度比较本波差额，避免两个大数相减放大舍入误差。
+    if (!reachesDamageThreshold(settled, start + (effective - before))) return false;
   }
   return true;
 }
@@ -502,8 +594,12 @@ function isValidDamageByCause(value: unknown): value is Record<DamageCause, numb
   return true;
 }
 
-function isValidRecentHits(value: unknown, time: number, wave: number): value is DamageTakenEvent[] {
+function isValidRecentHits(
+  value: unknown, time: number, wave: number, loss?: PlayerHpLoss, waveLoss?: number,
+): value is DamageTakenEvent[] {
   if (!Array.isArray(value) || value.length > RECENT_HIT_LIMIT) return false;
+  const recent = emptyHpLoss(1).byCause;
+  let current = 0;
   let previousTime = 0;
   for (const hit of value) {
     if (!isPlainObject(hit) || !isNonNegNumber(hit.t) || hit.t < previousTime || hit.t > time) return false;
@@ -511,8 +607,14 @@ function isValidRecentHits(value: unknown, time: number, wave: number): value is
     if (hit.wave !== undefined && !isIntInRange(hit.wave, 1, wave)) return false;
     if (!isNonNegNumber(hit.amount) || !isPosNumber(hit.hpBefore)) return false;
     if (!hasKey(VALID_DAMAGE_CAUSES, hit.cause)) return false;
+    if (loss && hit.wave !== undefined && hit.wave >= loss.fromWave) {
+      if (!validHitOutcome(hit.outcome, hit.hpBefore, hit.amount)) return false;
+      recent[hit.cause] += hit.outcome.hpLoss;
+      if (!reachesDamageThreshold(loss.byCause[hit.cause], recent[hit.cause])) return false;
+      if (hit.wave === wave) current += hit.outcome.hpLoss;
+    } else if (hit.outcome !== undefined || loss?.fromWave === 1) return false;
     if (typeof hit.type !== "string" || !Object.hasOwn(DAMAGE_TYPES, hit.type)) return false;
-    if (hit.form !== "melee" && hit.form !== "ranged" && hit.form !== "other") return false;
+    if (hit.form !== "melee" && hit.form !== "ranged" && hit.form !== "spell" && hit.form !== "other") return false;
     if (hit.sourceType !== undefined &&
         (typeof hit.sourceType !== "string" || !Object.hasOwn(ETYPES, hit.sourceType))) return false;
     if (hit.sourceElite !== undefined && typeof hit.sourceElite !== "boolean") return false;
@@ -521,6 +623,9 @@ function isValidRecentHits(value: unknown, time: number, wave: number): value is
     if (hit.viaSummon !== undefined &&
         (typeof hit.viaSummon !== "boolean" || hit.skillId !== BOSS_ATTACK_PROFILES.chain.skillId)) return false;
   }
+  // DEV 可以带着旧记录反复跳到同一波，不能用波号认定都是本次战斗。
+  if (!import.meta.env.DEV && loss && waveLoss !== undefined &&
+      !reachesDamageThreshold(loss.total, loss.total - waveLoss + current)) return false;
   return true;
 }
 
@@ -600,8 +705,11 @@ function isValidUpCounts(value: unknown): value is Record<string, number> {
   return true;
 }
 
-function isValidSummaryFields(data: Record<string, unknown>): data is Record<string, unknown> & { tech?: RunTech } {
-  if (data.v !== ACTIVE_RUN_VERSION) return false;
+type SavedBuild = Pick<ActiveRunSnapshot, "prof" | "warriorStyle" | "shooterWeapon" | "mageWeapon">;
+
+type ValidatedSummary = SavedBuild & Pick<ActiveRunSnapshot, "waveN" | "victory" | "endlessMode" | "difficultyTier" | "tech">;
+function isValidSummaryFields(data: Record<string, unknown>): data is Record<string, unknown> & ValidatedSummary {
+  if (data.v !== 4 && data.v !== ACTIVE_RUN_VERSION) return false;
   if (data.runId !== undefined && !isRunId(data.runId)) return false;
   if (!isPosNumber(data.savedAt)) return false;
   if (!hasKey(VALID_PLAYABLE_PROFESSIONS, data.prof)) return false;
@@ -621,9 +729,105 @@ function isValidSummaryFields(data: Record<string, unknown>): data is Record<str
   return true;
 }
 
-export function isActiveRunSnapshot(value: unknown, readLegacy = false): value is ActiveRunSnapshot {
+type SavedTalentBuild = SavedBuild & {
+  domainUpgrades: readonly string[];
+  mageElements: readonly string[];
+  mageReactionIds: readonly string[];
+};
+
+/** 只核对可由持久来源证明的前置与互斥，不回放获得效果或因本次读档再抽卡。 */
+function validTalentHistory(build: SavedTalentBuild, picks: readonly string[], name: string): boolean {
+  const u = TALENT_BY_NAME.get(name);
+  if (!u || !talentMatchesBuild(u, build) || u.hidden || u.retired) return false;
+  if (u.requiresDomainUpgrade && !build.domainUpgrades.includes(u.requiresDomainUpgrade)) return false;
+  if (u.mageMinElements && build.mageElements.length < u.mageMinElements) return false;
+  if (u.mageRequiresReaction && !build.mageReactionIds.includes(u.mageRequiresReaction)) return false;
+  if (u.requires && !picks.includes(u.requires)) return false;
+  if (u.chainAlternatives && !u.chainAlternatives.some(n => picks.includes(n))) return false;
+  const bypass = u.variant && picks.some(n => TALENT_BY_NAME.get(n)?.variantBypass === u.variant);
+  return !picks.some(n => {
+    const previous = TALENT_BY_NAME.get(n);
+    return previous?.excludes?.includes(name) || u.excludes?.includes(n) ||
+      (u.variant && !bypass && previous?.variant === u.variant);
+  });
+}
+
+/** 仍有不依赖闪避、元素或武器解锁的可学卡时，新局不可能已经因空池产生欠选。 */
+export function hasUnconditionalTalent(run: RunSnapshotBase): boolean {
+  const { picks } = run.player;
+  const build = { ...run, domainUpgrades: [], mageElements: [], mageReactionIds: [] };
+  return UPGRADES.some(card => !card.req && !card.requires && !card.chainAlternatives &&
+    !picks.includes(card.n) && validTalentHistory(build, picks, card.n) &&
+    canTakeRouteCard({ legacyIon: false }, picks, card.n));
+}
+
+function validTalentRoutes(
+  build: SavedTalentBuild, state: unknown, picks: readonly string[], group: readonly SavedSlot[] | null,
+): boolean {
+  if (build.prof === "warrior" && build.warriorStyle === "katana") return state === undefined;
+  for (const [index, name] of picks.entries())
+    if (!validTalentHistory(build, picks.slice(0, index), name)) return false;
+  if (state === undefined) return !group && !picks.some(findTalentRoute);
+  if (!isPlainObject(state) || typeof state.legacyIon !== "boolean") return false;
+  if (state.legacyIon && (!picks.includes("离子战斗部") || picks.includes("雷爆攻坚"))) return false;
+  const extra = learnedFinals(picks).slice(TALENT_FINAL_LIMIT);
+  if (extra.length ? !Array.isArray(state.legacyFinals) || state.legacyFinals.length !== extra.length ||
+      state.legacyFinals.some((n, i) => n !== extra[i] || n === "持续追击" || n === "雷爆攻坚") :
+      state.legacyFinals !== undefined) return false;
+  const routes = progressingRoutes(picks);
+  const priority = routes.find(route => route.first[0] === state.priority);
+  if (routes.length ? !priority : state.priority !== null) return false;
+  if (state.guarantee !== null &&
+      (group || !priority || state.guarantee !== nextRouteStep(priority, picks))) return false;
+  const round = state.round;
+  // 有旧原组时所有已学都来自旧版。超额终阶也不可能与新增终阶共存。
+  const oldGroup = isPlainObject(round) && round.complete === false;
+  if ((oldGroup || extra.length) && (picks.includes("持续追击") || picks.includes("雷爆攻坚"))) return false;
+  if (oldGroup && picks.includes("离子战斗部") && !state.legacyIon) return false;
+  if (!group) return round === null;
+  if (!group.length || group.length > 3 || new Set(group.map(slot => slot.name)).size !== group.length ||
+      !isPlainObject(round) || typeof round.complete !== "boolean" || !Array.isArray(round.legacySlots)) return false;
+  const legacy = new Set<number>();
+  for (const original of round.legacySlots) {
+    if (round.complete || !isPlainObject(original) || !isIntInRange(original.index, 0, group.length - 1) ||
+        legacy.has(original.index) || original.name !== group[original.index].name || original.used !== group[original.index].used ||
+        original.name === "持续追击" || original.name === "雷爆攻坚") return false;
+    legacy.add(original.index);
+  }
+  const eligible = new Set(round.complete ? routes.map(route => nextRouteStep(route, picks)) : []);
+  if (!Array.isArray(round.eligible) || round.eligible.length !== eligible.size ||
+      !isUniqueStringArrayInSet(round.eligible, eligible) || !Array.isArray(round.seen) ||
+      !isUniqueStringArrayInSet(round.seen, eligible)) return false;
+  const seen = new Set(round.seen);
+  const slots = new Map<string, boolean>();
+  const current = new Set<string>();
+  for (const [i, { name, used }] of group.entries()) {
+    const key = talentSlotKey(name), old = legacy.has(i);
+    if (!validTalentHistory(build, picks, name) || picks.includes(name) ||
+        !canTakeRouteCard({ legacyIon: state.legacyIon }, picks, name, old)) return false;
+    // 旧组可以同时保有「贯穿轨迹」和「齐射」，换出后不再生成两个同路线格。
+    if (!old && ((!round.complete && !used) || name !== key)) return false;
+    if (slots.has(key) && (!old || !slots.get(key))) return false;
+    slots.set(key, old);
+    if (eligible.has(key)) current.add(key);
+  }
+  for (const key of current) if (!seen.has(key)) return false;
+  return seen.size - current.size <= group.filter(slot => slot.used).length;
+}
+
+export function isActiveRunSnapshot(value: unknown): value is ActiveRunSnapshot {
+  return isGrowthSnapshotV5(value);
+}
+
+export function isRunSnapshotBase(value: unknown, readLegacy = false): value is RunSnapshotBase {
   if (!isPlainObject(value)) return false;
   if (!isValidSummaryFields(value)) return false;
+  if (awaitsEndlessChoice(value)) {
+    if (!isNonNegNumber(value.pendingRestHeal) ||
+        value.pendingRestHeal > restHealingAmount(ATTRIBUTE_CAPS.regen, value.waveN, value.difficultyTier)) return false;
+  } else if (value.pendingRestHeal !== null) return false;
+  if (value.progressionSource !== "v1-unknown" && value.progressionSource !== "v317") return false;
+  if (!readLegacy && !isRunId(value.runId)) return false;
   // 只有通关后续玩才允许更新同一条战绩，普通局不应引用过往记录。
   if (value.runRecordTimestamp !== null &&
       (!value.victory || !isIntInRange(value.runRecordTimestamp, 1))) return false;
@@ -647,6 +851,10 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   const legacyKatana = readLegacy && katana && !currentKatana;
   if (!Array.isArray(player.picks) || !player.picks.every((n) =>
     typeof n === "string" && (TALENT_BY_NAME.has(n) || (legacyKatana && isRetiredKatanaTalent(n))))) return false;
+  if (katana && player.picks.some(n => {
+    const card = TALENT_BY_NAME.get(n);
+    return card && !talentMatchesBuild(card, value);
+  })) return false;
   if (legacyKatana && isPlainObject(player.upCounts)) {
     const current = { ...player.upCounts };
     for (const name of RETIRED_KATANA_TALENTS) {
@@ -658,6 +866,10 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
   } else if (!isValidUpCounts(player.upCounts)) return false;
   if (currentKatana && !katana) return false;
   if (!isPlainObject(player.upCounts)) return false;
+  const counts = new Map<string, number>();
+  for (const name of player.picks) counts.set(name, (counts.get(name) ?? 0) + 1);
+  for (const [name, count] of counts) if (player.upCounts[name] !== count) return false;
+  for (const [name, count] of Object.entries(player.upCounts)) if ((counts.get(name) ?? 0) !== count) return false;
   for (const name of [SHADOW_CORE, ...SHADOW_ADVANCED_NAMES, ...SHADOW_ARTS, "雷光一闪", "居合·折返", "居合·残刃", "神速", "千刃"]) {
     const count = player.picks.filter(pick => pick === name).length;
     if (count > 1 || count !== (player.upCounts[name] ?? 0) || (count && !katana)) return false;
@@ -799,6 +1011,16 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
 
   if (!isPlainObject(value.rest)) return false;
   const rest = value.rest;
+  const dash = rest.dash;
+  if (value.prof === "warrior" && value.warriorStyle === "greatsword" && has("三段斩")) {
+    if (!Array.isArray(dash) || dash.length !== 3 || !dash.every(isDashTime)) return false;
+  } else {
+    const capacity = has("连闪") || has("双段疾冲") ? 2 : 1;
+    // 刚增加上限、刚返还冷却时，未满格的剩余时间也可以是 0。
+    if (!isPlainObject(dash) || Object.keys(dash).length !== 2 ||
+        !isIntInRange(dash.charges, 0, capacity) || !isDashTime(dash.recharge) ||
+        (dash.charges === capacity && dash.recharge !== 0)) return false;
+  }
   if (rest.bpMode !== null && !hasKey(VALID_PANELS, rest.bpMode)) return false;
   if (!isIntInRange(rest.pendingLevels, 0)) return false;
   if (arts === 2 && !secondaryRoundSettled(savedKatanaXp, rest.pendingLevels)) return false;
@@ -817,6 +1039,23 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
       isPlainObject(s) && isRetiredKatanaTalent(s.name) && typeof s.used === "boolean"))) {
     return false;
   }
+
+  const ordinary = !katana && !allowElementSlot && rest.bpMode === "level";
+  if (ordinary && !rest.pendingLevels) return false;
+  if (rest.bpMode === "box") {
+    if (katana || !rest.boxPicks || !rest.slots.length || rest.slots.length > 3 ||
+        new Set(rest.slots.map(s => s.name)).size !== rest.slots.length) return false;
+    for (const slot of rest.slots) {
+      const card = TALENT_BY_NAME.get(slot.name), level = counts.get(slot.name);
+      if (slot.used || !card || !level || level >= card.max || !talentMatchesBuild(card, value)) return false;
+    }
+  } else if (rest.bpMode !== "level" && rest.slots.length) return false;
+  if (katana && rest.slots.some(slot => {
+    const card = TALENT_BY_NAME.get(slot.name);
+    return card && !talentMatchesBuild(card, value);
+  })) return false;
+  const build = { ...value, domainUpgrades: domain.upgrades, mageElements: mage.elements, mageReactionIds: mage.reactionIds };
+  if (!validTalentRoutes(build, value.talentRoute, player.picks, ordinary ? rest.slots : null)) return false;
 
   // 老局已跳过的空轮没有槽位；有槽位的局必须与本轮所有合法候选逐张一致。
   if (katanaRoute) {
@@ -849,17 +1088,30 @@ export function isActiveRunSnapshot(value: unknown, readLegacy = false): value i
     !isNonNegNumber(result.damageTaken) ||
     (result.obeliskReward !== undefined && (
       !value.tech?.enabled.includes("A1") ||
-      (result.obeliskReward !== "choice" && result.obeliskReward !== "overflow")
+      (result.obeliskReward !== "choice" && result.obeliskReward !== "overflow" &&
+        !(value.v === 5 && result.obeliskReward === "carry"))
     ))
   )) return false;
-  if (!isValidDamageTotals(stats.dmgBy)) return false;
-  if (!isValidDamageTotals(stats.waveStartDamage)) return false;
+  // 当前成长表只有两种来源。读档时核对身份，不靠成长表版本补造旧局缺失的伤害。
+  if ((value.progressionSource === "v317") !== (stats.effectiveFromWave === 1)) return false;
+  if (!isValidDamageReport(stats, value.waveN)) return false;
   if (!isValidMageDamage(stats.mageDmgBy)) return false;
   if (!isValidMageDamage(stats.mageWaveStartDmgBy)) return false;
   if (!isNonNegNumber(stats.runDamageTaken)) return false;
   if (!isValidDamageByCause(stats.runDamageTakenByCause)) return false;
-  if (stats.runRecentHits !== undefined &&
-      (!isIntInRange(value.waveN, 1) || !isValidRecentHits(stats.runRecentHits, value.time, value.waveN))) return false;
+  if (stats.hpLoss !== undefined) {
+    if (readLegacy || !isIntInRange(value.waveN, 1) ||
+        !validHpLoss(stats.hpLoss, value.waveN, stats.runDamageTaken, stats.runDamageTakenByCause))
+      return false;
+    if (!isPlainObject(result) || !isNonNegNumber(result.hpLoss) || !isNonNegNumber(result.damageTaken) ||
+        !reachesDamageThreshold(stats.hpLoss.total, result.hpLoss) ||
+        !reachesDamageThreshold(stats.runDamageTaken, stats.runDamageTaken - result.damageTaken + result.hpLoss) ||
+        (!import.meta.env.DEV && stats.hpLoss.fromWave === value.waveN && result.hpLoss !== stats.hpLoss.total))
+      return false;
+  } else if (result?.hpLoss !== undefined) return false;
+  if ((stats.hpLoss !== undefined || stats.runRecentHits !== undefined) &&
+      (!isIntInRange(value.waveN, 1) ||
+       !isValidRecentHits(stats.runRecentHits, value.time, value.waveN, stats.hpLoss, result?.hpLoss))) return false;
   if (!isPlainObject(stats.runHighestHit)) return false;
   if (!isNonNegNumber(stats.runHighestHit.amount) || !hasKey(DAMAGE_SOURCE_MAP, stats.runHighestHit.source)) {
     return false;
@@ -958,7 +1210,7 @@ export function formatRunBuildLabel(
  * 波次休整断点续玩存档服务（WP-08）。
  *
  * 契约：
- * - 经由 SaveBackend 持久化（键名 pixelrogue_active_run_v1，格式版本 v: 1）；
+ * - 经由 SaveBackend 持久化，沿用原键。v1–4 只在副本上升级，首次写回或自动清除前分别保留原文；
  * - load / getSummary 严格校验结构，遇到损坏或不兼容数据时记录 lastError 且绝不覆写/删除原数据；
  * - save 和 clearIfValid 均保护无法解析的旧数据。局内生命周期不得直接调用无条件 clear()。
  */
@@ -967,7 +1219,11 @@ export class RunSaveService {
   // 每个窗口只认领自己看到或成功写入的原文，同毫秒、同波次换档也能识别。
   // undefined 表示尚未读取，null 表示空槽。SyncSaveStore 没有跨窗口原子比较写入。
   private expectedRaw: string | null | undefined;
+  /** 与已读原文绑定，避免正常选卡保存时重复解析整个断点。 */
+  private legacyRaw?: { raw: string; backupKey: string };
   private stale = false;
+  private history?: StorageService;
+  private protectedRun = false;
   // 本窗口在写入被拒绝时仍保留终局。其他窗口替换原文后不得据此遮住新冒险。
   private heldSlot: { original: string | null; slot: RunSlot } | null = null;
   private retryVictory?: { original: string | null; record: RunRecord & { runId: string } };
@@ -977,6 +1233,29 @@ export class RunSaveService {
   }
 
   constructor(private readonly store?: SyncSaveStore) {}
+
+  /** 战绩和断点可能使用各自的后端。临写要与本局读取同一份战绩。 */
+  bindHistory(history: StorageService): void {
+    this.history = history;
+  }
+
+  /** 允许开新局，但在下次重回菜单前，不得用它替换尚未核实的旧局。 */
+  protectRun(): void {
+    this.protectedRun = true;
+    this.lastError = "旧断点与战绩无法核对，已保留原档，本局暂不保存断点";
+  }
+
+  get protectedSlot(): boolean { return this.protectedRun; }
+
+  private verifySlot(slot: RunSlot, action: "save" | "clear"): void {
+    if (this.protectedRun) throw new Error("旧断点已保留，本局暂不保存断点");
+    const status = this.history?.checkRun(slotIdentity(slot));
+    if (status === "conflict") throw new Error("断点与战绩冲突，已保留原档");
+    if (status === "unavailable" && this.expectedRaw && (action === "clear" || !("kind" in slot)))
+      throw new Error("暂时无法核对结算状态，保留原断点");
+    if (status === "settled" && action === "save" && !("kind" in slot))
+      throw new Error("本局已结算，旧断点不可继续");
+  }
 
   /** 同局终局记录仍在，但断点清理失败时，也不能再写这局。 */
   markSettled(): void {
@@ -990,15 +1269,42 @@ export class RunSaveService {
 
   private parseSlot(raw: string): RunSlot {
     const parsed: unknown = JSON.parse(raw);
-    if (isPlainObject(parsed) && "kind" in parsed) {
-      if (parsed.kind !== "pending-defeat" || parsed.v !== ACTIVE_RUN_VERSION ||
-          Object.keys(parsed).length !== 3 || !isPendingDefeat(parsed.record)) {
+    if (!isPlainObject(parsed) || (parsed.v !== 1 && parsed.v !== 2 && parsed.v !== 3 && parsed.v !== 4 && parsed.v !== ACTIVE_RUN_VERSION)) {
+      throw new Error("断点版本不兼容，保留原数据");
+    }
+    const beforeRoutes = parsed.v < 3;
+    const beforeRest = parsed.v < 4;
+    const source = parsed.v;
+    if (source !== ACTIVE_RUN_VERSION) this.legacyRaw = {
+      raw, backupKey: source === 1 ? LEGACY_RUN_BACKUP_KEY : source === 2 ? V2_RUN_BACKUP_KEY :
+        source === 3 ? V3_RUN_BACKUP_KEY : V4_RUN_BACKUP_KEY,
+    };
+    if ("kind" in parsed) {
+      if (parsed.kind !== "pending-defeat" ||
+          Object.keys(parsed).length !== 3 || !isPendingDefeat(parsed.record) ||
+          (beforeRoutes && parsed.record.details?.hpLoss !== undefined) ||
+          (parsed.v === 1 && parsed.record.effectiveDmg !== undefined)) {
         throw new Error("待补发结算记录损坏或不兼容，保留原数据");
       }
       return { v: ACTIVE_RUN_VERSION, kind: "pending-defeat", record: parsed.record };
     }
+    if (source === ACTIVE_RUN_VERSION) {
+      if (!isActiveRunSnapshot(parsed)) throw new Error("断点存档格式损坏或不兼容，保留原数据");
+      return parsed;
+    }
+    const legacy = source === 1;
+    if (legacy) {
+      if ("progressionSource" in parsed) throw new Error("旧断点的版本标记冲突，保留原数据");
+      if (!isPlainObject(parsed.stats) || "effectiveDmgBy" in parsed.stats ||
+          "waveStartEffectiveDamage" in parsed.stats || "effectiveFromWave" in parsed.stats)
+        throw new Error("旧断点的伤害记录缺失或版本冲突，保留原数据");
+      parsed.progressionSource = "v1-unknown";
+      parsed.stats.effectiveDmgBy = null;
+      parsed.stats.waveStartEffectiveDamage = null;
+      parsed.stats.effectiveFromWave = null;
+    }
     // 仅在解析副本上归并旧别名，再统一校验和补选。
-    if (isPlainObject(parsed) && parsed.prof === "warrior" && parsed.warriorStyle === "katana") {
+    if (legacy && parsed.prof === "warrior" && parsed.warriorStyle === "katana") {
       const { player, rest } = parsed;
       for (const [old, next] of Object.entries(KATANA_TALENT_RENAMES)) {
         if (isPlainObject(player) && Array.isArray(player.picks) && isPlainObject(player.upCounts)) {
@@ -1016,11 +1322,47 @@ export class RunSaveService {
         }
       }
     }
-    if (!isActiveRunSnapshot(parsed, true)) {
+    if (beforeRoutes) {
+      if (isPlainObject(parsed.stats) && "hpLoss" in parsed.stats)
+        throw new Error("旧断点的损血记录版本冲突，保留原数据");
+      const { player, rest, weapons } = parsed;
+      if ("talentRoute" in parsed || !isPlainObject(player) || !Array.isArray(player.picks) ||
+          !isPlainObject(rest) || !Array.isArray(rest.slots) || !isPlainObject(weapons) || !isPlainObject(weapons.mage))
+        throw new Error("旧断点的天赋缺失或版本冲突，保留原数据");
+      const newOnly = (name: unknown) => name === "持续追击" || name === "雷爆攻坚";
+      if (player.picks.some(newOnly) || rest.slots.some(slot => !isPlainObject(slot) || newOnly(slot.name)))
+        throw new Error("旧断点含未发布的分支，保留原数据");
+      const ordinary = !(parsed.prof === "warrior" && parsed.warriorStyle === "katana") &&
+        rest.bpMode === "level" && weapons.mage.elementPickPending === null;
+      if (ordinary || player.picks.some(findTalentRoute))
+        parsed.talentRoute = legacyTalentRoute(player.picks, ordinary ? rest.slots : []);
+    }
+    if (beforeRest) {
+      if ("pendingRestHeal" in parsed || !isPlainObject(parsed.rest) || "dash" in parsed.rest ||
+          !isPlainObject(parsed.player) || !Array.isArray(parsed.player.picks))
+        throw new Error("旧断点的休整状态损坏或版本冲突，保留原数据");
+      parsed.v = 4;
+      if (!isValidSummaryFields(parsed)) throw new Error("断点摘要损坏，保留原数据");
+      parsed.pendingRestHeal = awaitsEndlessChoice(parsed) ? 0 : null;
+      // 旧档没有存回充进度，沿用重建角色的初始值。真正开波时统一补满。
+      parsed.rest.dash = parsed.prof === "warrior" && parsed.warriorStyle === "greatsword" &&
+        parsed.player.picks.includes("三段斩") ? [0, 0, 0] : { charges: 1, recharge: 0 };
+    }
+    if (!isRunSnapshotBase(parsed, legacy)) {
       throw new Error("断点存档格式损坏或不兼容，保留原数据");
     }
+    if (beforeRest && awaitsEndlessChoice(parsed)) {
+      // v1–3 自然回复的唯一来源是已选属性。候选、地面药、停留时长均不参与。
+      const modifiers = attributeModifiers(parsed.attributePicks.filter(point => point.stat === "regen"));
+      const regen = resolveStats({ base: { regen: 0 }, modifiers }).regen ?? 0;
+      parsed.pendingRestHeal = restHealingAmount(Math.min(ATTRIBUTE_CAPS.regen, regen), parsed.waveN, parsed.difficultyTier);
+    }
+    if (legacy) {
+      parsed.runId = checkpointRunId(parsed);
+      if (!isRunId(parsed.runId)) throw new Error("旧断点的局标识无效，保留原数据");
+    }
     // 仅迁移解析后的副本。由正常断点保存流程写回，保留并发保护。
-    if (parsed.prof === "warrior" && parsed.warriorStyle === "katana" && parsed.weapons.warrior?.ultimateEnergy === undefined) {
+    if (legacy && parsed.prof === "warrior" && parsed.warriorStyle === "katana" && parsed.weapons.warrior?.ultimateEnergy === undefined) {
       const { player, rest, weapons } = parsed;
       const kept = player.picks.filter(name => !isRetiredKatanaTalent(name));
       rest.pendingLevels += player.picks.length - kept.length;
@@ -1035,13 +1377,22 @@ export class RunSaveService {
         w.iaiDist = 0;
       }
     }
-    return parsed;
+    // v300 允许副终极轮为空。进入严格校验前只补这轮的确定候选。
+    const warrior = parsed.weapons.warrior;
+    if (legacy && warrior?.katanaRoute && parsed.rest.bpMode === "level" && !parsed.rest.slots.length) {
+      const draft = katanaDraft(warrior.katanaXp ?? 0, parsed.rest.pendingLevels, parsed.player.picks, warrior.katanaRoute);
+      if (draft.kind === "secondaryUltimate")
+        parsed.rest.slots = draft.cards.map(card => ({ name: card.n, used: false }));
+    }
+    return migrateRunGrowth(parsed, source);
   }
 
   /** 只有回到主菜单、重新展示断点并撤销新局确认时，才允许接受别处的新进度。 */
   refreshMenuSummary(): ActiveRunSummary | null {
     this.stale = false;
+    this.protectedRun = false;
     this.expectedRaw = undefined;
+    if (!this.heldSlot) this.legacyRaw = undefined;
     return this.getSummary();
   }
 
@@ -1050,6 +1401,7 @@ export class RunSaveService {
     if (!data) return null;
     return {
       runId: checkpointRunId(data),
+      runRecordTimestamp: data.runRecordTimestamp,
       ...(data.tech ? { tech: copyRunTech(data.tech) } : {}),
       savedAt: data.savedAt,
       waveN: data.waveN,
@@ -1067,7 +1419,8 @@ export class RunSaveService {
   }
 
   private readRaw(): string | null {
-    const raw = this.storage.getItem(ACTIVE_RUN_KEY) || null;
+    // 空串与缺键都不含进度，但在临写核对时仍须区分两种原文。
+    const raw = this.storage.getItem(ACTIVE_RUN_KEY);
     if (this.stale || (this.expectedRaw !== undefined && raw !== this.expectedRaw)) {
       this.stale = true;
       throw new Error("另一窗口已更改存档，本窗口不会覆盖它");
@@ -1119,22 +1472,23 @@ export class RunSaveService {
   }
 
   /** 清档被拒时，不可续玩的旧断点也必须参与残片去重。读取失败由 lastError 区分。 */
-  getRecoverySlot(): { runId: string; defeat?: PendingDefeat } | null {
+  getRecoverySlot(): (RunIdentity & { defeat?: PendingDefeat }) | null {
     const slot = this.loadSlot();
     if (!slot) return null;
-    return "kind" in slot
-      ? { runId: slot.record.runId, defeat: slot.record }
-      : { runId: checkpointRunId(slot) };
+    return "kind" in slot ? { ...recordIdentity(slot.record), defeat: slot.record } : checkpointIdentity(slot);
   }
 
   /** 只允许暂存本局终局。恢复读取后仍需逐字核对原槽，不能遮住其他冒险或损坏数据。 */
   private holdResult(slot: RunSlot, runId: string): void {
+    if (this.protectedRun) throw new Error("旧断点已保留，本局暂不保存断点");
     const original = this.expectedRaw === undefined ? this.readRaw() : this.expectedRaw;
     const previous = original ? this.parseSlot(original) : null;
     if (previous && ("kind" in previous ? previous.record.runId : checkpointRunId(previous)) !== runId) {
       throw new Error("存档槽属于其他冒险，已保留原数据");
     }
     if (previous && "kind" in previous && !("kind" in slot)) throw new Error("仍有待补发的终局记录");
+    if (previous && this.history?.checkRun(slotIdentity(previous)) === "conflict")
+      throw new Error("断点与战绩冲突，已保留原档");
     this.heldSlot = { original, slot };
   }
 
@@ -1169,15 +1523,44 @@ export class RunSaveService {
     if (slot && "kind" in slot) this.savePendingDefeat(slot.record);
   }
 
+  /** 离线继续后也可能直接阵亡或退出。写回、移除、兼容写空走同一保护。 */
+  private prepareReplacement(slot: RunSlot, action: "save" | "clear"): boolean {
+    const original = this.readRaw();
+    this.verifySlot(slot, action);
+    const upgrading = this.legacyRaw && original === this.legacyRaw.raw ? this.legacyRaw : null;
+    if (upgrading) {
+      this.backupLegacy(upgrading.raw, upgrading.backupKey);
+      this.verifySlot(slot, action);
+    }
+    this.readRaw();
+    return !!upgrading;
+  }
+
   private writeSlot(slot: RunSlot): void {
     const raw = JSON.stringify(slot);
-    this.readRaw();
+    const upgrading = this.prepareReplacement(slot, "save");
     this.storage.setItem(ACTIVE_RUN_KEY, raw);
+    if (upgrading && this.storage.getItem(ACTIVE_RUN_KEY) !== raw) {
+      throw new Error("升级断点写入校验失败，已保留旧档备份");
+    }
     this.acceptWrite(raw);
+  }
+
+  /** 只在已校验旧槽确需写回时调用。备份不参与主菜单、残片或战绩的读取。 */
+  private backupLegacy(original: string, key: string): void {
+    const store = this.storage;
+    const existing = store.getItem(key);
+    if (existing === original) return;
+    if (existing !== null) throw new Error("已有不同的旧断点备份，保留原存档");
+    store.setItem(key, original);
+    if (store.getItem(key) !== original) {
+      throw new Error("旧断点备份校验失败，保留原存档");
+    }
   }
 
   private acceptWrite(raw: string | null): void {
     this.expectedRaw = raw;
+    this.legacyRaw = undefined;
     this.retryVictory = undefined;
     this.heldSlot = null;
   }
@@ -1188,9 +1571,13 @@ export class RunSaveService {
     return this.stale;
   }
 
-  save(snapshot: ActiveRunSnapshot): boolean {
+  save(snapshot: ActiveRunSnapshot, settled: boolean | null = false): boolean {
     this.lastError = null;
     try {
+      if (settled) {
+        this.markSettled();
+        return false;
+      }
       if (!isActiveRunSnapshot(snapshot)) {
         throw new Error("待保存的断点存档校验未通过");
       }
@@ -1202,7 +1589,11 @@ export class RunSaveService {
       } else {
         const current = this.readCurrent();
         if (current && "kind" in current) throw new Error("仍有待补发的终局记录");
+        if (current && checkpointRunId(current) !== checkpointRunId(snapshot))
+          throw new Error("存档槽属于其他冒险，已保留原数据");
       }
+      // 未核实前不覆盖既有断点。战绩与断点同时不可读时，通关凭据仍可保留在本窗口。
+      if (settled === null && this.expectedRaw) throw new Error("暂时无法核对结算状态，保留原断点");
       this.writeSlot(snapshot);
       return true;
     } catch (error) {
@@ -1213,13 +1604,21 @@ export class RunSaveService {
 
   /** 未存档时无需写入。读失败时保留原始数据和错误信息。 */
   clearIfValid(): boolean {
-    if (!this.loadSlot()) return this.lastError === null;
-    if (this.clear()) return true;
+    const slot = this.loadSlot();
+    if (!slot) return this.lastError === null;
+    try {
+      this.prepareReplacement(slot, "clear");
+    } catch (error) {
+      this.lastError = saveErrorMessage(error);
+      return false;
+    }
+    if (this.clear(true)) return true;
     // 部分后端拒绝 removeItem 却允许写空值。只在旧档仍完全一致时使用兼容退路。
     if (typeof this.storage.removeItem !== "function" || !this.loadSlot()) return false;
     try {
+      this.prepareReplacement(slot, "clear");
       this.storage.setItem(ACTIVE_RUN_KEY, "");
-      this.acceptWrite(null);
+      this.acceptWrite("");
       return true;
     } catch (error) {
       this.lastError = saveErrorMessage(error);
@@ -1227,15 +1626,17 @@ export class RunSaveService {
     }
   }
 
-  clear(): boolean {
+  clear(checkOriginal = false): boolean {
     this.lastError = null;
     try {
+      if (checkOriginal) this.readRaw();
       if (typeof this.storage.removeItem === "function") {
         this.storage.removeItem(ACTIVE_RUN_KEY);
+        this.acceptWrite(null);
       } else {
         this.storage.setItem(ACTIVE_RUN_KEY, "");
+        this.acceptWrite("");
       }
-      this.acceptWrite(null);
       this.stale = false;
       return true;
     } catch (error) {

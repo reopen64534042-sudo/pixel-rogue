@@ -16,6 +16,7 @@ import {
 } from "../game/meta/career";
 import { isRunDetails, type RunDetails } from "../game/meta/runDetails";
 import { STANDARD_VICTORY_WAVE } from "../game/data/difficulty";
+import { reachesDamageThreshold } from "../game/core/DamageMath";
 import type { Achievement } from "../game/meta/achievements";
 import { syncAchievements, type AchievementProgress } from "./AchievementStore";
 
@@ -45,6 +46,8 @@ export interface RunRecord {
   w: number;
   up: Record<string, number>;
   dmg: Record<string, number>;
+  /** 仅保存从第一波开始的有效伤害。旧战绩的 dmg 和 totalDamage 始终含溢出。 */
+  effectiveDmg?: Record<string, number>;
   v?: typeof RUN_RECORD_VERSION;
   /** 新局稳定标识。旧版仍按原格式读取。 */
   runId?: string;
@@ -132,12 +135,22 @@ function isRecord(value: unknown): value is RunRecord {
   }
   if (v.totalDamage !== undefined && !isNonNegativeNumber(v.totalDamage))
     return false;
+  if (v.effectiveDmg !== undefined) {
+    if (v.v !== RUN_RECORD_VERSION || !numericMap(v.effectiveDmg)) return false;
+    const settled = v.dmg, effective = v.effectiveDmg;
+    if (Object.keys(effective).length !== Object.keys(settled).length) return false;
+    for (const [key, amount] of Object.entries(effective)) {
+      if (!Object.hasOwn(settled, key) || amount < 0 || !reachesDamageThreshold(settled[key], amount)) return false;
+    }
+    if (!Number.isFinite(Object.values(settled).reduce((sum, n) => sum + n, 0))) return false;
+  }
   if (v.eliteKills !== undefined && !isNonNegativeNumber(v.eliteKills))
     return false;
   if (v.bossKills !== undefined && !isNonNegativeNumber(v.bossKills))
     return false;
   if (v.details !== undefined) {
-    if (v.v !== RUN_RECORD_VERSION || !isRecordWeapon(v.weapon) || !isRunDetails(v.details, v.weapon) ||
+    if (v.v !== RUN_RECORD_VERSION || !isRecordWeapon(v.weapon) || !isFiniteNumber(v.w) ||
+        !isRunDetails(v.details, v.weapon, v.w) ||
         typeof v.victory !== "boolean" || (v.details.endless && !v.victory) ||
         (v.pendingShards !== undefined && v.pendingShards.fateTax !== v.details.fateTax)) return false;
   }
@@ -164,6 +177,59 @@ interface HistorySource {
   raw: string | null;
   records: RunRecord[];
   archive: CareerArchive;
+}
+
+/** 只有断点明确记录的首次登记时间才参与核对。重打 W29 时新生成的日期不算。 */
+export interface RunIdentity {
+  runId: string;
+  prof?: Profession;
+  weapon?: RunRecordWeapon;
+  difficulty?: number;
+  fateTax?: boolean;
+  registeredAt?: number | null;
+}
+
+export type RunStatus = "missing" | "active" | "settled" | "conflict" | "unavailable";
+
+export function recordIdentity(record: RunRecord & { runId: string }): RunIdentity {
+  return {
+    runId: record.runId, prof: record.prof, weapon: record.weapon, difficulty: record.difficulty,
+    fateTax: record.details?.fateTax ?? record.pendingShards?.fateTax,
+    registeredAt: record.runId.startsWith("legacy-r") ? record.d : null,
+  };
+}
+
+class HistoryConflict extends Error {}
+
+function matchRun(source: HistorySource, identity: RunIdentity): { status: RunStatus; prior?: RunRecord } {
+  const { records, archive } = source;
+  const { runId, registeredAt, prof, weapon, difficulty, fateTax } = identity;
+  const conflict = { status: "conflict" } as const;
+  if (registeredAt !== undefined && runId.startsWith("legacy-r") && runId !== `legacy-r${registeredAt}`) return conflict;
+  if (Object.hasOwn(archive.registered, runId)) {
+    const tax = archive.pending[runId]?.fateTax;
+    if ((registeredAt != null && archive.registered[runId] !== registeredAt) ||
+        (tax !== undefined && fateTax !== undefined && tax !== fateTax)) return conflict;
+    return { status: "settled" };
+  }
+  let prior = records.find(item => item.runId === runId);
+  if (!prior && registeredAt != null && runId === `legacy-r${registeredAt}`) {
+    // 无局标识时先核实时间候选唯一，再核实构筑，不能按相同日期接管陌生战绩。
+    if (archive.legacyVictories.includes(registeredAt)) return conflict;
+    const candidates = records.filter(item => !item.runId && item.d === registeredAt && item.victory);
+    if (candidates.length > 1) return conflict;
+    prior = candidates[0];
+    if (prior && (prior.prof === undefined || prior.weapon === undefined || prior.difficulty === undefined ||
+        prof === undefined || weapon === undefined || difficulty === undefined)) return conflict;
+  }
+  if (!prior) return { status: "missing" };
+  const tax = prior.details?.fateTax ?? prior.pendingShards?.fateTax;
+  if ((registeredAt != null && prior.d !== registeredAt) ||
+      (prior.prof !== undefined && prof !== undefined && prior.prof !== prof) ||
+      (prior.weapon !== undefined && weapon !== undefined && prior.weapon !== weapon) ||
+      (prior.difficulty !== undefined && difficulty !== undefined && prior.difficulty !== difficulty) ||
+      (tax !== undefined && fateTax !== undefined && tax !== fateTax)) return conflict;
+  return { status: prior.settled ? "settled" : "active", prior };
 }
 
 /** 结算前后都从同一份归档开始，写回压缩时不会把最近明细再加一遍。 */
@@ -214,14 +280,14 @@ function decodeHistory(raw: string | null): HistorySource {
     }
     if (!isRecord(row)) throw new Error("战绩格式损坏，保留原数据");
     if (row.runId) {
-      if (ids.has(row.runId)) throw new Error("战绩存在重复的局标识，保留原数据");
+      if (ids.has(row.runId)) throw new HistoryConflict("战绩存在重复的局标识，保留原数据");
       ids.add(row.runId);
     }
     records.push(row);
   }
   archive ??= { v: 1, totals: emptyCareer(), registered: {}, legacyVictories: [], pending: {} };
   for (const id of ids) {
-    if (Object.hasOwn(archive.registered, id)) throw new Error("战绩与生涯重复，保留原数据");
+    if (Object.hasOwn(archive.registered, id)) throw new HistoryConflict("战绩与生涯重复，保留原数据");
   }
   return { raw, records, archive };
 }
@@ -259,7 +325,7 @@ export class StorageService {
   lastError: string | null = null;
   /** 只对当次正式战绩写入有效。旧档补登、重复结算和残片重试都不触发提示。 */
   lastUnlocks: readonly Achievement[] = [];
-  private lastCheck?: { raw: string | null; runId: string; settled: boolean };
+  private lastCheck?: HistorySource;
   constructor(private readonly store?: SyncSaveStore) {}
   private get storage(): SyncSaveStore {
     return this.store ?? getSaveBackend();
@@ -296,21 +362,24 @@ export class StorageService {
     return history && { ...history, achievements: syncAchievements(this.storage, history.totals) };
   }
 
-  isSettled(runId: string): boolean {
+  /** 每次重读原文，只缓存只读解析结果。相同局标识仍须逐次核对构筑。 */
+  checkRun(identity: RunIdentity): RunStatus {
     this.lastError = null;
     try {
-      // 休整期每次选卡都要核对。每次读原文以发现换档，仅复用完全相同的单局查询。
       const raw = this.storage.getItem(RECORD_KEY);
-      if (this.lastCheck?.runId === runId && this.lastCheck.raw === raw) return this.lastCheck.settled;
-      const source = decodeHistory(raw);
-      const settled = Object.hasOwn(source.archive.registered, runId) ||
-        source.records.some(record => record.runId === runId && record.settled === true);
-      this.lastCheck = { raw, runId, settled };
-      return settled;
+      if (this.lastCheck?.raw !== raw) this.lastCheck = decodeHistory(raw);
+      const { status } = matchRun(this.lastCheck, identity);
+      if (status === "conflict") this.lastError = "无法唯一确认本局战绩，保留原记录";
+      return status;
     } catch (error) {
       this.lastError = saveErrorMessage(error);
-      return false;
+      return error instanceof HistoryConflict ? "conflict" : "unavailable";
     }
+  }
+
+  isSettled(runId: string): boolean | null {
+    const status = this.checkRun({ runId });
+    return status === "conflict" || status === "unavailable" ? null : status === "settled";
   }
 
   /** 确认战绩里实际存在同局、同契约、完整覆盖待发波次的凭据。 */
@@ -349,6 +418,7 @@ export class StorageService {
   retryShardClaims(
     credit: (runId: string, claim: ShardClaim, retain: ReadonlySet<string>) => boolean,
     checkpointId?: string,
+    checkpoint?: RunIdentity,
   ): boolean {
     const source = this.load();
     if (!source) return false;
@@ -360,17 +430,19 @@ export class StorageService {
       return false;
     }
     if (checkpointId) retain.add(checkpointId);
+    // 用真正携带待发凭据的这份原文核对，避免在菜单预览后换过战绩。
+    const blocked = checkpoint && matchRun(source, checkpoint).status === "conflict" ? checkpoint.runId : null;
     let changed = false;
     let pending = false;
     for (const [id, claim] of Object.entries(archive.pending)) {
-      if (credit(id, claim, retain)) {
+      if (id !== blocked && credit(id, claim, retain)) {
         delete archive.pending[id];
         changed = true;
       } else pending = true;
     }
     for (const record of records) {
       if (!record.pendingShards || !record.runId) continue;
-      if (credit(record.runId, record.pendingShards, retain)) {
+      if (record.runId !== blocked && credit(record.runId, record.pendingShards, retain)) {
         delete record.pendingShards;
         changed = true;
       } else pending = true;
@@ -386,7 +458,7 @@ export class StorageService {
   }
 
   /** 同局的通关重试与无尽结算共用一条记录，返回首次登记时间。 */
-  saveRunResult(record: RunRecord & { runId: string }): number | null {
+  saveRunResult(record: RunRecord & { runId: string }, registeredAt?: number | null): number | null {
     this.lastUnlocks = [];
     const source = this.load();
     if (!source) return null;
@@ -394,30 +466,16 @@ export class StorageService {
       this.lastError = "本局战绩校验未通过";
       return null;
     }
-    if (Object.hasOwn(source.archive.registered, record.runId)) return source.archive.registered[record.runId];
-    const previous = source.records;
-    let matches = previous.filter((item) => item.runId === record.runId);
-    const sameBuild = (item: RunRecord) => {
-      const priorTax = item.details?.fateTax ?? item.pendingShards?.fateTax;
-      const nextTax = record.details?.fateTax ?? record.pendingShards?.fateTax;
-      return item.prof === record.prof && item.weapon === record.weapon && item.difficulty === record.difficulty &&
-        (priorTax === undefined || nextTax === undefined || priorTax === nextTax);
-    };
-    // 只有旧断点明确引用的通关战绩才可按时间匹配，不按碰巧相同的日期改写别局。
-    if (!matches.length && record.runId === `legacy-r${record.d}`) {
-      if (source.archive.legacyVictories.includes(record.d)) {
-        this.lastError = "旧通关已移出生涯明细，无法核对同局，保留原记录";
-        return null;
-      }
-      // 旧断点只有时间可供定位。先确认唯一候选，再核对构筑，避免把冲突误当成新局。
-      matches = previous.filter((item) => !item.runId && item.d === record.d && item.victory);
-    }
-    const prior = matches[0];
-    if (matches.length > 1 || (prior && !sameBuild(prior))) {
+    const identity = recordIdentity(record);
+    if (registeredAt != null) identity.registeredAt = registeredAt;
+    const { status, prior } = matchRun(source, identity);
+    if (status === "conflict") {
       this.lastError = "无法唯一确认本局战绩，保留原记录";
       return null;
     }
-    if (prior?.settled || (prior?.victory && !record.settled)) return prior.d;
+    if (status === "settled") return prior?.d ?? source.archive.registered[record.runId];
+    if (prior?.victory && !record.settled) return prior.d;
+    const previous = source.records;
     const timestamp = prior?.d ?? record.d;
     // 断点写入失败时可能从 W29 重打。重复通关或在重打中阵亡都不能抹去原成绩。
     const result: RunRecord = prior && (prior.w > record.w || (prior.victory && !record.victory))

@@ -1,10 +1,11 @@
 import type { GameCore } from "../../core/GameCore";
 import type { Enemy } from "../../core/types";
 import { getLaserAim } from "../../data/laser";
+import { missileMarkActive } from "../../data/missile";
 import type { Brush } from "./PixelBrush";
 
 type Lens = { focus: number; lockedAt: number };
-type Beacon = { target: Enemy; until: number; at: number; refresh: boolean };
+type Beacon = { target: Enemy; id: number; at: number; refresh: boolean };
 
 function visible(target: Enemy | null): target is Enemy {
   return !!target && !target.dead && target.burrowState !== "under";
@@ -38,10 +39,11 @@ export class TargetMarks {
       this.lenses = next;
     } else this.lenses.clear();
 
-    const { beacon, beaconUntil } = core.missile;
-    if (!visible(beacon) || beaconUntil <= core.time) this.beacon = undefined;
-    else if (this.beacon?.target !== beacon || this.beacon.until !== beaconUntil) {
-      this.beacon = { target: beacon, until: beaconUntil, at: core.time, refresh: this.beacon?.target === beacon };
+    const { beacon, beaconUntil, beaconId, beaconAppliedAt } = core.missile;
+    if (!visible(beacon) || !missileMarkActive(beaconUntil, core.time)) this.beacon = undefined;
+    else if (this.beacon?.target !== beacon || this.beacon.id !== beaconId || this.beacon.at !== beaconAppliedAt) {
+      const refresh = this.beacon?.target === beacon && this.beacon.id === beaconId;
+      this.beacon = { target: beacon, id: beaconId, at: beaconAppliedAt, refresh };
     }
     return locked;
   }

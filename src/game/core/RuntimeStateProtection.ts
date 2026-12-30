@@ -11,6 +11,7 @@ export interface RuntimeSnapshot {
   readonly dashRe: number;
   readonly ndUsed: boolean;
   /** C3-C 其余运行状态：飞刃相位 / 受击无敌帧 / 冲刺方向记忆（D-C3-04） */
+  readonly haste: number;
   readonly hurtCd: number;
   readonly dx: number;
   readonly dy: number;
@@ -25,6 +26,7 @@ export function captureRuntimeState(p: Player): RuntimeSnapshot {
     dashCharges: p.dashCharges,
     dashRe: p.dashRe,
     ndUsed: p.ndUsed,
+    haste: p.haste,
     hurtCd: p.hurtCd,
     dx: p.dx,
     dy: p.dy,
@@ -39,6 +41,7 @@ export function restoreRuntimeState(p: Player, s: RuntimeSnapshot): void {
   p.dashCharges = s.dashCharges;
   p.dashRe = s.dashRe;
   p.ndUsed = s.ndUsed;
+  p.haste = s.haste;
   p.hurtCd = s.hurtCd;
   p.dx = s.dx;
   p.dy = s.dy;

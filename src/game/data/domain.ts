@@ -24,7 +24,7 @@ export function domainCastInterval(fireRate: number): number {
 }
 
 /** Per-level successful black-hole formation hits, not cumulative totals. */
-export const DOMAIN_XP=[8,12,18,24,32,42,54,68,84,102,122] as const;
+export const DOMAIN_XP=[8,12,18,24,26,26,26,26,26,26,26] as const;
 export const DOMAIN_UNLOCK_LEVELS={slash:4,void:5} as const;
 export const DOMAIN_UPGRADE_STATS={
   radius:1.15,pull:1.25,duration:.6,extensionRadius:1.15,extensionSlow:.05,
@@ -53,11 +53,13 @@ export type DomainTalentName=typeof DOMAIN_TALENT_NAMES[number];
 
 /** Per-entity immutable combat/art snapshot; never reads live upgrades after birth. */
 export interface DomainSnapshot {
-  damage:number;level:number;power:number;M:number;B:number;F:number;range:number;
+  damage:number;level:number;power:number;M:number;range:number;
   fieldR:number;fieldLife:number;fieldSlow:number;fieldPull:number;
   holeR:number;holeLife:number;holeSlow:number;holePull:number;holeMove:number;collapsePull:number;
   armorPen:number;cards:readonly DomainTalentName[];upgrades:readonly DomainUpgradeId[];
   attacker:Readonly<CombatStatsSnapshot>;
+  bossAttacker:Readonly<CombatStatsSnapshot>;
+  stunnedAttacker:Readonly<CombatStatsSnapshot>;
 }
 export interface GravityField extends Point {
   id:number;age:number;life:number;tick:number;stats:DomainSnapshot;

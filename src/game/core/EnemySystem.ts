@@ -1,7 +1,10 @@
+import { isStaggered } from "./Stagger";
 import { WORLD, clamp, hash01 } from "../data/constants";
 import {
+  BOMBER_RADIUS,
   BURROWER,
   CHARGER_CHARGE,
+  CONTACT_RECHECK_SECONDS,
   DRUMMER_AURA,
   ELITE_AFFIXES,
   ELITE_NOVA,
@@ -17,9 +20,10 @@ import { chase, distanceToWall, keepDistance, moveOnGround, pursuitTarget, separ
 import { emitEnemyVisual } from "./EnemyVisualEvents";
 import { ELEMENTAL_MAGE } from "../data/elementalMage";
 import { resolveDifficulty } from "../data/difficulty";
-import { getEnemyCombatStats, getPlayerCombatStats } from "./CombatStats";
+import { getEnemyCombatStats, tickDefenseReductions } from "./CombatStats";
+import { projectileSnapshot, snapshotChargedRound } from "./SpecialSystem";
 import { professionPierce } from "./AttributeSources";
-import { counterShotDamage, enemyAttackDamage, enemyContactDamage } from "./DamageMath";
+import { counterShotDamage, eliteNovaMultiplier, enemyAttackDamage, enemyContactDamage } from "./DamageMath";
 import { getSpecialLevelStats } from "../data/specialShot";
 import { frostSlowFactor, isFrostLocked, isFrozen, isParalyzed } from "./ElementMath";
 import { resolveEnemyAttackBonuses, resolveEnemyDefense, resolveEnemySpawnStats } from "./EnemyStatSources";
@@ -27,7 +31,7 @@ import type { GameCore } from "./GameCore";
 import { HOSTILE_ATTACK_PROFILES as HA, PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
 import { applyKnockback } from "./MeleeSystem";
 import { constrainDomainWalking } from './DomainSystem';
-import type { Enemy } from "./types";
+import type { Enemy, Player } from "./types";
 
 /**
  * 战鼓手光环：每帧按位置动态计算，不写回敌人字段（避免旧怪种对象形状变化）。
@@ -96,7 +100,7 @@ export function spawnEnemy(
     elite,
     speedJitter,
     ...(type === "boss_three" ? { boss: true } : {}),
-    hpMul: difficulty.hpMul,
+    hpMul: type === "boss_three" ? difficulty.bossHpMul : difficulty.hpMul,
     eliteHpMul: difficulty.eliteHpMul,
     attackMul: difficulty.attackMul,
     speedMul: difficulty.speedMul,
@@ -132,16 +136,8 @@ export function spawnEnemy(
     shootCd: 1 + Math.random() * 1.5,
     fuse: 0,
     noDrop: false,
-    // S4-D1：防御侧三项经 StatModel 权威解析；缺省配置仍不物化键。
-    ...(defenseStats.defense !== undefined
-      ? { defense: defenseStats.defense }
-      : {}),
-    ...(defenseStats.resistances !== undefined
-      ? { resistances: { ...defenseStats.resistances } }
-      : {}),
-    ...(defenseStats.tough !== undefined
-      ? { tough: defenseStats.tough }
-      : {}),
+    // 每只敌人独立解析护甲、抗性、材质与通用减伤，保留未声明字段的缺省语义。
+    ...defenseStats,
     ...(difficulty.damageTakenMul !== 1
       ? { damageTakenMul: difficulty.damageTakenMul }
       : {}),
@@ -166,17 +162,22 @@ export function spawnEnemy(
   return spawned;
 }
 
+function defaultTarget(core: GameCore, e: Enemy): boolean {
+  return !e.dead && !core.ultimate.frozen(e) && e.burrowState === undefined;
+}
+
 export function nearestEnemy(
   this: GameCore,
   x: number,
   y: number,
   maxD: number,
   exclude?: Enemy,
+  eligible = defaultTarget,
 ) {
   let best = null,
     bd = maxD * maxD;
   for (const e of this.enemies) {
-    if (e.dead || this.ultimate.frozen(e) || e === exclude || e.burrowState !== undefined) continue;
+    if (e === exclude || !eligible(this, e)) continue;
     const dx = e.x - x,
       dy = e.y - y,
       d = dx * dx + dy * dy;
@@ -188,12 +189,18 @@ export function nearestEnemy(
   return best;
 }
 
+/** 追击、击退、其他怪的推挤或玩家位移都可能中止晶甲虫的连续贴身。 */
+function releaseThrustContact(e: Enemy, p: Player, time: number) {
+  if (e.thrustContactUntil !== undefined && (time + 1e-8 >= e.thrustContactUntil ||
+      Math.hypot(p.x - e.x, p.y - e.y) >= p.r + e.r)) delete e.thrustContactUntil;
+}
+
 export function updateEnemies(this: GameCore, dt: number) {
   const p = this.player;
   const drummers = this.enemies.filter(
     (d) =>
       (d.type === "drummer" || d.type === "drummer_elite") &&
-      !d.dead && !this.ultimate.frozen(d) &&
+      !d.dead && !this.ultimate.frozen(d) && !isStaggered(this, d) &&
       !isFrozen(d) &&
       !isFrostLocked(d) && (d.type !== "drummer_elite" || ((d.stunT ?? 0) <= 0 && (d.domainStunUntil ?? 0) <= this.time)),
   );
@@ -205,13 +212,16 @@ export function updateEnemies(this: GameCore, dt: number) {
       waveEnemies.splice(i, 1);
       continue;
     }
+    // 先于冻结、眩晕、追击处理。已经离开的玩家不能因怪物这一步追上来而延续贴身。
+    releaseThrustContact(e, p, this.time);
     // Boss 的移动、持续状态与攻击由独立固定步系统推进。
     if (e.boss || this.ultimate.frozen(e)) continue;
     e.flash -= dt;
     e.slowT -= dt;
-    if (e.armorBreakT) e.armorBreakT = Math.max(0, e.armorBreakT - dt);
+    tickDefenseReductions(e, dt);
     // 击退位移（近战模块写入，先于 AI 移动结算）
     applyKnockback(e, dt);
+    if (e.thrustContactUntil !== undefined) releaseThrustContact(e, p, this.time);
     // S5：陨星/法阵的落点提前量必须用**敌人真实速度**——旧实现假设
     // 「朝玩家移动」，射手后撤/横移时落点会落在玩家与敌人中间，永远打空。
     // 先归零，只有真正移动的分支在下面写回；冻结/死亡的敌人保持 0。
@@ -223,6 +233,8 @@ export function updateEnemies(this: GameCore, dt: number) {
     const moveX0 = e.x;
     const moveY0 = e.y;
     const committedCharge = e.chargeState === "dash";
+    // 最后一次位移会移除 action，仍须区分这一步的突进和下一步的普通接触。
+    const thrust = e.action?.kind === "thrust" && e.action.phase === "active" ? e.action : undefined;
     // 表现层：精英滴熔岩、火囊虫奔袭掉火星。
     // 刻意用确定性相位而非 Math.random —— 后者会错开随机序列，破坏 parity 对照。
     if (e.elite && Math.sin(this.enemyTime * 7 + e.seed * 13) > 0.97) {
@@ -264,7 +276,7 @@ export function updateEnemies(this: GameCore, dt: number) {
       }
       delete e.stunT;
     }
-    if ((e.domainStunUntil??0)>this.time) continue;
+    if ((e.domainStunUntil??0)>this.time || isStaggered(this, e)) continue;
     // 明镜锁定最后可见位置。法师残影仍只改变原本受嘲讽的攻击。
     const visible = this.hostileTarget;
     const target = pursuitTarget(this, e, visible);
@@ -306,7 +318,7 @@ export function updateEnemies(this: GameCore, dt: number) {
             const hit =
               Math.hypot(p.x - e.x, p.y - e.y) < ELITE_NOVA.radius;
             if (hit && p.hurtCd <= 0 && !this.dashProtected) {
-              const result = this.damagePlayer(enemyAttackDamage(e.dmg, aura.dmg, ELITE_NOVA.damageMul), {
+              const result = this.damagePlayer(enemyAttackDamage(e.dmg, aura.dmg, eliteNovaMultiplier(e.type)), {
                 ...HA.eliteNova,
                 src: e,
                 cause: "explosion",
@@ -340,6 +352,7 @@ export function updateEnemies(this: GameCore, dt: number) {
         }
       }
     }
+    if (e.dead) continue; // 新星触发的碎盾反震可能击杀发招者。
     // 元素法师：凝冰每层减速、麻痹降低移速。
     // 射手路径上两个因子恒为 1 → 乘 1 精确，数值逐位不变。
     const domainMove=(e.domainRootUntil??0)>this.time ? 0 : 1-(e.domainSlowF??0);
@@ -351,6 +364,7 @@ export function updateEnemies(this: GameCore, dt: number) {
       (isParalyzed(e) ? 1 - ELEMENTAL_MAGE.paralyze.moveSlow : 1) * domainMove;
     if (updateEnemyBehavior(this, e, target, spd, aura.dmg, dt)) {
       if (this.state !== "play" || this.enemies !== waveEnemies) return true;
+      if (e.dead) continue;
     } else if (e.type === "shooter") {
       // 远程: 远则靠近、近则后撤、中距离横向游走并射击
       // 距离与射击方向共用当前可见目标。
@@ -397,10 +411,12 @@ export function updateEnemies(this: GameCore, dt: number) {
       } else {
         e.fuse -= dt;
         if (e.fuse <= 0) {
-          emitEnemyVisual(this, e, "explosion", e, 38 + p.r);
+          // 已进入自爆。伤人时的碎盾反震也可能先结死亡，不能因此产生掉落。
+          e.noDrop = true;
+          emitEnemyVisual(this, e, "explosion", e, BOMBER_RADIUS + p.r);
           const d2p = Math.hypot(p.x - e.x, p.y - e.y);
           if (
-            d2p < 38 + p.r &&
+            d2p < BOMBER_RADIUS + p.r &&
             p.hurtCd <= 0 &&
             !this.dashProtected &&
             this.warriorLeapInvulnT <= 0 &&
@@ -427,9 +443,10 @@ export function updateEnemies(this: GameCore, dt: number) {
           }
           this.shake = Math.min(this.shake + 3, 6);
           this.audio.beep(80, 0.3, "sawtooth", 0.08, -30);
-          e.noDrop = true;
-          e.hp = 0;
-          this.killEnemy(e);
+          if (!e.dead) {
+            e.hp = 0;
+            this.killEnemy(e);
+          }
           continue;
         }
       }
@@ -544,6 +561,7 @@ export function updateEnemies(this: GameCore, dt: number) {
         e.chargeT = (e.chargeT ?? 0) - dt;
         if (e.chargeT <= 0) {
           e.chargeState = "dash";
+          delete e.chargeHit;
           if (this.arena.acceptsHits) this.arena.beginSweep(e);
           e.chargeT = CHARGER_CHARGE.dash;
           this.audio.beep(90, 0.18, "sawtooth", 0.06, 80);
@@ -607,7 +625,7 @@ export function updateEnemies(this: GameCore, dt: number) {
       e.vx = (e.x - moveX0) / dt;
       e.vy = (e.y - moveY0) / dt;
     }
-    // 零伤也会触发受击与打断，练习木桩不发起接触攻击。
+    // 练习木桩不发起接触攻击。
     if (this.tutorialMode && e.tutorialDummy) continue;
     // 接触伤害
     const dx = p.x - e.x,
@@ -615,11 +633,19 @@ export function updateEnemies(this: GameCore, dt: number) {
       rr = e.r + p.r;
     if (dx * dx + dy * dy < rr * rr) {
       // 钻地各阶段与角兽硬直都没有接触，不能消耗射手的脱离天赋。
-      // 冲锋末步已切入硬直，但本步真实突进仍可命中。
-      const charging = e.type === "charger" &&
-        (e.chargeState === "dash" || (committedCharge && (e.x !== moveX0 || e.y !== moveY0)));
+      // 预警结束只切状态，仍算普通接触。末步已切入硬直，但本步真实突进仍可命中。
+      const charging = e.type === "charger" && committedCharge &&
+        (e.chargeState === "dash" || e.x !== moveX0 || e.y !== moveY0);
       if ((e.type === "charger" && e.chargeState === "stun" && !charging) ||
           (e.type === "burrower" && e.burrowState !== undefined)) continue;
+      const thrusting = !!thrust || (e.action?.kind === "thrust" && e.action.phase === "active");
+      if (thrust?.thrustUntil !== undefined) {
+        e.thrustContactUntil = thrust.thrustUntil;
+        delete thrust.thrustUntil;
+      }
+      const damageReady = charging ? !e.chargeHit : !thrusting &&
+        this.time + 1e-8 >= (e.thrustContactUntil ?? 0) && this.time + 1e-8 >= (e.contactDodgeUntil ?? 0);
+      if (charging) e.chargeHit = true;
       // S2 射手「脱离」槽：被贴身的自救手段。两者的共同前提是「接触」，
       // 但效果不同——惊弓把玩家推离（保距离），逆矢原地反击（换伤害）。
       // 都不消耗随机数，只写冷却，所以不改变 parity 的随机序列。
@@ -656,13 +682,15 @@ export function updateEnemies(this: GameCore, dt: number) {
           hitList: [],
           trail: (p.upCounts["贯穿轨迹"] || 0) > 0 ? 0.6 : 0,
           special: true,
-          stats: getPlayerCombatStats(p),
+          round: snapshotChargedRound(this, true),
+          ...projectileSnapshot(this),
         });
         this.counterCd = 3;
         this.addText(p.x, p.y - 12, "逆矢", "#ffd24a");
       }
-      // S3 法师「镜像」虚影期间无视碰撞：不结算接触伤害。
+      // 伤害次数与上述身体接触天赋分开。角兽在检查保护前就消耗本趟机会。
       if (
+        damageReady &&
         this.time > this.warriorIaiContactUntil + 1e-8 &&
         p.hurtCd <= 0 &&
         !this.dashProtected &&
@@ -677,9 +705,13 @@ export function updateEnemies(this: GameCore, dt: number) {
           cause: "contact",
           ...(charging ? HA.chargeContact : HA.contact),
         });
+        if (!charging && hit.attributeDodged) e.contactDodgeUntil = this.time + CONTACT_RECHECK_SECONDS;
         if (hit.killed) return true;
       }
-    }
+    } else if (e.thrustContactUntil !== undefined) delete e.thrustContactUntil;
   }
   separateEnemies(this);
+  for (const e of waveEnemies) {
+    if (e.thrustContactUntil !== undefined) releaseThrustContact(e, p, this.time);
+  }
 }

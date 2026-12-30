@@ -22,7 +22,7 @@ export const BLADE_DAMAGE = {
 
 export interface CombatBalance {
   /** —— Combat Foundation S1（§3.2 减伤公式） —— */
-  /** 物理护甲系数：减伤系数 = K / (K + max(0, DEF)) */
+  /** 物理、能量和引力共用的护甲系数。 */
   armorK: number;
   /** 元素抗性减伤上限（比例） */
   resistanceCap: number;
@@ -64,13 +64,30 @@ export const COMBAT_BALANCE: CombatBalance = {
   spreadDetectRadius: 110,
 };
 
+/** 玩家各系单独封顶，怪物与通用计算器仍使用原抗性上限。 */
+export const PLAYER_DEFENSE: CombatBalance = { ...COMBAT_BALANCE, resistanceCap: 0.5 };
+export const PLAYER_PROTECTION = { damage: 0.6, layer: 0.5, phaseLanding: 0.25 } as const;
+
+/** 只限制负甲和材质收益。负抗沿用 resistanceFloor，二者均不限制整击。 */
+export const WEAKNESS_CAP = { armor: 0.5, material: 0.15 } as const;
+
+/** 普通吸血每秒共享上限的首轮试值。领域形成按单次结算，不叠加此限制。 */
+export const LIFESTEAL_CURVES = {
+  warrior: { base: 0.07, divisor: 4 },
+  laserMissile: { base: 0.015, divisor: 5 },
+  chargedElement: { base: 0.022, divisor: 5 },
+} as const;
+
 /** v132 激光首版系数，集中留待自然试玩校准。 */
 export const LASER_DAMAGE = {
   // v137：先提升单束基本盘，三联与聚焦在此基础上成长。
   dpsPerAttack: 1.8,
   lifesteal: 0.3,
   dpsPerLevel: 0.08,
-  focusBonus: 0.5,
+  focusPen: 0.15,
+  lockPen: 0.30,
+  focusBonus: 0.25,
+  meltdownRetention: 0.25,
   pierce: 0.8,
   lensPierce: 0.9,
   polarBonus: 0.05,
@@ -90,13 +107,14 @@ export const LASER_DAMAGE = {
 
 /** Domain: original formation baseline plus 2026-11-01 field/level rework; W and M each apply once. */
 export const DOMAIN_DAMAGE = {
-  field:.3, information:.08, levelGain:.12, overlap:.6, confluenceOverlap:.8, birth:2, true:.4, currentHp:.04, currentHpCap:1,
+  field:.3, information:.08, levelGain:.12, overlap:.6, confluenceOverlap:.8, birth:2, currentHp:.04, currentHpCap:1,
   earlyPowerPenalty:.2, earlyPowerRecoveryLevel:5,
   holeTick:.12, fieldSlashDps:1.4, holeSlashDps:7/6, terminal:1.2, ember:.4,
-  coreBase:.08, corePerTarget:.02, coreCap:.30, projection:1.2,
-  boss:1.1, focus:1.25, armorPen:.30, lifesteal:.30, lifestealCap:.02,
+  // 普通增伤以小数加进适用技能的专精，不写入攻击基准或生命压缩。
+  coreBase:.08, corePerTarget:.02, coreCap:.30, projectionBonus:.20,
+  bossBonus:.10, focusBonus:.25, slashBonus:.25, stasisBonus:.20,
+  armorPen:.30, lifesteal:.30, lifestealCap:.02,
   siphonBase:.01, siphonTarget:.002, healingCap:.05,
-  slashEnhance:1.25, stasisEnhance:1.2,
 } as const;
 
 /** v141: approved missile design; damage factors stay out of system orchestration. */
@@ -104,17 +122,36 @@ export const MISSILE_DAMAGE = {
   base: 3.6, perLevel: 0.06, liner: 1.12, twin: 0.65, pressure: 1.35,
   pressureRadius: 1.15, radiusUpgrade: 1.2, rangeUpgrade: 1.2, vector: 1.35,
   motor: 1.25, reload: 0.85, fastEject: 0.08,
-  beacon: 1.2, edgeLoss: 0.4, decode: 0.3, pursuit: 0.5, pursuitRadius: 0.7,
+  beacon: 1.1, edgeLoss: 0.4, decode: 0.15, pursuit: 0.5, sustained: 0.9, pursuitRadius: 0.7,
+  thunder: 0.8,
   swarm: 0.35, recovered: 0.25, arc: 0.35, relay: 0.6, resonance: 0.4,
   burn: 0.12, lifesteal: 0.3, armor: 0.75,
 } as const;
 
-/** 三首巨兽：招式倍率、地面每 tick 伤害、冲锋硬直易伤。 */
+/** 三首巨兽：招式倍率、地面每 tick 伤害、冲锋硬直易伤与收招破绽试值。 */
 export const BOSS_DAMAGE = {
   stomp: 0.95, charge: 1.35, breath: 0.85, nova: 1.05, spikes: 0.85,
   marks: 1, chain: 1.15, chainJump: 0.6,
   fireGround: 0.4, frostGround: 0,
   vulnerability: 1.15,
+  openingVulnerability: 1.15,
+} as const;
+
+/** 精英阈值已定，其余失衡参数为首轮试值。时长按玩家战斗秒计。 */
+export const STAGGER = {
+  elite: { threshold: 30, duration: 1.2 },
+  boss: { threshold: 100, duration: 1.5 },
+  recovery: 2, vulnerability: 1.15,
+  controlBonus: 4, controlInterval: 2,
+  regular: { bullet: 3, charged: 9, missile: 11, spell: 8, light: 5, heavy: 16, katana: 4 },
+  extraSpeedShare: 0.5, speedCap: 1.5,
+  iaiPerStack: 1, iaiFallback: 0.5,
+  perSecond: { laser: 13, domain: 9 }, formation: 6,
+} as const;
+
+export const ELITE_DAMAGE = {
+  first: 1, second: 1.25, later: 1.6,
+  bruteNova: 0.8, otherNova: 1.2,
 } as const;
 
 export const ENEMY_SKILL_DAMAGE = {
@@ -127,6 +164,7 @@ export const CONDITIONAL_DAMAGE = {
   specialMarkPerStack: 0.15,
   executionCritBonus: 0.4,
   gambleIncoming: 1.25,
+  gambleHpRatio: 0.3,
   /** 余韵：下一次强化弹直击的伤害倍率。 */
   dodgeNextHit: 1.3,
   armorBreakStackCap: 3,

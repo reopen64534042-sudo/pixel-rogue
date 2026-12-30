@@ -1,3 +1,4 @@
+import { isStaggered } from "../core/Stagger";
 import { drawBattlefield } from "./Battlefield";
 import { iaiFlashProgress, iaiRushProgress } from "../core/IaiMotion";
 import { bossNotice, drawAnimatedBoss, forEachSummonWarning } from "./BossVfx";
@@ -17,12 +18,15 @@ import type { PixelPainter } from "./PixelPainter";
 import type { ShooterEchoDrawing } from "./characters/ShooterCharacter";
 import { MAGE_STATUS, type MageVfx } from "./vfx/MageVfx";
 import { W, H, VIEW, WORLD, clamp, fmtTime, fmtHp } from "../data/constants";
+import { CONDITIONAL_DAMAGE } from "../data/combatBalance";
+import { katanaLevel } from "../data/katanaGrowth";
+import { isKatanaRun } from "../data/katanaRework";
 import { PALETTE_HEX as P } from "../data/palette";
 import { buttonLabel } from "../../input/controls";
 import type { InputDevice } from "../../input/GamepadSource";
 import { isBrittle, isFrostLocked, isFrozen, isParalyzed, isShocked } from "../core/ElementMath";
 import { mageCircleRadius, mageWindup } from "../core/MageSystem";
-import { mageCurrentElement, mageBeatKind, mageIsGrandmaster } from "../core/MageProgressionSystem";
+import { mageCurrentElement, mageBeatKind, mageIsGrandmaster, mageShadowElements } from "../core/MageProgressionSystem";
 import { ELEMENTAL_MAGE, MAGE_ELEMENTS } from "../data/elementalMage";
 import type { MageReactionId } from "../data/elementalMage";
 import { drawKatanaShadows } from "./vfx/katanaShadow";
@@ -607,7 +611,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     this.mageElements.length
   ) {
     const current = mageCurrentElement(this);
-    const others = this.mageElements.filter((el) => el !== current);
+    const others = current ? mageShadowElements(this, current) : [];
     for (let i = 0; i < 2; i++) {
       const element = others[i % Math.max(1, others.length)];
       if (!element) continue;
@@ -732,7 +736,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       ctx.globalAlpha = 1;
     }
     // v128 三段斩震地眩晕：与角兽撞墙共用转星读法。
-    if ((e.stunT ?? 0) > 0 || e.chargeState === "stun") {
+    if (isStaggered(this, e) || (e.stunT ?? 0) > 0 || e.chargeState === "stun") {
       ctx.fillStyle = "#ffd24a";
       for (let i = 0; i < 3; i++) {
         const a = this.time * 4 + (i * Math.PI * 2) / 3;
@@ -1940,7 +1944,7 @@ function drawTopHud(core: GameCore, ctx: PixelPainter, device: InputDevice = "ke
     core.player.xpNext > 0 && Number.isFinite(core.player.xp)
       ? Math.max(0, Math.min(1, core.player.xp / core.player.xpNext))
       : 1;
-  const xpFillW = Math.round(W * xpRatio);
+  const xpFillW = Math.floor(W * xpRatio);
   ctx.fillStyle = HUD_COLORS.groove;
   ctx.fillRect(0, 0, W, 2);
   ctx.fillStyle = HUD_COLORS.voidBg;
@@ -2049,7 +2053,8 @@ function drawTopHud(core: GameCore, ctx: PixelPainter, device: InputDevice = "ke
     ctx.fillRect(barX + 1, barY + 1, trailW, 1);
   }
   if (hpRatio > 0) {
-    const fillW = Math.min(barInnerW, Math.max(1, Math.round(barInnerW * hpRatio)));
+    const fillW = curHp === maxHp ? barInnerW :
+      Math.min(barInnerW - 1, Math.max(1, Math.round(barInnerW * hpRatio)));
     ctx.fillStyle = lowHp
       ? pulseOn
         ? HUD_COLORS.fireOrange
@@ -2070,6 +2075,20 @@ function drawTopHud(core: GameCore, ctx: PixelPainter, device: InputDevice = "ke
     const tickX = barX + Math.round(barInnerW * step / 4);
     ctx.fillRect(tickX, barY + 1, 1, 1);
     ctx.fillRect(tickX, barY + 6, 1, 1);
+  }
+  // 外沿短刻度只标技能门槛，不代表已经触发。危险色和心形仍按原血线变化。
+  const threshold = core.player.upCounts["赌命"] > 0 ? CONDITIONAL_DAMAGE.gambleHpRatio
+    : isKatanaRun(core) && !core.katanaMirrorUsed && katanaLevel(core.katanaXp) >= WB.mirror.level
+      ? WB.mirror.threshold : null;
+  if (threshold !== null) {
+    const x = barX + 1 + Math.round(threshold * barInnerW);
+    ctx.fillStyle = "#151525";
+    ctx.fillRect(x - 3, barY - 3, 7, 3);
+    ctx.fillRect(x - 1, barY, 3, 2);
+    ctx.fillStyle = "#ffeb9c";
+    ctx.fillRect(x - 2, barY - 3, 5, 1);
+    ctx.fillRect(x - 1, barY - 2, 3, 1);
+    ctx.fillRect(x, barY - 1, 1, 2);
   }
   ctx.fillStyle = lowHp ? HUD_COLORS.danger : HUD_COLORS.textPrimary;
   ctx.fillText(hpText, barX + barOuterW + barGap, HUD_TEXT_Y);

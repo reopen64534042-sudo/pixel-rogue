@@ -1,5 +1,6 @@
 import type { Talent } from "../../core/types";
 import { MAGE_BALANCE as MB } from "../mageBalance";
+import { PLAYER_PROTECTION } from "../combatBalance";
 import { MAGE_BUILD } from "../elementalMage";
 
 /**
@@ -90,11 +91,11 @@ export const MAGE_TALENTS: Talent[] = [
     layer: 1,
     prof: "mage",
     variant: MAGE_VARIANT_ESCAPE,
-    d: `受击时传送到 ${MB.phaseRange}px 内没有敌人的位置；找不到落点时原地 ${MB.phaseInvuln} 秒无敌。两种结果都规避本次伤害，当前施法仍会被打断（${MB.phaseCooldown} 秒冷却）`,
+    d: `护盾挡不住时，避开剩余伤害。避开已知危险，尽量顺走位传送 ${MB.phaseRange}px 并保护 ${PLAYER_PROTECTION.phaseLanding} 秒，无落点则原地保护 ${MB.phaseInvuln} 秒。只打断抬手，已收束的法阵照常完成。冷却 ${MB.phaseCooldown} 秒。`,
     max: 1,
     pv: () => `传送 ${MB.phaseRange}px · 冷却 ${MB.phaseCooldown} 秒`,
     f: () => {},
-    cur: () => "受击时传送并规避伤害",
+    cur: () => "护盾挡不住时传送避伤",
   },
   {
     n: "镜像",
@@ -105,11 +106,11 @@ export const MAGE_TALENTS: Talent[] = [
     layer: 1,
     prof: "mage",
     variant: MAGE_VARIANT_ESCAPE,
-    d: `受击时躲过这次伤害，留下残影引开敌人。随后 ${MB.mirrorDuration} 秒内无敌，可穿过敌人，无法施法。冷却 ${MB.mirrorCooldown} 秒。`,
+    d: `护盾挡不住时，避开剩余伤害并留下残影引敌。${MB.mirrorDuration} 秒内免伤，穿过敌人和新飞网，忽略冰面减速。已有控制保留，不能开始新施法。只打断抬手，已收束的法阵照常完成。冷却 ${MB.mirrorCooldown} 秒。`,
     max: 1,
     pv: () => `虚影 ${MB.mirrorDuration} 秒 · 冷却 ${MB.mirrorCooldown} 秒`,
     f: () => {},
-    cur: () => "受击时残影规避伤害",
+    cur: () => "护盾挡不住时留下残影避伤",
   },
 
   // ================= v177–v185 玩家构筑卡（三选一池） =================

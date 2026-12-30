@@ -1,4 +1,4 @@
-import { remainingAttrGrants } from "../game/core/AttributeSystem";
+import { nextEmblem } from "../game/core/ProgressionSystem";
 import type { GameCore } from "../game/core/GameCore";
 import { ARENA_OBJECTS } from "../game/data/arenaObjects";
 import { isBossWave } from "../game/data/boss";
@@ -17,6 +17,7 @@ import { element, trapTabFocus } from "./dom";
 import { GameOverUI } from "./GameOverUI";
 import { ICON_IDS, renderIcon, type IconId } from "./icons";
 import { RestAndLevelUI } from "./RestAndLevelUI";
+import { closeTalentPanelDetail } from "./talentRoutes";
 import { SettingsUI } from "./SettingsUI";
 import { StartMenuUI } from "./StartMenuUI";
 import { StatsPanelUI } from "./StatsPanelUI";
@@ -68,10 +69,7 @@ function obeliskPauseDetail(core: GameCore): string {
     detail = `${when}时出现\n在圈内累计停留 ${spec.holdSeconds} 秒激活，离圈缓慢回退`;
   } else return "";
 
-  const room = remainingAttrGrants(core);
-  const reward = room > 0
-    ? `选择额度 +1，本波还可加 ${room} 次`
-    : obeliskRewardLabel("overflow");
+  const reward = obeliskRewardLabel(nextEmblem(core));
   return ` · ${detail}\n成长徽记 · ${reward}`;
 }
 
@@ -403,6 +401,7 @@ export class GameUI {
   }
 
   openAttrPanel(): void {
+    this.navigation.reset();
     this.restAndLevel.openAttrPanel();
   }
 
@@ -458,6 +457,7 @@ export class GameUI {
 
   controllerBack(): boolean {
     if (this.navigation.cancelEdit() || this.cancelConfirmation() || this.dismissOverlay()) return true;
+    if (!this.hasOverlay() && !this.isResumeCounting() && closeTalentPanelDetail(this.core)) return true;
     if (this.core.state === "over") {
       // 通关时直接退出会失去无尽入口。返回只定位按钮，仍需明确确认。
       element("btn-over-home").focus();
@@ -473,6 +473,10 @@ export class GameUI {
     const mode = this.core.bpMode;
     if (mode && this.core.state === "play" && !this.hasOverlay() && !this.isResumeCounting()) {
       const root = element("bp-" + (mode === "box" ? "level" : mode));
+      if (event.key === "Escape" && !root.inert && !root.classList.contains("hidden") && closeTalentPanelDetail(this.core)) {
+        event.preventDefault();
+        return true;
+      }
       if (!root.inert && !root.classList.contains("hidden") &&
           handleChoiceKey(root, keyForEvent(event, this.core.keybinds), event)) return true;
     }

@@ -1,3 +1,4 @@
+import { emblemDropChance } from "../data/growthRules";
 import { katanaLevel } from "../data/katanaGrowth";
 import { isKatanaRun } from "../data/katanaRework";
 import { grantKatanaXp } from "./KatanaProgression";
@@ -7,23 +8,22 @@ import { ARENA_CONTROLS } from "../data/arenaObjects";
 import { enemyGuardMultiplier } from "./DamageMath";
 import { interruptEnemyAction } from "./EnemyBehaviors";
 import { emitEnemyVisual } from "./EnemyVisualEvents";
-import { bossInvulnerable, clearBossTransient, syncBossPhase } from "./BossSystem";
-import { CONDITIONAL_DAMAGE as CD } from "../data/combatBalance";
+import { clearBossTransient, syncBossPhase } from "./BossSystem";
+import { CONDITIONAL_DAMAGE as CD, PLAYER_DEFENSE, PLAYER_PROTECTION } from "../data/combatBalance";
 import { PLAYER_ATTACK_PROFILES as PA, type ARENA_ATTACK_PROFILES } from "../data/attackProfiles";
-import { applyEnemyDotDamage, applyEnemyHpDamage, resolveEnemyHitDamage } from "./EnemyDamageApplication";
+import { applyEnemyDotDamage, applyEnemyHpDamage, applyStagger, compensateBossControl, canHitEnemy, resolveEnemyHitDamage } from "./EnemyDamageApplication";
 import type { GameCore } from "./GameCore";
 import {
-  BOX_DROP_CAP,
-  BOX_DROP_RATE,
   ELITE_BOX_DROP_RATE,
   ELITE_XP_STEP,
   RECENT_HIT_LIMIT,
   WORLD,
   clamp,
   hash01,
+  hitAmountText,
 } from "../data/constants";
 import { DAMAGE_TYPES } from "../data/damageTypes";
-import { resolveHealingEfficiency } from "../data/difficulty";
+import { applyLifesteal } from "./Healing";
 import { MAGE_ELEMENTS } from "../data/elementalMage";
 import { KNOCK } from "../data/knockback";
 import {
@@ -32,7 +32,7 @@ import {
 } from "../data/warriorBalance";
 
 import { calculateDamage } from "./DamageSystem";
-import { getEnemyCombatStats, getPlayerCombatStats } from "./CombatStats";
+import { activePlayerMitigation, applyDefenseReduction, getEnemyCombatStats, getPlayerCombatStats } from "./CombatStats";
 import { extendFrostLock, isFrostLocked } from "./ElementMath";
 import { moveOnGround } from "./EnemyMovement";
 import { mageSpellPen, spreadMageAuraOnDeath } from "./ElementSystem";
@@ -47,20 +47,16 @@ import type {
   Point,
 } from "./types";
 import {
-  FISSION_FRAGMENTS,
-  FISSION_LIFE,
-  FISSION_RANGE,
-  FISSION_SPEED,
-} from "../data/specialShot";
-import {
-  laserIncomingDamage,
-  missileIncomingDamage,
+  remainingAfterAbsorption,
+  resolvePlayerHit,
   shieldShockDamage,
   bloodDebtDamage,
   markedShotDamage,
   armorBreakBurstDamage,
   gambleIncomingDamage,
-  fissionDamage,
+  effectiveEnemyDamage,
+  reachesDamageThreshold,
+  reactionLethalCap,
   thornsDamage,
 } from "./DamageMath";
 
@@ -73,22 +69,20 @@ export const TRUE_DAMAGE_OUTLINE = "#38bdf8";
 const GROUPED_ATTACK_SOUNDS: ReadonlySet<string> = new Set([
   PA.bullet, PA.chargedBullet, PA.fission, PA.mageBody, PA.mageChain, PA.greatswordSwing,
   PA.laserMain, PA.laserAux, PA.laserPulse, PA.laserScatter,
-  PA.missileMain, PA.missileSwarm, PA.missileArc, PA.missileDecode, PA.missileResonance, PA.missileBurn,
+  PA.missileMain, PA.missilePursuit, PA.missileSwarm, PA.missileArc, PA.missileDecode, PA.missileResonance, PA.missileBurn,
 ].map(profile => profile.skillId));
 
-/** WP-07：当前波次与难度阶层下的有效治疗/吸血效率（1.0 → 0.70，高难最低 0.50）。 */
-export function currentHealingEfficiency(core: GameCore): number {
-  return resolveHealingEfficiency(core.waveN, core.difficultyTier);
-}
+export { currentHealingEfficiency } from "./Healing";
 
-/** §3.5：被闪避/护盾完全抵挡的命中——未进入数值计算，结算与实际损失均为 0 */
+/** 拦下的命中不进入损血账。保护和脱离保留旧返回值，属性闪避另有独立标记。 */
 function blockedHit(
   raw: number,
-  blocked: { dodged: boolean; shieldUsed: DamageResult["shieldUsed"] },
+  blocked: { dodged: boolean; shieldUsed: DamageResult["shieldUsed"]; attributeDodged?: true },
+  beforeMitigation = 0,
 ): DamageResult {
   return {
     rawDamage: raw,
-    beforeMitigation: 0,
+    beforeMitigation,
     settledDamage: 0,
     isCritical: false,
     effectiveHpLoss: 0,
@@ -115,6 +109,7 @@ export function applyArenaControl(
     // 强行打断冲锋，避免眩晕结束后从新位置无预警地继续冲撞。
     if (e.chargeState === "windup" || e.chargeState === "dash") {
       e.chargeState = undefined;
+      delete e.chargeHit;
       e.chargeT = 0;
       e.chargeCd = CHARGER_CHARGE.cooldown;
     }
@@ -134,66 +129,53 @@ export function hurtEnemy(
   ky = 0,
   opts: HitOptions = {},
 ): DamageResult | undefined {
-  if (e.dead || this.ultimate.frozen(e) || this.state !== "play" || bossInvulnerable(this, e)) return undefined;
+  if (!canHitEnemy(this, e)) return undefined;
   const p = this.player;
+  const isHit = opts.kind !== "dot";
+  const onHit = isHit && !opts.noOnHit;
   const shadowHit = opts.src === "shadowRush" || opts.src === "shadowReturn" || opts.src === "shadowSever" ||
     opts.src === "shadowWeave" || opts.src === "shadowSwap";
   if (this.tutorialMode) this.tutorialHit = true;
-  // §3.4 步骤 3：暴击判定留在编排层，掷骰条件与次数与旧路径一致。
-  // PR #4 评审 P2：暴击率与倍率同源——弹丸命中优先读发射时快照的 critChance，
-  // 其余路径读当前玩家；不新增随机调用、不改变命中执行顺序
-  // S2：必暴来源统一在这里裁决——冷读（闪避后一次性）、赌命（闪避后窗口内全部）、
-  // 处决（低血标记目标）。三者都只把 critChance 抬到 1，**掷骰次数不变**，
-  // 因此不改变随机序列（parity 的种子 LCG 依赖调用次数恒定）。
-  const coldRead = opts.specialHit === true && this.dodgeNextCrit;
-  const forcedByDodge = coldRead || this.dodgeProcT > 0;
+  // 出手时锁定赌命和处决资格。目标的生命与旧标记在每次独立命中时重读。
+  const gamble = opts.gambleAtLaunch ?? (this.dodgeProcT > 0);
   const executing =
-    opts.specialHit === true &&
-    (p.upCounts["处决"] || 0) > 0 &&
+    opts.specialHit?.execution &&
     e.markStacks > 0 &&
-    e.hp <= e.maxhp * 0.2;
+    reachesDamageThreshold(e.maxhp * 0.2, e.hp);
   // 连闪·锐势：冲刺后 2 秒内，太刀近战暴击率/暴击伤害 +30%。
   // 大剑的连闪特化走「下一刀视为重斩」，不吃锐势暴击。
-  const ruiShi =
-    this.prof === "warrior" &&
-    this.warriorStyle !== "greatsword" &&
-    this.warriorLianShanT > 0 &&
-    opts.form === "melee";
-  const critChance =
-    !opts.noCrit && (forcedByDodge || executing)
-      ? 1
-      : Math.min(
-          1,
-          (opts.attackerStats?.critChance ?? p.crit) +
-            (ruiShi ? WARRIOR_BALANCE.lianShan.critBonus : 0),
-        );
+  const ruiShi = opts.form === "melee" && (opts.warriorAtLaunch?.ruiShi ??
+    (this.prof === "warrior" && this.warriorStyle !== "greatsword" && this.warriorLianShanT > 0));
+  const naturalChance = (opts.attackerStats?.critChance ?? p.crit) +
+    (ruiShi ? WARRIOR_BALANCE.lianShan.critBonus : 0);
+  // 先判断是否仍可能不暴击，再消耗冷读。保持每次独立直击一次掷骰，不看结果返还。
+  const coldRead = onHit && opts.specialHit && this.dodgeNextCrit && !opts.noCrit &&
+    opts.critical === undefined && !gamble && !executing && naturalChance < 1;
+  const critChance = gamble || executing || coldRead ? 1 : Math.min(1, naturalChance);
   let crit = false;
-  if (!opts.noCrit && (opts.critical ?? (Math.random() < critChance))) {
+  if (isHit && !opts.noCrit && (opts.critical ?? (Math.random() < critChance))) {
     crit = true;
   }
   // 居合残影与残影终极各用自身起手快照，不重复读取血偿或触发旧裂甲。
-  if (
-    !shadowHit &&
-    this.prof === "warrior" &&
-    opts.form === "melee" &&
-    this.warriorBloodDebtStacks > 0
-  )
-    dmg = bloodDebtDamage(dmg, this.warriorBloodDebtStacks);
+  const bloodDebtStacks = opts.warriorAtLaunch?.bloodDebtStacks ?? this.warriorBloodDebtStacks;
+  const hasBloodDebt = !shadowHit && this.prof === "warrior" && opts.form === "melee" && bloodDebtStacks > 0;
+  if (hasBloodDebt) dmg = bloodDebtDamage(dmg, bloodDebtStacks);
   // 冷读只消费一次强化弹直击。在途普通弹即使自然暴击也不消耗它。
-  if (crit && coldRead) this.dodgeNextCrit = false;
+  if (coldRead) this.dodgeNextCrit = false;
   // 「贯穿标记」/「深痕」：标记只放大强化弹直接命中，每层 +15%。
   if (opts.specialHit && e.markStacks > 0) dmg = markedShotDamage(dmg, e.markStacks);
   // 「余韵」：闪避后的一次性强化弹伤害加成，命中强化弹时消费
-  if (opts.specialHit && this.dodgeNextDmg > 1) {
+  if (onHit && opts.specialHit && this.dodgeNextDmg > 1) {
     dmg *= this.dodgeNextDmg;
     this.dodgeNextDmg = 1;
   }
   // 裂甲：本次命中是第 3 层时，本次伤害 +80%，随后破甲并清空层数。
   const lieJiaOwned =
+    onHit &&
     !shadowHit &&
     opts.form === "melee" &&
     dmg > 0 &&
-    (p.upCounts["裂甲"] || 0) > 0;
+    (opts.warriorAtLaunch?.lieJia ?? !!p.upCounts["裂甲"]);
   const lieJiaNext = lieJiaOwned
     ? Math.min(CD.armorBreakStackCap, (e.lieJiaStacks ?? 0) + 1)
     : 0;
@@ -223,45 +205,60 @@ export function hurtEnemy(
   const resistancePen =
     opts.resistancePen ??
     (this.prof === "mage" ? mageSpellPen(this) : 0);
-  // §3.4 步骤 4：数值交给 DamageSystem。敌方离散命中用 round-min-one，
-  // 与旧 Math.max(1, Math.round(dmg × 暴击倍率（含 #41 觉醒）× 易伤)) 一致
+  // 所有分量先完成计算，再一次性应用。计算期间不扣血、不改防御和朝向。
+  const defenderStats = getEnemyCombatStats(e, armorPen, resistancePen);
+  const origin = opts.origin ?? p;
   const calc = calculateDamage(DAMAGE_TYPES, {
-    rawAmount: dmg * enemyGuardMultiplier(e, opts.origin ?? p, opts.type ?? "physical", opts.kind ?? "hit"),
+    rawAmount: dmg * enemyGuardMultiplier(e, origin, opts.type ?? "physical", opts.kind ?? "hit"),
     type: opts.type ?? "physical",
     form: opts.form ?? "other",
     origin: opts.src ?? "hit",
     skillId: opts.skillId,
+    features: opts.features,
+    pairedType: opts.pairedType,
     kind: opts.kind ?? "hit",
-    precision: opts.continuous ? "preserve-float" : "round-min-one",
+    precision: "preserve-float",
     isCritical: crit,
     attackerStats: effectiveAttackerStats,
-    defenderStats: getEnemyCombatStats(e, armorPen, resistancePen),
+    defenderStats,
   });
   let settled = calc.settledDamage;
   const primarySettled = settled;
-  let trueDamage = 0;
+  let trueDamage = opts.type === "true" ? primarySettled : 0;
   for (const component of opts.components ?? []) {
+    // 只有同一攻击形式可以复用主段的专属穿透。独立声明的 0 也有效。
+    const form = component.form ?? opts.form ?? "other";
+    const sharedForm = form === (opts.form ?? "other");
+    const componentArmorPen = component.armorPen ?? (sharedForm ? armorPen
+      : this.prof === "warrior" && form === "melee" ? WARRIOR_BALANCE.armorPen : 0);
+    const componentResistancePen = component.resistancePen ?? (sharedForm ? resistancePen
+      : this.prof === "mage" && form === "spell" ? mageSpellPen(this) : 0);
+    // 折返归位的残刃只为判盾拆分，整击共享起手血偿和本次裂甲结果，不给独立附伤追加战士倍率。
+    let raw = component.rawAmount;
+    if (component.inheritBonuses && sharedForm && opts.skillId === PA.warriorAfterblade.skillId &&
+        component.skillId === opts.skillId && component.type === opts.type) {
+      if (hasBloodDebt) raw = bloodDebtDamage(raw, bloodDebtStacks);
+      if (lieJiaBurst) raw = armorBreakBurstDamage(raw);
+    }
     const extra = calculateDamage(DAMAGE_TYPES, {
-      rawAmount: component.rawAmount * enemyGuardMultiplier(e, opts.origin ?? p, component.type, opts.kind ?? "hit"),
+      rawAmount: raw * enemyGuardMultiplier(e, component.origin ?? origin, component.type, opts.kind ?? "hit"),
       type: component.type,
-      form: opts.form ?? "other",
+      form,
       origin: opts.src ?? "hit",
-      skillId: component.inheritBonuses ? component.skillId ?? opts.skillId : undefined,
+      skillId: component.skillId ?? opts.skillId,
+      features: component.features,
+      pairedType: component.pairedType,
+      skipBonuses: !component.inheritBonuses,
       kind: opts.kind ?? "hit",
       precision: "preserve-float",
-      isCritical: false,
-      attackerStats: component.inheritBonuses ? effectiveAttackerStats : {
-        ...effectiveAttackerStats,
-        globalDamageBonus: 0,
-        typeDamageBonus: {},
-        formDamageBonus: {},
-        skillDamageBonus: undefined,
-      },
-      defenderStats: getEnemyCombatStats(e, armorPen, resistancePen),
+      isCritical: component.shareCritical === true && crit,
+      attackerStats: component.attackerStats ?? effectiveAttackerStats,
+      defenderStats: componentArmorPen === armorPen && componentResistancePen === resistancePen
+        ? defenderStats
+        : getEnemyCombatStats(e, componentArmorPen, componentResistancePen),
     });
-    const amount=extra.settledDamage;
-    settled+=amount;
-    if (component.type==='true') trueDamage+=amount;
+    settled += extra.settledDamage;
+    if (component.type === "true") trueDamage += extra.settledDamage;
   }
   if (opts.trueFraction && opts.trueFraction > 0) {
     // 附带真实伤害是额外一层，不替换主伤害；同样吃暴击与增伤，但绕过减伤。
@@ -271,42 +268,38 @@ export function hurtEnemy(
       form: opts.form ?? "other",
       origin: opts.src ?? "hit",
       skillId: opts.skillId,
+      features: opts.features,
       kind: opts.kind ?? "hit",
-      precision: opts.continuous ? "preserve-float" : "round-min-one",
+      precision: "preserve-float",
       isCritical: crit,
       attackerStats: effectiveAttackerStats,
-      defenderStats: getEnemyCombatStats(e, armorPen, resistancePen),
+      defenderStats,
     });
     trueDamage += trueCalc.settledDamage;
     settled += trueCalc.settledDamage;
   }
-  dmg = settled;
   const cut = this.ultimate.cut;
-  const rawHit = dmg;
-  if (!cut && dmg > this.runHighestHit.amount)
-    this.runHighestHit = { amount: dmg, source: opts.src ?? "melee" };
-  // 动态难度：最终伤害层，连 true / 百分比生命伤害一起压。
-  // 放在所有伤害修正之后、lethalCap 之前；主伤害与 +真实伤害分别按同一乘区取整。
-  const finalDamage = resolveEnemyHitDamage(this, e, dmg, trueDamage, opts.continuous === true);
+  // 神速同样按单击登记。收刀汇总和纯持续扣血都不参评。
+  const source = opts.src ?? "melee";
+  if (isHit && settled > this.runHighestHit.amount)
+    this.runHighestHit = { amount: settled, source };
+  const finalDamage = resolveEnemyHitDamage(this, e, settled, trueDamage);
   dmg = finalDamage.settledDamage;
   trueDamage = finalDamage.trueDamage;
-  // v76 法师反应保护：目标满足反应条件、且这一发会击杀时，直伤最多留
-  // 1 HP，让随后结算的反应完成击杀。只压低实际应用值；反应基数由调用方
-  // 另行传入，不受本处影响（反应/连锁不得使用 lethalCap）。
-  // 敌人 HP 被灼烧/残域按 preserve-float 扣成小数时，e.hp - 1 会把小数
-  // 带进飘字；向上取整保证整数伤害，且 ceil(e.hp - 1) 恒小于 e.hp，不会击杀。
-  if (opts.lethalCap && e.hp > 1 && dmg >= e.hp) {
-    dmg = Math.ceil(e.hp - 1);
+  // 反应基数由调用方另传，反应/连锁不得使用 lethalCap。
+  const cap = opts.lethalCap === true ? reactionLethalCap(e.hp, dmg) : undefined;
+  if (cap !== undefined) {
+    dmg = cap;
+    trueDamage *= dmg / finalDamage.settledDamage;
   }
   // 主伤害和附带的真实伤害分开显示：主数字保持原样式，真实部分用小号 +N 紧跟右侧。
-  const mainIsTrue = opts.type === "true";
-  const mainSpecial = opts.specialHit === true && !mainIsTrue;
-  const mainDamage = trueDamage > 0 ? Math.max(0, dmg - trueDamage) : dmg;
-  // Missile ground retains float settlement; quantize only its visible damage label.
-  const mainDamageLabel = opts.src === "missileBurn" && mainDamage > 0
-    ? Math.max(1, Math.round(mainDamage))
-    : mainDamage;
-  if (!cut && !opts.silent) {
+  const mainIsTrue = trueDamage > 0 && trueDamage >= dmg;
+  const mainSpecial = !!opts.specialHit && !mainIsTrue;
+  // 先给整击取显示值，再从中分配附伤，不把两笔小数都显示成 1。
+  const totalLabel = Math.max(1, Math.round(dmg));
+  const trueLabel = mainIsTrue ? 0 : Math.min(totalLabel - 1, Math.round(trueDamage));
+  const mainDamageLabel = totalLabel - trueLabel;
+  if (!cut && !opts.silent && dmg > 0) {
     const mainText = this.addText(
       e.x,
       e.y - e.r - 2,
@@ -344,10 +337,10 @@ export function hurtEnemy(
     }
     if (opts.domainHit) {
       mainText.domainDmg=opts.domainHit;
-      mainText.domainTrue=trueDamage;
+      mainText.domainTrue=trueLabel;
       mainText.life=opts.domainHit==='collapse'?(crit?.82:.68):opts.domainHit==='slash'?.32:.48;
       mainText.domainMaxLife=mainText.life;
-      mainText.s=String(Math.max(1,Math.round(mainDamage)));
+      mainText.s=String(mainDamageLabel);
     }
     if (opts.reactionId) {
       mainText.reactionId = opts.reactionId;
@@ -388,8 +381,8 @@ export function hurtEnemy(
       this.warriorIaiHitFx.push({ x: e.x, y: e.y, born: this.time });
       this.audio.beep(1250, 0.06, "square", 0.035, -500);
     }
-    if (trueDamage > 0 && !opts.domainHit) {
-      const subLabel = `+${trueDamage}`;
+    if (trueLabel > 0 && !opts.domainHit) {
+      const subLabel = `+${trueLabel}`;
       // Press Start 2P 近似等宽：按字号估宽，给主数字和 +N 之间留 3px 空隙。
       const mainCharW = mainIsTrue ? (crit ? 16 : 12) : mainSpecial ? 9 : 8;
       const mainW = Math.max(8, String(mainDamageLabel).length * mainCharW);
@@ -407,27 +400,34 @@ export function hurtEnemy(
   }
   // 「贯穿标记」：只有强化弹直接命中才叠层，普通命中不叠。
   // 上限由「深痕」决定；标记常驻，不因换目标清空。
-  if (opts.specialHit && (p.upCounts["贯穿标记"] || 0) > 0) {
-    const cap = (p.upCounts["深痕"] || 0) > 0 ? 2 : 1;
-    e.markStacks = Math.min(cap, e.markStacks + 1);
+  if (onHit && opts.specialHit?.markCap) {
+    // 较早出膛的单层标记弹不会抹去后发先至的第二层。
+    if (e.markStacks < opts.specialHit.markCap) e.markStacks++;
     e.markHits = 0;
   }
-  const hpBefore = cut ? cut.record(this, e, dmg, rawHit, opts.src) : applyEnemyHpDamage(e, dmg);
+  const hpBefore = cut ? cut.record(this, e, dmg, source) : applyEnemyHpDamage(e, dmg, cap !== undefined);
   // v148：吸血按目标实际损失的生命结算，溢出伤害不回血。
-  const dealtHpLoss = Math.max(0, Math.min(hpBefore, dmg));
+  const dealtHpLoss = effectiveEnemyDamage(hpBefore, dmg);
+  if (e.elite || e.boss) {
+    if (e.hp <= 0 || this.ultimate.frozen(e)) delete e.stagger;
+    else {
+      const credit = dealtHpLoss > 0 ? opts.stagger?.claim(e, opts.staggerFallback) : undefined;
+      if (!cut && e.boss) syncBossPhase(this, e, credit);
+      applyStagger(this, e, credit);
+    }
+  }
   if (dmg > 0 && opts.kind !== "dot" && e.action?.kind === "tether") interruptEnemyAction(e);
   // 霜牢：受到直接伤害延长 0.4 秒（0.2 秒内最多一次，总时长至多 4.5 秒）。
   // DoT 不是直接伤害，不延长。
-  if (e.hp > 0 && (opts.kind ?? "hit") !== "dot" && isFrostLocked(e))
+  if (onHit && e.hp > 0 && isFrostLocked(e))
     extendFrostLock(e, this.time);
-  if (!cut) syncBossPhase(this, e);
   if (opts.kind !== 'dot' && !opts.noFlash) e.flash = 0.08;
   // 裂甲：非引爆命中叠层；第 3 层命中已在上方加伤，这里清空并破甲。
   if (lieJiaOwned) {
     if (lieJiaBurst) {
       e.lieJiaStacks = 0;
-      e.armorBreakT = CD.armorBreakDuration;
-      e.armorBreakPct = CD.armorBreakPct;
+      applyDefenseReduction(e, { source: "裂甲", kind: "armorRatio",
+        remaining: CD.armorBreakDuration, ratio: CD.armorBreakPct });
       this.addText(
         e.x,
         e.y - e.r - 12,
@@ -441,16 +441,10 @@ export function hurtEnemy(
       e.lieJiaStacks = lieJiaNext;
     }
   }
-  if (!cut && opts.src) this.dmgBy[opts.src] = (this.dmgBy[opts.src] || 0) + dmg;
-  if (this.player.lifesteal && !opts.noLifesteal)
-    this.player.hp = Math.min(
-      this.player.maxhp,
-      this.player.hp +
-        dealtHpLoss *
-          this.player.lifesteal *
-          (opts.lifestealMul ?? 1) *
-          currentHealingEfficiency(this),
-    );
+  if (!cut) this.recordDamage(source, dmg, dealtHpLoss);
+  // 吸血不占用命中特效窗口。神速在此已按目标尚可扣的生命分配，收刀不重发。
+  const healed = isHit && !opts.noLifesteal
+    ? applyLifesteal(this, dealtHpLoss, opts.lifestealMul, opts.lifestealRate) : 0;
   if ((kx || ky) && !e.noKnock && !e.boss && !isFrostLocked(e)) {
     moveOnGround(e, kx, ky);
   }
@@ -462,48 +456,6 @@ export function hurtEnemy(
       this.audio.beep(frequency, 0.04, "square", 0.025, -80);
   }
   if (e.hp <= 0) {
-    // 「裂变」：强化弹击杀时向附近敌人发射碎片；碎片是普通弹，不再触发裂变。
-    if (opts.specialHit && this.specialUpgrades.includes("fission")) {
-      const targets = this.enemies
-        .filter(
-          (o) =>
-            o !== e &&
-            !o.dead &&
-            Math.hypot(o.x - e.x, o.y - e.y) <= FISSION_RANGE,
-        )
-        .slice(0, FISSION_FRAGMENTS);
-      for (const target of targets) {
-        const a = Math.atan2(target.y - e.y, target.x - e.x);
-        this.bullets.push({
-          attackProfile: PA.fission,
-          x: e.x,
-          y: e.y,
-          vx: Math.cos(a) * FISSION_SPEED,
-          vy: Math.sin(a) * FISSION_SPEED,
-          dmg: fissionDamage(dmg),
-          pierce: 0,
-          falloff: 1,
-          life: FISSION_LIFE,
-          size: 2,
-          jumps: 0,
-          hitList: [],
-          stats: getPlayerCombatStats(p),
-        });
-      }
-      if (targets.length) {
-        for (let j = 0; j < 6; j++) {
-          const a = (j / 6) * Math.PI * 2;
-          this.parts.push({
-            x: e.x,
-            y: e.y,
-            vx: Math.cos(a) * 90,
-            vy: Math.sin(a) * 90,
-            life: 0.25,
-            c: "#ffd24a",
-          });
-        }
-      }
-    }
     this.killEnemy(e, opts.fromExplode, opts.iaiHit || shadowHit);
   }
   // §3.5：结算伤害与实际生命损失分开，溢出部分不计入 effectiveHpLoss；
@@ -512,6 +464,7 @@ export function hurtEnemy(
     ...calc,
     settledDamage: dmg,
     effectiveHpLoss: dealtHpLoss,
+    ...(healed > 0 ? { lifestealHealed: healed } : {}),
     ...(opts.components ? {primaryHpLoss: settled > 0 ? dealtHpLoss * primarySettled / settled : 0} : {}),
     dodged: false,
     shieldUsed: "none",
@@ -521,12 +474,15 @@ export function hurtEnemy(
   };
 }
 
-export function killEnemy(this: GameCore, e: Enemy, _fromExplode?: boolean, suppressKillShake = false) {
+export function killEnemy(this: GameCore, e: Enemy, _fromExplode?: boolean, suppressKillShake = false,
+  auraCandidates?: readonly Enemy[]) {
   if (e.dead) return;
   e.dead = true;
+  delete e.stagger;
+  if (e.type === "spinner") this.webs.cancelWindup(e);
   this.waveBatches?.recordKill(e, this.time);
   // v176 元素使死亡传播：带附着死亡时把最近附着传给附近敌人；只施加状态，不触发反应。
-  spreadMageAuraOnDeath(this, e);
+  spreadMageAuraOnDeath(this, e, auraCandidates);
   this.kills++;
   if (e.katanaReward) grantKatanaXp(this, e.katanaReward);
   if (e.boss) {
@@ -580,8 +536,7 @@ export function killEnemy(this: GameCore, e: Enemy, _fromExplode?: boolean, supp
       // 这里必须用 hash01 而不是 Math.random —— 后者会推进随机序列，
       // 让 parity 的确定性模拟在后续所有随机点分叉。
       if (
-        this.boxDropsThisWave < BOX_DROP_CAP &&
-        hash01(e.seed, this.waveN) < BOX_DROP_RATE
+        hash01(e.seed, this.waveN) < emblemDropChance(this.waveN, this.boxDropsThisWave)
       ) {
         this.boxDropsThisWave++;
         this.boxes.push({ x: e.x, y: e.y, kind: "token" });
@@ -663,6 +618,7 @@ export function killEnemy(this: GameCore, e: Enemy, _fromExplode?: boolean, supp
     0.04,
     -100,
   );
+  this.confirmWaveClear();
 }
 
 export function addText(
@@ -717,17 +673,12 @@ export function damagePlayer(
   dmg: number,
   opts: PlayerHitOptions = {},
 ): DamageResult {
-  if (this.mirrorActive) return blockedHit(dmg, { dodged: true, shieldUsed: "none" });
-  if (opts.cause === "contact" && opts.src) emitEnemyVisual(this, opts.src, "contact", this.player, opts.src.r + 5);
   const p = this.player;
-  if (
-    this.prof === "shooter" && this.shooterWeapon === "laser" &&
-    this.laser.phase === "recharge" && p.upCounts["冷凝护甲"]
-  ) dmg = laserIncomingDamage(dmg);
-  if (this.prof === "shooter" && this.shooterWeapon === "missile" && opts.kind !== "dot" &&
-    this.missile.reload > 0 && this.time < this.missile.armorUntil && p.upCounts["应急装甲"])
-    dmg = missileIncomingDamage(dmg);
-  const rawDmg = dmg;
+  if (!Number.isFinite(dmg) || dmg < 0) throw new RangeError("玩家受击原伤必须是非负有限值");
+  if (dmg === 0 || this.waveCleared) return blockedHit(dmg, { dodged: false, shieldUsed: "none" });
+  if (this.mirrorActive || p.hurtCd > 0 || this.dashProtected)
+    return blockedHit(dmg, { dodged: true, shieldUsed: "none" });
+  if (opts.cause === "contact" && opts.src) emitEnemyVisual(this, opts.src, "contact", p, opts.src.r + 5);
   // 大剑仅坠落段离地免伤；0.24 秒起手仍按正常规则受击。
   if (this.warriorLeapState?.phase === "fall")
     return blockedHit(dmg, { dodged: true, shieldUsed: "none" });
@@ -744,10 +695,6 @@ export function damagePlayer(
   // v128 三段斩第三段跃击：起手渐隐与落地 0.8s 完全无敌，
   // 覆盖接触、弹幕、自爆和精英新星等所有伤害入口。
   if (this.warriorLeapInvulnT > 0 || this.warriorLeapState?.triStage3) {
-    return blockedHit(dmg, { dodged: true, shieldUsed: "none" });
-  }
-  // 居合和换影回身独占移动的固定步均免伤，含抵达那一步。留守影子不保护玩家。
-  if (this.inKatanaMotion) {
     return blockedHit(dmg, { dodged: true, shieldUsed: "none" });
   }
   // 闪避本能: 完全无效化
@@ -767,24 +714,21 @@ export function damagePlayer(
       this.specialLoaded = true;
     if ((p.upCounts["余韵"] || 0) > 0) this.dodgeNextDmg = CD.dodgeNextHit;
     if ((p.upCounts["赌命"] || 0) > 0)
-      this.dodgeProcT = p.hp <= p.maxhp * 0.3 ? 4 : 2;
-    return blockedHit(dmg, { dodged: true, shieldUsed: "none" });
+      this.dodgeProcT = reachesDamageThreshold(p.maxhp * CD.gambleHpRatio, p.hp) ? 4 : 2;
+    return blockedHit(dmg, { dodged: true, attributeDodged: true, shieldUsed: "none" });
   }
-  // S2「赌命」的代价：窗口内所有命中必暴，但受到的伤害 +25%
-  if (this.dodgeProcT > 0 && (p.upCounts["赌命"] || 0) > 0) dmg = gambleIncomingDamage(dmg);
   if (p.shield > 0) {
+    p.hurtCd = PLAYER_PROTECTION.layer;
     // 重壁：20% 概率受击不消耗护盾层，视作免伤。
     if (
       (p.upCounts["重壁"] || 0) > 0 &&
       Math.random() < WARRIOR_BALANCE.shieldChain.guardChance
     ) {
-      p.hurtCd = 0.5;
       this.audio.beep(1040, 0.1, "sine", 0.05, 120);
       return blockedHit(dmg, { dodged: false, shieldUsed: "normal" });
     }
     p.shield--;
     p.shieldCd = shieldRebuildSeconds(p.upCounts);
-    p.hurtCd = 0.5;
     // 碎盾反震：破盾时对 80px 内敌人造成 250% 近战伤害 + 1s 眩晕。
     if ((p.upCounts["碎盾反震"] || 0) > 0) {
       const targets = this.enemies.filter(
@@ -797,10 +741,12 @@ export function damagePlayer(
       for (const o of targets) {
         this.hurtEnemy(o, shockDmg, 0, 0, {
           noCrit: true,
+          noLifesteal: true,
           src: "shock",
           ...PA.shock,
         });
-        if (!o.boss) o.stunT = Math.max(
+        if (o.boss) compensateBossControl(this, o);
+        else o.stunT = Math.max(
           o.stunT ?? 0,
           WARRIOR_BALANCE.shieldChain.shockStunT,
         );
@@ -811,71 +757,65 @@ export function damagePlayer(
     this.audio.beep(980, 0.12, "sine", 0.06, -200);
     return blockedHit(dmg, { dodged: false, shieldUsed: "normal" });
   }
-  // 引风护体：太刀 Lv.5 按值吸收的限时护盾。先吸收再进入伤害计算；
-  // 与层数护盾、法师/领域值盾各自独立，破盾后剩余伤害继续向下结算。
-  if (this.katanaWindShield > 0) {
-    const absorbed = Math.min(this.katanaWindShield, dmg);
-    this.katanaWindShield -= absorbed;
-    dmg -= absorbed;
-    this.addText(p.x, p.y - 10, String(Math.round(absorbed)), "#a9f7e8");
-    if (this.katanaWindShield <= 1e-6) {
-      this.katanaWindShield = 0;
-      this.katanaWindShieldT = 0;
-    }
-    if (dmg <= 0) {
-      return blockedHit(rawDmg, { dodged: false, shieldUsed: "temporary" });
-    }
-  }
-  // S3 法师「循环」轴的值型限时护盾：**按值吸收**，与上面的层数制护盾
-  // （挡整伤）是两套模型。护盾归零后仍继续结算剩余伤害。
-  if (this.mageShield > 0) {
-    const absorbed = Math.min(this.mageShield, dmg);
-    this.mageShield -= absorbed;
-    dmg -= absorbed;
-    // 只显示被护盾抵消的数值（青色），不再带「护盾」字样——
-    // 玩家要的是「这一下被挡了多少」，前缀是噪音。
-    this.addText(p.x, p.y - 10, String(Math.round(absorbed)), "#57e6ff");
-    if (dmg <= 0)
-      return blockedHit(rawDmg, { dodged: false, shieldUsed: "temporary" });
-  }
-  if (this.prof==='mage' && this.mageWeapon==='domain' && this.domain.shield>0) {
-    const absorbed=Math.min(this.domain.shield,dmg);
-    this.domain.shield-=absorbed;dmg-=absorbed;
-    this.audio.domainSound(this.domain.shield>0?'shield-hit':'shield-break');
-    this.addText(p.x,p.y-10,Math.round(absorbed),'#a98cff');
-    if (dmg<=0) return blockedHit(rawDmg,{dodged:false,shieldUsed:'temporary'});
-  }
-  // S3 法师：受击打断抬手段（前摇）。收束段不可打断。
-  this.interruptMageCast();
-  // S3 法师「脱离」槽：相位与镜像都规避触发本次伤害；施法已在上一行被打断。
-  if (this.triggerPhaseEscape())
-    return blockedHit(rawDmg, { dodged: true, shieldUsed: "none" });
-  if (this.triggerMirrorDecoy())
-    return blockedHit(rawDmg, { dodged: true, shieldUsed: "none" });
-  // §3.4 步骤 4：玩家受击固定 preserve-float（§3.3 浮点扣血，UI 取整仅显示）；
-  // tough 经通用减伤乘区生效，S2 其余乘区全为 1。
-  // 攻击者上下文优先用发射时快照（弹丸），其次接触敌人（opts.src）
+  // 来袭增伤按出手快照结算。普通减伤只进一次通用乘区，真伤跳过，赌命另乘。
+  const kind = opts.kind ?? "hit";
+  const defenderStats = getPlayerCombatStats(p);
+  defenderStats.tough = activePlayerMitigation(this, kind);
   const calc = calculateDamage(DAMAGE_TYPES, {
     rawAmount: dmg,
     type: opts.type ?? "physical",
     form: opts.form ?? "other",
     origin: opts.src ? "contact" : "enemy",
     skillId: opts.skillId,
-    kind: opts.kind ?? "hit",
+    kind,
     precision: "preserve-float",
     isCritical: false,
     attackerStats: opts.attackerStats ?? getEnemyCombatStats(opts.src),
-    defenderStats: getPlayerCombatStats(p),
-  });
-  dmg = calc.settledDamage;
+    defenderStats,
+  }, PLAYER_DEFENSE);
+  dmg = this.dodgeProcT > 0 && p.upCounts["赌命"]
+    ? gambleIncomingDamage(calc.settledDamage) : calc.settledDamage;
+  if (!dmg) return blockedHit(calc.rawDamage, { dodged: false, shieldUsed: "none" }, calc.beforeMitigation);
+
+  // 数值盾只吸收防御后余量，恰好耗尽同样全挡。与次数盾的保层、重建和反震相互独立。
+  const absorb = (shield: number, color: string) => {
+    const absorbed = Math.min(shield, dmg);
+    const left = remainingAfterAbsorption(shield, dmg);
+    dmg = remainingAfterAbsorption(dmg, shield);
+    this.addText(p.x, p.y - 10, hitAmountText(absorbed), color);
+    return left;
+  };
+  if (this.katanaWindShield > 0) {
+    this.katanaWindShield = absorb(this.katanaWindShield, "#a9f7e8");
+    if (!this.katanaWindShield) this.katanaWindShieldT = 0;
+  }
+  if (dmg > 0 && this.mageShield > 0) {
+    this.mageShield = absorb(this.mageShield, "#57e6ff");
+    if (!this.mageShield) this.mageShieldT = this.mageShieldMaxT = 0;
+  }
+  if (dmg > 0 && this.prof === "mage" && this.mageWeapon === "domain" && this.domain.shield > 0) {
+    this.domain.shield = absorb(this.domain.shield, "#a98cff");
+    this.audio.domainSound(this.domain.shield > 0 ? "shield-hit" : "shield-break");
+  }
+  if (dmg === 0) {
+    p.hurtCd = PLAYER_PROTECTION.damage;
+    return blockedHit(calc.rawDamage, { dodged: false, shieldUsed: "temporary" }, calc.beforeMitigation);
+  }
+  // 只有穿盾才打断抬手。脱离保住余量，不退还已耗的盾，不取消已收束的法阵。
+  this.interruptMageCast();
+  if (this.triggerPhaseEscape() || this.triggerMirrorDecoy())
+    return blockedHit(calc.rawDamage, { dodged: true, shieldUsed: "none" }, calc.beforeMitigation);
+
   const hpBefore = p.hp;
-  p.hurtCd = 0.6;
-  // 盾、闪避和减伤之后才判定。保留原致死标志，统计只记实际损失。
-  const lethal = hpBefore - dmg <= 0;
+  p.hurtCd = PLAYER_PROTECTION.damage;
   const mirror = WARRIOR_BALANCE.mirror;
+  const threshold = p.maxhp * mirror.threshold;
   const triggered = isKatanaRun(this) && !this.katanaMirrorUsed && this.wavePhase === "fight" &&
-    katanaLevel(this.katanaXp) >= mirror.level && hpBefore > 0 && dmg > 0 &&
-    hpBefore - dmg < p.maxhp * mirror.threshold && (hpBefore >= p.maxhp * mirror.threshold || lethal);
+    katanaLevel(this.katanaXp) >= mirror.level && hpBefore > 0 &&
+    (reachesDamageThreshold(dmg, hpBefore) || (reachesDamageThreshold(hpBefore, threshold) &&
+      !reachesDamageThreshold(hpBefore - dmg, threshold)));
+  // 先锁定原致死与免死结果。反击击杀最后一只怪也不会撤回本击。
+  const outcome = resolvePlayerHit(hpBefore, dmg, p.maxhp, triggered, !!p.nd && !p.ndUsed);
   if (triggered) {
     this.katanaMirrorUsed = true;
     this.katanaMirror = { x: p.x, y: p.y, until: this.time + mirror.duration };
@@ -884,13 +824,12 @@ export function damagePlayer(
     this.warriorIaiStacks = WARRIOR_BALANCE.iai.overflowCap;
     this.warriorIaiDist = 0;
     this.katanaIaiOverchargeAt = this.time;
-    if (lethal) dmg = Math.max(0, hpBefore - 1);
     this.addText(p.x, p.y - 30, "明镜止水", "#8fffff", true);
   }
-  p.hp -= dmg;
-  if (triggered && lethal) p.hp = 1;
-  if (this.prof==='mage' && this.mageWeapon==='domain') this.domain.hurtUntil=this.time+.25;
-  // 死亡总结：只记录实际掉血；护盾/闪避/无敌在上方已提前返回。
+  p.hp -= outcome.hpLoss;
+  if (outcome.preventedBy === "mirror") p.hp = outcome.hpAfter;
+  if (this.prof === "mage" && this.mageWeapon === "domain") this.domain.hurtUntil = this.time + .25;
+  // 写入完整末击后才能调用会同步复制死亡摘要的 gameOver。
   const cause: DamageCause =
     opts.cause ?? (opts.melee ? "contact" : "unknown");
   const source = opts.src ?? opts.firedBy;
@@ -901,18 +840,26 @@ export function damagePlayer(
     ...(opts.viaSummon ? { viaSummon: true } : {}),
     amount: dmg,
     hpBefore,
+    ...(this.hpLoss && { outcome }),
     cause,
     sourceType: source?.type,
     sourceElite: source?.elite === true,
     type: opts.type ?? "physical",
     form: opts.form ?? "other",
   };
-  this.runDamageTaken += dmg;
-  this.runDamageTakenByCause[cause] += dmg;
+  // 旧累计沿用原口径，含溢出，明镜留血按实际扣除。新账只计生命损失。
+  const legacy = outcome.preventedBy === "mirror" ? outcome.hpLoss : dmg;
+  this.runDamageTaken += legacy;
+  this.runDamageTakenByCause[cause] += legacy;
+  if (this.hpLoss) {
+    this.hpLoss.total += outcome.hpLoss;
+    this.hpLoss.byCause[cause] += outcome.hpLoss;
+  }
   this.runRecentHits.push(hitEvent);
   if (this.runRecentHits.length > RECENT_HIT_LIMIT) this.runRecentHits.shift();
   // 血偿：实际掉血后叠层并刷新 3 秒窗口。
   if (
+    outcome.hpLoss > 0 &&
     this.prof === "warrior" &&
     this.warriorStyle === "greatsword" &&
     (p.upCounts["血偿"] || 0) > 0
@@ -923,17 +870,8 @@ export function damagePlayer(
     );
     this.warriorBloodDebtT = WARRIOR_BALANCE.counterChain.bloodDebtT;
   }
-  const applied = (killed: boolean, preventedDeath = false): DamageResult => ({
-    ...calc,
-    effectiveHpLoss: Math.min(hpBefore, dmg),
-    dodged: false,
-    shieldUsed: "none",
-    lethal,
-    killed,
-    preventedDeath,
-  });
   const thornsDmg = thornsDamage(p);
-  if (opts.melee && thornsDmg && opts.src) {
+  if (outcome.hpLoss > 0 && opts.melee && thornsDmg && opts.src) {
     const dx = p.x - opts.src.x,
       dy = p.y - opts.src.y,
       kd = Math.hypot(dx, dy) || 1;
@@ -944,6 +882,7 @@ export function damagePlayer(
       (-dy / kd) * KNOCK.thorns,
       {
         noCrit: true,
+        noLifesteal: outcome.lethal,
         src: "thorns",
         ...PA.thorns,
       },
@@ -951,22 +890,28 @@ export function damagePlayer(
   }
   this.hurtFlash = 0.35;
   this.shake = Math.min(this.shake + 3, 6);
-  this.addText(p.x, p.y - 10, "-" + Math.round(dmg), "#ff5b5b").playerHealth = true;
+  if (outcome.hpLoss > 0)
+    this.addText(p.x, p.y - 10, "-" + hitAmountText(outcome.hpLoss), "#ff5b5b").playerHealth = true;
   this.audio.beep(110, 0.15, "sawtooth", 0.08, -40);
-  if (triggered && lethal) return applied(false, true);
-  if (p.hp <= 0) {
-    // 不屈战魂：每波一次，免除致命伤害并回到 20% 最大生命。
-    if (p.nd && !p.ndUsed) {
-      p.ndUsed = true;
-      p.hp = Math.max(1, Math.round(p.maxhp * 0.2));
-      this.addText(p.x, p.y - 16, "不屈战魂!!", "#ffd24a", true);
-      this.audio.beep(1046, 0.3, "square", 0.08, 200);
-      return applied(false, true);
-    }
+  if (outcome.preventedBy === "unyielding") {
+    p.ndUsed = true;
+    p.hp = outcome.hpAfter;
+    this.addText(p.x, p.y - 16, "不屈战魂!!", "#ffd24a", true);
+    this.audio.beep(1046, 0.3, "square", 0.08, 200);
+  } else if (outcome.killed) {
+    p.hp = 0;
     this.gameOver();
-    return applied(true);
   }
-  return applied(false);
+  return {
+    ...calc,
+    settledDamage: dmg,
+    effectiveHpLoss: outcome.hpLoss,
+    dodged: false,
+    shieldUsed: "none",
+    lethal: outcome.lethal,
+    killed: outcome.killed,
+    preventedDeath: !!outcome.preventedBy,
+  };
 }
 
 /**

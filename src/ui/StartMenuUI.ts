@@ -39,6 +39,7 @@ import { hasKatanaShadow, isKatanaRun, KATANA_ENTRY_PAUSED, KATANA_PAUSE_LABEL, 
 import { WARRIOR_BALANCE } from "../game/data/warriorBalance";
 import { FIXED_STEP } from "../game/core/FixedClock";
 import {
+  checkpointIdentity,
   formatRunBuildLabel,
   type ActiveRunSummary,
 } from "../services/RunSaveService";
@@ -153,6 +154,7 @@ export class StartMenuUI {
   private readonly syncPreviewVisibility = () => this.syncPreviewLoop();
   private savedSummary: ActiveRunSummary | null = null;
   private pendingReplacementRisk = false;
+  private recordConflict = false;
   private recordPending = false;
   private newGameArmed = false;
   private newGameTimer: number | undefined;
@@ -368,26 +370,30 @@ export class StartMenuUI {
     const latest = runSave.refreshMenuSummary();
     // 补记成功也会清掉暂存，只在重新读取原槽后、重试之前判断是否换档。
     const changed = conflicted || (wasHeld && !runSave.hasHeldVictory && !runSave.hasHeldDefeat);
-    const settled = latest && this.core.storage.isSettled(latest.runId);
+    const status = latest ? this.core.storage.checkRun(checkpointIdentity(latest)) : "missing";
+    const settled = status === "settled";
+    // 结算状态未知时保留旧局摘要和新局二次确认。继续按钮只重试核对，通过后才恢复。
     const summary = settled ? null : latest;
-    const historyUnavailable = !!this.core.storage.lastError;
-    const recovered = this.core.recoverShardClaims(summary);
+    const recovered = this.core.recoverShardClaims(latest);
+    this.recordConflict = status === "conflict" || recovered.conflict;
     this.pendingReplacementRisk = !recovered.checkpoint;
     const historyUnverified = !recovered.history && !!this.core.storage.lastError;
     const heldVictory = !settled && this.core.runSave.hasHeldVictory;
     // 刷新窗口后只剩已写入的通关断点。点击继续才会按原构筑重建战绩。
-    const resumeToVerify = !!summary?.checkVictory && !recovered.recordPending && !historyUnverified &&
+    const resumeToVerify = !this.recordConflict && !!summary?.checkVictory && !recovered.recordPending && !historyUnverified &&
       !this.core.storage.read().some(row => row.runId === summary.runId && row.victory);
     this.recordPending = recovered.recordPending || resumeToVerify;
     this.savedSummary = summary;
     this.disarmNewGame();
     const notice = element("run-notice");
-    notice.textContent = this.core.runSave.hasHeldDefeat
+    notice.textContent = this.recordConflict
+      ? "断点与战绩不一致，已保留原档。请重新核对，或开始不保存断点的新局。"
+      : this.core.runSave.hasHeldDefeat
       ? "结算暂存于本窗口，关闭窗口可能丢失。"
+      : status === "unavailable" ? "战绩暂不可读，原冒险断点已保留。选择「继续冒险」重试核对结算状态。"
       : heldVictory ? ""
       : this.core.runSave.lastError ? "存档读写异常，已保留原数据。新进度可能无法保存。"
       : settled ? "上一局已结算，未能清理的旧断点已停用。"
-      : latest && historyUnavailable ? "战绩暂不可读，无法核对结算状态。原冒险断点已保留。"
       : resumeToVerify ? "选择「继续冒险」核对通关战绩。"
       : changed ? "另一窗口已更改存档。已刷新，请重新选择。"
       : latest && this.core.lastRunSaveError && this.core.lastRunRecordError
@@ -400,7 +406,7 @@ export class StartMenuUI {
     if (recovered.recordPending) issues.push(heldVictory || summary?.victory ? "通关战绩待补记。" : "上一局已结束，战绩待补记。");
     else if (historyUnverified) issues.push("暂时无法核对战绩中的残片补发记录。");
     this.techTree.syncMenu(summary, issues.join(""));
-    if (issues.length) notice.textContent += issues.join("") + "可在星渊科技树中重试。";
+    if (!this.recordConflict && issues.length) notice.textContent += issues.join("") + "可在星渊科技树中重试。";
     notice.hidden = !notice.textContent;
     // 结算补发与断点检查完成后，再静默核对旧战绩。独立成就档的错误由生涯页处理。
     this.core.storage.syncCareer();
@@ -466,6 +472,7 @@ export class StartMenuUI {
       return;
     }
     this.disarmNewGame();
+    if (this.recordConflict) this.core.runSave.protectRun();
     this.openProfessionPick();
   }
 
@@ -477,7 +484,8 @@ export class StartMenuUI {
       this.pendingReplacementRisk ? "待发残片" : "",
     ].filter(Boolean);
     if (waveN) pending.unshift(`W${waveN} 存档`);
-    btn.textContent = pending.length
+    btn.textContent = this.recordConflict ? "保留旧档，新局不保存断点 · 再点确认"
+      : pending.length
       ? `新局将放弃${pending.join("、")} · 再点确认`
       : "存档状态异常，可能丢失进度 · 再点确认";
     btn.classList.add("armed");
@@ -1302,7 +1310,7 @@ export class StartMenuUI {
       if (step === DS.gems)
         return {
           title: "靠近蓝色经验球 · 人物经验",
-          body: "实战中人物升级得属性点和领域值。捡球不会增加武器经验。",
+          body: "人物升级提升基础伤害、生命、施法速度和领域值。捡球不会增加武器经验。",
         };
       return {
         title: "领域师教程完成",
@@ -1346,11 +1354,11 @@ export class StartMenuUI {
       if (this.core.shooterWeapon === "laser")
         return {
           title: "激光照射",
-          body: `每照射 ${LASER.duration} 秒回充 ${LASER.recharge} 秒。实战主光束命中每秒得 ${LASER.xpPerSecond} 点武器经验，每轮上限 ${LASER.xpPerCycle} 点。`,
+          body: `初始照射 ${LASER.duration} 秒，回充 ${LASER.recharge} 秒。实战主光束照中敌人每秒得 ${LASER.xpPerSecond} 点武器经验，电容延长的照射也计入。`,
         };
       return {
         title: "强化弹直击",
-        body: `每 ${SPECIAL_SHOT_EVERY} 枪强化一次。实战每直击一只，武器经验 +1，穿透后再命中也算。`,
+        body: `每 ${SPECIAL_SHOT_EVERY} 枪强化一次。强化弹直击每伤到一只敌人，武器经验 +1，穿透后也算。`,
       };
     }
     if (prof === "warrior" && step === 4) {
@@ -1367,12 +1375,12 @@ export class StartMenuUI {
     if (greatsword && step === tutorialGemStep(prof, this.core.mageWeapon))
       return {
         title: "拾取经验球",
-        body: "靠近蓝色经验球。实战中人物升级得属性点。大剑没有单独等级，开局和第 3 波后可选天赋。",
+        body: "靠近蓝色经验球提升人物等级。大剑没有单独等级，开局和第 2 波后可选天赋。",
       };
     if (step === tutorialGemStep(prof, this.core.mageWeapon))
       return {
         title: "靠近蓝色经验球 · 人物经验",
-        body: "实战升级得属性点。休整强化一次，消耗 1 属性点和 1 次选择额度。",
+        body: "升级提升人物属性和抽卡品质。每次休整强化一次，首领波再加一次。",
       };
     return {
       title: "教程完成",

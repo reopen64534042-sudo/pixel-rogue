@@ -1,25 +1,29 @@
-import { LASER as LB, LASER_UPGRADES, LASER_XP, createLaserState, getLaserAim } from "../data/laser";
-import type { LaserAim, LaserLane, LaserLine, LaserUpgradeId } from "../data/laser";
+import { LASER as LB, LASER_UPGRADES, LASER_XP, createLaserState, equippedLaserUpgrades, getLaserAim } from "../data/laser";
+import type { LaserAim, LaserAuxSample, LaserExposure, LaserLane, LaserLine, LaserUpgradeId } from "../data/laser";
 import { LASER_DAMAGE as LD } from "../data/combatBalance";
 import { WORLD } from "../data/constants";
 import { getPlayerCombatStats } from "./CombatStats";
 import {
-  laserAuxDps, laserDps, laserEscapeDamage, laserExposureDamage,
-  laserFocusMultiplier, laserLaneDamage, laserPierceMultiplier, laserPierceRetention, laserPulseDamage,
+  damageBeforeCritical, guardedHitPower, laserAuxDps, laserDps, laserEscapeDamage, laserExposureDamage,
+  laserFocusMultiplier, laserFocusPenetration, laserLaneDamage, laserPierceMultiplier, laserPierceRetention, laserPulseDamage,
 } from "./DamageMath";
-import { currentHealingEfficiency } from "./CombatSystem";
+import { applyCoverage, canCollideWithEnemy, canHitEnemy, canTargetEnemy } from "./EnemyDamageApplication";
+import { shooterUpgradePool } from "./ShooterUpgrades";
 import type { GameCore } from "./GameCore";
 import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
-import type { CombatStatsSnapshot, Enemy } from "./types";
+import type { AttackProfile, CombatStatsSnapshot, Enemy } from "./types";
 
 const has = (core: GameCore, name: string) => (core.player.upCounts[name] ?? 0) > 0;
-const upgraded = (core: GameCore, id: LaserUpgradeId) => core.laserUpgrades.includes(id);
+const upgraded = (core: GameCore, id: LaserUpgradeId) => equippedLaserUpgrades(core).includes(id);
+const EPSILON = 1e-9;
+export const laserCycleDps = (core: GameCore) =>
+  laserDps(core.player, core.laser.phase === "idle" ? core.laserLevel : core.laser.cycleLevel);
 export const laserRange = (core: GameCore, p = core.player) => p.attackRange * (upgraded(core, "long") ? 1.25 : 1);
-export const laserDuration = (core: GameCore) => upgraded(core, "capacitor") ? 1.3 : LB.duration;
-/** 击杀回收先扣时间，再按累加效率缩短回充；最短回充在此统一限制。 */
+export const laserDuration = (core: GameCore) => upgraded(core, "capacitor") ? LB.capacitorDuration : LB.duration;
+/** 快速回充在收束时取已得配件，不回写已开出的光束。先扣回收，再按效率缩短。 */
 export const laserRecharge = (core: GameCore, recovered = 0, p = core.player) => Math.max(
   LB.minRecharge,
-  ((upgraded(core, "cooling") ? 0.2 : LB.recharge) - recovered) /
+  ((core.laserUpgrades.includes("cooling") ? 0.2 : LB.recharge) - recovered) /
     (1 + (p.laserRechargeEfficiency ?? 0)),
 );
 export const laserBeamCount = (core: GameCore) => upgraded(core, "triple") ? 3 : 1;
@@ -36,14 +40,15 @@ function lineHits(core: GameCore, line: LaserLine): Enemy[] {
   if (length2 <= 0) return [];
   const along = (e: Enemy) => ((e.x - line.x) * dx + (e.y - line.y) * dy) / length2;
   return core.enemies.filter(e => {
-    if (e.dead) return false;
+    // 转场中的首领仍挡在原处，沿途贯穿衰减照算，实际命中另查。
+    if (!canCollideWithEnemy(core, e)) return false;
     const t = Math.max(0, Math.min(1, along(e)));
     return Math.hypot(e.x - line.x - t * dx, e.y - line.y - t * dy) <= e.r + line.width / 2;
   }).sort((a, b) => along(a) - along(b));
 }
 
 function makeLine(core: GameCore, x: number, y: number, angle: number, length: number,
-  kind: LaserLine["kind"], dps: number, life = 0): LaserLine {
+  kind: LaserLine["kind"], dps: number, stats: Readonly<CombatStatsSnapshot>, life = 0): LaserLine {
   const dx = Math.cos(angle), dy = Math.sin(angle);
   // 束身到达世界边界即结束，与真实碰撞线完全共用。
   const edgeX = dx > 0 ? (WORLD.w - x) / dx : dx < 0 ? -x / dx : Infinity;
@@ -51,7 +56,7 @@ function makeLine(core: GameCore, x: number, y: number, angle: number, length: n
   const reach = Math.max(0, Math.min(length, edgeX, edgeY));
   return { x, y, x2: x + dx * reach, y2: y + dy * reach,
     width: laserWidth(core), kind, dps, t: life, max: life,
-    stats: core.laser.stats ?? getPlayerCombatStats(core.player), lane: 0 };
+    stats, lane: 0 };
 }
 
 function activeAims(core: GameCore): { lane: LaserLane; aim: LaserAim }[] {
@@ -63,7 +68,7 @@ function activeAims(core: GameCore): { lane: LaserLane; aim: LaserAim }[] {
 function selectTargets(core: GameCore) {
   const p = core.player, range = laserRange(core);
   const distance = (e: Enemy) => (e.x - p.x) ** 2 + (e.y - p.y) ** 2;
-  const candidates = core.enemies.filter(e => !e.dead && distance(e) <= range * range)
+  const candidates = core.enemies.filter(e => canTargetEnemy(core, e) && distance(e) <= range * range)
     .sort((a, b) => distance(a) - distance(b));
   const valid = new Set(candidates);
   const claimed = new Set<Enemy>();
@@ -84,10 +89,10 @@ function selectTargets(core: GameCore) {
 
 /** 每束由自身方向决定枪口位置，允许同时向前、后、侧面发射。 */
 function mainLines(core: GameCore): LaserLine[] {
-  const p = core.player;
+  const p = core.player, stats = getPlayerCombatStats(p), dps = laserCycleDps(core);
   return activeAims(core).filter(({ aim }) => aim.aimReady).map(({ lane, aim }) => ({
     ...makeLine(core, p.x + Math.cos(aim.angle) * 7, p.y - 3 + Math.sin(aim.angle) * 7,
-      aim.angle, Math.max(0, laserRange(core) - 7), "main", laserLaneDamage(core.laser.dps, lane)),
+      aim.angle, Math.max(0, laserRange(core) - 7), "main", laserLaneDamage(dps, lane), stats),
     lane,
   }));
 }
@@ -96,6 +101,33 @@ function addAux(core: GameCore, line: LaserLine) {
   const l = core.laser;
   if (l.aux.length >= LB.auxCap) l.aux.shift();
   l.aux.push(line);
+}
+
+function addExposure(batch: Map<Enemy, LaserExposure[]>, e: Enemy, rawAmount: number,
+  line: LaserLine, armorPen: number) {
+  if (rawAmount <= 0) return;
+  const parts = batch.get(e) ?? [];
+  appendExposure(parts, rawAmount, line, armorPen);
+  batch.set(e, parts);
+}
+
+/** 只有属性、穿甲和实际起点都相同的份额才可合并。目标朝向在结算时读取。 */
+function appendExposure(parts: LaserExposure[], rawAmount: number,
+  line: Pick<LaserLine, "x" | "y" | "stats">, armorPen: number) {
+  const last = parts.at(-1);
+  const { x, y, stats } = line;
+  if (last && last.attackerStats === stats && last.armorPen === armorPen &&
+      last.origin.x === x && last.origin.y === y) last.rawAmount += rawAmount;
+  else parts.push({ rawAmount, origin: { x, y }, attackerStats: stats, armorPen });
+}
+
+/** 各段独立读取属性、暴伤与穿甲。一次应用，只有主束能共享本目标的暴击。 */
+function laserParts(parts: LaserExposure[], profile: AttackProfile, shareCritical: boolean) {
+  const first = parts[0];
+  return {
+    origin: first.origin, attackerStats: first.attackerStats, armorPen: first.armorPen,
+    components: parts.slice(1).map(part => ({ ...profile, ...part, inheritBonuses: true, shareCritical })),
+  };
 }
 
 function recordDamage(core: GameCore, e: Enemy, damage: number, crit: boolean) {
@@ -117,33 +149,26 @@ function flushTexts(core: GameCore) {
 }
 
 /** 主束一目标每 0.4s 一个暴击/命中特效窗口；附属束没有触发收益。 */
-function settleExposure(core: GameCore) {
+function settleMain(core: GameCore) {
   const l = core.laser, p = core.player;
-  let healed = 0;
-  for (const [e, raw] of l.pendingMain) {
-    if (e.dead || raw <= 0) continue;
+  for (const [e, parts] of l.pendingMain) {
+    if (!canHitEnemy(core, e)) continue;
     let proc = l.procs.get(e);
-    const ready = !proc || core.time + 1e-9 >= proc.next;
+    const ready = !proc || core.time + EPSILON >= proc.next;
     if (ready) {
-      proc = { next: core.time + LB.procInterval, crit: Math.random() < (l.stats?.critChance ?? p.crit) };
+      proc = { next: core.time + LB.procInterval, crit: Math.random() < p.crit };
       l.procs.set(e, proc);
     }
     const pressure = ready && has(core, "光压退敌") ? LB.pressureKnock : 0;
     const distance = Math.hypot(e.x - p.x, e.y - p.y) || 1;
-    const result = core.hurtEnemy(e, raw, (e.x - p.x) / distance * pressure,
+    const result = core.hurtEnemy(e, parts[0].rawAmount, (e.x - p.x) / distance * pressure,
       (e.y - p.y) / distance * pressure, {
         src: "laser", ...PA.laserMain, continuous: true,
         critical: proc?.crit ?? false, noOnHit: !ready, noChain: !ready,
-        noLifesteal: true, silent: true, attackerStats: l.stats ?? undefined,
+        lifestealMul: LD.lifesteal, silent: true, ...laserParts(parts, PA.laserMain, true),
       });
     if (!result) continue;
     recordDamage(core, e, result.effectiveHpLoss, result.isCritical);
-    // 实际 HP 损失决定吸血；整把武器共享 2% 最大生命/秒预算（随深渊腐化衰减），多目标不能突破。
-    const heal = Math.min(l.healBudget, Math.max(0, p.maxhp - p.hp),
-      result.effectiveHpLoss * p.lifesteal * LD.lifesteal * currentHealingEfficiency(core));
-    p.hp = Math.min(p.maxhp, p.hp + heal);
-    l.healBudget -= heal;
-    healed += heal;
     if (result.killed) {
       if (has(core, "余能回收")) l.recycle = Math.min(LB.recycleCap, l.recycle + LB.recyclePerKill);
       for (const { aim } of activeAims(core)) if (aim.target === e) {
@@ -153,54 +178,72 @@ function settleExposure(core: GameCore) {
     }
   }
   l.pendingMain.clear();
-  if (healed > 0) l.heals.push({ at: core.time, amount: healed });
-  for (const [e, snapshots] of l.pendingAux) {
-    for (const [stats, raw] of snapshots) {
-      if (e.dead || raw <= 0) break;
-      const result = core.hurtEnemy(e, raw, 0, 0, {
-        src: "laser", ...PA.laserAux, continuous: true,
-        noCrit: true, noOnHit: true, noChain: true, noLifesteal: true,
-        fromExplode: true, silent: true, attackerStats: stats,
-      });
-      if (result) recordDamage(core, e, result.effectiveHpLoss, false);
-    }
-  }
-  l.pendingAux.clear();
   for (const e of l.procs.keys()) if (e.dead) l.procs.delete(e);
-  flushTexts(core);
+}
+
+function settleAux(core: GameCore) {
+  for (const [e, samples] of core.laser.pendingAux) {
+    if (!canHitEnemy(core, e)) continue;
+    // 覆盖按原固定步，方向盾按结算时的位置与朝向。强段先到期时，弱段只补余下时间。
+    if (e.guard) {
+      const power = (s: LaserAuxSample) => guardedHitPower(s.power, e, s, PA.laserAux.type);
+      samples.sort((a, b) => a.start - b.start || power(b) - power(a));
+    }
+    const parts: LaserExposure[] = [];
+    let coveredUntil = 0;
+    for (const sample of samples) {
+      const from = Math.max(coveredUntil, sample.start);
+      if (sample.end <= from + EPSILON) continue;
+      appendExposure(parts, laserExposureDamage(sample.dps, sample.end - from), sample, 0);
+      coveredUntil = sample.end;
+    }
+    if (!parts.length) continue;
+    const result = core.hurtEnemy(e, parts[0].rawAmount, 0, 0, {
+      src: "laser", ...PA.laserAux, continuous: true,
+      noCrit: true, noOnHit: true, noChain: true, noLifesteal: true,
+      fromExplode: true, silent: true, ...laserParts(parts, PA.laserAux, false),
+    });
+    if (result) recordDamage(core, e, result.effectiveHpLoss, false);
+  }
+  core.laser.pendingAux.clear();
 }
 
 function accumulateAux(core: GameCore, lines: { line: LaserLine; dt: number }[]) {
-  // 同一帧重叠余辉/残像只取单目标最高伤害；三束主光束单独积分。
-  const strongest = new Map<Enemy, { raw: number; stats: Readonly<CombatStatsSnapshot> }>();
-  for (const { line, dt } of lines) {
-    if (line.dps <= 0 || dt <= 0) continue;
-    const raw = laserExposureDamage(line.dps, dt);
+  if (!lines.length) return;
+  // 只判断这一步实际覆盖了谁。保留所有候选，不能用采样时的方向盾提前淘汰弱段。
+  const { auxTickT: start, pendingAux } = core.laser;
+  const ranked = lines.filter(({ line, dt }) => line.dps > 0 && dt > EPSILON)
+    .map(({ line, dt }) => ({ line, dt, power: damageBeforeCritical(line.dps, line.stats, PA.laserAux) }))
+    .sort((a, b) => b.power - a.power);
+  for (const { line, dt, power } of ranked) {
+    const { x, y, dps, stats } = line;
+    const sample = { x, y, dps, stats, power, start, end: start + dt };
     for (const e of lineHits(core, line)) {
-      if (raw > (strongest.get(e)?.raw ?? 0)) strongest.set(e, { raw, stats: line.stats });
+      if (!canHitEnemy(core, e)) continue;
+      const samples = pendingAux.get(e);
+      if (samples) samples.push(sample);
+      else pendingAux.set(e, [sample]);
     }
-  }
-  for (const [e, { raw, stats }] of strongest) {
-    const snapshots = core.laser.pendingAux.get(e) ?? new Map<Readonly<CombatStatsSnapshot>, number>();
-    snapshots.set(stats, (snapshots.get(stats) ?? 0) + raw);
-    core.laser.pendingAux.set(e, snapshots);
   }
 }
 
 function gainLaserXp(core: GameCore, seconds: number) {
   if (core.tutorialMode || core.laserLevel >= LASER_XP.length) return;
   const l = core.laser;
-  const xp = Math.max(0, Math.min(seconds * LB.xpPerSecond, LB.xpPerCycle - l.cycleXp));
+  const xp = Math.max(0, Math.min(seconds * LB.xpPerSecond, l.cycleXpCap - l.cycleXp));
   l.cycleXp += xp;
+  if (l.cycleXp + EPSILON >= l.cycleXpCap) l.cycleXp = l.cycleXpCap;
   core.laserXp += xp;
   while (core.laserLevel < LASER_XP.length) {
     const need = LASER_XP[core.laserLevel - 1];
-    if (need === null || core.laserXp < need) break;
-    core.laserXp -= need;
+    if (need === null || core.laserXp + EPSILON < need) break;
+    core.laserXp = Math.max(0, core.laserXp - need);
     core.laserLevel++;
     if (core.laserLevel >= 4) {
-      const pool = LASER_UPGRADES.filter(u => u.minLevel <= core.laserLevel && !upgraded(core, u.id));
-      if (pool.length) core.laserUpgrades.push(pool[Math.floor(Math.random() * pool.length)].id);
+      const pool = shooterUpgradePool(LASER_UPGRADES, core.laserUpgrades, core.laserLevel, "triple", "cooling");
+      if (!pool.length) throw new Error(`Laser upgrade pool empty at level ${core.laserLevel}`);
+      const upgrade = pool.length === 1 ? pool[0] : pool[Math.floor(Math.random() * pool.length)];
+      core.laserUpgrades.push(upgrade.id);
     }
     core.audio.beep(1046, 0.12, "triangle", 0.04, 200);
   }
@@ -212,7 +255,7 @@ function firePulse(core: GameCore) {
   const collapse = upgraded(core, "collapse");
   const melted: LaserAim[] = [];
   const retention = laserPierceRetention(upgraded(core, "pierce"), has(core, "偏振穿透"));
-  const damage = new Map<Enemy, number>();
+  const damage = new Map<Enemy, LaserExposure[]>();
   for (const beam of mainLines(core)) {
     const aim = getLaserAim(l, beam.lane);
     const meltdown = has(core, "熔断") && aim.focus >= 1;
@@ -222,43 +265,48 @@ function firePulse(core: GameCore) {
       pulse: meltdown ? "meltdown" : "collapse" };
     const base = laserLaneDamage(laserPulseDamage(core.player, meltdown, collapse), line.lane ?? 0);
     lineHits(core, line).forEach((e, index) => {
+      if (!canHitEnemy(core, e)) return;
       const raw = laserExposureDamage(base, 1, laserPierceMultiplier(retention, index));
-      damage.set(e, (damage.get(e) ?? 0) + raw);
+      const pen = e === aim.target ? laserFocusPenetration(aim.focus, has(core, "锁相")) : 0;
+      addExposure(damage, e, raw, line, pen);
     });
     addAux(core, line);
   }
-  for (const [e, raw] of damage) {
-    core.hurtEnemy(e, raw, 0, 0, { src: "laser", ...PA.laserPulse, noCrit: true,
+  for (const [e, parts] of damage) {
+    core.hurtEnemy(e, parts[0].rawAmount, 0, 0, { src: "laser", ...PA.laserPulse,
+      ...laserParts(parts, PA.laserPulse, false), noCrit: true,
       noOnHit: true, noChain: true, noLifesteal: true, fromExplode: true });
   }
-  for (const aim of melted) aim.focus = 0;
+  for (const aim of melted) aim.focus = LD.meltdownRetention;
 }
 
 function emergencyScatter(core: GameCore) {
   const l = core.laser, p = core.player;
   if (l.escapeCd > 0 || !has(core, "紧急散射")) return;
-  const target = core.nearestEnemy(p.x, p.y, LB.escapeRange);
+  const target = core.nearestEnemy(p.x, p.y, LB.escapeRange, undefined, canTargetEnemy);
   if (!target) return;
   l.escapeCd = LB.escapeCooldown;
   const angle = Math.atan2(target.y - p.y, target.x - p.x);
-  for (const e of core.enemies) {
-    if (e.dead) continue;
+  const stats = getPlayerCombatStats(p), damage = laserEscapeDamage(p);
+  for (const e of [...core.enemies]) {
+    if (!canHitEnemy(core, e)) continue;
     const distance = Math.hypot(e.x - p.x, e.y - p.y);
     const a = Math.atan2(e.y - p.y, e.x - p.x);
     if (distance > LB.escapeRange + e.r || Math.abs(angleDifference(a, angle)) > LB.escapeArc / 2) continue;
-    core.hurtEnemy(e, laserEscapeDamage(p), Math.cos(a) * LB.escapeKnock, Math.sin(a) * LB.escapeKnock,
-      { src: "laser", ...PA.laserScatter, noCrit: true, noChain: true,
+    core.hurtEnemy(e, damage, Math.cos(a) * LB.escapeKnock, Math.sin(a) * LB.escapeKnock,
+      { src: "laser", ...PA.laserScatter, attackerStats: stats, noCrit: true, noChain: true,
         noOnHit: true, noLifesteal: true, fromExplode: true });
   }
   for (const offset of [-LB.escapeArc / 2, 0, LB.escapeArc / 2]) {
     addAux(core, { ...makeLine(core, p.x, p.y - 3, angle + offset, LB.escapeRange,
-      "pulse", 0, 0.12), pulse: "scatter" });
+      "pulse", 0, stats, 0.12), pulse: "scatter" });
   }
 }
 
 /** 从 PlayerSystem 的实际冲刺入口调用，按下但未成功冲刺不会触发。 */
 export function laserDash(this: GameCore) {
   if (this.prof !== "shooter" || this.shooterWeapon !== "laser") return;
+  if (this.wavePhase !== "fight" && !this.tutorialMode) return;
   const l = this.laser;
   if (l.phase === "channel" && has(this, "折光步")) {
     for (const line of mainLines(this))
@@ -274,8 +322,10 @@ export function updateLaser(this: GameCore, dt: number) {
   if (this.prof !== "shooter" || this.shooterWeapon !== "laser") return;
   if (this.wavePhase !== "fight" && !this.tutorialMode) {
     if (this.laser.phase !== "idle" || this.laser.aux.length || this.laser.texts.size) {
-      settleExposure(this);
-      this.laser = createLaserState();
+      settleMain(this);
+      settleAux(this);
+      flushTexts(this);
+      this.laser = { ...createLaserState(), escapeCd: this.laser.escapeCd };
     }
     return;
   }
@@ -283,28 +333,29 @@ export function updateLaser(this: GameCore, dt: number) {
   l.lines = [];
   l.contacts = [];
   l.escapeCd = Math.max(0, l.escapeCd - dt);
-  l.heals = l.heals.filter(entry => this.time - entry.at < 1);
-  l.healBudget = Math.max(0, p.maxhp * LB.lifeStealHpPerSecond * currentHealingEfficiency(this) -
-    l.heals.reduce((sum, entry) => sum + entry.amount, 0));
   const auxiliary = l.aux.map(line => ({ line, dt: Math.min(dt, line.t) }));
   for (const line of l.aux) line.t -= dt;
-  l.aux = l.aux.filter(line => line.t > 0);
+  l.aux = l.aux.filter(line => line.t > EPSILON);
   emergencyScatter(this);
-  if (l.phase === "recharge") {
-    l.remaining = Math.max(0, l.remaining - dt);
-    if (l.remaining <= 0) l.phase = "idle";
-  }
   selectTargets(this);
-  if (l.phase === "idle" && l.target) {
+  if (l.phase === "recharge") {
+    // 最后一帧回充不能同时计为一帧照射。电容和快充时 78 步照射、12 步回充。
+    l.remaining -= dt;
+    if (l.remaining <= EPSILON) { l.remaining = 0; l.phase = "idle"; }
+  } else if (l.phase === "idle" && l.target) {
+    l.cycleLevel = this.laserLevel;
+    l.cycleUpgrades = [...this.laserUpgrades];
     l.phase = "channel";
     l.remaining = l.total = laserDuration(this);
     l.cycleXp = 0;
+    l.cycleXpCap = l.total * LB.xpPerSecond;
+    l.tickT = 0;
     l.recycle = 0;
     l.dashCoolingUsed = false;
     l.afterglowT = 0;
-    l.stats = getPlayerCombatStats(p);
-    l.dps = laserDps(p, this.laserLevel);
   }
+  accumulateAux(this, auxiliary);
+  l.auxTickT += dt;
   if (l.phase === "channel") {
     const active = Math.min(dt, l.remaining);
     const turn = LB.turnRate * (upgraded(this, "stable") ? 1.35 : 1) * (has(this, "稳束扫描") ? 1.4 : 1) * active;
@@ -315,19 +366,24 @@ export function updateLaser(this: GameCore, dt: number) {
     }
     const beams = mainLines(this);
     const exposures = beams.map(line => ({ line, hits: lineHits(this, line) }));
+    const focused = new Set<Enemy>();
     l.lines.push(...beams);
-    const targets = new Set(exposures.flatMap(exposure => exposure.hits));
-    // 每束只为自己的锁定目标累积焦点，聚焦速度不随束数提高。
-    const focused = !!l.target && targets.has(l.target);
+    let exposed = false;
+    const locked = has(this, "锁相");
+    // 只有本束实际照中锁定目标才积累焦点，先增长再计算本步穿甲。
     for (const { line, hits } of exposures) {
       const aim = getLaserAim(l, line.lane);
-      if (has(this, "锁相") && aim.target && hits.includes(aim.target)) {
+      if (aim.target && hits.includes(aim.target) && canHitEnemy(this, aim.target)) {
+        focused.add(aim.target);
         const far = has(this, "远距校准") && Math.hypot(aim.target.x - p.x, aim.target.y - p.y) >= laserRange(this) * 0.6;
-        aim.focus = Math.min(1, aim.focus + active / LB.focusTime * (far ? LD.farFocusSpeed : 1));
+        aim.focus += active / LB.focusTime * (far ? LD.farFocusSpeed : 1);
+        if (aim.focus + EPSILON >= 1) aim.focus = 1;
+        else if (Math.abs(aim.focus - LD.highFocus) <= EPSILON) aim.focus = LD.highFocus;
         aim.focusMiss = 0;
+        if (this.tutorialMode && aim === l && this.tutorialStep === 3) this.tutorialSpecialHits += active;
       } else {
         aim.focusMiss += active;
-        if (aim.focusMiss > (has(this, "预热电池") ? 0.4 : LB.focusGrace)) aim.focus = 0;
+        if (aim.focusMiss > (has(this, "预热电池") ? 0.4 : LB.focusGrace) + EPSILON) aim.focus = 0;
       }
     }
     const retention = laserPierceRetention(upgraded(this, "pierce"), has(this, "偏振穿透"));
@@ -339,12 +395,14 @@ export function updateLaser(this: GameCore, dt: number) {
       const ux = Math.cos(a), uy = Math.sin(a);
       const focusIndex = aim.target ? hits.indexOf(aim.target) : -1;
       hits.forEach((e, index) => {
+        if (!canHitEnemy(this, e)) return;
+        exposed = true;
         const hot = has(this, "热穿") && aim.focus >= LD.highFocus && focusIndex >= 0 && index > focusIndex;
         const attenuation = laserPierceMultiplier(retention, hot ? focusIndex : index);
-        const focus = e === aim.target && has(this, "锁相") ? laserFocusMultiplier(aim.focus) : 1;
+        const pen = e === aim.target ? laserFocusPenetration(aim.focus, locked) : 0;
+        const focus = e === aim.target && locked ? laserFocusMultiplier(aim.focus) : 1;
         const raw = laserExposureDamage(line.dps, active, attenuation, focus);
-        // 相同目标的三束伤害合并，仍只使用一个暴击/命中特效窗口。
-        l.pendingMain.set(e, (l.pendingMain.get(e) ?? 0) + raw);
+        addExposure(l.pendingMain, e, raw, line, pen);
         if ((!shown.has(e) && shown.size < 6) || e === aim.target) {
           const along = Math.max(0, Math.min(length, (e.x - line.x) * ux + (e.y - line.y) * uy));
           l.contacts.push({ x: line.x + ux * along, y: line.y + uy * along,
@@ -353,12 +411,10 @@ export function updateLaser(this: GameCore, dt: number) {
         }
       });
     }
-    if (targets.size) gainLaserXp(this, active);
-    if (this.tutorialMode && focused && this.tutorialStep === 3) {
-      this.tutorialSpecialHits += active;
-    }
+    if (exposed) gainLaserXp(this, active);
     if (upgraded(this, "afterglow")) {
       l.afterglowT -= active;
+      // 沿用原余辉节奏。0.15 秒倒计时在 60 Hz 下每 10 步留一次，独立于主束时钟。
       if (l.afterglowT <= 0) {
         for (const line of beams)
           addAux(this, { ...line, kind: "afterglow", dps: laserAuxDps(line.dps, "afterglow"),
@@ -366,12 +422,19 @@ export function updateLaser(this: GameCore, dt: number) {
         l.afterglowT = LB.afterglowInterval;
       }
     }
-    l.remaining = Math.max(0, l.remaining - active);
-    if (l.remaining <= 0) {
+    l.remaining -= active;
+    l.tickT += active;
+    const phaseBefore = this.bossState?.phase;
+    if (l.tickT + EPSILON >= LB.tick || l.remaining <= EPSILON) {
+      l.tickT = Math.max(0, l.tickT - LB.tick);
+      settleMain(this);
+    }
+    // 只计本步实际锁定，不把沿途、前几步的待结伤害或多束集火算成额外时间。
+    for (const e of focused) applyCoverage(this, e, { coverage: "laser", seconds: active }, phaseBefore);
+    if (l.remaining <= EPSILON) {
       // 先结算最后一段照射，死亡与焦点接力均在收束脉冲之前完成。
-      accumulateAux(this, auxiliary);
-      auxiliary.length = 0;
-      settleExposure(this);
+      settleAux(this);
+      l.auxTickT = 0;
       firePulse(this);
       l.phase = "recharge";
       l.remaining = l.total = laserRecharge(this, l.recycle);
@@ -379,11 +442,9 @@ export function updateLaser(this: GameCore, dt: number) {
       l.contacts = [];
     }
   }
-  accumulateAux(this, auxiliary);
-  l.tickT += dt;
-  if (l.tickT + 1e-9 >= LB.tick) {
-    l.tickT = Math.max(0, l.tickT - LB.tick);
-    settleExposure(this);
+  if (l.auxTickT + EPSILON >= LB.tick) {
+    l.auxTickT = Math.max(0, l.auxTickT - LB.tick);
+    settleAux(this);
   }
   flushTexts(this);
 }
@@ -395,7 +456,7 @@ export function devSetLaserLevel(this: GameCore, level: number) {
   this.laserXp = 0;
   this.laserUpgrades = [];
   for (let lv = 4; lv <= this.laserLevel; lv++) {
-    const next = LASER_UPGRADES.find(u => u.minLevel <= lv && !upgraded(this, u.id));
+    const [next] = shooterUpgradePool(LASER_UPGRADES, this.laserUpgrades, lv, "triple", "cooling");
     if (next) this.laserUpgrades.push(next.id);
   }
   this.laser = createLaserState();

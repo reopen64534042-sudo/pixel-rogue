@@ -1,6 +1,6 @@
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { FIXED_STEP } from "./FixedClock";
-import { updateBosses } from "./BossSystem";
+import { advanceBossOpening, updateBosses } from "./BossSystem";
 import { updateHostileHazards } from "./HostileHazards";
 import { updateDomain } from './DomainSystem';
 import { BACKDROP_HEIGHT, VIEW, WORLD, clamp } from "../data/constants";
@@ -46,6 +46,7 @@ export function syncPlayerCamera(core: GameCore, dt = 0): void {
 
 /** Original update order is significant (projectiles → waves → AI → pickups). */
 export function update(this: GameCore, dt: number) {
+  this.combatStep = Math.round((this.time + dt) / FIXED_STEP);
   // 在敌方时间缩放和真身位移之前采样，保留换影最后一步的回身机会。
   const motion = this.combatInput.consume(this);
   // 只记录本波出刀前的真实坐标。静止也占用时间，暂停不推进。
@@ -56,7 +57,8 @@ export function update(this: GameCore, dt: number) {
   this.enemyTime += enemyDt;
   const fromX = this.player.x, fromY = this.player.y;
   updatePlayer.call(this, dt, motion);
-  this.webs.update(this.player, fromX, fromY, dt, enemyDt, this.mirrorActive);
+  // 移动与飞网取同一段虚影时间。太刀明镜解除旧网，元素使镜像只避开新网。
+  this.webs.update(this.player, fromX, fromY, dt, enemyDt, this.mirrorActive, this.magePhaseT > 0);
   // 以移动后的真实位置判定机关，传送等位移在相机、出手和敌人行动前完成。
   this.arena.update(this, dt);
   if (this.katanaShadows.length) updateKatanaShadows(this);
@@ -72,13 +74,19 @@ export function update(this: GameCore, dt: number) {
   updateMageElements.call(this, dt);
   updateMelee.call(this, dt);
   if (updateProjectiles.call(this, dt, enemyDt)) return;
-  updateWave.call(this, dt);
-  if (this.state !== "play") return; // 通关已完成结算，不在同帧继续更新拾取与状态。
+  // 战斗仍在敌方行动前检查波次。收球的最后一步则先允许落脚拾取，再结余药和写断点。
+  const collecting = this.wavePhase === "collect";
+  if (!collecting) updateWave.call(this, dt);
   if (updateHostileHazards(this, enemyDt)) return;
   if (updateBosses(this, enemyDt)) return;
   if (updateEnemies.call(this, enemyDt)) return;
   this.ultimate.update(this, dt);
+  advanceBossOpening(this, dt);
   updateProgression.call(this, dt);
+  if (collecting) {
+    updateWave.call(this, dt);
+    if (this.state !== "play") return;
+  }
   updateEffects.call(this, dt);
   this.updateTutorial(dt);
 }

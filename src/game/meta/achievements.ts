@@ -1,4 +1,5 @@
 import type { RunRecordWeapon } from "../../services/StorageService";
+import { reachesDamageThreshold } from "../core/DamageMath";
 import { STANDARD_VICTORY_WAVE } from "../data/difficulty";
 import type { CareerTotals } from "./career";
 
@@ -36,6 +37,12 @@ export function clearedWeapons(t: CareerTotals): number {
 const highestTier: Measure = t => (t.bestTier ?? -1) + 1;
 export const HEAVY_HIT_TARGET = 5000;
 
+/** 仅在门槛处消除运算尾差，保留原始战绩，其他成就仍按原口径比较。 */
+export function highestHitProgress(amount: number): number {
+  return amount < HEAVY_HIT_TARGET && reachesDamageThreshold(amount, HEAVY_HIT_TARGET)
+    ? HEAVY_HIT_TARGET : amount;
+}
+
 /** 仅依据正式战绩解锁。ID 独立于排列、文案和门槛，不能用界面序号存档。 */
 export const ACHIEVEMENTS = [
   goal("first-run", "road", "踏出第一步", "留下一份冒险战绩。", 1, "局", t => t.runs),
@@ -53,7 +60,7 @@ export const ACHIEVEMENTS = [
     "前三十波共有三个首领。无尽中的首领也计入累计。"),
   goal("summit", "combat", "登峰", "单局角色达到 45 级。", 45, "级", t => t.highestLevel,
     "统计角色等级，武器单独升级。"),
-  goal("heavy-hit", "combat", "一击千钧", "战报最高一击达到 5,000 点。", HEAVY_HIT_TARGET, "点", t => t.highestHit,
+  goal("heavy-hit", "combat", "一击千钧", "战报最高一击达到 5,000 点。", HEAVY_HIT_TARGET, "点", t => highestHitProgress(t.highestHit),
     "与战报相同，按最终修正前的单次伤害统计。"),
   goal("legion", "combat", "万军丛中", "累计击杀 50,000 个敌人。", 50000, "个", t => t.kills),
 

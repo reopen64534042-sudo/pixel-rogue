@@ -208,7 +208,7 @@ SPR.potion = makeSprite([".www.", "w...w", "wrrrw", "wrrrw", ".rrr."], {
   w: "#e8e8f0",
   r: "#ff4d6d",
 });
-/** 成长徽记（v139）：普通怪掉落，拾取 +1 本休整属性额度。 */
+/** 成长徽记：普通怪或方尖碑掉落，拾取时按休整排期判断加选、留存或补偿。 */
 SPR.sigil = makeSprite(
   [".gGGg.", "gGWWGg", "GWWWWG", "gGWWGg", ".gGGg."],
   { g: "#1a9fd4", G: "#7deeff", W: "#fff3b0" },

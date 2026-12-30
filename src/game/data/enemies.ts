@@ -1,17 +1,23 @@
 import type { EliteAffix, EnemyConfig } from "../core/types";
 import { THREE_HEADED_BEAST } from "./boss";
+import { WEAKNESS_CAP } from "./combatBalance";
+
+const WEAK_TO_SLASH = { slash: WEAKNESS_CAP.material } as const;
+const WEAK_TO_PIERCE = { pierce: WEAKNESS_CAP.material } as const;
+const WEAK_TO_IMPACT = { impact: WEAKNESS_CAP.material } as const;
+
 export const ETYPES: Record<string, EnemyConfig> = {
   lobber: { hp: 30, dmg: 14, speed: 32, r: 5, xp: 2, spr: "lobber", w0: 15, wt: 8,
-    defense: 18, resistances: { fire: 0.55, frost: -0.15 }, behavior: "lobber" },
+    defense: 18, resistances: { fire: 0.35, frost: -0.15 }, behavior: "lobber" },
   bulwark: { hp: 55, dmg: 12, speed: 28, r: 6, xp: 3, spr: "bulwark", w0: 16, wt: 6,
-    defense: 45, resistances: { frost: 0.2, fire: -0.1 }, behavior: "bulwark" },
+    defense: 45, resistances: { frost: 0.2, fire: -0.1 }, materialBonuses: WEAK_TO_IMPACT, behavior: "bulwark" },
   tether: { hp: 24, dmg: 10, speed: 38, r: 4, xp: 2, spr: "tether", w0: 19, wt: 8,
-    defense: 10, resistances: { lightning: 0.4, frost: -0.1 }, behavior: "tether" },
+    defense: 10, resistances: { lightning: 0.35, frost: -0.1 }, behavior: "tether" },
   shooter_elite: { hp: 32, dmg: 12, speed: 34, r: 4, xp: 2, spr: "shooter", w0: 999, wt: 0,
-    defense: 12, resistances: { fire: 0.1, frost: 0.15, lightning: 0.45 },
+    defense: 12, resistances: { frost: 0.15, lightning: 0.25 }, materialBonuses: WEAK_TO_PIERCE,
     baseType: "shooter", eliteOnly: true, behavior: "eyeElite" },
   drummer_elite: { hp: 40, dmg: 8, speed: 30, r: 5, xp: 2, spr: "drummer", w0: 999, wt: 0,
-    defense: 12, resistances: { fire: 0.1, lightning: 0.2 },
+    defense: 12, materialBonuses: WEAK_TO_PIERCE,
     baseType: "drummer", eliteOnly: true, behavior: "drummerElite" },
   boss_three: THREE_HEADED_BEAST,
   slime: {
@@ -24,9 +30,9 @@ export const ETYPES: Record<string, EnemyConfig> = {
     w0: 1,
     wt: 40,
     defense: 25,
-    resistances: { fire: 0.15, lightning: 0.05 },
+    resistances: { fire: 0.05 },
   },
-  bat: { hp: 13, speed: 62, dmg: 8, r: 3, xp: 1, spr: "bat", w0: 3, wt: 18, defense: 10, resistances: { fire: 0.15 } },
+  bat: { hp: 13, speed: 62, dmg: 8, r: 3, xp: 1, spr: "bat", w0: 3, wt: 18, defense: 10, materialBonuses: WEAK_TO_SLASH },
   brute: {
     baseType: "brute",
     hp: 65,
@@ -38,7 +44,8 @@ export const ETYPES: Record<string, EnemyConfig> = {
     w0: 5,
     wt: 12,
     defense: 60,
-    resistances: { fire: 0.3, frost: -0.2 },
+    resistances: { fire: 0.2, frost: -0.15 },
+    materialBonuses: WEAK_TO_IMPACT,
   },
   shooter: {
     hp: 22,
@@ -50,7 +57,8 @@ export const ETYPES: Record<string, EnemyConfig> = {
     w0: 4,
     wt: 8,
     defense: 15,
-    resistances: { fire: 0.1, frost: 0.15, lightning: 0.45 },
+    resistances: { frost: 0.15, lightning: 0.2 },
+    materialBonuses: WEAK_TO_PIERCE,
   }, // 远程: 保持距离射击；前期权重减半，伤害下调
   bomber: {
     hp: 16,
@@ -62,7 +70,8 @@ export const ETYPES: Record<string, EnemyConfig> = {
     w0: 8,
     wt: 14,
     defense: 18,
-    resistances: { fire: 0.55, frost: -0.2 },
+    resistances: { fire: 0.35, frost: -0.15 },
+    materialBonuses: WEAK_TO_PIERCE,
   }, // 特殊: 自爆
   splitter: {
     hp: 30,
@@ -74,7 +83,8 @@ export const ETYPES: Record<string, EnemyConfig> = {
     w0: 9,
     wt: 9,
     defense: 20,
-    resistances: { fire: 0.2, frost: -0.1 },
+    resistances: { lightning: -0.15 },
+    materialBonuses: WEAK_TO_SLASH,
   }, // 特殊: 死亡裂成两只小史莱姆
   // 裂胶史莱姆的子体：只由 splitter 死亡生成，永远不进随机刷新池。
   splitling: {
@@ -87,7 +97,8 @@ export const ETYPES: Record<string, EnemyConfig> = {
     w0: 999,
     wt: 0,
     defense: 10,
-    resistances: { fire: 0.2, frost: -0.1 },
+    resistances: { lightning: -0.15 },
+    materialBonuses: WEAK_TO_SLASH,
   },
   charger: {
     hp: 44,
@@ -99,7 +110,6 @@ export const ETYPES: Record<string, EnemyConfig> = {
     w0: 5,
     wt: 9,
     defense: 30,
-    resistances: { fire: 0.15, frost: -0.15 },
   }, // 特殊: 预警后直线冲锋，撞墙硬直
   drummer: {
     hp: 28,
@@ -111,7 +121,7 @@ export const ETYPES: Record<string, EnemyConfig> = {
     w0: 7,
     wt: 7,
     defense: 10,
-    resistances: { fire: 0.1, lightning: 0.2 },
+    materialBonuses: WEAK_TO_PIERCE,
   }, // 特殊: 120px 光环，给附近敌人加速和增伤
   spinner: {
     hp: 26,
@@ -123,7 +133,8 @@ export const ETYPES: Record<string, EnemyConfig> = {
     w0: 11,
     wt: 8,
     defense: 12,
-    resistances: { fire: 0.2, frost: -0.1 },
+    resistances: { fire: -0.15 },
+    materialBonuses: WEAK_TO_SLASH,
   }, // 特殊: 保持距离吐网，落点预警后减速玩家
   burrower: {
     hp: 40,
@@ -135,7 +146,8 @@ export const ETYPES: Record<string, EnemyConfig> = {
     w0: 13,
     wt: 9,
     defense: 20,
-    resistances: { fire: 0.1, frost: 0.15 },
+    resistances: { frost: 0.15 },
+    materialBonuses: WEAK_TO_IMPACT,
   }, // 特殊: 钻地突进，地面预警后钻出
 };
 
@@ -161,6 +173,12 @@ export const CHARGER_CHARGE = {
   stun: 1.2,
   cooldown: 2.2,
 } as const;
+
+/** 单个敌人的普通接触间隔，按玩家时钟计算，不给全局无敌。 */
+export const CONTACT_RECHECK_SECONDS = 0.6;
+
+/** 火囊虫自爆判定还要加上玩家半径。 */
+export const BOMBER_RADIUS = 38;
 
 /** 战鼓手光环：半径 120px，附近敌人 +30% 移速 / +15% 伤害；同类不叠加。 */
 export const DRUMMER_AURA = {
@@ -239,7 +257,6 @@ export const ELITE_NOVA = {
   windup: 0.55,
   radius: 95,
   cooldown: 4.5,
-  damageMul: 1.2,
 } as const;
 
 // 波次主题：同一批怪按主题换权重，避免后期所有怪均匀稀释成同一锅。

@@ -1,3 +1,4 @@
+import { newGrowthLedger } from "./growth/GrowthLedger";
 import { KATANA_ENTRY_PAUSED, SHADOW_CORE, SHADOW_SEVER, SHADOW_RETURN, SHADOW_PRACTICE_ENABLED, SHADOW_WEAVE, SHADOW_SWAP, hasKatanaShadow, isKatanaRun } from "../data/katanaRework";
 import { KATANA_THRESHOLDS } from "../data/katanaGrowth";
 import type { MageWeapon, Profession, ShooterWeapon, WarriorStyle } from "./types";
@@ -70,6 +71,8 @@ export function startTutorial(
   this.startTalentPending = false;
   this.bpMode = null;
   this.slots = [];
+  this.growth = newGrowthLedger();
+  this.attrRefreshUsed = false;
   this.attrPicks = 0;
   this.attributePoints = 0;
   this.attrQualityBoosts = 0;

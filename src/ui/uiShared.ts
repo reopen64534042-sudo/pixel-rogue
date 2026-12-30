@@ -4,11 +4,14 @@ import type { ObeliskReward, Talent } from "../game/core/types";
 import { eliteQuotaForWave } from "../game/core/WaveSystem";
 import { BOSS, isBossWave, THREE_HEADED_BEAST } from "../game/data/boss";
 import { ABYSS_START_WAVE, difficultyEffects, difficultyPercent, resolveDifficulty } from "../game/data/difficulty";
-import { ATTRIBUTE_POINTS_PER_LEVEL, CHEST_BLESSING_CAP, OVERFLOW_REWARD_XP } from "../game/data/constants";
+import { CHEST_BLESSING_CAP, OVERFLOW_REWARD_XP } from "../game/data/constants";
+import { GROWTH_NODES, planRest } from "../game/data/growthRules";
+import { isKatanaRun } from "../game/data/katanaRework";
 import { waveTheme } from "../game/data/enemies";
+import { MISSILE } from "../game/data/missile";
 import { UPGRADES, chainDisplayLayer, displayTalentTier } from "../game/data/talents";
 import { WARRIOR_BALANCE, dashRechargeSeconds } from "../game/data/warriorBalance";
-import { HEAVY_HIT_TARGET } from "../game/meta/achievements";
+import { HEAVY_HIT_TARGET, highestHitProgress } from "../game/meta/achievements";
 import { element } from "./dom";
 import { esc, renderSourceIcon, renderTalentIcon, type IconId } from "./icons";
 
@@ -24,7 +27,7 @@ export function renderTalentBadge(u: Talent, level: number): string {
 }
 
 export function obeliskRewardLabel(reward: ObeliskReward): string {
-  return reward === "choice" ? "选择额度 +1" : `本波新增额度已满，经验 +${OVERFLOW_REWARD_XP} 和血包`;
+  return reward === "choice" ? "属性加选一次" : reward === "carry" ? "保留一枚徽记" : `徽记溢出，经验 +${OVERFLOW_REWARD_XP} 和血包`;
 }
 
 /** 去掉浮点尾数。实际进度还没达到门槛时，不因四舍五入提前显示已满。 */
@@ -36,7 +39,7 @@ export function displayProgress(value: number, cap: number, digits = 2): number 
 /** 结算和回看使用同一显示精度，在成就门槛前不提前进位。 */
 export function formatHighestHit(amount: number): string {
   if (amount > 0 && amount < 0.01) return "＜0.01";
-  const value = amount < HEAVY_HIT_TARGET ? displayProgress(amount, HEAVY_HIT_TARGET) : amount;
+  const value = amount < HEAVY_HIT_TARGET ? displayProgress(highestHitProgress(amount), HEAVY_HIT_TARGET) : amount;
   return value.toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
 
@@ -48,15 +51,18 @@ export function growthRows(core: GameCore): [string, string, IconId][] {
   ];
   if (core.tutorialMode) return rows;
   const count = Math.min(attributePoints, attrPicks);
-  const available = count > 0 ? `可选 ${count} 次`
-    : attributePoints > 0 ? "缺选择额度" : attrPicks > 0 ? "缺属性点" : "暂无次数";
+  const plan = planRest(core.waveN, core.growth.emblems, isKatanaRun(core));
+  const next = GROWTH_NODES.find(node => player.lvl < node.level);
   rows.push(
-    ["属性点", `${attributePoints} 点 · 人物每升一级 +${ATTRIBUTE_POINTS_PER_LEVEL}`, "diamond"],
-    ["选择额度", `${attrPicks} 次 · 每波发放，成长徽记可追加`, "scroll"],
-    ["休整强化", `${available} · 每次各用 1，剩余跨波保留`, "check"],
+    ["等级节点", next ? `Lv.${next.level} · 攻击 +${next.attack} · 生命 +${next.maxHp}` : "已达成全部节点", "diamond"],
+    ["强化品质", player.lvl < 40 ? "随人物等级提高，40 级起至少绿色" : "新抽至少绿色", "scroll"],
+    ["休整强化", core.wavePhase === "rest" ? `剩余 ${count} 次` : `本波预计 ${plan.picks} 次`, "check"],
+    ["成长徽记", core.wavePhase === "rest" ? `留存 ${core.growth.emblems} 枚`
+      : `本波使用 ${plan.spend} 枚 · 留存 ${plan.carry} 枚`, "diamond"],
     ["宝箱祝福", `${attrQualityBoosts}/${CHEST_BLESSING_CAP} 次 · ${attrQualityBoosts
       ? "带宝箱的卡升一档，选中用 1 次" : "普通宝箱可让属性卡升一档"}`, "blessedChest"],
   );
+  if (core.growth.talentDebt) rows.push(["待补天赋", `${core.growth.talentDebt} 次 · 满足条件后分次补选`, "scroll"]);
   return rows;
 }
 
@@ -89,7 +95,6 @@ export const DMG_NAMES: Record<string, string> = {
   fissure: "裂地",
   tri: "三段斩",
   // S3 法师池：法阵爆裂与元素 DoT 的分项（types.DamageSource 的 cast/element）。
-  // 缺这两项时报告按 DMG_NAMES 的键遍历，法师的主要伤害会整行消失。
   cast: "法阵",
   element: "元素",
   reaction: "反应",
@@ -124,7 +129,7 @@ export function waveInfo(core: GameCore) {
   if (boss) {
     // 与 spawnBoss 一样，本体生命按首领生成路径解析，起始速度覆盖普通怪倍率与抖动。
     const hp = resolveEnemySpawnStats(THREE_HEADED_BEAST, {
-      wave, boss: true, elite: false, speedJitter: 1, hpMul: diff.hpMul,
+      wave, boss: true, elite: false, speedJitter: 1, hpMul: diff.bossHpMul,
     }).maxHp;
     rules.push(`本体生命 ${Math.ceil(hp)}`, `基础移速 ${THREE_HEADED_BEAST.speed}`);
   }
@@ -139,6 +144,7 @@ export function waveInfo(core: GameCore) {
   bonus(`${group}移速`, diff.speedMul);
   if (eliteQuotaForWave(wave)) bonus("精英生命额外", diff.eliteHpMul);
   bonus("敌人攻击", diff.attackMul);
+  bonus("击杀经验", diff.xpMul);
   if (diff.armorAdd) rules.push(`敌人护甲 +${Number(diff.armorAdd.toFixed(1))}`);
   const effects = core.tutorialMode ? [] : difficultyEffects(diff);
   rules.push(...effects);
@@ -154,7 +160,7 @@ export function waveInfo(core: GameCore) {
 
 /** 吸血比例和回复上限都按本波折算，休整时也不预扣下一波的降幅。 */
 export function lifestealRule(
-  source: string, base: number, cap: number, healing: number, period: "每秒" | "每次",
+  source: string, base: number, cap: number, healing: number, period: "近 1 秒" | "每次",
 ): string {
   const rate = healing < 1
     ? `本波吸血属性按 ${difficultyPercent(base * healing)} 生效（基础 ${difficultyPercent(base)}）`
@@ -179,6 +185,8 @@ export function greatswordHeavyHint(core: GameCore): string {
 /** 已学详情按当前构筑说明。共享卡「连闪」还要区分战士流派。 */
 export function talentDescription(u: Talent, core: GameCore): string {
   const p = core.player;
+  if (u.n === "离子战斗部" && core.talentRoute.legacyIon)
+    return `旧局保留每 ${MISSILE.cycle} 轮主爆全额转雷。${u.pv(p)}。终阶仅有过载共振。`;
   if (u.n !== "连闪") return u.dyn?.(p) ?? u.d;
 
   const cfg = WARRIOR_BALANCE.lianShan;

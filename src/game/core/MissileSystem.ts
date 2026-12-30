@@ -1,12 +1,16 @@
-import { MISSILE as M, MISSILE_TALENT_NAMES, MISSILE_UPGRADES, MISSILE_XP, createMissileState } from "../data/missile";
+import { MISSILE as M, MISSILE_TALENT_NAMES, MISSILE_UPGRADES, MISSILE_XP, createMissileState, missileMarkActive } from "../data/missile";
 import type { GuidedMissile, MissileSource, MissileTalentName, MissileUpgradeId, MissileVolley, PendingMissile } from "../data/missile";
 import { MISSILE_NOSE } from "../data/missileGeometry";
 import { MISSILE_VFX } from "../data/missileVfx";
 import { MISSILE_DAMAGE as MD } from "../data/combatBalance";
 import { WORLD } from "../data/constants";
 import { moveOnGround } from "./EnemyMovement";
+import { StaggerAction } from "./Stagger";
 import { statBase } from "../data/stats";
 import { getPlayerCombatStats } from "./CombatStats";
+import { bossInvulnerable } from "./BossSystem";
+import { canCollideWithEnemy, canTargetEnemy } from "./EnemyDamageApplication";
+import { shooterUpgradePool } from "./ShooterUpgrades";
 import { laserOutputRate, missileBaseDamage } from "./DamageMath";
 import { detonateMissile, updateMissileGround } from "./MissileCombat";
 import type { GameCore } from "./GameCore";
@@ -24,7 +28,7 @@ export function clearMissileTransient(core: GameCore, clearInventory = false, fi
   const old = core.missile;
   core.missile = { ...createMissileState(), level: old.level, xp: old.xp, upgrades: [...old.upgrades],
     rounds: old.rounds, nextId: old.nextId, ammo: clearInventory ? 0 : old.ammo,
-    heals: clearInventory ? [] : old.heals, chaseUntil: clearInventory ? 0 : old.chaseUntil,
+    chaseUntil: clearInventory ? 0 : old.chaseUntil,
     escapeUntil: clearInventory ? 0 : old.escapeUntil,
     impacts: finishVisuals ? old.impacts : [], launches: finishVisuals ? old.launches : [],
     arcs: finishVisuals ? old.arcs : [], escapes: finishVisuals ? old.escapes : [] };
@@ -33,11 +37,24 @@ export function clearMissileTransient(core: GameCore, clearInventory = false, fi
 function nearest(core: GameCore, x: number, y: number, range: number, excluded = new Set<Enemy>()) {
   let best: Enemy | null = null, distance = range;
   for (const e of core.enemies) {
-    if (e.dead || excluded.has(e)) continue;
+    if (!canTargetEnemy(core, e) || excluded.has(e)) continue;
     const d = Math.hypot(e.x - x, e.y - y);
     if (d <= distance) { distance = d; best = e; }
   }
   return best;
+}
+
+/** 独立击杀追击使用即时奖励后的装备。延后主弹、小弹、持续追击沿用母轮。 */
+function equipmentSnapshot(core: GameCore) {
+  const p = core.player;
+  const area = p.area * (missileUpgrade(core, "radius") ? MD.radiusUpgrade : 1);
+  return {
+    damage: missileDamage(core), stats: getPlayerCombatStats(p),
+    range: missileRange(core), mainRadius: M.mainRadius * area, microRadius: M.microRadius * area,
+    resonanceRadius: M.resonanceRadius * area, speed: p.projSpeed * (missileUpgrade(core, "motor") ? MD.motor : 1),
+    turn: M.turnRate * (missileUpgrade(core, "vector") ? MD.vector : 1),
+    eject: missileUpgrade(core, "eject") ? MD.fastEject : M.eject, twin: missileUpgrade(core, "twin"),
+  };
 }
 
 function beginVolley(core: GameCore, target: Enemy) {
@@ -45,23 +62,24 @@ function beginVolley(core: GameCore, target: Enemy) {
   s.rounds++;
   const third = s.rounds % M.cycle === 0;
   const traits = Object.fromEntries(MISSILE_TALENT_NAMES.map(name => [name, missileHas(core, name)])) as Record<MissileTalentName, boolean>;
-  const area = p.area * (missileUpgrade(core, "radius") ? MD.radiusUpgrade : 1);
+  const arcRound = third && traits["离子战斗部"];
+  const legacyIon = core.talentRoute.legacyIon;
+  const reload = missileReload(core);
   const v: MissileVolley = {
-    id: ++s.nextId, damage: missileDamage(core), stats: getPlayerCombatStats(p), lifesteal: p.lifesteal, traits,
-    range: missileRange(core), mainRadius: M.mainRadius * area, microRadius: M.microRadius * area,
-    resonanceRadius: M.resonanceRadius * area, speed: p.projSpeed * (missileUpgrade(core, "motor") ? MD.motor : 1),
-    turn: M.turnRate * (missileUpgrade(core, "vector") ? MD.vector : 1),
-    eject: missileUpgrade(core, "eject") ? MD.fastEject : M.eject, twin: missileUpgrade(core, "twin"),
-    ion: third && traits["离子战斗部"], pressure: third && missileUpgrade(core, "pressure"),
+    stagger: StaggerAction.regular("missile", M.reload / reload),
+    ...equipmentSnapshot(core), id: ++s.nextId, lifesteal: p.lifesteal, traits,
+    arcRound, legacyIon, ion: arcRound && (legacyIon || traits["雷爆攻坚"]),
+    lockedBeacon: traits["持续追击"] && target === s.beacon && missileMarkActive(s.beaconUntil, core.time) ? target : null,
+    lockedBeaconId: s.beaconId, beaconUsed: false, pressure: third && missileUpgrade(core, "pressure"),
     critical: Math.random() < p.crit, xpGiven: false, contactUsed: false, arcUsed: false, chaseUsed: false,
     cleared: 0, charged: new Set(), arcVisited: new Set(), roots: [target],
   };
   if (v.twin) {
-    const beacon = s.beacon === target && s.beaconUntil > core.time;
+    const beacon = s.beacon === target && missileMarkActive(s.beaconUntil, core.time);
     v.roots.push(beacon ? target : nearest(core, p.x, p.y, v.range, new Set([target])) ?? target);
   }
   s.lastVolley = v;
-  s.reload = s.reloadTotal = missileReload(core); s.dashUsed = false;
+  s.reload = s.reloadTotal = reload; s.dashUsed = false;
   s.armorUntil = traits["应急装甲"] ? core.time + s.reloadTotal * M.armorWindow : 0;
   s.pending.push({ at: core.time, volley: v, source: "main", slot: 0 });
   if (v.twin) s.pending.push({ at: core.time + M.twinDelay, volley: v, source: "main", slot: 1 });
@@ -74,7 +92,9 @@ function beginVolley(core: GameCore, target: Enemy) {
 }
 
 function smallTarget(core: GameCore, v: MissileVolley, x: number, y: number, range: number, self?: GuidedMissile) {
-  const primary = v.roots.find(e => !e.dead && Math.hypot(e.x - x, e.y - y) <= range);
+  // 延后出舱可沿用母轮的锁定，已在途的小弹失靶后须按新目标资格重新选择。
+  const eligible = self ? canTargetEnemy : canCollideWithEnemy;
+  const primary = v.roots.find(e => eligible(core, e) && core.enemies.includes(e) && Math.hypot(e.x - x, e.y - y) <= range);
   if (!v.traits["分导协同"]) return primary ?? nearest(core, x, y, range);
   const reserved = new Set(core.missile.flights.filter(p => p !== self && p.alive && p.source !== "main" && p.target && !p.target.dead).map(p => p.target as Enemy));
   const covered = new Set(core.enemies.filter(e => v.roots.some(root => !root.dead && Math.hypot(e.x - root.x, e.y - root.y) <= v.mainRadius + e.r)));
@@ -97,7 +117,8 @@ function launch(core: GameCore, v: MissileVolley, source: MissileSource, target:
 function release(core: GameCore, q: PendingMissile) {
   const v = q.volley, p = core.player;
   const root = v.roots[q.slot];
-  const target = q.source === "main" ? (root && !root.dead && Math.hypot(root.x - p.x, root.y - p.y) <= v.range ? root : null) ?? nearest(core, p.x, p.y, v.range)
+  // 双联与蜂群已随母轮起手，延迟出舱保留原锁定。只有重新索敌才要求当前可受击。
+  const target = q.source === "main" ? (root && canCollideWithEnemy(core, root) && core.enemies.includes(root) && Math.hypot(root.x - p.x, root.y - p.y) <= v.range ? root : null) ?? nearest(core, p.x, p.y, v.range)
     : smallTarget(core, v, p.x, p.y, v.range);
   if (q.source === "recovered") core.missile.reservedAmmo = Math.max(0, core.missile.reservedAmmo - 1);
   if (!target) return;
@@ -123,7 +144,8 @@ function advance(core: GameCore, p: GuidedMissile, dt: number) {
   const v = p.volley, micro = p.source === "swarm" || p.source === "recovered";
   const elapsed = Math.max(0, Math.min(dt, core.time - p.born - p.age, M.life - p.age));
   if (elapsed <= 0) return;
-  if (!p.target || p.target.dead || !core.enemies.includes(p.target)) {
+  if (!p.target || !canCollideWithEnemy(core, p.target) || !core.enemies.includes(p.target)) {
+    if (p.source === "sustained") { p.alive = false; return; }
     p.target = micro ? smallTarget(core, v, p.x, p.y, Math.min(v.range, p.pathLeft), p)
       : nearest(core, p.x, p.y, Math.min(v.range, p.pathLeft));
   }
@@ -148,14 +170,18 @@ function advance(core: GameCore, p: GuidedMissile, dt: number) {
   p.x += dx * travel; p.y += dy * travel; p.pathLeft -= travel; p.age += elapsed;
   const x2 = p.x + dx * nose, y2 = p.y + dy * nose;
   let target: Enemy | null = null, first = Infinity;
-  for (const e of core.enemies) if (!e.dead) {
+  for (const e of core.enemies) if (canCollideWithEnemy(core, e)) {
+    if (p.source === "sustained" && e !== p.target) continue;
     const t = sweptHit(x1, y1, x2, y2, e, micro ? M.microHitRadius : M.mainHitRadius);
     if (t !== null && t < first) { first = t; target = e; }
   }
   if (target) {
     p.x = x1 + (x2 - x1) * first; p.y = y1 + (y2 - y1) * first; p.alive = false;
     const pursuit = detonateMissile(core, p, target);
-    if (pursuit) launch(core, pursuit.volley, "pursuit", pursuit.target, pursuit.x, pursuit.y, 0);
+    if (pursuit) {
+      const volley = pursuit.source === "pursuit" ? { ...pursuit.volley, ...equipmentSnapshot(core) } : pursuit.volley;
+      launch(core, volley, pursuit.source, pursuit.target, pursuit.x, pursuit.y, 0);
+    }
     return;
   }
   if (igniting) core.weaponEvents.push({ kind: "ignite", x: p.x, y: p.y, angle: p.angle, at: core.time, micro });
@@ -191,13 +217,20 @@ export function updateMissile(this: GameCore, dt: number) {
   s.impacts = s.impacts.filter(e => this.time - e.at < 0.69);
   s.arcs = s.arcs.filter(e => this.time - e.at < MISSILE_VFX.arcLife);
   s.escapes = s.escapes.filter(e => this.time - e.at < 0.25);
-  s.heals = s.heals.filter(h => this.time - h.at < 1);
-  for (const [enemy, charge] of s.charges) if (enemy.dead || charge.until <= this.time) s.charges.delete(enemy);
-  if (s.beacon?.dead || s.beaconUntil <= this.time) { s.beacon = null; s.decode = 0; }
+  // 只暂停本步开始前仍有效的首领标记，不复活已到期的标记，也不触发续标表现。
+  const previous = this.time - dt;
+  for (const [enemy, charge] of s.charges) {
+    if (!enemy.dead && missileMarkActive(charge.until, previous) && bossInvulnerable(this, enemy)) charge.until += dt;
+    if (enemy.dead || !missileMarkActive(charge.until, this.time)) s.charges.delete(enemy);
+  }
+  if (s.beacon && !s.beacon.dead && missileMarkActive(s.beaconUntil, previous) && bossInvulnerable(this, s.beacon)) s.beaconUntil += dt;
+  if (s.beacon && (!canCollideWithEnemy(this, s.beacon) || !this.enemies.includes(s.beacon) || !missileMarkActive(s.beaconUntil, this.time))) {
+    s.beacon = null; s.decode = 0;
+  }
   if (!this.tutorialMode && this.wavePhase !== "fight") return;
   s.reload = Math.max(0, s.reload - dt);
   if (s.reload <= 1e-9) {
-    const marked = s.beacon && !s.beacon.dead && Math.hypot(s.beacon.x - this.player.x, s.beacon.y - this.player.y) <= missileRange(this) ? s.beacon : null;
+    const marked = s.beacon && canTargetEnemy(this, s.beacon) && Math.hypot(s.beacon.x - this.player.x, s.beacon.y - this.player.y) <= missileRange(this) ? s.beacon : null;
     const target = marked ?? nearest(this, this.player.x, this.player.y, missileRange(this));
     if (target) beginVolley(this, target);
   }
@@ -226,7 +259,7 @@ export function devSetMissileLevel(this: GameCore, level: number) {
   const s = this.missile;
   s.level = Math.max(1, Math.min(MISSILE_XP.length, Math.floor(level))); s.xp = 0; s.upgrades = [];
   for (let lv = 4; lv <= s.level; lv++) {
-    const next = MISSILE_UPGRADES.find(u => u.minLevel <= lv && !s.upgrades.includes(u.id));
+    const [next] = shooterUpgradePool(MISSILE_UPGRADES, s.upgrades, lv, "twin", "reload");
     if (!next) throw new Error(`Missile upgrade pool empty at DEV level ${lv}`);
     s.upgrades.push(next.id);
   }

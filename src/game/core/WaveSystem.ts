@@ -9,7 +9,9 @@ import { eliteBatches } from "../data/waveBatches";
 import { WaveBatches } from "./WaveBatches";
 import { shieldRebuildSeconds } from "../data/warriorBalance";
 import { STANDARD_VICTORY_WAVE } from "../data/difficulty";
-import { attrPicksPerWave } from "./AttributeSystem";
+import { planRest } from "../data/growthRules";
+import { hasTriDash } from "./CombatInput";
+import { settleRestHealing, settleSurplusPotions } from "./Healing";
 import { showReward, showWaveStart } from "./ProgressNotices";
 import type { GameCore } from "./GameCore";
 function standardQuota(wave: number) {
@@ -25,9 +27,9 @@ export function eliteQuotaForWave(n: number): number {
   return eliteBatches(n).length;
 }
 
-/** 标准局和无尽沿用同一节奏，候选耗尽的补偿由 TalentSystem 发放。 */
+/** 标准局和无尽沿用同一节奏，太刀独立处理。 */
 export function isTalentWave(wave: number): boolean {
-  return wave % 4 === 3;
+  return wave > 0 && planRest(wave, 0, false).scheduled;
 }
 
 export function startNextWave(this: GameCore) {
@@ -38,7 +40,8 @@ export function startNextWave(this: GameCore) {
     this.bpMode === "attr" ||
     this.bpMode === "box" ||
     this.bpMode === "level" ||
-    this.pendingLevels > 0 ||
+    this.pendingLevels > 0 || this.growth.legacy || this.boxPicks > 0 ||
+    this.attrPicks > 0 || this.attributePoints > 0 || this.attrChoices.length > 0 ||
     this.mageElementPickPending
   )
     return false;
@@ -53,6 +56,8 @@ export function startNextWave(this: GameCore) {
     }
   }
   this.bpMode = null;
+  // 仅真正开波才清空窗口，与从休整断点继续一致。同波增援不经过此处。
+  this.lifestealWindow.length = 0;
   clearBossTransient(this);
   this.enemyVisualEvents = [];
   this.texts = this.texts.filter(t => !t.progressNotice);
@@ -73,10 +78,7 @@ export function startNextWave(this: GameCore) {
   this.themeGuarantee = isBossWave(this.waveN) ? null : theme.signature ?? null;
   // S2：每波重置节点天赋开关（同一波多只精英只发一次）
   this.waveTalentGiven = false;
-  // S1：属性次数按波发放，波末消费
-  // #134：换波清零单波额度，再走统一入口（基础额度与宝箱共享同一个 3 次上限）
   this.attrGrantedThisWave = 0;
-  this.grantAttrPicks(attrPicksPerWave(this.waveN));
   this.beginWaveReport();
   this.quota = this.waveQuota(this.waveN);
   this.spawnedThisWave = 0;
@@ -93,11 +95,7 @@ export function startNextWave(this: GameCore) {
     spawnQuotaBoss(this);
     this.spawnedThisWave = 1;
   }
-  // 大剑护盾链：铁壁每波至少给 1 层护盾，额外层数靠充能补。
-  if ((this.player.upCounts["铁壁"] || 0) > 0) {
-    this.player.shield = Math.max(1, this.player.shield);
-    this.player.shieldCd = shieldRebuildSeconds(this.player.upCounts);
-  }
+  prepareWaveDefenses(this);
   this.player.ndUsed = false; // 不屈战魂: 每波重置
   this.warriorBloodDebtStacks = 0;
   this.warriorBloodDebtT = 0;
@@ -106,7 +104,43 @@ export function startNextWave(this: GameCore) {
   return true;
 }
 
+/** 只在开波通过存档及选卡检查后调用。补格不推进招式，也不触发冲刺收尾。 */
+function prepareWaveDefenses(core: GameCore) {
+  const p = core.player;
+  core.combatInput.clear();
+  p.dashT = -1;
+  p.dashRe = 0;
+  p.dashCharges = hasTriDash(core) ? 1 : p.dashLv ? 1 + p.dashChargeLv : 0;
+  core.warriorTriSlotRe.fill(0);
+  core.magePhaseCd = core.mageMirrorCd = 0;
+  core.contactKnockCd = core.counterCd = 0;
+  core.laser.escapeCd = core.missile.escapeUntil = 0;
+  if (p.upCounts["铁壁"] && p.shieldMax > 0) {
+    // 保底已完成原先在充的第一层。已有层时保留未完成的真实战斗进度。
+    if (p.shield === 0 || p.shield >= p.shieldMax)
+      p.shieldCd = shieldRebuildSeconds(p.upCounts);
+    p.shield = Math.max(1, p.shield);
+  }
+}
+
+/** 保留已装填、一次性机会、连段、个人积累和独立战斗计时。 */
+function endTemporaryEffects(core: GameCore) {
+  core.player.hurtCd = core.enemySlowT = core.bossSlowT = 0;
+  core.webs.clear();
+  core.dashFireBoostT = core.dodgeBoostT = core.dodgeProcT = 0;
+  core.bullets.length = core.missiles.length = core.trailZones.length = core.burnZones.length = 0;
+  core.magePhaseT = core.mageShield = core.mageShieldT = core.mageShieldMaxT = 0;
+  core.mageDecoys.length = core.mageDelayedBlasts.length = core.mageGroundZones.length = 0;
+  core.magePrism = core.mageFirePulse = core.mageBridgeFx = null;
+  core.katanaWindShield = core.katanaWindShieldT = 0;
+  core.warriorLeapInvulnT = core.warriorLeapHasteT = core.warriorIaiHasteT = 0;
+  core.warriorLianShanT = core.warriorHeavyReadyT = core.warriorResolveT = core.warriorDashBoostT = 0;
+  core.warriorBloodDebtStacks = core.warriorBloodDebtT = 0;
+  core.warriorWaves.length = core.warriorEchoes.length = 0;
+}
+
 export function enterRest(this: GameCore) {
+  if (this.tutorialMode || this.state !== "play" || this.attrMilestoneWave === this.waveN) return;
   this.finishWaveReport();
   if (
     this.waveN >= STANDARD_VICTORY_WAVE &&
@@ -118,6 +152,8 @@ export function enterRest(this: GameCore) {
   }
   // W30 由 triggerVictory 同步。普通波在发卡前同步，失败则保留待记击杀。
   this.syncRunCodex();
+  endTemporaryEffects(this);
+  settleRestHealing(this);
   this.iaiStar = null;
   this.iaiAfterblades.length = 0;
   this.clearKatanaShadows();
@@ -130,33 +166,19 @@ export function enterRest(this: GameCore) {
     this.katanaGales.length = 0;
   }
   this.bpMode = "rest";
-  // 太刀的待选已在击杀时登记。其他武器标准局开局一次，加上 W3/7/11/15/19/23/27 共八次，无尽从 W31 起继续。
-  if (!isKatanaRun(this) && isTalentWave(this.waveN) && !this.waveTalentGiven) {
+  this.attrMilestoneWave = this.waveN;
+  const plan = planRest(this.waveN, this.growth.emblems, isKatanaRun(this));
+  if (this.growth.legacy?.phase === "victory") {
+    // 旧胜利首次继续仅补旧额度并保底双选，不能再追加新局发放。
+    this.settleGrowth();
+  } else {
+    this.growth.emblems = plan.carry;
+    this.grantAttrPicks(plan.picks);
+  }
+  if (plan.scheduled && !this.waveTalentGiven) {
     this.waveTalentGiven = true;
     this.pendingLevels++;
     showReward(this, "天赋选择 +1");
-  }
-  // S2：宝箱改为「属性选择次数」。
-  // 天赋已是一次性获得（max=1），原来的「宝箱强化已学天赋」没有对象可强化，
-  // 且 rollBoxPicks 的 `lv > 0 && lv < max` 会恒假——不报错，只会静默退化成
-  // 「转经验 + 血包」（Issue #71 兜底）。在属性阶段之前折算，属性面板一次拿到
-  // 全部次数，休整链保持「属性 → 天赋 → 报告」三步。
-  if (this.boxPicks > 0) {
-    // #134：宝箱也走统一入口，受单波额度约束（基础 + 宝箱合计 ≤ 3）
-    const granted = this.grantAttrPicks(this.boxPicks);
-    const lost = this.boxPicks - granted;
-    showReward(this, lost > 0 ? `宝箱 +${granted} 次属性（本波已满）` : `宝箱 +${granted} 次属性`);
-    this.boxPicks = 0;
-  }
-  // v139：精英波（4/8/12/16/20/24/28）额外给 1 次属性消费额度，
-  // 让升级点有出口、不长期堆积；额度与精英刷新规则共用同一函数。
-  if (
-    (eliteQuotaForWave(this.waveN) > 0 || isBossWave(this.waveN)) &&
-    this.attrMilestoneWave !== this.waveN
-  ) {
-    this.attrMilestoneWave = this.waveN;
-    this.attrPicks += 1;
-    showReward(this, `${isBossWave(this.waveN) ? "首领波" : "精英波"} · 选择额度 +1`);
   }
   this.advanceRestChoices();
 }
@@ -177,7 +199,7 @@ function spawnQuotaBoss(core: GameCore) {
 
 export function updateWave(this: GameCore, dt: number) {
   // v83：教程练习场冻结波次，不刷怪、不结算、不进入休整。
-  if (this.tutorialMode) return;
+  if (this.tutorialMode || this.player.hp <= 0) return;
   // ---- 波次推进: 刷满配额且全部清空才算过波 ----
   if (this.wavePhase === "fight") {
     if (isBossWave(this.waveN) && this.spawnedThisWave < this.quota) {
@@ -192,18 +214,20 @@ export function updateWave(this: GameCore, dt: number) {
           this.spawnCd = Math.max(0.32, 1.2 - this.waveN * 0.07);
         }
       }
-    } else if (this.enemies.length === 0 && !this.warriorLeapState) {
+    } else if (this.enemies.length === 0) {
+      this.confirmWaveClear();
+      if (this.warriorLeapState) return;
       // 神速收刀或沿途一击可能在回身中途清场。只等已起步的真身抵达，不等留刀和余光。
       if (this.ultimate.returning && this.ultimate.shadow?.active) return;
       this.waveBatches = null;
-      clearBossTransient(this);
+      clearBossTransient(this, true);
       // 本波怪清空 → 收尾: 先吸经验球、选完升级，再收宝箱，最后休整
       this.arena.clearOnRest(this);
       this.clearKatanaShadows();
       this.wavePhase = "collect";
       // 战斗已结束，敌方在途攻击不应命中正在收球或选卡的玩家。
       this.ebullets = [];
-      this.webs.clear();
+      this.webs.cancelShots();
       if (this.prof==='mage' && this.mageWeapon==='domain') clearDomainTransient(this,true);
       if (this.prof === "shooter" && this.shooterWeapon === "missile") clearMissileTransient(this, false, true);
       this.gems.forEach((g) => (g.auto = true));
@@ -215,6 +239,7 @@ export function updateWave(this: GameCore, dt: number) {
     // 等冲刺或跃击结尾结算完毕，再一起保存武器进度与待选面板。
     if (this.ultimate.charge.active || this.gems.length || this.boxes.length || this.dashProtected || this.warriorLeapState) return;
     if (this.prof === "mage" && this.mageWeapon === "arcane" && this.castPhase !== "idle") return;
+    settleSurplusPotions(this);
     this.completeShardMilestone();
     this.enterRest();
   }

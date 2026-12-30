@@ -9,7 +9,8 @@ import { FIXED_STEP } from "../game/core/FixedClock";
 import { SHADOW_ART_DAMAGE, SHADOW_DAMAGE_RATIO } from "../game/data/combatBalance";
 import { katanaSchools } from "../game/data/katanaDraft";
 import { hasKatanaTechnique, isKatanaRun, SHADOW_CORE, SHADOW_SEVER, SHADOW_RETURN } from "../game/data/katanaRework";
-import { iaiDamageRatio } from "../game/core/DamageMath";
+import { iaiDamageRatio, lifestealLimit, playerMitigation, playerResistance } from "../game/core/DamageMath";
+import { activePlayerMitigation } from "../game/core/CombatStats";
 import { chargedFireRate } from "../game/core/AttackSystem";
 import { professionPierce } from "../game/core/AttributeSources";
 import {
@@ -20,6 +21,7 @@ import {
   critMultiplier,
   laserDps,
   laserFocusMultiplier,
+  laserFocusPenetration,
   laserOutputRate,
   laserPierceRetention,
   mageBeatDamageMul,
@@ -30,6 +32,7 @@ import { isDomain } from "../game/core/DomainSystem";
 import type { GameCore } from "../game/core/GameCore";
 import {
   laserBeamCount,
+  laserCycleDps,
   laserDuration,
   laserRange,
   laserRecharge,
@@ -42,7 +45,6 @@ import {
   mageDirectDamageMul,
   mageIsGrandmaster,
   magePrismTier,
-  mageReactionIcd,
 } from "../game/core/MageProgressionSystem";
 import {
   mageBodyDirectMul, mageCircleRadius, mageInterval, mageWardShieldAmount, mageWindup,
@@ -57,8 +59,8 @@ import { playerMoveSpeed } from "../game/core/PlayerSystem";
 import { katanaLevel } from "../game/data/katanaGrowth";
 import { warriorIaiCap, warriorIaiStep, warriorSwingDamage, warriorSwingRate } from "../game/core/WarriorSystem";
 import { currentHealingEfficiency } from "../game/core/CombatSystem";
-import { COMBAT_BALANCE, LASER_DAMAGE, MISSILE_DAMAGE } from "../game/data/combatBalance";
-import { fmtHp, SPECIAL_SHOT_EVERY } from "../game/data/constants";
+import { CONDITIONAL_DAMAGE, LASER_DAMAGE, MISSILE_DAMAGE } from "../game/data/combatBalance";
+import { fmtHp, hitAmountText, SPECIAL_SHOT_EVERY } from "../game/data/constants";
 import { DAMAGE_TYPES, RESISTANCE_TYPES } from "../game/data/damageTypes";
 import { difficultyPercent } from "../game/data/difficulty";
 import { DOMAIN, domainXpNext } from "../game/data/domain";
@@ -81,10 +83,10 @@ import { COMBAT_ACTIONS, dashCount, nextTriSlot, weaponSkill, type CombatAction 
 import { PAD } from "../input/GamepadSource";
 import { actionLabel, currentInput, keycap } from "./inputHints";
 import { KNOCK, knockLevel } from "../game/data/knockback";
-import { LASER, LASER_UPGRADES, LASER_XP } from "../game/data/laser";
+import { LASER, LASER_UPGRADES, LASER_XP, equippedLaserUpgrades } from "../game/data/laser";
 import { levelGrowthSteps, levelGrowthSummary } from "../game/data/levelGrowth";
 import { MAGE_BALANCE } from "../game/data/mageBalance";
-import { MISSILE, MISSILE_UPGRADES, MISSILE_XP } from "../game/data/missile";
+import { MISSILE, MISSILE_UPGRADES, MISSILE_XP, missileMarkActive } from "../game/data/missile";
 import {
   OVERLOAD_DAMAGE_MUL,
   OVERLOAD_EVERY,
@@ -172,7 +174,8 @@ function greatswordMovement(core: GameCore): [string, string] {
     const i = core.warriorTriDashStage;
     const attack = weaponSkill(core);
     const timer = core.warriorTriSlotRe[nextTriSlot(core)];
-    const status = core.warriorLeapState?.triStage3 ? "无敌中"
+    const status = core.wavePhase === "rest" ? "开波补满"
+      : core.warriorLeapState?.triStage3 ? "无敌中"
       : core.warriorTriDashActive ? "施放中" : timer <= 0 ? "就绪"
       : timer < 0.1 ? "即将就绪" : `${timer.toFixed(1)} 秒后就绪`;
     return [lbl("swirl", `第 ${i + 1} 段`) + command(core, "skill"), `${dashCount(core)}/3 格 · ${attack} · ${status}`];
@@ -181,7 +184,8 @@ function greatswordMovement(core: GameCore): [string, string] {
     ? core.warriorLeapState.phase === "fall" ? "下落无敌" : "蓄力中"
     : p.dashT > 0 ? "冲刺中" : "";
   const capacity = 1 + p.dashChargeLv;
-  const progress = p.dashCharges >= capacity ? "已充满"
+  const progress = core.wavePhase === "rest" ? "开波补满"
+    : p.dashCharges >= capacity ? "已充满"
     : p.dashRe < 0.1 ? "即将充好" : `下一格还需 ${p.dashRe.toFixed(1)} 秒`;
   return [leap ? lbl("leap", "跃击") + command(core, "skill") : lbl("dagger", "冲刺") + command(core, "dash"), `${p.dashCharges}/${capacity} 格 · ${action || progress}`];
 }
@@ -203,7 +207,7 @@ function chargedStats(core: GameCore) {
   };
 }
 
-/** 只读当前这一轮。照射开始后，武器升级不会追溯修改这一轮的时间和单束基准。 */
+/** 当前面板随照射更新。中途获得的武器等级和配件另标下轮生效。 */
 function laserReadout(core: GameCore, healing: number) {
   const p = core.player, l = core.laser;
   const channel = l.phase === "channel", recharge = l.phase === "recharge";
@@ -218,56 +222,55 @@ function laserReadout(core: GameCore, healing: number) {
     [lbl("clock", channel ? "本轮照射" : "每轮照射"), seconds(channel ? l.total : laserDuration(core))],
     [lbl("battery", "常规回充"), seconds(laserRecharge(core))],
   ];
-  if (channel && l.dps.toFixed(1) !== laserDps(p, core.laserLevel).toFixed(1))
-    rows.push([lbl("lightning", "本轮单束"), `${l.dps.toFixed(1)}/秒`]);
+  if (l.phase !== "idle" && l.cycleLevel !== core.laserLevel)
+    rows.push([lbl("lightning", "下轮单束"), `${laserDps(p, core.laserLevel).toFixed(1)}/秒`]);
   if (l.phase !== "idle" && l.recycle > 0)
     rows.push([lbl("recycle", channel ? "预计回充" : "本轮回充"), seconds(channel ? laserRecharge(core, l.recycle) : l.total)]);
   if (recharge && p.upCounts["冷却滑行"])
     rows.push([lbl("boot", "冷却滑行"), l.dashCoolingUsed ? "本轮已用" : "冲刺可减半"]);
-  if (!hasLock) {
-    rows.push([lbl("target", "焦点"), "学会「锁相」后开启"]);
-  } else {
-    const aims = count === 3 ? [l, l.sideAims[-1], l.sideAims[1]] : [l];
-    aims.forEach((aim, i) => {
-      const threshold = aim.focus < LASER_DAMAGE.highFocus ? LASER_DAMAGE.highFocus : 1;
-      const focus = displayProgress(aim.focus * 100, threshold * 100, 1) + "%";
-      const bonus = displayProgress((laserFocusMultiplier(aim.focus) - 1) * 100, LASER_DAMAGE.focusBonus * 100, 1);
-      const value = aim.target ? `${focus} · 增伤 ${bonus}%` :
-        aim.focus > 0 ? `接力保留 ${focus}` : "等待锁定";
-      rows.push([lbl("target", count === 3 ? `第 ${i + 1} 束焦点` : "当前焦点"), value]);
-    });
-  }
+  const aims = count === 3 ? [l, l.sideAims[-1], l.sideAims[1]] : [l];
+  const maxPen = laserFocusPenetration(1, hasLock);
+  aims.forEach((aim, i) => {
+    const threshold = aim.focus < LASER_DAMAGE.highFocus ? LASER_DAMAGE.highFocus : 1;
+    const focus = displayProgress(aim.focus * 100, threshold * 100, 1) + "%";
+    const pen = displayProgress(laserFocusPenetration(aim.focus, hasLock) * 100, maxPen * 100, 1);
+    const bonus = displayProgress((laserFocusMultiplier(aim.focus) - 1) * 100, LASER_DAMAGE.focusBonus * 100, 1);
+    const value = aim.target ? `${focus} · 穿甲 ${pen}%` + (hasLock ? ` · 增伤 ${bonus}%` : "") :
+      aim.focus > 0 ? `接力保留 ${focus}` : "等待锁定";
+    rows.push([lbl("target", count === 3 ? `第 ${i + 1} 束焦点` : "当前焦点"), value]);
+  });
 
   rows.push([lbl("diamond", "武器等级"), `${core.laserLevel}/${LASER_XP.length}`]);
   if (l.phase !== "idle" && !core.tutorialMode && !maxed)
-    rows.push([lbl("sprout", "本轮经验"), `${displayProgress(l.cycleXp, LASER.xpPerCycle)}/${LASER.xpPerCycle}`]);
+    rows.push([lbl("sprout", "本轮经验"), `${displayProgress(l.cycleXp, l.cycleXpCap)}/${l.cycleXpCap}`]);
 
+  const grace = p.upCounts["预热电池"] ? 0.4 : LASER.focusGrace;
   const rules: [string, string][] = [
-    ["武器经验", `主光束照到敌人，每秒 +${LASER.xpPerSecond}，每轮最多 +${LASER.xpPerCycle}。同时照到多个敌人或多束集火都只计一份时间。余辉、残像和脉冲不计。`],
-    ["光束输出", "提高单束每秒伤害。每轮开始时确定基准，不含聚焦、暴击、增伤或敌人防御。"],
+    ["武器经验", `主光束有效照射每秒 +${LASER.xpPerSecond}，本轮上限 ${laserDuration(core) * LASER.xpPerSecond}。多束、多目标只计一次，余辉、残像与脉冲不计。升级不改变已开出的光束，快速回充从本轮收束起生效。`],
+    ["光束输出", "提高单束每秒伤害。照射中随面板变化，不含聚焦、暴击、增伤或敌人防御。"],
+    ["聚焦", `每束照中自己的锁定目标，通常 ${LASER.focusTime} 秒蓄满，对它最多穿甲 ${pct(maxPen)}。${hasLock ? `锁相还使主束最多增伤 ${pct(LASER_DAMAGE.focusBonus)}。` : ""}回充保留焦点。照偏超过 ${grace} 秒或失锁会清空。${p.upCounts["猎手接力"] ? `主束击杀锁定目标时保留 ${pct(LASER_DAMAGE.focusRelay)} 焦点。` : ""}`],
     ["回充效率", `缩短两轮之间的等待，聚焦速度不变。${p.upCounts["余能回收"] ? "先减去击杀回收的时间，再算效率。" : ""}回充开始时最短 ${LASER.minRecharge} 秒。${p.upCounts["冷却滑行"] ? "回充中首次冲刺可再减半剩余时间。" : ""}`],
   ];
   if (hasLock) {
-    const grace = p.upCounts["预热电池"] ? 0.4 : LASER.focusGrace;
-    rules.push(["锁相", `持续照射锁定目标，通常 ${LASER.focusTime} 秒蓄满，对它最多增伤 ${pct(LASER_DAMAGE.focusBonus)}。回充时保留焦点。照偏超过 ${grace} 秒或失去锁定会清空。${p.upCounts["猎手接力"] ? `主光束击杀锁定目标时保留 ${pct(LASER_DAMAGE.focusRelay)} 焦点。` : ""}`]);
     if (p.upCounts["远距校准"])
       rules.push(["远距校准", `目标距离达到射程的 60% 时，焦点积累速度 ×${LASER_DAMAGE.farFocusSpeed}。`]);
     if (p.upCounts["热穿"])
       rules.push(["热穿", `焦点达到 ${pct(LASER_DAMAGE.highFocus)}，主光束穿过锁定目标后不再继续衰减。前面的衰减仍保留。`]);
   }
-  const collapse = core.laserUpgrades.includes("collapse");
+  const collapse = equippedLaserUpgrades(core).includes("collapse");
   const melt = !!p.upCounts["熔断"];
   if (melt || collapse) {
     const pulse = [
       collapse ? `坍缩脉冲造成 ${pct(LASER_DAMAGE.collapse)} 攻击伤害。` : "",
-      melt ? `满焦点时熔断造成 ${pct(LASER_DAMAGE.meltdown)} 攻击伤害，并清空该束焦点。` : "",
+      melt ? `满焦时熔断造成 ${pct(LASER_DAMAGE.meltdown)} 攻击伤害，保留 ${pct(LASER_DAMAGE.meltdownRetention)} 焦点。` : "",
       melt && collapse ? `同一束同时触发时合为 ${pct(LASER_DAMAGE.collapse + LASER_DAMAGE.meltdown)}。` : "",
     ].join("");
-    rules.push(["照射结束", pulse + "脉冲逐个贯穿衰减，不暴击、不吸血、不触发命中特效。"]);
+    rules.push(["照射结束", pulse + "脉冲逐个贯穿衰减，只对原目标继承聚焦穿甲，不继承锁相增伤。不暴击、不吸血、不触发命中特效。"]);
   }
   rules.push(
-    ["暴击与命中", `同一敌人每 ${LASER.procInterval} 秒最多判定一次暴击、触发一次命中特效。多束共用这次判定。`],
-    ["吸血", lifestealRule("主光束", LASER_DAMAGE.lifesteal, LASER.lifeStealHpPerSecond, healing, "每秒")],
+    ["暴击与命中", `同一敌人每 ${LASER.procInterval} 秒最多判定一次暴击、触发一次命中特效。多束共用这次判定，暴击伤害随照射时的面板变化。`],
+    ["吸血", lifestealRule("主光束", LASER_DAMAGE.lifesteal, lifestealLimit(core, 1, p.lifesteal, 1), healing, "近 1 秒") +
+      "照射时读取吸血率，多束、多目标共享上限。"],
   );
   return { rows, rules, state };
 }
@@ -890,15 +893,15 @@ export class StatsPanelUI {
       const lv = this.core.domain.level;
       const maxLv = DOMAIN.maxLevel;
       const need = domainXpNext(lv);
-      const pct = need ? Math.max(0, Math.min(100, (this.core.domain.xp / need) * 100)) : 100;
-      const txt = this.core.tutorialMode ? "练习不计" : need ? `${this.core.domain.xp}/${need} 点经验` : "已满级";
+      const pct = need ? displayProgress((this.core.domain.xp / need) * 100, 100, 1) : 100;
+      const txt = this.core.tutorialMode ? "练习不计" : need ? `${displayProgress(this.core.domain.xp, need)}/${need} 点经验` : "已满级";
       progressHtml = this.heroProgressBar(`武器 Lv.${lv}/${maxLv}`, txt, pct, "domain");
     } else if (isMage) {
       const lv = this.core.mageStaffLevel;
       const maxLv = STAFF_LEVELS.length;
       const need = STAFF_LEVELS[lv - 1]?.xpToNext ?? null;
-      const pct = need === null ? 100 : Math.max(0, Math.min(100, (this.core.mageStaffXp / need) * 100));
-      const txt = need === null ? "已满级" : `${this.core.mageStaffXp}/${need} 完成施法`;
+      const pct = need === null ? 100 : displayProgress((this.core.mageStaffXp / need) * 100, 100, 1);
+      const txt = need === null ? "已满级" : `${displayProgress(this.core.mageStaffXp, need)}/${need} 点经验`;
       progressHtml = this.heroProgressBar(`法杖 Lv.${lv}/${maxLv}`, txt, pct, "mage");
     } else if (isLaser) {
       const lv = this.core.laserLevel;
@@ -954,19 +957,21 @@ export class StatsPanelUI {
         : isWarrior
           ? `穿甲 ${Math.round(WARRIOR_BALANCE.armorPen * 100)}%`
           : isLaser
-            ? `单束 ${laserDps(p, this.core.laserLevel).toFixed(1)}/秒`
+            ? `单束 ${laserCycleDps(this.core).toFixed(1)}/秒`
             : isMissile
               ? `主弹基准 ${missileDamage(this.core).toFixed(1)}`
               : `强化基准 ${chargedStats(this.core).special.toFixed(1)}`;
 
     const hpRatio = p.maxhp > 0 ? Math.max(0, Math.min(100, (p.hp / p.maxhp) * 100)) : 0;
     const hpLow = hpRatio > 0 && hpRatio < 45;
+    const hpWidth = p.hp > 0 && p.hp < p.maxhp
+      ? `clamp(1px, ${hpRatio}%, 100% - 1px)` : `${hpRatio}%`;
 
     const defVal = p.defense ?? 0;
     const physMit = physMitPct(defVal);
     const armorText = `护甲 ${Number(defVal.toFixed(1))}`;
     const armorSub = p.tough > 0
-      ? `${armorText}·减伤 ${Math.round(p.tough * 100)}%`
+      ? `${armorText}·减伤 ${Math.round(playerMitigation(p.tough) * 100)}%`
       : armorText;
 
     const lianShanActive = isWarrior && this.core.warriorLianShanT > 0;
@@ -1021,7 +1026,7 @@ export class StatsPanelUI {
         <div class="px-card stats-kpi kpi-hp${hpLow ? " is-low" : ""}">
           <div class="kpi-k">${renderIcon("heart", "1em")} <span>生命</span></div>
           <div class="kpi-v px-num">${esc(fmtHp(p.hp, p.maxhp))}</div>
-          <div class="kpi-hp-track" aria-hidden="true"><div class="kpi-hp-fill" style="width:${hpRatio.toFixed(1)}%"></div></div>
+          <div class="kpi-hp-track" aria-hidden="true"><div class="kpi-hp-fill" style="width:${hpWidth}"></div></div>
         </div>
         <div class="px-card stats-kpi kpi-def">
           <div class="kpi-k">${renderIcon("armor", "1em")} <span>护甲减伤</span></div>
@@ -1243,7 +1248,9 @@ export class StatsPanelUI {
                         lbl("shield", "护盾"),
                         `${p.shield}/${p.shieldMax}${
                           p.shield < p.shieldMax
-                            ? ` · 下一层还需 ${Math.ceil(p.shieldCd)} 秒`
+                            ? this.core.wavePhase === "rest" && p.shield === 0
+                              ? " · 开波补 1 层"
+                              : ` · 再战 ${Math.ceil(p.shieldCd)} 秒回 1 层`
                             : ""
                         }`,
                       ],
@@ -1354,7 +1361,7 @@ export class StatsPanelUI {
             ? ([
                 [
                   lbl("laser", "单束每秒伤害"),
-                  laserDps(p, this.core.laserLevel).toFixed(1),
+                  laserCycleDps(this.core).toFixed(1),
                 ],
               ] as [string, string | number][])
             : isMissile
@@ -1434,7 +1441,7 @@ export class StatsPanelUI {
             : []
           : isLaser
             ? ([[lbl("laser", "每次贯穿"), `保留 ${pct(laserPierceRetention(
-                this.core.laserUpgrades.includes("pierce"), !!p.upCounts["偏振穿透"],
+                equippedLaserUpgrades(this.core).includes("pierce"), !!p.upCounts["偏振穿透"],
               ))} 伤害`]] as [
                 string,
                 string | number,
@@ -1511,11 +1518,13 @@ export class StatsPanelUI {
     if (p.shield > 0) knockRows.push([lbl("shield", "护盾反震"), knockLevel(KNOCK.shock)]);
     if (p.upCounts["荆棘重铠"]) knockRows.push([lbl("cactus", "荆棘反伤"), knockLevel(KNOCK.thorns)]);
 
+    const direct = activePlayerMitigation(this.core, "hit");
+    const continuous = activePlayerMitigation(this.core, "dot");
     const survivalRows: [string, string | number][] = [
       [lbl("heart", "生命"), fmtHp(p.hp, p.maxhp)],
       [
         lbl("armor", "护甲"),
-        p.defense ? `${Number(p.defense.toFixed(1))}（物理/引力减伤 ${physMitPct(p.defense)}%）` : "—",
+        p.defense ? `${Number(p.defense.toFixed(1))}（物理/能量/引力减伤 ${physMitPct(p.defense)}%）` : "—",
       ],
       ...(isMage || RESISTANCE_TYPES.some((type) => (resist[type] ?? 0) !== 0)
         ? RESISTANCE_TYPES.map((type): [string, string | number] => {
@@ -1530,25 +1539,26 @@ export class StatsPanelUI {
             const value = resist[type] ?? 0;
             return [
               lbl(icon, `${DAMAGE_TYPES[type].label}抗性`),
-              value
-                ? pct(
-                    Math.max(
-                      COMBAT_BALANCE.resistanceFloor,
-                      Math.min(value, COMBAT_BALANCE.resistanceCap),
-                    ),
-                  )
-                : "—",
+              value ? pct(playerResistance(value)) : "—",
             ];
           })
         : []),
       [lbl("swirl", "闪避"), p.dodge ? (p.dodge * 100).toFixed(1) + "%" : "—"],
     ];
+    if (direct > 0 || continuous > 0)
+      survivalRows.push([lbl("shield", "当前普通减伤"), direct === continuous
+        ? difficultyPercent(direct)
+        : `直接 ${difficultyPercent(direct)} / 持续 ${difficultyPercent(continuous)}`]);
+    if (this.core.dodgeProcT > 0 && p.upCounts["赌命"])
+      survivalRows.push([lbl("heart", "赌命 · 额外承伤"), "+" + pct(CONDITIONAL_DAMAGE.gambleIncoming - 1)]);
 
     const healing = currentHealingEfficiency(this.core);
     const sustainRows: [string, string | number][] = [
       [lbl("fang", "吸血"), p.lifesteal ? Number((p.lifesteal * 100).toFixed(2)) + "%" : "—"],
-      [lbl("sparkle", "生命回复"), p.regen ? (p.regen * healing).toFixed(2) + "/秒" : "—"],
+      [lbl("sparkle", "生命回复"), p.regen ? "战斗中 " + (p.regen * healing).toFixed(2) + "/秒" : "—"],
     ];
+    if (p.lifesteal > 0) sustainRows.push([lbl("blood", "近 1 秒吸血上限"),
+      `${hitAmountText(lifestealLimit(this.core, p.maxhp, p.lifesteal, healing))} HP`]);
     if (healing < 1 || wave.preview) {
       sustainRows.push([lbl("tornado", "本波治疗和吸血效率"), difficultyPercent(healing)]);
     }
@@ -1729,6 +1739,7 @@ export class StatsPanelUI {
         const upgrades = LASER_UPGRADES.filter((u) =>
           this.core.laserUpgrades.includes(u.id),
         );
+        const equipped = equippedLaserUpgrades(this.core);
         if (specialUpgradesTitle)
           specialUpgradesTitle.textContent =
             `当前升级 (${upgrades.length}/${LASER_UPGRADES.length})`;
@@ -1737,10 +1748,10 @@ export class StatsPanelUI {
             ? upgrades
                 .map(
                   (u) =>
-                    `<div class="special-upgrade"><span class="su-name">${esc(u.name)}</span><span class="su-desc">${esc(compactSep(u.desc))}</span></div>`,
+                    `<div class="special-upgrade"><span class="su-name">${esc(u.name)}${u.id === "cooling" || equipped.includes(u.id) ? "" : " · 下轮生效"}</span><span class="su-desc">${esc(compactSep(u.desc))}</span></div>`,
                 )
                 .join("")
-            : '<div class="special-upgrade-empty">Lv.4 起，每级随机获得一项不重复的升级</div>';
+            : '<div class="special-upgrade-empty">Lv.4 起每级一项，最迟 Lv.9 获得快速回充，Lv.10 获得三联激光</div>';
       } else if (isShooter && isMissile) {
         const m = this.core.missile;
         const twin = m.upgrades.includes("twin");
@@ -1748,7 +1759,8 @@ export class StatsPanelUI {
         const thirdEffects = [
           ...(m.upgrades.includes("pressure") ? ["增压"] : []),
           ...(p.upCounts["蜂巢弹舱"] ? ["蜂群"] : []),
-          ...(p.upCounts["离子战斗部"] ? ["离子"] : []),
+          ...(p.upCounts["离子战斗部"] ? ["电弧"] : []),
+          ...(this.core.talentRoute.legacyIon || p.upCounts["雷爆攻坚"] ? ["雷爆"] : []),
         ];
         const rows: [string, string][] = [
           [lbl("repeat", "已发射"), `${m.rounds} 轮`],
@@ -1772,13 +1784,14 @@ export class StatsPanelUI {
         specialEl.innerHTML = renderRows(rows);
         const statusRows: [string, string | number][] = [];
         const beaconActive =
-          !!m.beacon && !m.beacon.dead && m.beaconUntil > this.core.time;
+          !!m.beacon && !m.beacon.dead && missileMarkActive(m.beaconUntil, this.core.time);
+        const beaconRemaining = beaconActive ? m.beaconUntil - this.core.time : 0;
         if (p.upCounts["猎杀信标"])
           statusRows.push(
             [lbl("target", "猎杀信标"), beaconActive ? "已锁定" : "无目标"],
             [
               lbl("hourglass", "信标剩余"),
-              (beaconActive ? m.beaconUntil - this.core.time : 0).toFixed(1) + "s",
+              beaconActive && beaconRemaining < 0.1 - 1e-9 ? "＜0.1s" : beaconRemaining.toFixed(1) + "s",
             ],
           );
         if (p.upCounts["弱点破译"])
@@ -1793,7 +1806,7 @@ export class StatsPanelUI {
           );
         if (p.upCounts["过载共振"]) {
           const charges = [...m.charges].filter(
-            ([enemy, charge]) => !enemy.dead && charge.until > this.core.time,
+            ([enemy, charge]) => !enemy.dead && missileMarkActive(charge.until, this.core.time),
           );
           statusRows.push(
             [lbl("lightning", "带电目标"), charges.length + " 个"],
@@ -1818,6 +1831,13 @@ export class StatsPanelUI {
         if (rulesList)
           rulesList.innerHTML = renderRows([
             ["武器经验", "主弹爆炸让敌人损失生命，每轮最多 +1。双联打中多个目标也只算一轮。小弹、追击弹、电弧和余烬不计。"],
+            ["武器升级", "新局从 4 级起每级一项。自动装填机最晚 9 级获得，10 级固定获得双联挂架。旧局缺件按双联、装填机的顺序逐级补齐。"],
+            ...(this.core.talentRoute.legacyIon
+              ? [["旧局离子", "保留每三轮主爆全额转雷，可学过载共振，不再提供雷爆攻坚。"]] as [string, string][]
+              : []),
+            ...(p.upCounts["持续追击"]
+              ? [["持续追击", "锁定原信标后，途中被拦不抢破译机会。原标仍有效且本轮直击它，才会推进。成功破译后目标仍可受击，才向它补射。"]] as [string, string][]
+              : []),
             ["强化轮", thirdEffects.length
               ? `每 ${MISSILE.cycle} 轮触发一次${thirdEffects.join("、")}。换波接着计数，未命中也算一轮。`
               : `学会蜂巢弹舱、离子战斗部或重型增压弹后，每 ${MISSILE.cycle} 轮触发一次。换波接着计数。`],
@@ -1826,7 +1846,8 @@ export class StatsPanelUI {
               ? `本轮发射时需 ${m.reloadTotal.toFixed(2)} 秒。${p.upCounts["惯性装填"] ? m.dashUsed ? "本轮冲刺加速已用。" : "本轮可冲刺一次缩短剩余时间。" : ""}`
               : "有目标才发射。常规装填按当前属性计算，每轮发射时确定。"],
             ["暴击与命中", "同一轮的主弹一起暴击或都不暴击。通用命中特效只在首次直击时触发。"],
-            ["吸血", lifestealRule("主弹爆炸", MISSILE_DAMAGE.lifesteal, MISSILE.healHpPerSecond, healing, "每秒")],
+            ["吸血", lifestealRule("主弹爆炸（含溅射）", MISSILE_DAMAGE.lifesteal, lifestealLimit(this.core, 1, p.lifesteal, 1), healing, "近 1 秒") +
+              "使用齐射时的吸血率，双联和后续齐射共享上限。"],
             ...(p.upCounts["蜂群回收"]
               ? [["回收库存", "已安排补射的弹药仍在库存里。找到目标并发射时才扣除，回收弹击杀不返还。"]] as [string, string][]
               : []),
@@ -1941,10 +1962,10 @@ export class StatsPanelUI {
             splitTier === 2
               ? "双影协奏 · 第 2、4 次施法"
               : splitTier === 1
-                ? "分影 · 第 4 次施法"
+                ? "分影 · 第 2 次施法"
                 : "法杖 Lv.10 解锁",
           ],
-          [lbl("clock", "同一敌人反应间隔"), `${mageReactionIcd(this.core).toFixed(1)} 秒`],
+          [lbl("clock", "每次施法"), "同一敌人 · 本体和折射共 1 次反应"],
           ...((this.core.player.upCounts["护咒壁"] || 0) > 0
             ? ([
                 [
@@ -1984,7 +2005,7 @@ export class StatsPanelUI {
               ? ([
                   [
                     "强化招式",
-                    "火使陨石落地后持续燃烧。冰在三处引爆寒冰并留下减速场。雷同时打击多名敌人，施加雷印和麻痹。",
+                    "陨火在原地落下，至多等待 0.55 秒，赶上下一拍时先落地。落地冲击命中叠两层灼烧，火地取强。冰在三处引爆并留下减速场。雷同时打击多名敌人，施加雷印和麻痹。",
                   ],
                 ] as [string, string][])
               : []),
@@ -2008,15 +2029,15 @@ export class StatsPanelUI {
             ],
             [
               "死亡传播",
-              `敌人死亡时，将最近的元素状态传给 ${ELEMENTAL_MAGE.death.spreadRadius} px 内最多 ${ELEMENTAL_MAGE.death.spreadTargets} 个敌人。各传 1 层，不会直接触发反应。`,
+              `敌人死亡时，将仍保留的最近附着传给 ${ELEMENTAL_MAGE.death.spreadRadius} px 内最多 ${ELEMENTAL_MAGE.death.spreadTargets} 个敌人。各传 1 层，不会直接触发反应。`,
             ],
             [
-              "反应间隔",
-              `同一敌人两次反应通常要间隔 ${mageReactionIcd(this.core)} 秒。左右残影各自独立触发，不必等待。`,
+              "灼烧与火地",
+              "灼烧每层 3.25 秒，最多 3 层，满层不刷新。每半秒按当前属性一起结算。火地沿用陨火出手时的属性，能和灼烧同时伤敌。",
             ],
             [
               "双元素增伤",
-              "两种元素的伤害加成都生效。敌人用后一个元素的抗性抵挡反应伤害。",
+              "两个元素的增伤相加，同一条加成只算一次。反应只看触发元素的抗性。「轮转」和「满印成势」同时生效时共加 40%。",
             ],
             [
               "伤害计算",
@@ -2037,8 +2058,8 @@ export class StatsPanelUI {
                   [
                     "残影协助",
                     splitTier === 2
-                      ? "每轮第 2、4 次施法都能召来双影。法阵与本体同大，反应伤害为正常的 80%。残影只施加状态和触发反应。"
-                      : "每轮第 4 次施法召来双影。法阵半径为本体的 80%，反应伤害为正常的 60%。残影只施加状态和触发反应。",
+                      ? "第 2、4 拍双影协助，范围与本体相同，只施加状态和触发 80% 反应伤害。选主前跳过本拍元素按学习顺序出手。选主后从本拍元素沿 A 火→冰→雷→火或 B 火→雷→冰→火接力。"
+                      : "每轮第 2 次施法召来双影。法阵半径为本体的 80%，反应伤害为正常的 60%。残影只施加状态和触发反应。",
                   ],
                 ] as [string, string][])
               : []),
@@ -2097,36 +2118,36 @@ export class StatsPanelUI {
         const rows: [string, string][] = [
           [lbl("repeat", "定期强化"), untilSpecial === 1 ? "下次射击" : `再射 ${untilSpecial} 次`],
           [lbl("sprout", "武器经验"), this.core.tutorialMode ? "练习不计" :
-            specialStats.xpToNext === null ? "已满级" : "强化弹直击 +1"],
+            specialStats.xpToNext === null ? "已满级" : "强化弹直击扣血 +1"],
           [lbl("trident", "穿透后伤害"), `保留 ${pct(p.pierceFalloff)}`],
           [lbl("bird", "强化弹飞行"), specialStats.infiniteFlight ? "可飞出射程" : "限射程内"],
         ];
         if (this.core.specialLoaded) rows.push([lbl("arrowUp", "已装填"), "下次射击强化"]);
         if (this.core.dodgeProcT > 0)
-          rows.push([lbl("lightning", "赌命"), `剩余 ${this.core.dodgeProcT.toFixed(1)} 秒 · 射击全强化，命中必暴，受伤 +25%`]);
+          rows.push([lbl("lightning", "赌命"), `剩余 ${this.core.dodgeProcT.toFixed(1)} 秒 · 新射击全强化且必暴，受伤 +25%`]);
         if (this.core.specialUpgrades.includes("overload")) {
           const left = OVERLOAD_EVERY - (this.core.specialShotCount % OVERLOAD_EVERY);
           rows.push([lbl("starburst", `过载 ×${OVERLOAD_DAMAGE_MUL}`), left === 1 ? "下次强化" : `再强化 ${left} 次`]);
         }
         const effects = [
-          this.core.dodgeNextCrit ? "必暴" : "",
-          this.core.dodgeNextDmg > 1 ? `伤害 +${pct(this.core.dodgeNextDmg - 1)}` : "",
+          this.core.dodgeNextCrit ? "必暴，已有必暴则保留" : "",
+          this.core.dodgeNextDmg > 1 ? `弹体和附真 +${pct(this.core.dodgeNextDmg - 1)}` : "",
         ].filter(Boolean);
         if (effects.length) rows.push([lbl("lightning", "下次强化弹直击"), effects.join(" · ")]);
         specialEl.innerHTML = renderRows(rows);
         if (rulesList) {
           const rules: [string, string][] = [
             ["定期强化", `每射击 ${SPECIAL_SHOT_EVERY} 次，第 ${SPECIAL_SHOT_EVERY} 次发射强化弹。齐射和连发都只算一次。额外装填不重置计数，碰上定期强化也只触发一次。`],
-            ["武器经验", "每颗强化弹直击一个目标就得 1 点经验。穿透后击中下一个目标还能再得。普通弹、轨迹和碎片不计。"],
+            ["武器经验", "每颗强化弹直击时，每让一个目标损失生命就得 1 点经验。穿透后还能再得。普通弹、轨迹和碎片不计。"],
             ["穿透与射程", "穿透 1 次，可以再打一个目标。Lv.3 起强化弹可飞出射程，索敌距离不变。穿透和弹射用完后命中，或飞出地图，弹丸消失。"],
             ["伤害基准", "按单发计算，不含距离、齐射、连发、过载、命中特效和敌方防御。"],
-            ["吸血", `本波普通弹按吸血属性的 ${difficultyPercent(healing)} 生效，强化弹直击和轨迹按 ${difficultyPercent(SPECIAL_LIFESTEAL_MUL * healing)} 生效。`],
+            ["吸血", `本波普通弹按吸血属性的 ${difficultyPercent(healing)} 生效，强化弹直击和轨迹按 ${difficultyPercent(SPECIAL_LIFESTEAL_MUL * healing)} 生效。所有命中共享近 1 秒上限。`],
           ];
           if (p.distanceDmg > 0) {
             const bullet = charged.enhanced ? "强化弹和普通弹" : "强化弹";
             rules.push(["距离即收益", `开火时目标距离达到射程的 92%，${bullet}额外穿透 ${shooterDistanceBonus(1).pierce} 次。穿透次数栏不含这项加成。`]);
           }
-          if (p.upCounts["逆矢"]) rules.push(["逆矢", "反击弹直击也给经验，不推进定期强化或过载。"]);
+          if (p.upCounts["逆矢"]) rules.push(["逆矢", "反击弹直击扣血也给经验，不推进定期强化或过载。"]);
           rulesList.innerHTML = renderRows(rules);
         }
         if (specialUpgradesTitle)
