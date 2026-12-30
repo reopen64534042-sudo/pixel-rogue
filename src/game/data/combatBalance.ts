@@ -137,6 +137,18 @@ export const BOSS_DAMAGE = {
   openingVulnerability: 1.15,
 } as const;
 
+/** 精英阈值已定，其余失衡参数为首轮试值。时长按玩家战斗秒计。 */
+export const STAGGER = {
+  elite: { threshold: 30, duration: 1.2 },
+  boss: { threshold: 100, duration: 1.5 },
+  recovery: 2, vulnerability: 1.15,
+  controlBonus: 4, controlInterval: 2,
+  regular: { bullet: 3, charged: 9, missile: 11, spell: 8, light: 5, heavy: 16, katana: 4 },
+  extraSpeedShare: 0.5, speedCap: 1.5,
+  iaiPerStack: 1, iaiFallback: 0.5,
+  perSecond: { laser: 13, domain: 9 }, formation: 6,
+} as const;
+
 export const ENEMY_SKILL_DAMAGE = {
   lob: 1, fireGround: 0.25, thrust: 1, tether: 0.3,
   stomp: 1, gaze: 1, collapse: 0.8, sonic: 0.6,
