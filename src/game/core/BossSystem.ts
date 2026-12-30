@@ -9,13 +9,15 @@ import { addHostileHazard } from "./HostileHazards";
 import type { GameCore } from "./GameCore";
 import type { BossAttackId, BossPhase, BossState, Enemy, Point } from "./types";
 
-export function clearBossTransient(core: GameCore): void {
+export function clearBossTransient(core: GameCore, preserveSlows = false): void {
   core.bossState = null;
   core.bossHazards = [];
   core.bossStrikes = [];
   core.bossImpacts = [];
-  core.bossSlowT = 0;
-  core.enemySlowT = 0;
+  if (!preserveSlows) {
+    core.bossSlowT = 0;
+    core.enemySlowT = 0;
+  }
 }
 
 export function bossInvulnerable(core: GameCore, e: Enemy): boolean {

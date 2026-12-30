@@ -1,4 +1,4 @@
-import { fighting } from "../../core/CombatInput";
+import { canFinishArt, fighting } from "../../core/CombatInput";
 import { FIXED_STEP } from "../../core/FixedClock";
 import type { GameCore } from "../../core/GameCore";
 import type { UltimateSlot } from "../../core/KatanaUltimate";
@@ -14,7 +14,7 @@ export function readUltimateSlot(core: GameCore, slot: UltimateSlot) {
   const block = shadow?.waiting ? shadow.returnBlock(core) : "";
   const finishName = blades && !blades.requested ? "召回" : shadow?.waiting ? "回身" : null;
   const canStart = fighting(core) && ready;
-  const canFinish = fighting(core) && !!finishName && !block;
+  const canFinish = canFinishArt(core) && !!finishName && !block;
   const pending = !!blades?.requested && !blades.recall;
   const title = blades ? blades.recall ? "回收" : pending ? "千刃" : "归鞘"
     : shadow?.waiting ? block || "回身"

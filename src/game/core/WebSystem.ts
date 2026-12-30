@@ -18,8 +18,12 @@ export class WebSystem {
   readonly shots: Silk[] = [];
   slowT = 0;
 
-  clear() {
+  cancelShots() {
     this.shots.length = 0;
+  }
+
+  clear() {
+    this.cancelShots();
     this.slowT = 0;
   }
 

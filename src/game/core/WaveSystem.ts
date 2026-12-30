@@ -179,7 +179,7 @@ function spawnQuotaBoss(core: GameCore) {
 
 export function updateWave(this: GameCore, dt: number) {
   // v83：教程练习场冻结波次，不刷怪、不结算、不进入休整。
-  if (this.tutorialMode) return;
+  if (this.tutorialMode || this.player.hp <= 0) return;
   // ---- 波次推进: 刷满配额且全部清空才算过波 ----
   if (this.wavePhase === "fight") {
     if (isBossWave(this.waveN) && this.spawnedThisWave < this.quota) {
@@ -194,18 +194,20 @@ export function updateWave(this: GameCore, dt: number) {
           this.spawnCd = Math.max(0.32, 1.2 - this.waveN * 0.07);
         }
       }
-    } else if (this.enemies.length === 0 && !this.warriorLeapState) {
+    } else if (this.enemies.length === 0) {
+      this.confirmWaveClear();
+      if (this.warriorLeapState) return;
       // 神速收刀或沿途一击可能在回身中途清场。只等已起步的真身抵达，不等留刀和余光。
       if (this.ultimate.returning && this.ultimate.shadow?.active) return;
       this.waveBatches = null;
-      clearBossTransient(this);
+      clearBossTransient(this, true);
       // 本波怪清空 → 收尾: 先吸经验球、选完升级，再收宝箱，最后休整
       this.arena.clearOnRest(this);
       this.clearKatanaShadows();
       this.wavePhase = "collect";
       // 战斗已结束，敌方在途攻击不应命中正在收球或选卡的玩家。
       this.ebullets = [];
-      this.webs.clear();
+      this.webs.cancelShots();
       if (this.prof==='mage' && this.mageWeapon==='domain') clearDomainTransient(this,true);
       if (this.prof === "shooter" && this.shooterWeapon === "missile") clearMissileTransient(this, false, true);
       this.gems.forEach((g) => (g.auto = true));

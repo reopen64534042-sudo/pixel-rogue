@@ -4,7 +4,7 @@ import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { applyEnemyHpDamage } from "./EnemyDamageApplication";
 import { accumulateDamage, effectiveEnemyDamage, reachesDamageThreshold } from "./DamageMath";
 import { syncBossPhase } from "./BossSystem";
-import { fighting } from "./CombatInput";
+import { canFinishArt, fighting } from "./CombatInput";
 import { BladeField } from "./KatanaBlades";
 import type { GameCore } from "./GameCore";
 import type { DamageSource, Enemy, Point } from "./types";
@@ -169,7 +169,7 @@ export class KatanaUltimate {
 
   private availableArt(core: GameCore, slot: UltimateSlot) {
     const art = this.arts[slot];
-    if (!art || !isKatanaRun(core) || !fighting(core) || slotForArt(art, core.player.picks) !== slot) return false;
+    if (!art || !isKatanaRun(core) || slotForArt(art, core.player.picks) !== slot) return false;
     if (slot === "secondary" && (!KATANA_BRANCHING_ENABLED || !this.art || core.tutorialMode ||
         (core.katanaRoute !== "branch" && core.devKatanaUltimate !== this))) return false;
     const shadowArt = isShadowArt(art);
@@ -180,7 +180,7 @@ export class KatanaUltimate {
 
   /** 收招不要求余量，只能作用于已发动且允许主动结束的本槽。 */
   finish(core: GameCore, slot: UltimateSlot) {
-    if (!this.availableArt(core, slot) || !this.charge.isRunning(slot)) return false;
+    if (!canFinishArt(core) || !this.availableArt(core, slot) || !this.charge.isRunning(slot)) return false;
     if (this.shadow?.slot === slot && this.shadow.waiting) return this.shadow.requestReturn(core);
     if (this.blades?.slot !== slot || this.blades.requested) return false;
     this.blades.requestRecall(core);
@@ -188,6 +188,7 @@ export class KatanaUltimate {
   }
 
   activate(core: GameCore, slot: UltimateSlot) {
+    if (!fighting(core)) return false;
     const art = this.availableArt(core, slot);
     if (!art) return false;
     const shadowArt = isShadowArt(art);
@@ -203,7 +204,7 @@ export class KatanaUltimate {
 
   update(core: GameCore, dt: number) {
     if (!this.charge.cap) return;
-    if (core.wavePhase === "fight") this.charge.gain(WB.ultimate.passive * dt);
+    if (core.combatActive) this.charge.gain(WB.ultimate.passive * dt);
     if (this.shadow) {
       if (this.shadow.step === this.shadow.finish) this.charge.finish(this.shadow.slot);
       if (this.shadow.expired || core.wavePhase !== "fight") this.clearShadow();

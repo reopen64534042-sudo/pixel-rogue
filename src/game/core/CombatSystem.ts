@@ -610,6 +610,7 @@ export function killEnemy(this: GameCore, e: Enemy, _fromExplode?: boolean, supp
     0.04,
     -100,
   );
+  this.confirmWaveClear();
 }
 
 export function addText(
@@ -666,7 +667,7 @@ export function damagePlayer(
 ): DamageResult {
   const p = this.player;
   if (!Number.isFinite(dmg) || dmg < 0) throw new RangeError("玩家受击原伤必须是非负有限值");
-  if (dmg === 0) return blockedHit(0, { dodged: false, shieldUsed: "none" });
+  if (dmg === 0 || this.waveCleared) return blockedHit(dmg, { dodged: false, shieldUsed: "none" });
   if (this.mirrorActive || p.hurtCd > 0 || this.dashProtected)
     return blockedHit(dmg, { dodged: true, shieldUsed: "none" });
   if (opts.cause === "contact" && opts.src) emitEnemyVisual(this, opts.src, "contact", p, opts.src.r + 5);

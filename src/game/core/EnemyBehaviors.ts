@@ -38,7 +38,7 @@ function hit(core: GameCore, e: Enemy, skill: Exclude<EnemyActionKind, "blink">,
     cause: skill === "tether" || skill === "gaze" ? "projectile" : "explosion",
   });
   if (result.killed || core.state !== "play") return true;
-  if (core.mirrorActive || result.preventedDeath || result.effectiveHpLoss <= 0) return false;
+  if (core.waveCleared || core.mirrorActive || result.preventedDeath || result.effectiveHpLoss <= 0) return false;
   if (slow) core.enemySlowT = Math.max(core.enemySlowT, EYE_SLOW.duration);
   if (knock) {
     // #246：不再单帧写入坐标，改为短促衰减击退状态（applyPlayerKnock + updatePlayer）。

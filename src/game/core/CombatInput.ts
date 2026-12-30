@@ -14,8 +14,13 @@ export function canControlPlayer(c: GameCore): boolean {
   return c.state === "play" && c.wavePhase !== "rest" && !c.bpMode && !c.startTalentPending;
 }
 
-export function fighting(c: GameCore): boolean {
+/** 清场后保留原本的手动收招窗口，进入 collect 交由招式自己收尾。 */
+export function canFinishArt(c: GameCore): boolean {
   return canControlPlayer(c) && c.wavePhase === "fight";
+}
+
+export function fighting(c: GameCore): boolean {
+  return c.combatActive && !c.bpMode;
 }
 
 export function hasTriDash(c: GameCore): boolean {
@@ -68,7 +73,7 @@ export function canReleaseIai(c: GameCore): boolean {
 
 export function canUseSkill(c: GameCore): boolean {
   if (isKatanaRun(c)) return canReleaseIai(c);
-  return c.wavePhase === "fight" && !!weaponSkill(c) && canDash(c);
+  return fighting(c) && !!weaponSkill(c) && canDash(c);
 }
 
 /** 一个 GameCore 一份。只保留到下一个固定步，失败、低优先级和重复输入一并丢弃。 */
@@ -76,7 +81,8 @@ export class CombatInput {
   private readonly pending = new Set<CombatAction>();
 
   press(c: GameCore, action: CombatAction) {
-    if (action === "dash" ? canControlPlayer(c) : fighting(c)) this.pending.add(action);
+    const finish = action === "finish" || action === "secondaryFinish";
+    if (action === "dash" ? canControlPlayer(c) : finish ? canFinishArt(c) : fighting(c)) this.pending.add(action);
   }
 
   clear() { this.pending.clear(); }

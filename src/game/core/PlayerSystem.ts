@@ -58,7 +58,7 @@ export function applyPlayerKnock(core: GameCore, dirX: number, dirY: number, dis
 }
 
 export function updatePlayer(this: GameCore, dt: number, motion?: "dash" | "skill") {
-  if (this.wavePhase === "fight" && this.katanaClarityT > 0)
+  if (this.combatActive && this.katanaClarityT > 0)
     this.katanaClarityT = this.katanaClarityT <= dt + 1e-9 ? 0 : this.katanaClarityT - dt;
   this.enemySlowT = Math.max(0, this.enemySlowT - dt);
   this.bossSlowT = Math.max(0, this.bossSlowT - dt);
@@ -80,8 +80,9 @@ export function updatePlayer(this: GameCore, dt: number, motion?: "dash" | "skil
   } else if (this.warriorTriSlotRe.some((t) => t > 0)) {
     this.warriorTriSlotRe = [0, 0, 0];
   }
-  let mx = this.directionX;
-  let my = this.directionY;
+  const resting = this.wavePhase === "rest";
+  let mx = resting ? 0 : this.directionX;
+  let my = resting ? 0 : this.directionY;
   if (mx && my) {
     mx *= 0.7071;
     my *= 0.7071;
@@ -95,15 +96,18 @@ export function updatePlayer(this: GameCore, dt: number, motion?: "dash" | "skil
   const dashingBefore = p.dashT > 0;
   p.dashT -= dt;
   if (dashingBefore && p.dashT <= 0 && !this.warriorLeapState) {
+    // 看实际起步时的阶段。途中清场仍要结完这一趟的攻击和限时增益。
+    const combatDash = !this.collectionDash;
+    this.collectionDash = false;
     // S2「疾行」：冲刺刚结束的那一帧开一个 0.5 秒射速窗口，并装填下一发强化弹
     if ((p.upCounts["疾行"] || 0) > 0) {
-      this.dashFireBoostT = 0.5;
+      if (combatDash) this.dashFireBoostT = 0.5;
       this.specialLoaded = true;
     }
     // 「双段疾冲」：每次冲刺让强化弹装填计数前进一步
     if ((p.upCounts["双段疾冲"] || 0) > 0) this.shotCounter++;
     // 冲刺结束时处理连闪和三段斩；残心开启下一刀窗口。
-    if (this.prof === "warrior") {
+    if (combatDash && this.prof === "warrior") {
       if (this.warriorDashFromX !== null && this.warriorDashFromY !== null) {
         this.warriorLianShanDash(
           this.warriorDashFromX,
@@ -135,7 +139,7 @@ export function updatePlayer(this: GameCore, dt: number, motion?: "dash" | "skil
     }
   }
   const iaiKatana = iaiOwned(this);
-  if (motion) {
+  if (!resting && motion && (motion === "dash" || this.combatActive)) {
     const skill = motion === "skill";
     this.warriorTriDashActive = skill && triOwned;
     if (skill && weaponSkill(this) === "跃击") {
@@ -143,12 +147,15 @@ export function updatePlayer(this: GameCore, dt: number, motion?: "dash" | "skil
       if (!this.warriorLeap(triOwned ? { triStage3: true } : undefined))
         this.warriorTriDashActive = false;
     } else {
-      this.laserDash();
-      this.missileDash();
-      domainDash(this);
+      this.collectionDash = !this.combatActive;
+      if (!this.collectionDash) {
+        this.laserDash();
+        this.missileDash();
+        domainDash(this);
+      }
       // 踏影：元素使冲刺时在起点留下仇恨残影；domain 不继承。
       if (
-        this.prof === "mage" &&
+        !this.collectionDash && this.prof === "mage" &&
         this.mageWeapon === "arcane" &&
         (p.upCounts["踏影"] || 0) > 0
       )
@@ -168,7 +175,7 @@ export function updatePlayer(this: GameCore, dt: number, motion?: "dash" | "skil
       if (this.tutorialMode && !skill) this.tutorialDashed = true;
       this.warriorDashFromX = null;
       this.warriorDashFromY = null;
-      if (this.prof === "warrior") {
+      if (!this.collectionDash && this.prof === "warrior") {
         if (this.warriorTriDashActive || (p.upCounts["连闪"] || 0) > 0) {
           this.warriorDashFromX = p.x;
           this.warriorDashFromY = p.y;
@@ -181,7 +188,7 @@ export function updatePlayer(this: GameCore, dt: number, motion?: "dash" | "skil
   }
   // Dedicated leap motion owns position until its landing hit settles.
   // M1：居合冲刺同样独占位置，普通/冲刺移动在此期间全部跳过。
-  if (!this.warriorLeapState && !this.inKatanaMotion && p.dashT > 0) {
+  if (!resting && !this.warriorLeapState && !this.inKatanaMotion && p.dashT > 0) {
     // 普通冲刺使用职业基础倍率，与居合距离独立。
     const triMul = this.warriorTriDashActive
       ? this.warriorTriDashStage === 0
@@ -235,7 +242,7 @@ export function updatePlayer(this: GameCore, dt: number, motion?: "dash" | "skil
   }
   // #246 受击退：按剩余时间比例线性衰减推进（梯形中点采样，总位移≈登记距离）；
   // 不计入「势」，世界边界由下方统一 clamp 处理。
-  if (this.playerKnockT > 0) {
+  if (!resting && this.playerKnockT > 0) {
     const damp = Math.max(0, (this.playerKnockT - dt * 0.5) / PLAYER_KNOCK_TIME);
     p.x += this.playerKnockVx * damp * dt;
     p.y += this.playerKnockVy * damp * dt;

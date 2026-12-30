@@ -178,6 +178,7 @@ export function updateProjectiles(this: GameCore, dt: number, enemyDt = dt) {
   }
 
   // ---- 敌方弹幕 ----
+  if (this.waveCleared) return;
   for (let i = this.ebullets.length - 1; i >= 0; i--) {
     const b = this.ebullets[i];
     b.x += b.vx * enemyDt;
@@ -202,6 +203,7 @@ export function updateProjectiles(this: GameCore, dt: number, enemyDt = dt) {
         attackerStats: b.stats,
       });
       if (hit.killed) return true;
+      if (this.waveCleared) break; // 本弹触发碎盾反震，剩余弹幕已撤销。
     }
   }
 }

@@ -847,6 +847,24 @@ export class GameCore {
   /** 激光升级的短寿命表现层 */
   lasers: { x1: number; y1: number; x2: number; y2: number; t: number }[] = [];
   wavePhase: WavePhase = "fight";
+  /** 清场早于收球，等待清尸、跃击落地和换影回身时仍可能处在 fight。 */
+  waveCleared = false;
+  collectionDash = false;
+  private resolvingPlayerHit = false;
+
+  get combatActive() {
+    return this.state === "play" && this.wavePhase === "fight" && !this.startTalentPending && !this.waveCleared;
+  }
+
+  confirmWaveClear() {
+    if (!this.combatActive || this.tutorialMode || this.resolvingPlayerHit || this.player.hp <= 0 ||
+        this.quota <= 0 || this.spawnedThisWave < this.quota || this.enemies.some(e => !e.dead)) return;
+    // hp 为零仍可能等着分裂或神速收刀。确认死亡后才撤销尚未命中的敌方攻击。
+    this.waveCleared = true;
+    this.ebullets.length = 0;
+    this.hazards.length = 0;
+    this.webs.cancelShots();
+  }
   waveN = 1;
   quota = 20;
   spawnedThisWave = 0;
@@ -891,6 +909,9 @@ export class GameCore {
   obeliskReward?: ObeliskReward;
 
   beginWaveReport() {
+    this.waveCleared = false;
+    this.collectionDash = false;
+    this.playerKnockT = this.playerKnockVx = this.playerKnockVy = 0;
     // DEV 工具可保留构筑并回跳波次。未来波的受击不能写入更早的断点。
     if (import.meta.env.DEV && this.runRecentHits.some((hit) => (hit.wave ?? 0) > this.waveN))
       this.runRecentHits = this.runRecentHits.filter((hit) => (hit.wave ?? 0) <= this.waveN);
@@ -1085,7 +1106,17 @@ export class GameCore {
   advanceTutorial = advanceTutorial.bind(this);
   finishTutorial = finishTutorial.bind(this);
   addText = addText.bind(this);
-  damagePlayer = damagePlayer.bind(this);
+  damagePlayer = (...args: Parameters<typeof damagePlayer>) => {
+    // 荆棘、碎盾反震可以在受击中消灭最后一只怪。先结清不屈、阵亡或 DEV 同波重开。
+    const nested = this.resolvingPlayerHit, enemies = this.enemies, kills = this.kills;
+    this.resolvingPlayerHit = true;
+    try {
+      return damagePlayer.call(this, ...args);
+    } finally {
+      this.resolvingPlayerHit = nested;
+      if (!nested && this.enemies === enemies && this.kills !== kills) this.confirmWaveClear();
+    }
+  };
   gainSpecialXp = gainSpecialXp.bind(this);
   devSetSpecialLevel = devSetSpecialLevel.bind(this);
   devSetLaserLevel = devSetLaserLevel.bind(this);

@@ -154,7 +154,7 @@ export function warriorIaiGainDistance(core: GameCore, px: number, source: "move
   if (cap <= 0 || core.warriorIaiStacks >= cap) return;
   const before = core.warriorIaiStacks;
   const step = warriorIaiStep(core);
-  const boosted = source === "movement" && core.katanaClarityT > 0 && core.wavePhase === "fight";
+  const boosted = source === "movement" && core.katanaClarityT > 0 && core.combatActive;
   core.warriorIaiDist += px * (boosted ? WB.clarity.gainMul : 1);
   while (core.warriorIaiDist >= step && core.warriorIaiStacks < cap) {
     core.warriorIaiDist -= step;
@@ -828,7 +828,7 @@ export function warriorGale(core: GameCore, angle: number): number {
  */
 export function tryWarriorSpin(core: GameCore): boolean {
   if (!isKatanaRun(core) || katanaLevel(core.katanaXp) < WB.spin.level ||
-      core.katanaSpinCd > 0 || core.state !== "play" || core.wavePhase !== "fight") {
+      core.katanaSpinCd > 0 || !core.combatActive) {
     return false;
   }
   const p = core.player;
@@ -935,7 +935,7 @@ export function warriorLeap(
   const p = this.player;
   const tri = opts?.triStage3 === true;
   if (
-    this.state !== "play" ||
+    !this.combatActive ||
     this.prof !== "warrior" ||
     this.warriorStyle !== "greatsword" ||
     this.warriorLeapState ||
@@ -1328,6 +1328,7 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
     return;
   }
   // 回旋斩自动触发不依赖普通攻击冷却；触发后同帧若普攻就绪仍可正常挥砍。
+  if (this.waveCleared) return;
   tryWarriorSpin(this);
   if (p.fireCd > 0) return;
 

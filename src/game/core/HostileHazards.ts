@@ -6,6 +6,7 @@ import { HOSTILE_ATTACK_PROFILES as HA } from "../data/attackProfiles";
 
 /** One pool for Boss and minion ground. Replace oldest at the shared four-zone cap. */
 export function addHostileHazard(core: GameCore, hazard: BossHazard): void {
+  if (core.waveCleared) return;
   if (core.hazards.length >= BOSS.hazard.max) core.hazards.shift();
   const profile = hazard.attackProfile ?? (hazard.kind === "fire" ? HA.groundFire
     : hazard.kind === "frost" ? HA.groundFrost : HA.groundLightning);
@@ -14,6 +15,7 @@ export function addHostileHazard(core: GameCore, hazard: BossHazard): void {
 }
 
 export function updateHostileHazards(core: GameCore, dt: number): boolean {
+  if (core.waveCleared) return false;
   for (const h of core.hazards) {
     h.t -= dt;
     h.tickT -= dt;
@@ -27,6 +29,7 @@ export function updateHostileHazards(core: GameCore, dt: number): boolean {
             : h.kind === "frost" ? HA.groundFrost : HA.groundLightning)),
           cause: "dot", kind: "dot" });
         if (result.killed || core.state !== "play") return true;
+        if (core.waveCleared) return false;
       }
     }
   }
