@@ -35,9 +35,11 @@ export function playerMoveSpeed(core: GameCore): number {
   if (core.mirrorActive) return p.speed * boost;
   const webSlow = core.webs.slowT > 0 ? WEB_SHOT.slow : 1;
   let bossSlow = core.bossSlowT > 0 ? 1 - BOSS.hazard.slow : 1;
-  for (const h of core.bossHazards) {
-    if (h.kind === "frost" && h.t > 0 && Math.hypot(p.x - h.x, p.y - h.y) <= h.r)
-      bossSlow = Math.min(bossSlow, 1 - h.slowF);
+  if (core.magePhaseT <= 0) {
+    for (const h of core.bossHazards) {
+      if (h.kind === "frost" && h.t > 0 && Math.hypot(p.x - h.x, p.y - h.y) <= h.r)
+        bossSlow = Math.min(bossSlow, 1 - h.slowF);
+    }
   }
   const escape=core.prof==='mage' && core.mageWeapon==='domain' && core.domain.escapeUntil>core.time ? 1+core.domain.escapeBonus : 1;
   return p.speed * boost * webSlow * Math.min(bossSlow, core.enemySlowT > 0 ? 1 - EYE_SLOW.factor : 1) * escape;

@@ -1,5 +1,5 @@
 import { WORLD, clamp } from "../data/constants";
-import { BULWARK_GUARD, ETYPES, EYE_SLOW, MONSTER_SKILLS as S } from "../data/enemies";
+import { BULWARK_GUARD, CONTACT_RECHECK_SECONDS, ETYPES, EYE_SLOW, MONSTER_SKILLS as S } from "../data/enemies";
 import { ELEMENTAL_MAGE } from "../data/elementalMage";
 import { ENEMY_ATTACK_PROFILES } from "../data/attackProfiles";
 import { PLAYER_KNOCK_MIN_DIR_DIST } from "../data/knockback";
@@ -110,10 +110,16 @@ function advance(core: GameCore, e: Enemy, a: EnemyAction, dt: number, aura: num
     const dx = Math.cos(a.angle), dy = Math.sin(a.angle);
     const moved = Math.min(distanceToWall(e, dx, dy), S.thrust.distance * Math.min(dt, remaining) / S.thrust.duration);
     const old = { ...a, x: e.x, y: e.y };
+    const reach = S.thrust.width / 2 + core.player.r;
+    if (a.thrustUntil !== undefined && Math.hypot(core.player.x - e.x, core.player.y - e.y) > reach)
+      delete a.thrustUntil;
     moveOnGround(e, dx * moved, dy * moved);
     if (!a.hit && enemyLineContains(core.player, old, moved, S.thrust.width, core.player.r)) {
       a.hit = true;
+      a.thrustUntil = core.time + CONTACT_RECHECK_SECONDS;
       hit(core, e, "thrust", aura);
+      // 相位等位移已经脱离扫击，之后重新碰到身体不属于这段连续接触。
+      if (Math.hypot(core.player.x - e.x, core.player.y - e.y) > reach) delete a.thrustUntil;
     }
   } else if (a.kind === "sonic") {
     const r0 = S.sonic.radius * Math.max(0, 1 - (a.t + dt) / a.max);
@@ -121,7 +127,7 @@ function advance(core: GameCore, e: Enemy, a: EnemyAction, dt: number, aura: num
     const d = Math.hypot(core.player.x - a.x, core.player.y - a.y);
     if (!a.hit && d + core.player.r >= r0 && d - core.player.r <= r1) {
       a.hit = true;
-      if (hit(core, e, "sonic", aura)) return;
+      if (hit(core, e, "sonic", aura) || e.dead) return;
     }
     for (const ally of core.enemies) {
       if (ally === e || ally.dead || ally.boss) continue;

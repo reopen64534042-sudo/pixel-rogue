@@ -56,7 +56,8 @@ export function update(this: GameCore, dt: number) {
   this.enemyTime += enemyDt;
   const fromX = this.player.x, fromY = this.player.y;
   updatePlayer.call(this, dt, motion);
-  this.webs.update(this.player, fromX, fromY, dt, enemyDt, this.mirrorActive);
+  // 移动与飞网取同一段虚影时间。太刀明镜解除旧网，元素使镜像只避开新网。
+  this.webs.update(this.player, fromX, fromY, dt, enemyDt, this.mirrorActive, this.magePhaseT > 0);
   // 以移动后的真实位置判定机关，传送等位移在相机、出手和敌人行动前完成。
   this.arena.update(this, dt);
   if (this.katanaShadows.length) updateKatanaShadows(this);

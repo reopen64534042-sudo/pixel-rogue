@@ -1,8 +1,10 @@
 import { WEB_SHOT as WEB } from "../data/enemies";
 import { pointSegmentDistance } from "./DamageMath";
-import type { Player, Point } from "./types";
+import type { Enemy, Player, Point } from "./types";
 
 interface Silk extends Point {
+  /** 仅蓄力时依赖本体。坐标从锁定起就与蜘蛛、目标分离。 */
+  source?: Enemy;
   sx: number;
   sy: number;
   dx: number;
@@ -21,9 +23,15 @@ export class WebSystem {
     this.slowT = 0;
   }
 
-  launch(source: Point, target: Point) {
+  cancelWindup(source: Enemy) {
+    for (let i = this.shots.length - 1; i >= 0; i--)
+      if (this.shots[i].source === source) this.shots.splice(i, 1);
+  }
+
+  launch(source: Enemy, target: Point) {
     if (this.shots.length >= WEB.max) return false;
     this.shots.push({
+      source,
       x: source.x,
       y: source.y,
       sx: source.x,
@@ -37,10 +45,14 @@ export class WebSystem {
   }
 
   /** After player motion, before portal teleportation. Attached time uses the player clock. */
-  update(p: Player, fromX: number, fromY: number, dt: number, enemyDt: number, mirror: boolean) {
-    this.slowT = mirror || this.slowT <= dt + 1e-9 ? 0 : this.slowT - dt;
+  update(p: Player, fromX: number, fromY: number, dt: number, enemyDt: number, katanaMirror: boolean, magePhase = false) {
+    this.slowT = katanaMirror || this.slowT <= dt + 1e-9 ? 0 : this.slowT - dt;
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const s = this.shots[i];
+      if (s.source?.dead) {
+        this.shots.splice(i, 1);
+        continue;
+      }
       if (s.burst !== null) {
         s.burst += enemyDt;
         if (s.burst >= WEB.scatter) this.shots.splice(i, 1);
@@ -49,6 +61,8 @@ export class WebSystem {
       const start = s.age;
       s.age += enemyDt;
       if (s.age <= WEB.windup + 1e-9) continue;
+      // 正常速度第 7 步离手，即便起终点相同也独立于本体。
+      if (s.source) delete s.source;
       const end = WEB.windup + WEB.travel;
       const done = s.age >= end - 1e-9;
       const travel = done ? 1 : (s.age - WEB.windup) / WEB.travel;
@@ -62,7 +76,7 @@ export class WebSystem {
       const mx = p.x - fromX,
         my = p.y - fromY;
       const touch =
-        !mirror &&
+        !katanaMirror && !magePhase &&
         pointSegmentDistance(
           0,
           0,

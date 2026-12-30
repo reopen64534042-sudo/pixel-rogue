@@ -32,7 +32,7 @@ export function drawFlyingSilk(core: GameCore, ctx: PixelPainter, highContrast: 
       }
       continue;
     }
-    if (s.age <= WEB_SHOT.windup) {
+    if (s.source) {
       ctx.glow(x, y, 14, 12, 0x57e6ff, 0.42);
       spark(ctx, x - 5, y, 2 + Math.round(s.age * 17));
       continue;

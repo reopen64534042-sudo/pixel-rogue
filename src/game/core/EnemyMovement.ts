@@ -1,7 +1,8 @@
 import { WORLD, clamp, hash01 } from "../data/constants";
-import { ENEMY_WALK } from "../data/enemies";
+import { CHARGER_CHARGE, ENEMY_WALK } from "../data/enemies";
 import { WARRIOR_BALANCE as WB } from "../data/warriorBalance";
 import { isFrozen, isFrostLocked } from "./ElementMath";
+import { FIXED_STEP } from "./FixedClock";
 import type { GameCore } from "./GameCore";
 import type { Enemy, Point } from "./types";
 
@@ -21,6 +22,19 @@ export function distanceToWall(origin: Point, dx: number, dy: number, margin: nu
   const x = Math.abs(dx) < 1e-8 ? Infinity : ((dx > 0 ? WORLD.w - margin : margin) - origin.x) / dx;
   const y = Math.abs(dy) < 1e-8 ? Infinity : ((dy > 0 ? WORLD.h - margin : margin) - origin.y) / dy;
   return Math.max(0, Math.min(x, y));
+}
+
+/** 相位和预警共用角兽的剩余行程。定身恰好到期的那一步可以移动。 */
+export function chargeLaneLength(e: Enemy, time: number): number {
+  const windup = e.chargeState === "windup";
+  let mobile = e.chargeT ?? 0;
+  const until = e.domainRootUntil ?? 0;
+  if (!windup && until > time) {
+    for (let t = time + FIXED_STEP; t < until && mobile > 0; t += FIXED_STEP) mobile -= FIXED_STEP;
+  }
+  const travel = windup ? CHARGER_CHARGE.distance :
+    Math.max(0, mobile) * CHARGER_CHARGE.speed * (1 - (e.domainSlowF ?? 0));
+  return Math.min(travel, distanceToWall(e, e.chargeDx ?? 1, e.chargeDy ?? 0));
 }
 
 /** 普通怪的活动边界。击退和分离也要当步生效，不能等下次 AI 行动再修正。 */

@@ -1,9 +1,8 @@
 import { WORLD, VIEW, clamp } from "../data/constants";
-import { BURROWER, CHARGER_CHARGE, DRUMMER_AURA, ELITE_DRUMMER_AURA, ELITE_NOVA, MONSTER_SKILLS as S } from "../data/enemies";
+import { BOMBER_RADIUS, BURROWER, CHARGER_CHARGE, DRUMMER_AURA, ELITE_DRUMMER_AURA, ELITE_NOVA, MONSTER_SKILLS as S } from "../data/enemies";
 import { PALETTE_HEX as C } from "../data/palette";
 import { isFrozen, isFrostLocked } from "../core/ElementMath";
-import { distanceToWall } from "../core/EnemyMovement";
-import { FIXED_STEP } from "../core/FixedClock";
+import { chargeLaneLength, distanceToWall } from "../core/EnemyMovement";
 import type { GameCore } from "../core/GameCore";
 import type { Enemy, EnemyBullet, EnemyVisualKind } from "../core/types";
 import type { PixelPainter } from "./PixelPainter";
@@ -27,15 +26,7 @@ function drawChargeLane(core: GameCore, ctx: PixelPainter, e: Enemy, highContras
   const dx = e.chargeDx ?? 1, dy = e.chargeDy ?? 0;
   const windup = e.chargeState === "windup";
   const remaining = e.chargeT ?? 0;
-  // AI 在每个固定步先推进时钟再检查定身，恰好到期的那一步可以移动。只预测当前已知的定身。
-  let mobile = remaining;
-  const until = e.domainRootUntil ?? 0;
-  if (!windup && until > core.time) {
-    for (let t = core.time + FIXED_STEP; t < until && mobile > 0; t += FIXED_STEP) mobile -= FIXED_STEP;
-  }
-  const travel = windup ? CHARGER_CHARGE.distance :
-    Math.max(0, mobile) * CHARGER_CHARGE.speed * (1 - (e.domainSlowF ?? 0));
-  const length = Math.min(travel, distanceToWall(e, dx, dy));
+  const length = chargeLaneLength(e, core.time);
   const radius = e.r + core.player.r;
   const progress = windup ? 1 - remaining / CHARGER_CHARGE.windup : 1;
   // 位移被完全封住时仍保留接触范围。
@@ -67,13 +58,13 @@ export function drawEnemySkills(core: GameCore, ctx: PixelPainter, highContrast 
       drawMonsterEffect(ctx, "pulse", (time * 1.4 + seed) % 1, { ...e, radius: 14, seed, time }, C);
     }
     if (e.fuse > 0) {
-      monsterWarningCircle(ctx, e.x, e.y, 38 + core.player.r, 1 - e.fuse / 0.5, C, 0, undefined, highContrast);
+      monsterWarningCircle(ctx, e.x, e.y, BOMBER_RADIUS + core.player.r, 1 - e.fuse / 0.5, C, 0, undefined, highContrast);
       drawMonsterEffect(ctx, "fire-ground", 0.1, { ...e, radius: 5, time: time * 2, seed }, C);
     }
     if (e.burrowState === "under") drawMonsterEffect(ctx, "burrow", 0, { ...e, radius: 10, seed, time }, C);
     if (e.burrowState === "surface") monsterWarningCircle(ctx, e.x, e.y, e.r + core.player.r,
       1 - (e.burrowT ?? 0) / BURROWER.surface, C, 0, "emerge", highContrast);
-    if (e.chargeState === "windup" || e.chargeState === "dash") drawChargeLane(core, ctx, e, highContrast);
+    if (e.chargeState === "windup" || (e.chargeState === "dash" && !e.chargeHit)) drawChargeLane(core, ctx, e, highContrast);
     if (e.chargeState === "dash") drawMonsterEffect(ctx, "dash", (time * 5 + seed) % 1,
       { ...e, radius: 28, angle: Math.atan2(e.chargeDy ?? 0, e.chargeDx ?? 1), seed, time }, C);
     if ((e.novaT ?? 0) > 0) monsterWarningCircle(ctx, e.x, e.y, ELITE_NOVA.radius, 1 - (e.novaT ?? 0) / ELITE_NOVA.windup, C, 0, "frost", highContrast);

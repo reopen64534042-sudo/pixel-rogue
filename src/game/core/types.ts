@@ -461,6 +461,8 @@ export interface EnemyAction extends Point {
   tickT: number;
   ticks: number;
   hit: boolean;
+  /** 晶甲虫首次扫中后，等待身体真正贴近才交给同怪的连续接触。 */
+  thrustUntil?: number;
 }
 export interface BossStrike extends Point {
   attack: "marks" | "spikes" | "nova";
@@ -582,6 +584,11 @@ export interface Enemy extends Point {
   damageTakenMul?: number;
   /** 角兽冲锋状态：windup 预警 / dash 冲刺 / stun 撞墙硬直。 */
   chargeState?: "windup" | "dash" | "stun";
+  /** 本次冲锋已真实碰到玩家，保护期间碰到也算。 */
+  chargeHit?: true;
+  /** 玩家时钟。普通接触闪避即使分开仍计时，突进后的连续接触则分开即止。 */
+  contactDodgeUntil?: number;
+  thrustContactUntil?: number;
   /** 当前冲锋状态剩余秒数。 */
   chargeT?: number;
   /** 下一次冲锋冷却；只有 charger 会物化。 */

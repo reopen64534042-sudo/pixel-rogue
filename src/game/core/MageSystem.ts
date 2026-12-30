@@ -1,4 +1,5 @@
 import { MAGE_BALANCE as MB } from "../data/mageBalance";
+import { phaseLanding } from "./PhaseLanding";
 import { getPlayerCombatStats } from "./CombatStats";
 import { FIXED_STEP, tickCountdown } from "./FixedClock";
 import { PLAYER_PROTECTION } from "../data/combatBalance";
@@ -801,7 +802,7 @@ export function interruptMageCast(this: GameCore): boolean {
 }
 
 /**
- * 相位：受击时传送到附近没有敌人的位置；找不到落点时原地短暂无敌。
+ * 相位：避开已知危险后尽量顺当前输入传送，找不到落点时原地短暂保护。
  *
  * 两种结果都规避触发本次伤害；仅抬手会被打断，已收束的法阵继续（由调用方先处理）。
  *
@@ -813,21 +814,14 @@ export function triggerPhaseEscape(this: GameCore): boolean {
   if ((p.upCounts["相位"] || 0) <= 0) return false;
   if (core.magePhaseCd > 0) return false;
   core.magePhaseCd = MB.phaseCooldown;
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2;
-    const nx = clamp(p.x + Math.cos(a) * MB.phaseRange, 24, WORLD.w - 24);
-    const ny = clamp(p.y + Math.sin(a) * MB.phaseRange, 24, WORLD.h - 24);
-    const blocked = core.enemies.some(
-      (e) => !e.dead && Math.hypot(e.x - nx, e.y - ny) < e.r + 20,
-    );
-    if (!blocked) {
-      p.x = nx;
-      p.y = ny;
-      p.hurtCd = Math.max(p.hurtCd, PLAYER_PROTECTION.phaseLanding);
-      core.addText(p.x, p.y - 12, "相位", "#57e6ff");
-      core.audio.beep(900, 0.1, "sine", 0.05, 320);
-      return true;
-    }
+  const landing = phaseLanding(core);
+  if (landing) {
+    p.x = landing.x;
+    p.y = landing.y;
+    p.hurtCd = Math.max(p.hurtCd, PLAYER_PROTECTION.phaseLanding);
+    core.addText(p.x, p.y - 12, "相位", "#57e6ff");
+    core.audio.beep(900, 0.1, "sine", 0.05, 320);
+    return true;
   }
   p.hurtCd = Math.max(p.hurtCd, MB.phaseInvuln);
   core.addText(p.x, p.y - 12, "相位失灵", "#ff9a3d");

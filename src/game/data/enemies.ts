@@ -174,6 +174,12 @@ export const CHARGER_CHARGE = {
   cooldown: 2.2,
 } as const;
 
+/** 单个敌人的普通接触间隔，按玩家时钟计算，不给全局无敌。 */
+export const CONTACT_RECHECK_SECONDS = 0.6;
+
+/** 火囊虫自爆判定还要加上玩家半径。 */
+export const BOMBER_RADIUS = 38;
+
 /** 战鼓手光环：半径 120px，附近敌人 +30% 移速 / +15% 伤害；同类不叠加。 */
 export const DRUMMER_AURA = {
   radius: 120,

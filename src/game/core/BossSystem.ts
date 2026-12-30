@@ -233,11 +233,24 @@ function cast(s: BossState, duration: number): void {
   s.actionT = duration;
 }
 
-function resolveBreath(core: GameCore, s: BossState): void {
-  const e = s.enemy, p = core.player;
+/** 相位和正式判定共用锁定扇区与落火位置；首段伤害结算时地火还未写入。 */
+export function bossBreathContains(s: BossState, p: Point): boolean {
+  const e = s.enemy;
   const dx = p.x - e.x, dy = p.y - e.y;
   const a = Math.atan2(Math.sin(Math.atan2(dy, dx) - s.angle), Math.cos(Math.atan2(dy, dx) - s.angle));
-  if (Math.hypot(dx, dy) <= BOSS.breath.radius && Math.abs(a) <= BOSS.breath.arc / 2)
+  return Math.hypot(dx, dy) <= BOSS.breath.radius && Math.abs(a) <= BOSS.breath.arc / 2;
+}
+
+export function bossBreathGround(s: BossState, distance: number): Point {
+  return {
+    x: clamp(s.enemy.x + Math.cos(s.angle) * distance, BOSS.margin, WORLD.w - BOSS.margin),
+    y: clamp(s.enemy.y + Math.sin(s.angle) * distance, BOSS.margin, WORLD.h - BOSS.margin),
+  };
+}
+
+function resolveBreath(core: GameCore, s: BossState): void {
+  const e = s.enemy;
+  if (bossBreathContains(s, core.player))
     hitPlayer(core, s, bossAttackDamage(e.dmg, "breath"), "breath");
   impact(core, s, "breath", e, BOSS.breath.radius);
 }
@@ -260,10 +273,7 @@ function resolveAttack(core: GameCore, s: BossState): void {
   }
   if (attack === "breath") {
     resolveBreath(core, s);
-    for (const d of BOSS.breath.groundDistances) addHazard(core, s, "fire", {
-      x: clamp(e.x + Math.cos(s.angle) * d, BOSS.margin, WORLD.w - BOSS.margin),
-      y: clamp(e.y + Math.sin(s.angle) * d, BOSS.margin, WORLD.h - BOSS.margin),
-    }, BOSS.hazard.radius);
+    for (const d of BOSS.breath.groundDistances) addHazard(core, s, "fire", bossBreathGround(s, d), BOSS.hazard.radius);
   }
   if (attack === "nova") {
     const d = Math.hypot(p.x - e.x, p.y - e.y);
@@ -308,13 +318,16 @@ function resolveAttack(core: GameCore, s: BossState): void {
 }
 
 function updateHazards(core: GameCore, s: BossState, dt: number): void {
+  // 每轮三个落点同步到期，下一轮另行锁定。先让整轮判完位置并显示，再处理一次伤害与脱离。
+  let marksDamage: number | undefined;
   for (const strike of core.bossStrikes) {
     strike.t -= dt;
     if (strike.t <= 0) {
       const d = Math.hypot(core.player.x - strike.x, core.player.y - strike.y);
       if (d >= strike.innerR && d <= strike.r) {
-        const hit = hitPlayer(core, s, strike.dmg, strike.attack);
-        if (hit && strike.attack === "nova") core.bossSlowT = BOSS.slowDuration;
+        if (strike.attack === "marks") marksDamage ??= strike.dmg;
+        else if (hitPlayer(core, s, strike.dmg, strike.attack) && strike.attack === "nova")
+          core.bossSlowT = BOSS.slowDuration;
       }
       impact(core, s, strike.attack, strike, strike.r, strike.innerR);
       if (strike.attack === "spikes") addHazard(core, s, "frost", strike, strike.r);
@@ -324,6 +337,7 @@ function updateHazards(core: GameCore, s: BossState, dt: number): void {
     if (core.bossState !== s || core.state !== "play" || s.action === "transition") return;
   }
   core.bossStrikes = core.bossStrikes.filter((strike) => strike.t > 0);
+  if (marksDamage !== undefined) hitPlayer(core, s, marksDamage, "marks");
 }
 
 export function updateBosses(core: GameCore, dt: number): boolean {

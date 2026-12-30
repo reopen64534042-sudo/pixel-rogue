@@ -190,15 +190,11 @@ export function updateProjectiles(this: GameCore, dt: number, enemyDt = dt) {
     const dx = p.x - b.x,
       dy = p.y - b.y,
       rr = p.r + b.r;
-    if (
-      dx * dx + dy * dy < rr * rr &&
-      p.hurtCd <= 0 &&
-      !this.dashProtected &&
-      this.warriorLeapInvulnT <= 0 &&
-      this.warriorLeapState?.phase !== "fall" &&
-      this.warriorLeapState?.triStage3 !== true
-    ) {
+    if (dx * dx + dy * dy < rr * rr) {
+      // 首次重叠就用完本弹。不计入导弹清弹额度，保护结束后也不补判。
       this.ebullets.splice(i, 1);
+      if (p.hurtCd > 0 || this.dashProtected || this.warriorLeapInvulnT > 0 ||
+          this.warriorLeapState?.phase === "fall" || this.warriorLeapState?.triStage3) continue;
       const hit = this.damagePlayer(b.dmg, {
         ...(b.attackProfile ?? HA.projectile),
         cause: "projectile",

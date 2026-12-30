@@ -113,6 +113,7 @@ export function applyArenaControl(
     // 强行打断冲锋，避免眩晕结束后从新位置无预警地继续冲撞。
     if (e.chargeState === "windup" || e.chargeState === "dash") {
       e.chargeState = undefined;
+      delete e.chargeHit;
       e.chargeT = 0;
       e.chargeCd = CHARGER_CHARGE.cooldown;
     }
@@ -477,6 +478,7 @@ export function killEnemy(this: GameCore, e: Enemy, _fromExplode?: boolean, supp
   auraCandidates?: readonly Enemy[]) {
   if (e.dead) return;
   e.dead = true;
+  if (e.type === "spinner") this.webs.cancelWindup(e);
   this.waveBatches?.recordKill(e, this.time);
   // v176 元素使死亡传播：带附着死亡时把最近附着传给附近敌人；只施加状态，不触发反应。
   spreadMageAuraOnDeath(this, e, auraCandidates);
