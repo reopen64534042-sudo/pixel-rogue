@@ -176,6 +176,7 @@ import type {
   WavePhase,
   WarriorStyle,
   WarriorIaiRushState,
+  WarriorAttackSnapshot,
   IaiAfterblade,
   IaiStar,
   ShooterWeapon,
@@ -432,7 +433,7 @@ export class GameCore {
   laserUpgrades: LaserUpgradeId[] = [];
   /** 旧断点兼容字段，不参与战斗。 */
   warriorFlowStacks = 0;
-  katanaThrusts: { x: number; y: number; dx: number; dy: number; damage: number; delay: number; blade: KatanaUltimate["blades"] }[] = [];
+  katanaThrusts: { x: number; y: number; dx: number; dy: number; damage: number; delay: number; blade: KatanaUltimate["blades"]; snapshot: WarriorAttackSnapshot }[] = [];
   /** 引风斩连续普攻计数；与乱刃的 warriorSwingCount 独立。 */
   katanaGaleCount = 0;
   /** 引风护体：按值吸收的限时护盾，与层数护盾 p.shield 独立。 */
@@ -555,8 +556,9 @@ export class GameCore {
     /** qi=剑气直线；slam=跃击落地冲击波环。 */
     kind: "qi" | "slam";
   }[] = [];
-  /** 剑气/裂地：重斩后脱离角色向前或四斜向移动的波面。 */
+  /** 剑气沿刀锋向前，裂地沿刀锋前后左右移动。 */
   warriorWaves: {
+    snapshot: WarriorAttackSnapshot;
     kind: "qi" | "fissure";
     x: number;
     y: number;
@@ -583,6 +585,7 @@ export class GameCore {
   warriorResolveT = 0;
   /** 残心·残影追击：延迟触发的第二刀。 */
   warriorEchoes: {
+    snapshot: WarriorAttackSnapshot;
     t: number;
     angle: number;
     spread: number;

@@ -144,11 +144,8 @@ export function hurtEnemy(
     e.hp <= e.maxhp * 0.2;
   // 连闪·锐势：冲刺后 2 秒内，太刀近战暴击率/暴击伤害 +30%。
   // 大剑的连闪特化走「下一刀视为重斩」，不吃锐势暴击。
-  const ruiShi =
-    this.prof === "warrior" &&
-    this.warriorStyle !== "greatsword" &&
-    this.warriorLianShanT > 0 &&
-    opts.form === "melee";
+  const ruiShi = opts.form === "melee" && (opts.warriorAtLaunch?.ruiShi ??
+    (this.prof === "warrior" && this.warriorStyle !== "greatsword" && this.warriorLianShanT > 0));
   const naturalChance = (opts.attackerStats?.critChance ?? p.crit) +
     (ruiShi ? WARRIOR_BALANCE.lianShan.critBonus : 0);
   // 先判断是否仍可能不暴击，再消耗冷读。保持每次独立直击一次掷骰，不看结果返还。
@@ -160,13 +157,14 @@ export function hurtEnemy(
     crit = true;
   }
   // 居合残影与残影终极各用自身起手快照，不重复读取血偿或触发旧裂甲。
+  const bloodDebtStacks = opts.warriorAtLaunch?.bloodDebtStacks ?? this.warriorBloodDebtStacks;
   if (
     !shadowHit &&
     this.prof === "warrior" &&
     opts.form === "melee" &&
-    this.warriorBloodDebtStacks > 0
+    bloodDebtStacks > 0
   )
-    dmg = bloodDebtDamage(dmg, this.warriorBloodDebtStacks);
+    dmg = bloodDebtDamage(dmg, bloodDebtStacks);
   // 冷读只消费一次强化弹直击。在途普通弹即使自然暴击也不消耗它。
   if (coldRead) this.dodgeNextCrit = false;
   // 「贯穿标记」/「深痕」：标记只放大强化弹直接命中，每层 +15%。
@@ -182,7 +180,7 @@ export function hurtEnemy(
     !shadowHit &&
     opts.form === "melee" &&
     dmg > 0 &&
-    (p.upCounts["裂甲"] || 0) > 0;
+    (opts.warriorAtLaunch?.lieJia ?? !!p.upCounts["裂甲"]);
   const lieJiaNext = lieJiaOwned
     ? Math.min(CD.armorBreakStackCap, (e.lieJiaStacks ?? 0) + 1)
     : 0;

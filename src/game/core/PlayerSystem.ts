@@ -1,6 +1,6 @@
 import { BOSS } from "../data/boss";
 import { domainDash } from './DomainSystem';
-import { WORLD, clamp } from "../data/constants";
+import { WORLD, clamp, DASH_SPEED } from "../data/constants";
 import { EYE_SLOW, WEB_SHOT } from "../data/enemies";
 import { PLAYER_KNOCK_TIME } from "../data/knockback";
 import { MAGE_BALANCE } from "../data/mageBalance";
@@ -193,7 +193,7 @@ export function updatePlayer(this: GameCore, dt: number, motion?: "dash" | "skil
         : this.prof === "mage" && this.mageWeapon === "arcane"
           ? MAGE_BALANCE.dashDistMul
           : 1;
-    const dashSpeed = 280 * p.dashDistMul * classDashMul * triMul;
+    const dashSpeed = DASH_SPEED * p.dashDistMul * classDashMul * triMul;
     const dashFromX = p.x;
     const dashFromY = p.y;
     p.x += p.dx * dashSpeed * dt;

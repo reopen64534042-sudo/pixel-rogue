@@ -89,7 +89,7 @@ export const OTHER_WEAPON_ENTRIES: readonly CodexEntry[] = [
   reference("katana", "blades", "千刃 · 留刃与召回",
     `${WB.ultimate.bladeDuration} 秒内，每次普攻留 1 枚碎刃，乱刃、引风斩、回旋斩各留 2 枚，居合及追击每段、折返每笔各留 1 枚。按收招键或时间结束时，等已起手的乱刃和居合连招留完碎刃再一起召回。新招式不再留刃，残刃复斩不影响召回。碎刃飞向召回开始时你所在的位置。留刃时每枚造成 ${BLADE_DAMAGE.place * 100}% 普攻伤害。同次召回对同一目标，前 ${BLADE_DAMAGE.fullHits} 枚各造成 ${BLADE_DAMAGE.early * 100}%，之后每枚 ${BLADE_DAMAGE.late * 100}%。每 ${BLADE_DAMAGE.burstEvery} 枚贯穿触发爆刃，目标受 ${BLADE_DAMAGE.burst * 100}%，${WB.ultimate.burstRadius}px 内其他敌人受 ${BLADE_DAMAGE.splash * 100}%，每敌每轮最多受到 ${BLADE_DAMAGE.splashLimit} 次溅射。碎刃为物理近战伤害，不暴击、不吸血、不积势。`, "mechanic", "极速流终极", "🗡✧"),
   reference("greatsword", "", "大剑",
-    `靠近敌人，自动朝最近的目标挥砍，能同时击中前方多个敌人。基础伤害 ${WB.styles.greatsword.damage}，常规挥砍每秒 ${WB.styles.greatsword.fireRate} 次，范围 ${WB.styles.greatsword.range}px。近战攻击无视目标剩余护甲的 ${WB.armorPen * 100}%。大剑自带重斩，没有独立武器等级。捡球提升人物等级，选天赋可依次学会「破甲」「剑气」「裂地」。`, "overview", "近战流派"),
+    `优先挥向这一刀够得着的最近目标，能同时击中前方多个敌人。基础轻斩 ${WB.styles.greatsword.range}px，重斩 ${WB.styles.greatsword.range * WB.heavyRangeMul}px，碰到敌人身体就能出刀。基础伤害 ${WB.styles.greatsword.damage}，常规挥砍每秒 ${WB.styles.greatsword.fireRate} 次。近战攻击无视目标剩余护甲的 ${WB.armorPen * 100}%。大剑自带重斩，没有独立武器等级。捡球提升人物等级，选天赋可依次学会「破甲」「剑气」「裂地」。`, "overview", "近战流派"),
   reference("greatsword", "heavy", "重斩",
     `每挥砍 ${WB.heavyEvery} 刀，最后一刀是重斩。伤害 ×${WB.heavyDamageMul}，范围 ×${WB.heavyRangeMul}，到下一刀的间隔 ×${WB.heavyIntervalMul}。一刀打中几只都只算一刀，暂时离开敌人也保留计数。\n` +
     `冲刺和跃击本身不计刀数。学会「连闪」后，冲刺结束或跃击落地后 ${WB.lianShan.critWindow} 秒内的下一刀变成重斩，保留原计数。若已挥砍 ${WB.heavyEvery - 1} 刀，就能连续打出两次重斩。「三段斩」与「连闪」互斥。`),

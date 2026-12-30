@@ -2,6 +2,8 @@ export const W = 480,
   H = 270;
 export const VIEW = { w: W, h: H };
 export const WORLD = { w: 1392, h: 1040 };
+/** 玩家冲刺基础速度（像素/秒），位移与大剑剩余路程预判共用。 */
+export const DASH_SPEED = 280;
 /** 上墙外的远景高度。只供场景贴图和相机取景，不计入世界坐标和移动范围。 */
 export const BACKDROP_HEIGHT = 72;
 /**

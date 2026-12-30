@@ -1,6 +1,6 @@
 # 当前伤害与防御系统
 
-> 2026-12-30 局部更新至 v324。元素使见第 5 节及[分影与反应](elemental-mage-rework.md#mage-v324)，强化弹请看第 5、6、7 节标有 v321 的规则。其他武器和通用公式仍保留 v317 的历史复算，v318 起的调整见[迁移记录](migration.md)。
+> 2026-12-30 局部更新至 v327。战士见第 5 节及[大剑出刀与战士命中](migration.md#warrior-v327)，元素使见第 5 节及[分影与反应](elemental-mage-rework.md#mage-v324)，强化弹请看第 5、6、7 节标有 v321 的规则。其他武器和通用公式仍保留 v317 的历史复算，v318 起的调整见[迁移记录](migration.md)。
 >
 > 2026-12-28 按 v317（`d158f5a`）静态复核了玩家与怪物属性来源、七武器主要攻击、双方受击、伤害统计和下文算例。本文解释此版本源码，不代表实机或平衡验收。原始整理基于 2026-11-01 的 v172（`6c269e2`）和 v173。Combat Foundation v1 保留作设计历史。
 >
@@ -134,8 +134,8 @@ StatModel **已经用于运行时**的玩家投影和敌人生成；StatSheets �
 | 导弹射手 | 主爆炸物理或离子雷电 / ranged | [MissileCombat](../src/game/core/MissileCombat.ts) 复用齐射快照和主弹暴击。离子转雷只作用于主弹，追击和微型弹仍为物理。余烬为火焰，弱点破译为真实 |
 | 元素使（v324） | 火、冰、雷 / spell，陨火落地另有 impact | [MageSystem](../src/game/core/MageSystem.ts) 与 [ElementSystem](../src/game/core/ElementSystem.ts) 分开处理直伤、反应和灼烧。元素大法师的四拍为两个副元素各 ×0.8，再主元素 ×1.3、强化主元素 ×1.6。反应合并两系增伤，同一条只计一次，只查触发系抗性。每次施法重新判断，本体与棱镜共享一次，两影各一次 |
 | 领域师 | 引力 / spell，连斩带斩击特征，生命压缩为真实 / spell | [DomainSystem](../src/game/core/DomainSystem.ts) 给普通场和黑洞分别取快照。形成时主爆与压缩同次扣血，见第 6 节 |
-| 太刀战士 | 核心挥砍、居合为物理 / melee | [MeleeSystem](../src/game/core/MeleeSystem.ts) 和 `WarriorSystem` 处理主攻。残影另查 `KatanaShadow` 等模块，三条影路对同一目标共享一次伤害，真身独立。「神速」有延迟结算 |
-| 大剑战士 | 核心挥砍、三段斩为物理 / melee | [WarriorSystem.updateWarriorWaves](../src/game/core/WarriorSystem.ts) 处理飞行的剑气和裂地，二者仍按物理近战结算。盾反和反伤各查独立声明 |
+| 太刀战士（v327） | 物理 / melee，挥砍和居合真身为斩击，乱刃为穿刺 | [MeleeSystem](../src/game/core/MeleeSystem.ts) 和 `WarriorSystem` 处理主攻。普通起手看中心距严格小于当前射程。附属段沿用出手属性，独立命中各看目标当时防御。三条影路共用每敌一次命中，真身独立，影路禁暴禁吸 |
+| 大剑战士（v327） | 物理 / melee，重斩刀身兼斩击与冲击，剑气和裂地为斩击 | [WarriorSystem](../src/game/core/WarriorSystem.ts) 优先取本刀够得到的最近目标，射程加每敌半径。重斩刀身命中后才挂破甲。破甲、裂甲各自计时，同源刷新，取强后再穿透。裂地按刀锋四向替换普通剑气，同敌整次至多一击，命中前已有任一减甲时额外 +30% 一次 |
 
 ### 连续命中和持续伤害走哪条路
 
@@ -191,7 +191,7 @@ StatModel **已经用于运行时**的玩家投影和敌人生成；StatSheets �
 ### 统计与延迟结算
 
 - [GameCore.waveDamage()](../src/game/core/GameCore.ts) 从整局 `dmgBy` 扣除波初快照，供[休整报告](../src/ui/RestAndLevelUI.ts)使用。[整局结算](../src/ui/GameOverUI.ts)显示含溢出的总伤害。激光汇总飘字和元素使部分明细按有效损失统计，不要将明细重复加入总伤害。
-- 太刀「神速」期间，`hurtEnemy` 将已算好的命中交给 [TimeCut.record](../src/game/core/KatanaUltimate.ts)。`settle` 再按来源入账、更新单次最高一击、按目标集中扣血并处理死亡或首领阶段。合计飘字可以高于最高一击，结算不会重发攻击。
+- 太刀「神速」期间，`hurtEnemy` 按单次直击更新最高一击，再把含最终倍率的伤害交给 [TimeCut.record](../src/game/core/KatanaUltimate.ts)。逐击按顺序分配剩余生命，暂记致死即停止受击。`settle` 按来源入账、按目标集中扣血并处理死亡或首领阶段。合计飘字可以高于最高一击，收刀不再参评或重发攻击。
 - 玩家受伤另看 `runDamageTaken` 和 `runRecentHits`。无敌、闪避或完全挡下时提前返回。进入扣血分支后记录的是应用量，致命溢出可能超过 `effectiveHpLoss`。
 
 ## 7. 开发时需要保留的边界

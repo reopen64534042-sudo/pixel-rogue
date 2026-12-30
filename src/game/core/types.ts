@@ -680,6 +680,7 @@ export interface IaiEventRecord {
  * 全路径连续扫掠（每目标一次），攻击快照在释放时固化。
  */
 export interface WarriorIaiRushState {
+  snapshot: WarriorAttackSnapshot;
   /** 以出刀时为准，击杀升级不追溯本刀。 */
   extreme?: boolean;
   countsForClarity?: boolean;
@@ -940,7 +941,19 @@ export interface DamageComponent {
   /** 继承增伤时可覆盖主攻击的技能键；否则不应用技能增伤。 */
   readonly skillId?: string;
 }
+/** 同一招的延迟段共用出手属性，逐次命中另算目标防御、层数和暴击。 */
+export interface WarriorAttackSnapshot {
+  readonly attackerStats: Readonly<CombatStatsSnapshot>;
+  readonly gambleAtLaunch: boolean;
+  readonly warriorAtLaunch: {
+    readonly bloodDebtStacks: number;
+    readonly ruiShi: boolean;
+    readonly lieJia: boolean;
+  };
+}
+
 export interface HitOptions {
+  warriorAtLaunch?: WarriorAttackSnapshot["warriorAtLaunch"];
   /** Incoming direction for shields. Direct attacks default to player position; AoE passes its center. */
   origin?: Readonly<Point>;
   /** Extra components settle atomically with the primary hit, never as recursive hits. */
@@ -1051,6 +1064,7 @@ export const silentView: GameView = {
 };
 
 export interface IaiStar {
+  snapshot: WarriorAttackSnapshot;
   /** 折返开始时锁定的强敌或角色坐标，残刃复斩仍使用同一阵心。 */
   center: Readonly<Point>;
   vertices: Point[];
@@ -1069,6 +1083,7 @@ export interface IaiBladeSegment {
 
 /** 一次突进共用一个计时和伤害快照，沿墙拐弯也只斩一次。 */
 export interface IaiAfterblade {
+  snapshot: WarriorAttackSnapshot;
   eventId: number;
   segments: readonly IaiBladeSegment[];
   age: number;

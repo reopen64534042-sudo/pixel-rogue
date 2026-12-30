@@ -14,7 +14,7 @@ const counter = WB.counterChain;
 const { armorBreakStackCap, armorBreakBurstMul, armorBreakPct, armorBreakDuration } = CONDITIONAL_DAMAGE;
 const armorBreak = `近战每命中同一目标 ${armorBreakStackCap} 次，末击伤害 +${Math.round((armorBreakBurstMul - 1) * 100)}%，随后减甲 ${armorBreakPct * 100}%，持续 ${armorBreakDuration} 秒。`;
 const heavyBreak = `重斩命中后减甲 ${WB.heavyArmorBreakPct * 100}%，持续 ${WB.heavyArmorBreakT} 秒。`;
-const sharedBreak = "「破甲」和「裂甲」的减甲不叠加，后触发的替换先前的效果。同一刀触发两者时，以「破甲」为准。";
+const sharedBreak = "「破甲」和「裂甲」各自计时，只取较强的减甲。再次触发只刷新自身。";
 
 function leapRecharge(dashMax: number): number {
   return dashRechargeSeconds({ dashMax, upCounts: { "跃击": 1 } });
@@ -147,7 +147,7 @@ export const WARRIOR_TALENTS: Talent[] = [
     mech: 1,
     d: `${heavyBreak}学会后可选「剑气」。${sharedBreak}`,
     max: 1,
-    pv: (p) => heavyBreak + (p.upCounts["裂甲"] ? "与「裂甲」不叠加。" : ""),
+    pv: (p) => heavyBreak + (p.upCounts["裂甲"] ? "与「裂甲」各自计时，取强。" : ""),
     f: () => {},
     cur: () => "重斩附带破甲",
   },
@@ -162,9 +162,9 @@ export const WARRIOR_TALENTS: Talent[] = [
     warriorStyle: "greatsword",
     requires: "破甲",
     mech: 1,
-    d: `自动锁敌距离变为 ${qi.targetRangeMul} 倍，挥砍范围不变。重斩即使挥空，也会向前发出一道剑气。剑气飞行约 ${Math.round(qi.speed * qi.life / 10) * 10}px，可穿透多个敌人，造成 ${qi.dmgMul * 100}% 伤害并强力击退。`,
+    d: `优先砍近敌，够不到时可向 ${qi.targetRangeMul} 倍射程内的敌人挥刀。普通冲刺能追上就等靠近再砍。重斩即使挥空，也会向前发出一道穿透剑气，飞行约 ${Math.round(qi.speed * qi.life / 10) * 10}px，造成 ${qi.dmgMul * 100}% 伤害并强力击退。`,
     max: 1,
-    pv: () => `锁敌距离 ×${qi.targetRangeMul}，挥砍范围不变。重斩发出 ${qi.dmgMul * 100}% 伤害的穿透剑气。`,
+    pv: () => `锁敌距离 ×${qi.targetRangeMul}，普通冲刺能追上就留刀。重斩发出 ${qi.dmgMul * 100}% 伤害的穿透剑气。`,
     f: () => {},
     cur: () => "重斩后放出平推剑气",
   },
@@ -179,9 +179,9 @@ export const WARRIOR_TALENTS: Talent[] = [
     warriorStyle: "greatsword",
     requires: "剑气",
     mech: 1,
-    d: `重斩的正面剑气改为向四个斜角发射。每个敌人最多受到一次 ${fissure.dmgMul * 100}% 伤害和强击退，非首领眩晕 ${fissure.stunT} 秒。对已被「破甲」或「裂甲」降低护甲的目标，剑气伤害 +${fissure.armorBonus * 100}%。`,
+    d: `重斩改为沿刀锋向前、后、左、右各发一道剑气。每个敌人最多受到一次 ${fissure.dmgMul * 100}% 伤害和强击退，非首领眩晕 ${fissure.stunT} 秒。目标已有「破甲」或「裂甲」减甲时，剑气伤害 +${fissure.armorBonus * 100}%，两者同在也只加一次。`,
     max: 1,
-    pv: () => `改发四道斜向剑气，每个敌人只中一次。伤害 ${fissure.dmgMul * 100}%，晕非首领 ${fissure.stunT} 秒。`,
+    pv: () => `沿刀锋前后左右发四道剑气，每敌只中一次。伤害 ${fissure.dmgMul * 100}%，晕非首领 ${fissure.stunT} 秒。`,
     f: () => {},
     cur: () => "重斩后四方强化剑气",
   },
@@ -395,7 +395,7 @@ export const WARRIOR_TALENTS: Talent[] = [
     mech: 1,
     d: `${armorBreak}每个目标分别计数，剑气和跃击也算近战。${sharedBreak}`,
     max: 1,
-    pv: (p) => armorBreak + (p.upCounts["破甲"] ? "与「破甲」不叠加。" : ""),
+    pv: (p) => armorBreak + (p.upCounts["破甲"] ? "与「破甲」各自计时，取强。" : ""),
     f: () => {},
     cur: () => "近战命中叠裂甲，3 层引爆",
   },

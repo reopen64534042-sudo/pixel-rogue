@@ -2,7 +2,8 @@ import type { GameCore } from "./GameCore";
 import { KNOCK_DAMP } from "../data/knockback";
 import { isFrostLocked } from "./ElementMath";
 import { moveOnGround } from "./EnemyMovement";
-import type { AttackProfile, Enemy } from "./types";
+import type { AttackProfile, Enemy, WarriorAttackSnapshot } from "./types";
+import { canHitEnemy, canTargetEnemy } from "./EnemyDamageApplication";
 import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
 
 const FULL = Math.PI * 2;
@@ -10,6 +11,7 @@ const FULL = Math.PI * 2;
 const EPS = 1e-6;
 
 export interface MeleeSwingOptions {
+  snapshot?: WarriorAttackSnapshot;
   attackProfile?: Readonly<AttackProfile>;
   /**
    * 中心方向（弧度）。省略时自动朝最近敌人；
@@ -72,7 +74,7 @@ export function meleeSwing(this: GameCore, opts: MeleeSwingOptions): Enemy[] {
   if (angle === undefined) {
     if (full) angle = 0;
     else {
-      const tgt = this.nearestEnemy(p.x, p.y, opts.radius + 40);
+      const tgt = this.nearestEnemy(p.x, p.y, opts.radius + 40, undefined, canTargetEnemy);
       if (!tgt) return [];
       angle = Math.atan2(tgt.y - p.y, tgt.x - p.x);
     }
@@ -80,7 +82,7 @@ export function meleeSwing(this: GameCore, opts: MeleeSwingOptions): Enemy[] {
 
   const hits: Enemy[] = [];
   for (const e of this.enemies) {
-    if (e.dead || this.ultimate.frozen(e) || (opts.weapon === "katana" && e.burrowState !== undefined)) continue;
+    if (!canHitEnemy(this, e) || (opts.weapon === "katana" && e.burrowState !== undefined)) continue;
     const dx = e.x - p.x,
       dy = e.y - p.y;
     const reach = opts.preciseSector ? opts.radius : opts.radius + e.r;
@@ -107,6 +109,7 @@ export function meleeSwing(this: GameCore, opts: MeleeSwingOptions): Enemy[] {
     const d = Math.hypot(dx, dy);
     const hitDmg = opts.damageAtDistance?.(opts.dmg, d) ?? opts.dmg;
     const hit = this.hurtEnemy(e, hitDmg, 0, 0, {
+      ...opts.snapshot,
       src: opts.iaiHit ? "iai" : opts.triHit ? "tri" : "melee",
       ...(opts.attackProfile ?? (opts.iaiHit ? PA.warriorIai : opts.triHit ? PA.warriorTri
         : this.warriorStyle === "katana" ? PA.katanaSwing
@@ -122,7 +125,7 @@ export function meleeSwing(this: GameCore, opts: MeleeSwingOptions): Enemy[] {
       e.kx = (d > 0.01 ? dx / d : Math.cos(angle)) * opts.knock;
       e.ky = (d > 0.01 ? dy / d : Math.sin(angle)) * opts.knock;
     }
-    if (opts.weapon !== "katana" || hit.effectiveHpLoss > 0) landed.push(e);
+    if (hit.effectiveHpLoss > 0) landed.push(e);
   }
 
   const basicSword = this.warriorStyle === "greatsword" && opts.weapon === "greatsword" &&
@@ -150,8 +153,8 @@ export function meleeSwing(this: GameCore, opts: MeleeSwingOptions): Enemy[] {
     ...(opts.impact ? { impact: true } : {}),
   });
 
-  if (hits.length) {
-    for (const e of hits) {
+  if (landed.length) {
+    for (const e of landed) {
       for (let i = 0; i < 3; i++) {
         const a = Math.random() * FULL;
         this.parts.push({

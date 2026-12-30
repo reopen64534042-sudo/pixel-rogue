@@ -7,21 +7,37 @@ import {
 } from "../data/warriorBalance";
 import { leaveKatanaShadow } from "./KatanaShadow";
 import { isKatanaRun, hasKatanaShadow, hasKatanaTechnique, SHADOW_CORE } from "../data/katanaRework";
-import { WORLD, clamp } from "../data/constants";
+import { WORLD, clamp, DASH_SPEED } from "../data/constants";
+import { FIXED_STEP } from "./FixedClock";
+import { canHitEnemy, canTargetEnemy } from "./EnemyDamageApplication";
 import { KNOCK, KNOCK_DAMP } from "../data/knockback";
 import { bossInvulnerable } from "./BossSystem";
 import { isFrostLocked } from "./ElementMath";
 import { canReleaseIai, spendTriCharge } from "./CombatInput";
 import type { GameCore } from "./GameCore";
-import type { Enemy, IaiEventRecord, IaiFlashResult, Point, WarriorIaiRushState } from "./types";
+import type { Enemy, IaiEventRecord, IaiFlashResult, Point, WarriorAttackSnapshot, WarriorIaiRushState } from "./types";
 import type { MeleeSwingOptions } from "./MeleeSystem";
 import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
-import { applyDefenseReduction } from "./CombatStats";
+import { applyDefenseReduction, getPlayerCombatStats } from "./CombatStats";
 import { pointSegmentDistance, iaiDamageRatio, warriorFlurryDamage, warriorWaveDamage, warriorWaveHitDamage, warriorLeapDamage,
   warriorTriDamage, warriorAfterbladeDamage, warriorFlashDamage, warriorStarDamage, warriorResolvedDamage, warriorEchoDamage,
   warriorGaleDamage, warriorSpinDamage, warriorBladeEdgeDamage, isWarriorBladeEdgeOuter } from "./DamageMath";
 
+function captureWarriorAttack(core: GameCore): WarriorAttackSnapshot {
+  return {
+    attackerStats: getPlayerCombatStats(core.player),
+    gambleAtLaunch: core.dodgeProcT > 0,
+    warriorAtLaunch: {
+      bloodDebtStacks: core.warriorBloodDebtStacks,
+      ruiShi: core.warriorStyle === "katana" && core.warriorLianShanT > 0,
+      lieJia: !!core.player.upCounts["裂甲"],
+    },
+  };
+}
+
 interface WarriorSwingSnapshot {
+  snapshot: WarriorAttackSnapshot;
+  bladeLevel: number;
   angle: number;
   spread: number;
   radius: number;
@@ -162,7 +178,7 @@ function warriorBreakoutActive(core: GameCore): boolean {
   if ((p.upCounts["破围"] || 0) === 0) return false;
   let nearby = 0;
   for (const e of core.enemies) {
-    if (e.dead) continue;
+    if (!canHitEnemy(core, e)) continue;
     if (Math.hypot(e.x - p.x, e.y - p.y) <= p.attackRange + e.r) nearby++;
   }
   return nearby >= WB.breakoutCount;
@@ -176,7 +192,7 @@ function iaiReleaseDirection(core: GameCore, autoAim = true): { dx: number; dy: 
   let nearest = Infinity;
   let target: Enemy | undefined;
   for (const e of core.enemies) {
-    if (!canAimIaiAt(core, e)) continue;
+    if (!canTargetEnemy(core, e)) continue;
     const distance = Math.hypot(e.x - p.x, e.y - p.y);
     // 正重叠时任意方向都能命中，继续找下一个能提供方向的目标。
     if (distance < 1e-6 || distance >= nearest ||
@@ -251,6 +267,7 @@ export function warriorIaiRelease(this: GameCore): boolean {
   // 生效后独占位移，清除先前受击留下的推力，避免与锁定路径叠加。
   this.playerKnockT = this.playerKnockVx = this.playerKnockVy = 0;
   this.warriorIaiRush = {
+    snapshot: captureWarriorAttack(this),
     extreme,
     countsForClarity: level >= WB.clarity.level && this.katanaClarityT <= 0,
     dx,
@@ -312,8 +329,8 @@ function sweepWarriorIaiPath(
   x2: number,
   y2: number,
 ) {
-  for (const e of core.enemies) {
-    if (!canAimIaiAt(core, e)) continue;
+  for (const e of core.enemies.slice()) {
+    if (!canTargetEnemy(core, e)) continue;
     if (rush.record.hits.some((h) => h.enemy === e)) continue;
     if (
       pointSegmentDistance(e.x, e.y, x1, y1, x2, y2) >
@@ -325,6 +342,7 @@ function sweepWarriorIaiPath(
       e.ky = rush.dy * rush.knock;
     }
     const hit = core.hurtEnemy(e, rush.dmg, 0, 0, {
+      ...rush.snapshot,
       src: "iai",
       ...PA.warriorIai,
       iaiHit: true,
@@ -361,10 +379,6 @@ function sweepWarriorIaiPath(
       killed: hit?.lethal ?? false,
     });
   }
-}
-
-function canAimIaiAt(core: GameCore, e: Enemy): boolean {
-  return !e.dead && !core.ultimate.frozen(e) && e.hp > 0 && e.burrowState === undefined && !bossInvulnerable(core, e);
 }
 
 /** 优先直穿，附近被占时向前或向两侧找空位。贴墙或被围时保留净距最大的可命中落点。 */
@@ -409,7 +423,7 @@ function beginFlash(core: GameCore, rush: WarriorIaiRushState): boolean {
   let bestRank = Infinity;
   let bestDistance = Infinity;
   for (const e of core.enemies) {
-    if (!canAimIaiAt(core, e)) continue;
+    if (!canTargetEnemy(core, e)) continue;
     const x = e.x - p.x, y = e.y - p.y;
     const distance = Math.hypot(x, y);
     if (distance > cfg.radius) continue;
@@ -455,7 +469,7 @@ function advanceFlash(core: GameCore, rush: WarriorIaiRushState, dt: number): vo
   const e = flash.target;
   const p = core.player;
   // 斩中后即便击杀也走完穿身段。斩中前目标失效则原地结束，不改锁。
-  if (!result.hits.length && (!canAimIaiAt(core, e) || !core.enemies.includes(e))) {
+  if (!result.hits.length && (!canTargetEnemy(core, e) || !core.enemies.includes(e))) {
     settleWarriorIaiRush(core, rush);
     return;
   }
@@ -469,11 +483,12 @@ function advanceFlash(core: GameCore, rush: WarriorIaiRushState, dt: number): vo
   traceBladeStep(rush, x, y, p.x, p.y);
   rush.traveled += Math.hypot(p.x - x, p.y - y);
   // 逐固定步扫掠真实位移。斩中锁定目标后，穿身尾段也可继续命中其它敌人。
-  for (const enemy of core.enemies) {
-    if (!canAimIaiAt(core, enemy)) continue;
+  for (const enemy of core.enemies.slice()) {
+    if (!canTargetEnemy(core, enemy)) continue;
     if (pointSegmentDistance(enemy.x, enemy.y, x, y, p.x, p.y) > WB.iai.pathHalfWidth + enemy.r) continue;
     if (result.hits.some(h => h.enemy === enemy)) continue;
     const hit = core.hurtEnemy(enemy, flashRaw(core, rush), 0, 0, {
+      ...rush.snapshot,
       src: "iai", ...PA.warriorFlash, iaiHit: true,
     });
     const hpLost = hit?.effectiveHpLoss ?? 0;
@@ -513,11 +528,12 @@ function updateAfterblades(core: GameCore, dt: number) {
     const before = path.age;
     path.age += dt;
     if (before >= delay || path.age < delay) continue;
-    for (const e of core.enemies) {
-      if (!canAimIaiAt(core, e)) continue;
+    for (const e of core.enemies.slice()) {
+      if (!canTargetEnemy(core, e)) continue;
       const reach = WB.iai.pathHalfWidth + e.r;
       if (!path.segments.some(s => pointSegmentDistance(e.x, e.y, s.x1, s.y1, s.x2, s.y2) <= reach)) continue;
       core.hurtEnemy(e, path.damage, 0, 0, {
+        ...path.snapshot,
         src: "iai", ...PA.warriorAfterblade, iaiHit: true, noLifesteal: true, noCrit: true,
       });
     }
@@ -531,7 +547,7 @@ function foldbackCenter(core: GameCore): Point {
   let best: Enemy | undefined;
   let bestDistance = Infinity;
   for (const e of core.enemies) {
-    if (!(e.boss || e.elite) || !canAimIaiAt(core, e)) continue;
+    if (!(e.boss || e.elite) || !canTargetEnemy(core, e)) continue;
     const distance = Math.hypot(e.x - p.x, e.y - p.y);
     if (distance > WB.iai.flash.radius) continue;
     if (!best || (e.boss && !best.boss) ||
@@ -548,7 +564,7 @@ function foldbackCenter(core: GameCore): Point {
 function beginStar(core: GameCore, rush: WarriorIaiRushState) {
   const { x, y } = foldbackCenter(core);
   const { radius, maxHits } = WB.iai.foldback;
-  const nearby = core.enemies.filter(e => canAimIaiAt(core, e) &&
+  const nearby = core.enemies.filter(e => canTargetEnemy(core, e) &&
     Math.hypot(e.x - x, e.y - y) <= radius + WB.iai.pathHalfWidth + e.r);
   let vertices: Point[] = [];
   let best = -Infinity;
@@ -586,6 +602,7 @@ function beginStar(core: GameCore, rush: WarriorIaiRushState) {
     held.push(paths.pop()!);
   }
   core.iaiStar = {
+    snapshot: rush.snapshot,
     center: { x, y }, held,
     vertices, age: 0, damage: warriorStarDamage(rush.dmg),
     afterblade: hasKatanaTechnique(core, "居合·残刃"), hits: new Map(), edgeHits: new Set(), landed: false,
@@ -619,14 +636,15 @@ function advanceStar(core: GameCore, dt: number): boolean {
       const a = path[i], b = path[i + 1];
       const dx = b.x - a.x, dy = b.y - a.y;
       const u = Math.max(0, from - i), v = Math.min(1, to - i);
-      for (const e of core.enemies) {
+      for (const e of core.enemies.slice()) {
         const count = star.hits.get(e) ?? 0;
-        if (count >= cfg.maxHits || star.edgeHits.has(e) || !canAimIaiAt(core, e)) continue;
+        if (count >= cfg.maxHits || star.edgeHits.has(e) || !canTargetEnemy(core, e)) continue;
         if (pointSegmentDistance(e.x, e.y, a.x + dx*u, a.y + dy*u, a.x + dx*v, a.y + dy*v) >
           WB.iai.pathHalfWidth + e.r) continue;
         star.edgeHits.add(e);
         star.hits.set(e, count + 1);
         const hit = core.hurtEnemy(e, star.damage, 0, 0, {
+          ...star.snapshot,
           src: "iai", ...PA.warriorStar, iaiHit: true, noLifesteal: true, noCrit: true,
         });
         if (hit && hit.effectiveHpLoss > 0) star.landed = true;
@@ -644,8 +662,8 @@ function advanceStar(core: GameCore, dt: number): boolean {
   }
   // 归位后按同一时刻的位置统一判定，每敌只提交一笔伤害。
   if (star.afterblade && prev < end && star.age >= end) {
-    for (const e of core.enemies) {
-      if (!canAimIaiAt(core, e)) continue;
+    for (const e of core.enemies.slice()) {
+      if (!canTargetEnemy(core, e)) continue;
       const count = Math.min(cfg.maxHits, starCoverage(path, e));
       let total = warriorAfterbladeDamage(star.damage * count);
       for (const mark of star.held) {
@@ -653,6 +671,7 @@ function advanceStar(core: GameCore, dt: number): boolean {
           total += mark.damage;
       }
       if (total > 0) core.hurtEnemy(e, total, 0, 0, {
+        ...star.snapshot,
         src: "iai", ...PA.warriorAfterblade, iaiHit: true, noLifesteal: true, noCrit: true,
       });
     }
@@ -691,6 +710,7 @@ function settleWarriorIaiRush(core: GameCore, rush: WarriorIaiRushState) {
     if (!record.styles.includes("居合·残刃")) record.styles.push("居合·残刃");
     const raw = last ? flashRaw(core, rush) : rush.dmg;
     core.iaiAfterblades.push({
+      snapshot: rush.snapshot,
       eventId: record.id, segments: rush.bladePath,
       age: 0, damage: warriorAfterbladeDamage(raw),
     });
@@ -753,7 +773,7 @@ export function warriorGale(core: GameCore, angle: number): number {
   const px = p.x;
   const py = p.y;
   const candidates = core.enemies.filter(e =>
-    canAimIaiAt(core, e) && inWarriorGale(core, e, angle)
+    canTargetEnemy(core, e) && inWarriorGale(core, e, angle)
   );
   const trails: { x1: number; y1: number; x2: number; y2: number }[] = [];
   let pulled = 0;
@@ -785,9 +805,10 @@ export function warriorGale(core: GameCore, angle: number): number {
     trails,
   });
   const damage = warriorGaleDamage(warriorSwingDamage(core));
+  const snapshot = captureWarriorAttack(core);
   for (const e of candidates) {
-    if (!canAimIaiAt(core, e)) continue;
-    core.hurtEnemy(e, damage, 0, 0, { src: "melee", ...PA.warriorGale });
+    if (!canTargetEnemy(core, e)) continue;
+    core.hurtEnemy(e, damage, 0, 0, { src: "melee", ...PA.warriorGale, ...snapshot });
   }
   core.ultimate.blades?.fan(core, "gale", angle, cfg.radius, candidates);
   if (pulled > 0) {
@@ -815,7 +836,7 @@ export function tryWarriorSpin(core: GameCore): boolean {
   const radius = p.attackRange * WB.spin.radiusMul;
   let nearby = 0;
   for (const e of core.enemies) {
-    if (!canAimIaiAt(core, e)) continue;
+    if (!canTargetEnemy(core, e)) continue;
     if (Math.hypot(e.x - p.x, e.y - p.y) > radius + e.r) continue;
     if (++nearby >= WB.spin.surroundCount) break;
   }
@@ -826,6 +847,7 @@ export function tryWarriorSpin(core: GameCore): boolean {
   core.katanaSpinCd = WB.spin.cooldown;
   const hits = core.meleeSwing({
     attackProfile: PA.warriorSpin,
+    snapshot: captureWarriorAttack(core),
     angle: 0,
     spread: Math.PI * 2,
     radius,
@@ -873,12 +895,12 @@ function findLeapTarget(core: GameCore): Enemy | null {
   let bestCount = -1;
   let bestDist = Infinity;
   for (const e of core.enemies) {
-    if (e.dead) continue;
+    if (!canTargetEnemy(core, e)) continue;
     const d = Math.hypot(e.x - p.x, e.y - p.y);
     if (d > range) continue;
     let count = 0;
     for (const o of core.enemies) {
-      if (o.dead) continue;
+      if (!canTargetEnemy(core, o)) continue;
       if (Math.hypot(o.x - e.x, o.y - e.y) <= clusterR) count++;
     }
     if (count > bestCount || (count === bestCount && d < bestDist)) {
@@ -948,6 +970,7 @@ export function warriorLeap(
       kind: "leap",
       impact: {
         attackProfile: tri ? PA.warriorTriLeap : PA.warriorLeap,
+        snapshot: captureWarriorAttack(this),
         angle: 0,
         spread: Math.PI * 2,
         radius: p.attackRange * (tri ? WB.triDash.leapRadiusMul : 1.2),
@@ -975,19 +998,16 @@ function advanceWarriorTriDash(this: GameCore): void {
   this.warriorTriDashStage = (this.warriorTriDashStage + 1) % 3;
 }
 
-/** 重斩挥出后生成平推剑气；持裂地时改为四斜向强化剑气。 */
-function spawnWarriorHeavyWaves(this: GameCore, angle: number): void {
+/** 重斩挥出后生成平推剑气；裂地以本次刀锋为正前方，四道共用命中记录。 */
+function spawnWarriorHeavyWaves(this: GameCore, angle: number, snapshot: WarriorAttackSnapshot): void {
   const p = this.player;
   if ((p.upCounts["裂地"] || 0) > 0) {
     const cfg = WB.energyWaves.fissure;
     const sharedHit: Enemy[] = [];
-    for (const dir of [
-      (-3 * Math.PI) / 4,
-      -Math.PI / 4,
-      Math.PI / 4,
-      (3 * Math.PI) / 4,
-    ]) {
+    for (let i = 0; i < 4; i++) {
+      const dir = angle + i * Math.PI / 2;
       this.warriorWaves.push({
+        snapshot,
         kind: "fissure",
         x: p.x + Math.cos(dir) * cfg.offset,
         y: p.y + Math.sin(dir) * cfg.offset,
@@ -998,7 +1018,7 @@ function spawnWarriorHeavyWaves(this: GameCore, angle: number): void {
         max: cfg.life,
         halfW: cfg.halfW,
         halfH: cfg.halfH,
-        dmg: warriorWaveDamage(p.damage, "fissure"),
+        dmg: warriorWaveDamage(snapshot.attackerStats.attack, "fissure"),
         knock: KNOCK.warrior.fissure,
         stun: cfg.stunT,
         scale: cfg.scale,
@@ -1013,6 +1033,7 @@ function spawnWarriorHeavyWaves(this: GameCore, angle: number): void {
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     this.warriorWaves.push({
+      snapshot,
       kind: "qi",
       x: p.x + cos * cfg.offset,
       y: p.y + sin * cfg.offset,
@@ -1023,7 +1044,7 @@ function spawnWarriorHeavyWaves(this: GameCore, angle: number): void {
       max: cfg.life,
       halfW: cfg.halfW,
       halfH: cfg.halfH,
-      dmg: warriorWaveDamage(p.damage, "qi"),
+      dmg: warriorWaveDamage(snapshot.attackerStats.attack, "qi"),
       knock: KNOCK.warrior.qi,
       stun: 0,
       scale: 1,
@@ -1035,6 +1056,8 @@ function spawnWarriorHeavyWaves(this: GameCore, angle: number): void {
 
 /** 推进波面并按“方向半宽/垂直半高”碰撞盒结算，每个波面/整次裂地只命中一次。 */
 function updateWarriorWaves(this: GameCore, dt: number): void {
+  let group: Enemy[] | undefined;
+  let count = 0;
   for (let i = this.warriorWaves.length - 1; i >= 0; i--) {
     const w = this.warriorWaves[i];
     w.t -= dt;
@@ -1046,7 +1069,13 @@ function updateWarriorWaves(this: GameCore, dt: number): void {
     w.y += w.vy * dt;
     const cos = Math.cos(w.angle);
     const sin = Math.sin(w.angle);
-    for (const e of this.enemies) {
+    // 同组波连续入队。击杀分裂只向末尾追加，下一步或另一招才能命中新生目标。
+    if (group !== w.hit) {
+      group = w.hit;
+      count = this.enemies.length;
+    }
+    for (let j = 0; j < count; j++) {
+      const e = this.enemies[j];
       if (e.dead || w.hit.includes(e)) continue;
       const dx = e.x - w.x;
       const dy = e.y - w.y;
@@ -1058,13 +1087,16 @@ function updateWarriorWaves(this: GameCore, dt: number): void {
       )
         continue;
       w.hit.push(e);
-      const broken = e.defenseReductions?.some(r => r.source === "破甲" && r.remaining > 0) ?? false;
-      this.hurtEnemy(e, warriorWaveHitDamage(w.dmg, w.kind === "fissure", broken), cos * w.knock, sin * w.knock, {
+      const broken = e.defenseReductions?.some(r => r.kind === "armorRatio" &&
+        (r.source === "破甲" || r.source === "裂甲") && r.remaining > 0) ?? false;
+      const hit = this.hurtEnemy(e, warriorWaveHitDamage(w.dmg, w.kind === "fissure", broken), cos * w.knock, sin * w.knock, {
+        ...w.snapshot,
         origin: w,
         src: w.kind === "qi" ? "qi" : "fissure",
         ...(w.kind === "qi" ? PA.qi : PA.fissure),
       });
-      if (!e.boss && w.stun > 0) e.stunT = Math.max(e.stunT ?? 0, w.stun);
+      if (hit && hit.effectiveHpLoss > 0 && !e.dead && !e.boss && w.stun > 0)
+        e.stunT = Math.max(e.stunT ?? 0, w.stun);
     }
   }
 }
@@ -1092,6 +1124,7 @@ export function finishWarriorTriDash(this: GameCore): void {
   const spin = stage === 2 || (stage === 1 && leapOwned);
   this.meleeSwing({
     attackProfile: PA.warriorTri,
+    snapshot: captureWarriorAttack(this),
     angle,
     spread: spin ? Math.PI * 2 : style.spread,
     radius: p.attackRange,
@@ -1130,7 +1163,7 @@ export function warriorLianShanDash(
   if (fromX === p.x && fromY === p.y) return;
   let hits = 0;
   for (const e of this.enemies) {
-    if (e.dead) continue;
+    if (!canHitEnemy(this, e)) continue;
     if (pointSegmentDistance(e.x, e.y, fromX, fromY, p.x, p.y) > 12 + e.r)
       continue;
     e.slowT = WB.lianShan.slowT;
@@ -1157,6 +1190,45 @@ export function warriorSwingRate(core: GameCore): number {
     (core.warriorLeapHasteT > 0 ? 1 + WB.leapHasteMul : 1) *
     (core.warriorIaiHasteT > 0 ? 1 + WB.iai.hasteMul : 1);
   return p.fireRate * flowSpeed * haste * (core.ultimate.cut ? WB.ultimate.speedMul : 1) * (core.katanaClarityT > 0 ? WB.clarity.attackSpeedMul : 1);
+}
+
+/** 优先最近的刀身可达目标。没有时才沿用剑气的三倍中心距离。 */
+function greatswordTarget(core: GameCore, radius: number): Enemy | null {
+  const p = core.player;
+  let near: Enemy | null = null;
+  let far: Enemy | null = null;
+  let nearDist = Infinity;
+  let farDist = p.upCounts["剑气"] ? p.attackRange * WB.energyWaves.qi.targetRangeMul : 0;
+  for (const e of core.enemies) {
+    if (!canTargetEnemy(core, e)) continue;
+    const d = Math.hypot(e.x - p.x, e.y - p.y);
+    if (d <= radius + e.r && d < nearDist) {
+      near = e;
+      nearDist = d;
+    } else if (d < farDist) {
+      far = e;
+      farDist = d;
+    }
+  }
+  return near ?? far;
+}
+
+/** 移动先于索敌，本步已走过。仅沿当前普通冲刺的剩余路径预判，不锁定目标。 */
+function willDashIntoReach(core: GameCore, target: Enemy, radius: number): boolean {
+  const p = core.player;
+  if (core.warriorTriDashActive || p.dashT <= FIXED_STEP) return false;
+  const step = DASH_SPEED * p.dashDistMul * WB.greatswordDashMul * FIXED_STEP;
+  const reach = radius + target.r;
+  let { x, y } = p;
+  if (Math.hypot(target.x - x, target.y - y) <= reach) return false;
+  for (let t = p.dashT - FIXED_STEP; t > 0; t -= FIXED_STEP) {
+    const nx = clamp(x + p.dx * step, 24, WORLD.w - 24);
+    const ny = clamp(y + p.dy * step, 24, WORLD.h - 24);
+    if (pointSegmentDistance(target.x, target.y, x, y, nx, ny) <= reach) return true;
+    x = nx;
+    y = ny;
+  }
+  return false;
 }
 
 /**
@@ -1231,6 +1303,7 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
     this.warriorEchoes.splice(i, 1);
     this.meleeSwing({
       attackProfile: PA.warriorEcho,
+      snapshot: echo.snapshot,
       angle: echo.angle,
       spread: echo.spread,
       radius: echo.radius,
@@ -1260,14 +1333,20 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
   if (p.fireCd > 0) return;
 
   const style = WB.styles[this.warriorStyle];
-  // 剑气让自动挥砍能朝更远的敌人挥出第三段波面；挥砍半径仍用 attackRange。
-  const targetRange =
-    p.attackRange *
-    ((p.upCounts["剑气"] || 0) > 0
-      ? WB.energyWaves.qi.targetRangeMul
-      : 1);
-  const target = this.nearestEnemy(p.x, p.y, targetRange);
+  // 先预览本刀，不消耗连闪或推进刀序；太刀仍按中心严格小于射程。
+  const greatsword = this.warriorStyle === "greatsword";
+  const naturalHeavy = greatsword && (this.warriorSwingCount + 1) % WB.heavyEvery === 0;
+  const dashHeavy = greatsword && this.warriorHeavyReadyT > 0;
+  const heavy = naturalHeavy || dashHeavy;
+  const radius = p.attackRange * (heavy ? WB.heavyRangeMul : 1);
+  const target = greatsword
+    ? greatswordTarget(this, radius)
+    : this.nearestEnemy(p.x, p.y, p.attackRange, undefined, canTargetEnemy);
   if (!target) {
+    if (this.bossState && bossInvulnerable(this, this.bossState.enemy)) {
+      p.fireCd = 0;
+      return;
+    }
     if (isKatanaRun(this)) {
       this.warriorSwingCount = 0;
       this.katanaGaleCount = 0;
@@ -1275,16 +1354,13 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
     p.fireCd = 0.06;
     return;
   }
+  if (greatsword && willDashIntoReach(this, target, radius)) {
+    p.fireCd = 0.06;
+    return;
+  }
   const angle = Math.atan2(target.y - p.y, target.x - p.x);
-  // 重斩是大剑流派的核心机制；太刀单独计数。
   // 大剑版连闪：冲刺后的下一刀也按重斩结算，但不推进自然重斩计数。
-  const naturalHeavy =
-    this.warriorStyle === "greatsword" &&
-    (this.warriorSwingCount + 1) % WB.heavyEvery === 0;
-  const dashHeavy =
-    this.warriorStyle === "greatsword" && this.warriorHeavyReadyT > 0;
-  const heavy = naturalHeavy || dashHeavy;
-  if (!dashHeavy && this.warriorStyle === "greatsword")
+  if (!dashHeavy && greatsword)
     this.warriorSwingCount = (this.warriorSwingCount + 1) % WB.heavyEvery;
   if (dashHeavy) this.warriorHeavyReadyT = 0;
 
@@ -1296,9 +1372,6 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
   // #178：基准伤害统一走 warriorSwingDamage（面板显示同一个函数），
   // 条件倍率在外层相乘，避免「面板值」与「实战值」两处公式各自漂移。
   const dmg = warriorResolvedDamage(warriorSwingDamage(this), heavy, breakout);
-  const radius =
-    p.attackRange *
-    (heavy ? WB.heavyRangeMul : 1);
   const knock =
     style.knock *
     (heavy ? WB.heavyKnockMul : 1) *
@@ -1307,13 +1380,15 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
   const spread = style.spread;
 
   const swing: WarriorSwingSnapshot = {
+    snapshot: captureWarriorAttack(this),
+    bladeLevel: isKatanaRun(this) ? katanaLevel(this.katanaXp) : 0,
     angle, spread, radius, dmg, knock: knock * KNOCK_DAMP,
     heavy, resolveReady,
   };
   // 在刀术结算前判断等级：击杀后刚升到门槛的这一刀不倒计。
   let galeReady = false;
   if (isKatanaRun(this)) {
-    const bladeLevel = katanaLevel(this.katanaXp);
+    const { bladeLevel } = swing;
     if (bladeLevel < WB.flurry.level) {
       this.warriorSwingCount = 0;
     } else if (++this.warriorSwingCount >= WB.flurry.every) {
@@ -1324,6 +1399,7 @@ export function updateWarriorCombat(this: GameCore, dt: number) {
       for (let i = 0; i < WB.flurry.count; i++) {
         const offset = (i - (WB.flurry.count - 1) / 2) * 3;
         this.katanaThrusts.push({
+          snapshot: swing.snapshot,
           x: p.x - Math.sin(angle) * offset, y: p.y + Math.cos(angle) * offset,
           dx: Math.cos(angle) * reach, dy: Math.sin(angle) * reach,
           damage, delay: (i + 1) * WB.flurry.interval,
@@ -1352,10 +1428,10 @@ function updateFlurry(core: GameCore, dt: number) {
     thrust.delay -= dt;
     if (pending && thrust.delay <= 0) {
       const { x, y, dx, dy, damage } = thrust;
-      for (const e of core.enemies) {
-        if (!canAimIaiAt(core, e)) continue;
+      for (const e of core.enemies.slice()) {
+        if (!canTargetEnemy(core, e)) continue;
         if (pointSegmentDistance(e.x, e.y, x, y, x + dx, y + dy) > WB.flurry.halfWidth + e.r) continue;
-        core.hurtEnemy(e, damage, 0, 0, { src: "melee", ...PA.warriorFlurry });
+        core.hurtEnemy(e, damage, 0, 0, { src: "melee", ...PA.warriorFlurry, ...thrust.snapshot, origin: thrust });
       }
       if (thrust.blade && thrust.blade === core.ultimate.blades)
         thrust.blade.path(core, { x, y }, { x: x + dx, y: y + dy }, "thrust");
@@ -1378,10 +1454,11 @@ function resolveWarriorSwing(
 
   const katanaOwnedNow = isKatanaRun(this);
   const bladeEdgeOwned =
-    katanaOwnedNow && katanaLevel(this.katanaXp) >= WB.bladeEdge.level;
+    katanaOwnedNow && swing.bladeLevel >= WB.bladeEdge.level;
   const chainOwned =
-    katanaOwnedNow && katanaLevel(this.katanaXp) >= WB.katanaChain.level;
+    katanaOwnedNow && swing.bladeLevel >= WB.katanaChain.level;
   const hits = this.meleeSwing({
+    snapshot: swing.snapshot,
     angle,
     spread,
     radius,
@@ -1402,6 +1479,7 @@ function resolveWarriorSwing(
   });
   if (resolveReady && hits.length) {
     this.warriorEchoes.push({
+      snapshot: swing.snapshot,
       t: WB.resolveEchoDelay,
       angle,
       spread,
@@ -1428,13 +1506,14 @@ function resolveWarriorSwing(
       // 破甲：重斩命中后护甲 −40%，持续 4 秒
       if ((p.upCounts["破甲"] || 0) > 0) {
         for (const e of hits) {
+          if (e.dead) continue;
           applyDefenseReduction(e, { source: "破甲", kind: "armorRatio",
             remaining: WB.heavyArmorBreakT, ratio: WB.heavyArmorBreakPct });
         }
       }
     }
-    // 剑气/裂地不依赖挥砍命中：索敌翻倍后，第三段可以朝远敌空挥出波面。
-    spawnWarriorHeavyWaves.call(this, angle);
+    // 三倍远距索敌允许刀身落空时照常发波。
+    spawnWarriorHeavyWaves.call(this, angle, swing.snapshot);
   }
 
   // 连斩（Lv.7）：每次普攻至少命中 1 个敌人，20% 概率立即重置间隔，最多连 2 次。
