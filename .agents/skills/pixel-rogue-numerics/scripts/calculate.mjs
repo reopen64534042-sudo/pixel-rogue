@@ -4,8 +4,9 @@ import { hit } from './hit.mjs'
 import { heal, incoming } from './survival.mjs'
 import { card, growth, rest } from './growth.mjs'
 import { target } from './target.mjs'
+import { run } from './run.mjs'
 
-const handlers = { hit, incoming, heal, growth, card, rest, target }
+const handlers = { hit, incoming, heal, growth, card, rest, target, run }
 const help = `用法：node .agents/skills/pixel-rogue-numerics/scripts/calculate.mjs 模式 [--参数 值] [--seed 1] [--trace] [--json]
 模式和单位：数值均为点数，比率 0.1 表示 10%，时间用秒，等级和波次从 1 起。
 构筑：--weapon charged|laser|missile|staff|domain|katana|greatsword --level 人物等级 --wave 波次 --tier 0..5
@@ -34,6 +35,8 @@ growth --track player|武器名 --level 当前等级 --xp 当前条经验 --to �
 card  构筑参数 [--blessings 祝福数] [--choices attack:0,defense:1]，品质普通到传奇为 0..3
       指定候选时可用 --draw-rules legacy|v5 --draw-level 等级 --value-rules legacy|v5 --domain-room 旧领域剩余空间
 rest  --weapon 武器 --wave 已进入的休整波 --emblems 总徽记 --drops 本波普通掉落数
+run   受控新局 --weapon 武器 --tier 0..5 --to 结束波次 --timeout 单波秒数 --survival 20|30 [--tax] [--pilot evade|basic]
+      --seed 1 或 --seeds 1,2,3，默认 T0 纯净无税，到第 30 波，每波最多 180 秒，二成生存
 批量：用 --batch 文件.json 或 --batch -（标准输入）替代模式，内容为对象数组，字段 modeName 指定模式，
       其余字段用去掉 -- 的参数名，列表用逗号字符串。各样本单独设置 seed。详见 SKILL.md。`
 

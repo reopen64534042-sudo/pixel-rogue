@@ -63,7 +63,7 @@ export async function withRuntime(execute) {
     server = await createServer({
       root: fileURLToPath(new URL('../../../../', import.meta.url)),
       mode: 'production', configFile: false, envDir: false, appType: 'custom',
-      server: { middlewareMode: true, hmr: false, watch: null, preTransformRequests: false },
+      server: { middlewareMode: true, hmr: false, ws: false, watch: null, preTransformRequests: false },
       optimizeDeps, ssr: { optimizeDeps }, logLevel: 'error',
     })
     const module = path => server.ssrLoadModule('/src/' + path + '.ts')

@@ -1,6 +1,6 @@
 ---
 name: pixel-rogue-numerics
-description: 用 Pixel Rogue 本仓库的正式 TypeScript 实现复算单击、受击、回复、成长、属性卡、休整与七武器静靶。适用于询问多少伤害、少打一击、实际出手轮次、击杀时间、窗口 DPS、升级经验、祝福和命运税等具体数值。纯机制讲解或改规则时按战斗相关技能处理。
+description: 用 Pixel Rogue 本仓库的正式 TypeScript 实现复算单击、受击、回复、成长、属性卡、休整、七武器静靶和受控新局。适用于询问多少伤害、少打一击、实际出手轮次、击杀时间、窗口 DPS、升级经验、祝福、命运税、多种子生存、精英和首领波耗时等具体数值。纯机制讲解或改规则时按战斗相关技能处理。
 ---
 
 # 像素秘境数值速算
@@ -35,6 +35,30 @@ node $calc rest --wave 5 --emblems 2 --json
 - 指定 choices 时 draw-rules、value-rules 独立默认 v5，draw-level 默认人物等级。旧领域卡值表涉及 domainValue 时必须提供抽取时的 `--domain-room`。同一次调用各项共用来源，混合版本分样本。复用 makeOffer 和 resolveOffer，预览单卡，不恢复整组旧档、不执行补位。无效候选不消耗祝福、不改变偏离。税只按开关和新生成时的偏离生效。
 - `growth` 用净经验，太刀可传累计经验。离散事件提供相对起点的绝对秒与实得经验，等间隔事件默认首次在一个间隔后。不要把自动升级说成玩家选卡。属性卡预览以原始品质计算偏离，祝福按实际增益消耗。休整按已进入发放阶段处理，含携带的徽记一并传入。
 
+## run 受控新局
+
+```powershell
+node $calc run --weapon charged --tier 0 --to 10 --timeout 180 --seed 1
+node $calc run --weapon laser --pilot evade --seeds '340,718,726' --to 30 --json
+node $calc run --weapon laser --pilot basic --seeds '340,718,726' --to 30 --json
+node $calc run --weapon katana --to 30 --seeds '1,2,3' --survival 30 --json
+node $calc run --weapon staff --to 3 --seed 7 --trace --json
+'[{"modeName":"run","weapon":"domain","to":10},{"modeName":"run","weapon":"greatsword","to":10}]' | node $calc --batch - --json
+```
+
+默认强化弹、T0、无机关、无税、种子 1、到 W30、每波 180 玩家秒含收球。可改用 laser、missile、staff、domain、katana、greatsword，按需加 `--tax`。每局独立空内存档，生产规则正常开局，固定步驱动，不接入真档。只接受新局参数，不注入面板、卡牌、初始等级或掉落。选卡和确认战报不耗模拟时间。目标超过 W30 才从胜利页进入无尽。可先用较短波次和少量种子估算开销。
+
+- 默认 `--pilot evade`。每 8 步从八向和原地中选择，按当前实际移速估计一到两个反应周期的位置，兼顾邻近敌群、墙距和敌弹直线外推。平时以最近可打目标为准，近战目标距离为面板射程 84%，远程 81%。缺血向近处药瓶移动，否则顺路取箱和经验球，收球期停步。近敌且无迫近预警时依次尝试已就绪的主副终极和武器技，收招由游戏自动处理。inputs 是按下次数。
+- [预警处理](scripts/runWarnings.mjs) 按锁定朝向和剩余行程避角兽与首领冲锋，区分火囊虫引信、新星、精英践踏、坍缩、射线、地火和飞网。巨兽使用正式践踏半径、双霜环内外边界、吐息扇区、贯雷与随从跳电范围，并读取已锁定的冰刺、雷罚和次环。按离开危险区所需的距离和剩余时间评分，走出后留安全余量。步行难以及时避开、弹道迫近或已经贴身受困时才尝试冲刺。预测只看当前全场信息，范围超出人眼视野，不推演未来随机、移动中的怪群或未锁定的下一轮技能。冲刺落点和受减速影响的时序均为估计。
+- `--pilot basic` 保留首版一步走位，近战目标距离 79%，远程 68%，只粗略处理附近敌人、敌弹、地面和部分首领技能，未专门规避角兽冲锋和精英前摇，旧首领践踏估距偏小。两策略共用选卡和正式受击规则，比较时注明策略和种子。
+- 属性累计每十选第 2、6 次优先生命或护甲，`--survival 30` 增加第 10 次。只有闪避可作防御时刷新一次，其余优先进攻，同类兼顾品质。候选不足回退到有效牌。天赋依次看快装和标记、锁相和热穿、信标和蜂巢、元素火冰雷冰与第四拍、引力核心、太刀极速、大剑破甲剑气铁壁。无优先项时普通天赋可换末格一次。具体排序见 [runChoices.mjs](scripts/runChoices.mjs)，实际选择看 opening 与 waves[].choices，终阶二选一只计最终牌，元素、空白、箱子另列。
+- JSON 中 outcomes 统计全部 runs。reached 表示达成指定波数，victory 表示标准胜利。death、timeout 和 blocked 保留已完成波数、当前波和原因。比较先列每关到达数、击杀数和失败数，再报成功样本耗时。同种子跨武器因出手、选卡和击杀时序改变随机消耗，不能当成相同掉落或玩家实测。
+- 每波 before、after、afterChoices 依次为开打、退出步进循环和休整选完后的快照，未进入选卡时无第三项。levels、clear、collect 和 elapsed 分别记升级、确认清场、开始收球和本波结束时点。player 和 enemy 均是波内秒数，start 是整局偏移。W9/19/29 看 elites，W10/20/30 看 boss。ttk 从首次出现到本体首次 HP 归零，包含入场和转场。随从损血 summonLoss、清场和完成收球另列。未出现、未击杀用 null。
+- windows 按步首状态累计下一步净损血。stagger 是失衡，opening 是自然破绽，chargeRecovery 是冲撞硬直。vulnerableUnion 合并三种迎击机会，windup、dash 分列前摇和冲锋。窗口可重叠，不能相加或据此反推增伤。phases 记录首领阶段，精英 staggerBeforeZero 仅看归零前可见失衡。步内开始又结束的窗口、同一步出现又移除的单位可能漏计。
+- drops 按本局三类列表的实际 push 和步末扫描去重，包含同一步生成即拾取的经验球、药瓶、成长徽记和宝箱，含奖励与补偿生成物，记录的是生成数。gemXp 为经验球面值合计，ordinary 直接取正式普通掉落计数。若列表或方法被替换会标记 incomplete。监测仅覆盖开波到退出步进循环，直接发放的经验与治疗不属于地面物品。
+- runs[].bySkill 和 waves[].bySkill 按受击事件的 skillId 统计次数 count 和实损 hpLoss。缺少技能键时按 cause 分组。完全规避或未进入受击记录的攻击不计，单步事件超出最近记录容量可能漏记。unattributedLoss 给出每波正式实损减去技能合计的差额，可能有浮点尾差。
+- effective 为正式有效伤害分账，damage 含溢出。hpLoss 按实际损血，lifesteal 取逐步吸血实回。healingEstimate 用选卡前生命变化加实损，扣除最大生命成长与免死重设，含已结算休整回复。它无法精确拆出各种治疗或同一步其他生命调整。trace 每局最多 320 条输入、候选、受击和窗口事件，超出条数见 truncated。
+
 ## target 固定步静靶
 
 从开局到最后一靶死亡或截止，按 [Simulation](../../../src/game/core/Simulation.ts) 的相对顺序调用正式玩家、攻击、施法、领域、元素、近战、投射物和效果更新。每步重建攻击事件数组并推进 combatStep、time 和 enemyTime。静靶默认禁暴、无手动输入、30 秒，3 秒为 180 步。例中使用 PowerShell 数组复用条件。
@@ -48,7 +72,7 @@ node $calc target --weapon laser --count 3 --spacing 12 --hp 2000 --seconds 30 -
 node $calc target --weapon staff --weapon-level 4 --elements 'fire,frost' --hp 900 --distance 55
 node $calc target --weapon domain --hp 5000 --distance 60 --seconds 30
 node $calc target --weapon greatsword --enemy bulwark --direction back --distance 20
-node $calc target --weapon katana --distance 20 --hp 1000 --skill-steps '180,300' --trace
+node $calc target --weapon katana --distance 20 --hp 1000 --skill-steps '180,460' --trace
 $launcher = @('target','--weapon','missile','--level','23','--attrs','attack:18,maxHp:69,lifesteal:0.063','--player-hp','1','--weapon-level','8','--enemy','bat','--distance','85','--hp','100000','--armor','0','--resist','0','--tough','0','--no-material','--critical','off','--seconds','20','--trace','--json')
 node $calc @launcher --upgrades 'radius,vector,motor,liner,range'
 node $calc @launcher --upgrades 'radius,vector,motor,liner,reload'
