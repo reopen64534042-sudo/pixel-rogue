@@ -1,0 +1,4 @@
+interface:
+  display_name: "像素秘境数值速算"
+  short_description: "用正式战斗逻辑计算七武器静靶、单次攻防、治疗、成长与休整"
+  default_prompt: "用 $pixel-rogue-numerics 计算射手普通弹打史莱姆需要几击，并给出少打一击的原伤门槛。"
