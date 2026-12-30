@@ -714,6 +714,7 @@ export interface WarriorIaiRushState {
   snapshot: WarriorAttackSnapshot;
   /** 以出刀时为准，击杀升级不追溯本刀。 */
   extreme?: boolean;
+  hasteReady: boolean;
   countsForClarity?: boolean;
   /** 本段实际扫过的路径，仅学会残刃时记录。 */
   bladePath?: IaiBladeSegment[];

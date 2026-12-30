@@ -15,7 +15,10 @@ import { bossInvulnerable } from "./BossSystem";
 import { isFrostLocked } from "./ElementMath";
 import { canReleaseIai, spendTriCharge } from "./CombatInput";
 import type { GameCore } from "./GameCore";
-import type { Enemy, IaiEventRecord, IaiFlashResult, Point, WarriorAttackSnapshot, WarriorIaiRushState } from "./types";
+import type {
+  DamageComponent, Enemy, IaiAfterblade, IaiEventRecord, IaiFlashResult, IaiStar, Point,
+  WarriorAttackSnapshot, WarriorIaiRushState,
+} from "./types";
 import type { MeleeSwingOptions } from "./MeleeSystem";
 import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
 import { applyDefenseReduction, getPlayerCombatStats } from "./CombatStats";
@@ -269,6 +272,7 @@ export function warriorIaiRelease(this: GameCore): boolean {
   this.warriorIaiRush = {
     snapshot: captureWarriorAttack(this),
     extreme,
+    hasteReady: level >= WB.iai.hasteLevel,
     countsForClarity: level >= WB.clarity.level && this.katanaClarityT <= 0,
     dx,
     dy,
@@ -343,6 +347,7 @@ function sweepWarriorIaiPath(
     }
     const hit = core.hurtEnemy(e, rush.dmg, 0, 0, {
       ...rush.snapshot,
+      origin: { x: x1, y: y1 },
       src: "iai",
       ...PA.warriorIai,
       iaiHit: true,
@@ -488,6 +493,7 @@ function advanceFlash(core: GameCore, rush: WarriorIaiRushState, dt: number): vo
     if (result.hits.some(h => h.enemy === enemy)) continue;
     const hit = core.hurtEnemy(enemy, flashRaw(core, rush), 0, 0, {
       ...rush.snapshot,
+      origin: { x, y },
       src: "iai", ...PA.warriorFlash, iaiHit: true,
     });
     const hpLost = hit?.effectiveHpLoss ?? 0;
@@ -519,6 +525,13 @@ function traceBladeStep(rush: WarriorIaiRushState, x1: number, y1: number, x2: n
   parts.push({ x1, y1, x2, y2 });
 }
 
+// 每条刀痕只命中一次。贴墙转折或多段重叠时，保留首个覆盖目标的真实线段来向。
+function bladeOrigin(path: IaiAfterblade, e: Enemy): Point | undefined {
+  const reach = WB.iai.pathHalfWidth + e.r;
+  const segment = path.segments.find(s => pointSegmentDistance(e.x, e.y, s.x1, s.y1, s.x2, s.y2) <= reach);
+  return segment && { x: segment.x1, y: segment.y1 };
+}
+
 // 在本步生成新刀痕之前推进已有刀痕。仅跨过延迟阈值时扫一次当前敌人。
 function updateAfterblades(core: GameCore, dt: number) {
   const { delay, fade } = WB.iai.afterblade;
@@ -529,10 +542,11 @@ function updateAfterblades(core: GameCore, dt: number) {
     if (before >= delay || path.age < delay) continue;
     for (const e of core.enemies.slice()) {
       if (!canTargetEnemy(core, e)) continue;
-      const reach = WB.iai.pathHalfWidth + e.r;
-      if (!path.segments.some(s => pointSegmentDistance(e.x, e.y, s.x1, s.y1, s.x2, s.y2) <= reach)) continue;
+      const origin = bladeOrigin(path, e);
+      if (!origin) continue;
       core.hurtEnemy(e, path.damage, 0, 0, {
         ...path.snapshot,
+        origin,
         src: "iai", ...PA.warriorAfterblade, iaiHit: true, noLifesteal: true, noCrit: true,
       });
     }
@@ -562,7 +576,7 @@ function foldbackCenter(core: GameCore): Point {
 // 只记录发动时的坐标，不追踪目标或移动真身。无可选强敌时仍在角色脚下展开。
 function beginStar(core: GameCore, rush: WarriorIaiRushState) {
   const { x, y } = foldbackCenter(core);
-  const { radius, maxHits } = WB.iai.foldback;
+  const { radius } = WB.iai.foldback;
   const nearby = core.enemies.filter(e => canTargetEnemy(core, e) &&
     Math.hypot(e.x - x, e.y - y) <= radius + WB.iai.pathHalfWidth + e.r);
   let vertices: Point[] = [];
@@ -584,7 +598,7 @@ function beginStar(core: GameCore, rush: WarriorIaiRushState) {
     path.push(path[0]);
     for (const e of nearby) {
       const count = starCoverage(path, e);
-      if (count) score += (e.boss || e.elite ? 5 : 1) * (1 + Math.min(count, maxHits) * 0.35);
+      if (count) score += (e.boss || e.elite ? 5 : 1) * (1 + count * 0.35);
     }
     if (score > best) { best = score; vertices = path; }
   }
@@ -608,13 +622,47 @@ function beginStar(core: GameCore, rush: WarriorIaiRushState) {
   };
 }
 
-function starCoverage(path: Point[], e: Enemy) {
+function starCoverage(path: Point[], e: Enemy, origins?: Point[]) {
   let count = 0;
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 5 && count < WB.iai.foldback.maxHits; i++) {
     const a = path[i], b = path[i + 1];
-    if (pointSegmentDistance(e.x, e.y, a.x, a.y, b.x, b.y) <= WB.iai.pathHalfWidth + e.r) count++;
+    if (pointSegmentDistance(e.x, e.y, a.x, a.y, b.x, b.y) <= WB.iai.pathHalfWidth + e.r) {
+      origins?.push(a);
+      count++;
+    }
   }
   return count;
+}
+
+function settleStarAfterblades(core: GameCore, star: IaiStar, e: Enemy) {
+  // 只有举盾时才拆出额外来向，其他目标保留原先的整笔计算顺序。
+  const origins: Point[] = [];
+  const count = starCoverage(star.vertices, e, origins);
+  const split = e.guard && e.guard.downT <= 0;
+  const components: DamageComponent[] = [];
+  let origin: Point | undefined = origins[0];
+  let raw = warriorAfterbladeDamage(star.damage * (split && count > 1 ? 1 : count));
+  if (split) {
+    for (let i = 1; i < count; i++) {
+      components.push({ ...PA.warriorAfterblade, origin: origins[i], rawAmount: raw, inheritBonuses: true });
+    }
+  }
+  for (const mark of star.held) {
+    const from = bladeOrigin(mark, e);
+    if (!from) continue;
+    if (split && origin) {
+      components.push({ ...PA.warriorAfterblade, origin: from, rawAmount: mark.damage, inheritBonuses: true });
+    } else {
+      origin ??= from;
+      raw += mark.damage;
+    }
+  }
+  if (raw > 0) core.hurtEnemy(e, raw, 0, 0, {
+    ...star.snapshot,
+    origin,
+    components: components.length ? components : undefined,
+    src: "iai", ...PA.warriorAfterblade, iaiHit: true, noLifesteal: true, noCrit: true,
+  });
 }
 
 /** 返回 true 表示本步仍由折返接管。跨顶点时分两段扫掠，避免切角漏判。 */
@@ -635,15 +683,17 @@ function advanceStar(core: GameCore, dt: number): boolean {
       const a = path[i], b = path[i + 1];
       const dx = b.x - a.x, dy = b.y - a.y;
       const u = Math.max(0, from - i), v = Math.min(1, to - i);
+      const origin = { x: a.x + dx*u, y: a.y + dy*u };
       for (const e of core.enemies.slice()) {
         const count = star.hits.get(e) ?? 0;
         if (count >= cfg.maxHits || star.edgeHits.has(e) || !canTargetEnemy(core, e)) continue;
-        if (pointSegmentDistance(e.x, e.y, a.x + dx*u, a.y + dy*u, a.x + dx*v, a.y + dy*v) >
+        if (pointSegmentDistance(e.x, e.y, origin.x, origin.y, a.x + dx*v, a.y + dy*v) >
           WB.iai.pathHalfWidth + e.r) continue;
         star.edgeHits.add(e);
         star.hits.set(e, count + 1);
         const hit = core.hurtEnemy(e, star.damage, 0, 0, {
           ...star.snapshot,
+          origin,
           src: "iai", ...PA.warriorStar, iaiHit: true, noLifesteal: true, noCrit: true,
         });
         if (hit && hit.effectiveHpLoss > 0) star.landed = true;
@@ -651,28 +701,19 @@ function advanceStar(core: GameCore, dt: number): boolean {
       if (v === 1) core.ultimate.blades?.path(core, a, b, "star");
     }
     if (star.age >= cfg.duration) {
-      const record = core.warriorIaiRush!.record;
+      const rush = core.warriorIaiRush!;
       if (star.landed) {
-        record.refund = cfg.refund;
+        rush.record.refund = cfg.refund;
         warriorIaiGainDistance(core, cfg.refund * warriorIaiStep(core), "refund");
       }
-      finishIai(core, record);
+      finishIai(core, rush);
     }
   }
   // 归位后按同一时刻的位置统一判定，每敌只提交一笔伤害。
   if (star.afterblade && prev < end && star.age >= end) {
     for (const e of core.enemies.slice()) {
       if (!canTargetEnemy(core, e)) continue;
-      const count = Math.min(cfg.maxHits, starCoverage(path, e));
-      let total = warriorAfterbladeDamage(star.damage * count);
-      for (const mark of star.held) {
-        if (mark.segments.some(s => pointSegmentDistance(e.x, e.y, s.x1, s.y1, s.x2, s.y2) <= WB.iai.pathHalfWidth + e.r))
-          total += mark.damage;
-      }
-      if (total > 0) core.hurtEnemy(e, total, 0, 0, {
-        ...star.snapshot,
-        src: "iai", ...PA.warriorAfterblade, iaiHit: true, noLifesteal: true, noCrit: true,
-      });
+      settleStarAfterblades(core, star, e);
     }
   }
   if (star.age >= cfg.duration + cfg.hold + WB.iai.afterblade.fade) core.iaiStar = null;
@@ -732,14 +773,14 @@ function settleWarriorIaiRush(core: GameCore, rush: WarriorIaiRushState) {
     beginStar(core, rush);
     return;
   }
-  finishIai(core, record);
+  finishIai(core, rush);
 }
 
-function finishIai(core: GameCore, record: IaiEventRecord) {
+function finishIai(core: GameCore, rush: WarriorIaiRushState) {
+  const { record } = rush;
   const landedHit = record.hits.some(h => h.hpLost > 0);
-  // Lv.4 疾刃：只看首段是否实际扣血，整套追击/折返收刀时只启动一次。
-  if (landedHit && isKatanaRun(core) &&
-      katanaLevel(core.katanaXp) >= WB.iai.hasteLevel)
+  // Lv.4 疾刃：起手锁定资格，首段实际扣血后在整套追击/折返收刀时兑现一次。
+  if (landedHit && isKatanaRun(core) && rush.hasteReady)
     core.warriorIaiHasteT = WB.iai.hasteWindow;
   core.warriorIaiLanded = true;
   core.warriorIaiContactUntil = core.time + WB.iai.contactGuardSeconds;

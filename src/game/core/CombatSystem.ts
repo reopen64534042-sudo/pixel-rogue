@@ -159,13 +159,8 @@ export function hurtEnemy(
   }
   // 居合残影与残影终极各用自身起手快照，不重复读取血偿或触发旧裂甲。
   const bloodDebtStacks = opts.warriorAtLaunch?.bloodDebtStacks ?? this.warriorBloodDebtStacks;
-  if (
-    !shadowHit &&
-    this.prof === "warrior" &&
-    opts.form === "melee" &&
-    bloodDebtStacks > 0
-  )
-    dmg = bloodDebtDamage(dmg, bloodDebtStacks);
+  const hasBloodDebt = !shadowHit && this.prof === "warrior" && opts.form === "melee" && bloodDebtStacks > 0;
+  if (hasBloodDebt) dmg = bloodDebtDamage(dmg, bloodDebtStacks);
   // 冷读只消费一次强化弹直击。在途普通弹即使自然暴击也不消耗它。
   if (coldRead) this.dodgeNextCrit = false;
   // 「贯穿标记」/「深痕」：标记只放大强化弹直接命中，每层 +15%。
@@ -239,8 +234,15 @@ export function hurtEnemy(
       : this.prof === "warrior" && form === "melee" ? WARRIOR_BALANCE.armorPen : 0);
     const componentResistancePen = component.resistancePen ?? (sharedForm ? resistancePen
       : this.prof === "mage" && form === "spell" ? mageSpellPen(this) : 0);
+    // 折返归位的残刃只为判盾拆分，整击共享起手血偿和本次裂甲结果，不给独立附伤追加战士倍率。
+    let raw = component.rawAmount;
+    if (component.inheritBonuses && sharedForm && opts.skillId === PA.warriorAfterblade.skillId &&
+        component.skillId === opts.skillId && component.type === opts.type) {
+      if (hasBloodDebt) raw = bloodDebtDamage(raw, bloodDebtStacks);
+      if (lieJiaBurst) raw = armorBreakBurstDamage(raw);
+    }
     const extra = calculateDamage(DAMAGE_TYPES, {
-      rawAmount: component.rawAmount * enemyGuardMultiplier(e, component.origin ?? origin, component.type, opts.kind ?? "hit"),
+      rawAmount: raw * enemyGuardMultiplier(e, component.origin ?? origin, component.type, opts.kind ?? "hit"),
       type: component.type,
       form,
       origin: opts.src ?? "hit",
