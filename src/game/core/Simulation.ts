@@ -73,13 +73,18 @@ export function update(this: GameCore, dt: number) {
   updateMageElements.call(this, dt);
   updateMelee.call(this, dt);
   if (updateProjectiles.call(this, dt, enemyDt)) return;
-  updateWave.call(this, dt);
-  if (this.state !== "play") return; // 通关已完成结算，不在同帧继续更新拾取与状态。
+  // 战斗仍在敌方行动前检查波次。收球的最后一步则先允许落脚拾取，再结余药和写断点。
+  const collecting = this.wavePhase === "collect";
+  if (!collecting) updateWave.call(this, dt);
   if (updateHostileHazards(this, enemyDt)) return;
   if (updateBosses(this, enemyDt)) return;
   if (updateEnemies.call(this, enemyDt)) return;
   this.ultimate.update(this, dt);
   updateProgression.call(this, dt);
+  if (collecting) {
+    updateWave.call(this, dt);
+    if (this.state !== "play") return;
+  }
   updateEffects.call(this, dt);
   this.updateTutorial(dt);
 }

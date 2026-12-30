@@ -325,7 +325,7 @@ export function updateLaser(this: GameCore, dt: number) {
       settleMain(this);
       settleAux(this);
       flushTexts(this);
-      this.laser = createLaserState();
+      this.laser = { ...createLaserState(), escapeCd: this.laser.escapeCd };
     }
     return;
   }

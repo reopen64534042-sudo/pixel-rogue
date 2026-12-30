@@ -264,7 +264,7 @@ export function buildDomainStats(c: GameCore, wave = waveInfo(c)) {
   ]);
 
   put("stat-sustain", [
-    ["生命回复", `${(p.regen * healing).toFixed(2)}/s`],
+    ["生命回复", `战斗中 ${(p.regen * healing).toFixed(2)}/秒`],
     ["本波治疗和吸血效率", difficultyPercent(healing)],
     ["吸血属性", pct(p.lifesteal)],
     ["爆发吸血基础效率", pct(DOMAIN_DAMAGE.lifesteal)],

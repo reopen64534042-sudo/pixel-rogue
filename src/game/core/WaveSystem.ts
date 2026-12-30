@@ -10,6 +10,8 @@ import { WaveBatches } from "./WaveBatches";
 import { shieldRebuildSeconds } from "../data/warriorBalance";
 import { STANDARD_VICTORY_WAVE } from "../data/difficulty";
 import { attrPicksPerWave } from "./AttributeSystem";
+import { hasTriDash } from "./CombatInput";
+import { settleRestHealing, settleSurplusPotions } from "./Healing";
 import { showReward, showWaveStart } from "./ProgressNotices";
 import type { GameCore } from "./GameCore";
 function standardQuota(wave: number) {
@@ -95,17 +97,48 @@ export function startNextWave(this: GameCore) {
     spawnQuotaBoss(this);
     this.spawnedThisWave = 1;
   }
-  // 大剑护盾链：铁壁每波至少给 1 层护盾，额外层数靠充能补。
-  if ((this.player.upCounts["铁壁"] || 0) > 0) {
-    this.player.shield = Math.max(1, this.player.shield);
-    this.player.shieldCd = shieldRebuildSeconds(this.player.upCounts);
-  }
+  prepareWaveDefenses(this);
   this.player.ndUsed = false; // 不屈战魂: 每波重置
   this.warriorBloodDebtStacks = 0;
   this.warriorBloodDebtT = 0;
   showWaveStart(this, theme.name);
   this.audio.beep(160, 0.25, "sawtooth", 0.07, 60);
   return true;
+}
+
+/** 只在开波通过存档及选卡检查后调用。补格不推进招式，也不触发冲刺收尾。 */
+function prepareWaveDefenses(core: GameCore) {
+  const p = core.player;
+  core.combatInput.clear();
+  p.dashT = -1;
+  p.dashRe = 0;
+  p.dashCharges = hasTriDash(core) ? 1 : p.dashLv ? 1 + p.dashChargeLv : 0;
+  core.warriorTriSlotRe.fill(0);
+  core.magePhaseCd = core.mageMirrorCd = 0;
+  core.contactKnockCd = core.counterCd = 0;
+  core.laser.escapeCd = core.missile.escapeUntil = 0;
+  if (p.upCounts["铁壁"] && p.shieldMax > 0) {
+    // 保底已完成原先在充的第一层。已有层时保留未完成的真实战斗进度。
+    if (p.shield === 0 || p.shield >= p.shieldMax)
+      p.shieldCd = shieldRebuildSeconds(p.upCounts);
+    p.shield = Math.max(1, p.shield);
+  }
+}
+
+/** 保留已装填、一次性机会、连段、个人积累和独立战斗计时。 */
+function endTemporaryEffects(core: GameCore) {
+  core.player.hurtCd = core.enemySlowT = core.bossSlowT = 0;
+  core.webs.clear();
+  core.dashFireBoostT = core.dodgeBoostT = core.dodgeProcT = 0;
+  core.bullets.length = core.missiles.length = core.trailZones.length = core.burnZones.length = 0;
+  core.magePhaseT = core.mageShield = core.mageShieldT = core.mageShieldMaxT = 0;
+  core.mageDecoys.length = core.mageDelayedBlasts.length = core.mageGroundZones.length = 0;
+  core.magePrism = core.mageFirePulse = core.mageBridgeFx = null;
+  core.katanaWindShield = core.katanaWindShieldT = 0;
+  core.warriorLeapInvulnT = core.warriorLeapHasteT = core.warriorIaiHasteT = 0;
+  core.warriorLianShanT = core.warriorHeavyReadyT = core.warriorResolveT = core.warriorDashBoostT = 0;
+  core.warriorBloodDebtStacks = core.warriorBloodDebtT = 0;
+  core.warriorWaves.length = core.warriorEchoes.length = 0;
 }
 
 export function enterRest(this: GameCore) {
@@ -120,6 +153,8 @@ export function enterRest(this: GameCore) {
   }
   // W30 由 triggerVictory 同步。普通波在发卡前同步，失败则保留待记击杀。
   this.syncRunCodex();
+  endTemporaryEffects(this);
+  settleRestHealing(this);
   this.iaiStar = null;
   this.iaiAfterblades.length = 0;
   this.clearKatanaShadows();
@@ -219,6 +254,7 @@ export function updateWave(this: GameCore, dt: number) {
     // 等冲刺或跃击结尾结算完毕，再一起保存武器进度与待选面板。
     if (this.ultimate.charge.active || this.gems.length || this.boxes.length || this.dashProtected || this.warriorLeapState) return;
     if (this.prof === "mage" && this.mageWeapon === "arcane" && this.castPhase !== "idle") return;
+    settleSurplusPotions(this);
     this.completeShardMilestone();
     this.enterRest();
   }

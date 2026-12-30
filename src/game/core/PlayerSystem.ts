@@ -71,16 +71,16 @@ export function updatePlayer(this: GameCore, dt: number, motion?: "dash" | "skil
   this.ultimate.shadow?.beginStep(this);
   // 三格各自回充。普通冲刺与武器技都从已充好的格子中消费。
   const triOwned = hasTriDash(this);
-  if (triOwned) {
+  const resting = this.wavePhase === "rest";
+  if (!resting && triOwned) {
     for (let i = 0; i < 3; i++)
       if (this.warriorTriSlotRe[i] > 0)
         this.warriorTriSlotRe[i] = Math.max(0, this.warriorTriSlotRe[i] - dt);
     p.dashCharges = Number(dashCount(this) > 0);
     p.dashRe = 0;
-  } else if (this.warriorTriSlotRe.some((t) => t > 0)) {
+  } else if (!resting && this.warriorTriSlotRe.some((t) => t > 0)) {
     this.warriorTriSlotRe = [0, 0, 0];
   }
-  const resting = this.wavePhase === "rest";
   let mx = resting ? 0 : this.directionX;
   let my = resting ? 0 : this.directionY;
   if (mx && my) {
@@ -131,7 +131,7 @@ export function updatePlayer(this: GameCore, dt: number, motion?: "dash" | "skil
   if (this.dashFireBoostT > 0) this.dashFireBoostT -= dt;
   // 冲刺充能制（「双段疾冲」增加上限）
   const dchMax = 1 + p.dashChargeLv;
-  if (!triOwned && p.dashLv && p.dashCharges < dchMax) {
+  if (!resting && !triOwned && p.dashLv && p.dashCharges < dchMax) {
     p.dashRe -= dt;
     if (p.dashRe <= 0) {
       p.dashCharges++;
@@ -256,10 +256,10 @@ export function updatePlayer(this: GameCore, dt: number, motion?: "dash" | "skil
   p.x = clamp(p.x, 24, WORLD.w - 24);
   p.y = clamp(p.y, 24, WORLD.h - 24);
   p.hurtCd = tickCountdown(p.hurtCd, dt);
-  if (p.regen) applyDirectHealing(this, p.regen * dt);
-  // 护盾回复
-  if (p.shieldMax && p.shield < p.shieldMax) {
-    p.shieldCd -= dt;
+  if (this.combatActive && p.regen) applyDirectHealing(this, p.regen * dt);
+  // 战斗中回层，收招、收球和读报告都不推进。
+  if (this.combatActive && p.shieldMax && p.shield < p.shieldMax) {
+    p.shieldCd = tickCountdown(p.shieldCd, dt);
     if (p.shieldCd <= 0) {
       p.shield++;
       p.shieldCd = shieldRebuildSeconds(p.upCounts);

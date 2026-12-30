@@ -218,6 +218,12 @@ function applyTalent(this: GameCore, u: Talent) {
     attributes.keyed,
   );
   applyOnAcquireEffect(u.n, this.player, lvBefore);
+  if (u.n === "三段斩" && this.wavePhase === "rest") {
+    // 原有格继续显示剩余时间，新增两格就绪。读档只恢复三个独立进度。
+    this.warriorTriSlotRe = [Math.max(0, this.player.dashRe), 0, 0];
+    this.player.dashCharges = 1;
+    this.player.dashRe = 0;
+  }
   if (this.prof==='mage' && this.mageWeapon==='domain') {
     const sound=DOMAIN_TALENT_AUDIO[u.n as keyof typeof DOMAIN_TALENT_AUDIO];
     if (sound) this.audio.domainSound(sound);

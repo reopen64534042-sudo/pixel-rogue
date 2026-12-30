@@ -174,7 +174,8 @@ function greatswordMovement(core: GameCore): [string, string] {
     const i = core.warriorTriDashStage;
     const attack = weaponSkill(core);
     const timer = core.warriorTriSlotRe[nextTriSlot(core)];
-    const status = core.warriorLeapState?.triStage3 ? "无敌中"
+    const status = core.wavePhase === "rest" ? "开波补满"
+      : core.warriorLeapState?.triStage3 ? "无敌中"
       : core.warriorTriDashActive ? "施放中" : timer <= 0 ? "就绪"
       : timer < 0.1 ? "即将就绪" : `${timer.toFixed(1)} 秒后就绪`;
     return [lbl("swirl", `第 ${i + 1} 段`) + command(core, "skill"), `${dashCount(core)}/3 格 · ${attack} · ${status}`];
@@ -183,7 +184,8 @@ function greatswordMovement(core: GameCore): [string, string] {
     ? core.warriorLeapState.phase === "fall" ? "下落无敌" : "蓄力中"
     : p.dashT > 0 ? "冲刺中" : "";
   const capacity = 1 + p.dashChargeLv;
-  const progress = p.dashCharges >= capacity ? "已充满"
+  const progress = core.wavePhase === "rest" ? "开波补满"
+    : p.dashCharges >= capacity ? "已充满"
     : p.dashRe < 0.1 ? "即将充好" : `下一格还需 ${p.dashRe.toFixed(1)} 秒`;
   return [leap ? lbl("leap", "跃击") + command(core, "skill") : lbl("dagger", "冲刺") + command(core, "dash"), `${p.dashCharges}/${capacity} 格 · ${action || progress}`];
 }
@@ -1246,7 +1248,9 @@ export class StatsPanelUI {
                         lbl("shield", "护盾"),
                         `${p.shield}/${p.shieldMax}${
                           p.shield < p.shieldMax
-                            ? ` · 下一层还需 ${Math.ceil(p.shieldCd)} 秒`
+                            ? this.core.wavePhase === "rest" && p.shield === 0
+                              ? " · 开波补 1 层"
+                              : ` · 再战 ${Math.ceil(p.shieldCd)} 秒回 1 层`
                             : ""
                         }`,
                       ],
@@ -1551,7 +1555,7 @@ export class StatsPanelUI {
     const healing = currentHealingEfficiency(this.core);
     const sustainRows: [string, string | number][] = [
       [lbl("fang", "吸血"), p.lifesteal ? Number((p.lifesteal * 100).toFixed(2)) + "%" : "—"],
-      [lbl("sparkle", "生命回复"), p.regen ? (p.regen * healing).toFixed(2) + "/秒" : "—"],
+      [lbl("sparkle", "生命回复"), p.regen ? "战斗中 " + (p.regen * healing).toFixed(2) + "/秒" : "—"],
     ];
     if (p.lifesteal > 0) sustainRows.push([lbl("blood", "近 1 秒吸血上限"),
       `${hitAmountText(lifestealLimit(this.core, p.maxhp, p.lifesteal, healing))} HP`]);

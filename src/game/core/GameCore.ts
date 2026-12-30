@@ -5,6 +5,7 @@ import { clearDevKatanaTrial } from "./KatanaProgression";
 import { isKatanaRun, isKatanaArt, KATANA_ENTRY_PAUSED, KATANA_BRANCHING_ENABLED, type KatanaRoute } from "../data/katanaRework";
 import { clearBossTransient } from "./BossSystem";
 import { accumulateDamage, reachesDamageThreshold } from "./DamageMath";
+import { restHealingAmount } from "./Healing";
 import { createLaserState, type LaserUpgradeId } from "../data/laser";
 import { createMissileState } from "../data/missile";
 import { createDomainState } from '../data/domain';
@@ -17,6 +18,7 @@ import { AudioService } from "../../services/AudioService";
 import {
   ACTIVE_RUN_VERSION,
   RunSaveService,
+  awaitsEndlessChoice,
   checkpointIdentity,
   checkpointRunId,
   runIdentity,
@@ -56,7 +58,7 @@ import {
   normalizeDifficultyTier,
   type DifficultyTier,
 } from "../data/difficulty";
-import { CombatInput } from "./CombatInput";
+import { CombatInput, hasTriDash } from "./CombatInput";
 import { DEFAULT_KEYBINDS, FIXED_MOVEMENT, type KeyBindings } from "../data/keybindings";
 import { statBase } from "../data/stats";
 import type { SpecialUpgradeId } from "../data/specialShot";
@@ -849,6 +851,8 @@ export class GameCore {
   wavePhase: WavePhase = "fight";
   /** 清场早于收球，等待清尸、跃击落地和换影回身时仍可能处在 fight。 */
   waveCleared = false;
+  /** 含本波治疗效率。0 表示尚未领取但没有回复来源，null 表示没有待领额度。 */
+  pendingRestHeal: number | null = null;
   collectionDash = false;
   private resolvingPlayerHit = false;
 
@@ -861,6 +865,7 @@ export class GameCore {
         this.quota <= 0 || this.spawnedThisWave < this.quota || this.enemies.some(e => !e.dead)) return;
     // hp 为零仍可能等着分裂或神速收刀。确认死亡后才撤销尚未命中的敌方攻击。
     this.waveCleared = true;
+    this.pendingRestHeal = restHealingAmount(this.player.regen, this.waveN, this.difficultyTier);
     this.ebullets.length = 0;
     this.hazards.length = 0;
     this.webs.cancelShots();
@@ -910,6 +915,7 @@ export class GameCore {
 
   beginWaveReport() {
     this.waveCleared = false;
+    this.pendingRestHeal = null;
     this.collectionDash = false;
     this.playerKnockT = this.playerKnockVx = this.playerKnockVy = 0;
     // DEV 工具可保留构筑并回跳波次。未来波的受击不能写入更早的断点。
@@ -2021,9 +2027,10 @@ export class GameCore {
     clearDomainTransient(this, true);
     this.clearBossEncounter();
     clearMissileTransient(this, false, true);
-    this.laser = createLaserState();
+    this.laser = { ...createLaserState(), escapeCd: this.laser.escapeCd };
     this.warriorLeapState = null;
     this.victory = true;
+    if (!awaitsEndlessChoice(this)) this.pendingRestHeal = null;
     this.wavePhase = "rest";
     this.iaiStar = null;
     this.iaiAfterblades.length = 0;
@@ -2067,6 +2074,7 @@ export class GameCore {
     }
     return {
       v: ACTIVE_RUN_VERSION,
+      pendingRestHeal: awaitsEndlessChoice(this) ? this.pendingRestHeal ?? 0 : null,
       progressionSource: this.progressionSource,
       ...(this.talentRoute.round || this.player.picks.some(findTalentRoute)
         ? { talentRoute: copyTalentRoute(this.talentRoute) } : {}),
@@ -2106,6 +2114,9 @@ export class GameCore {
         value: point.value,
       })),
       rest: {
+        dash: hasTriDash(this) ? [...this.warriorTriSlotRe] : {
+          charges: this.player.dashCharges, recharge: Math.max(0, this.player.dashRe),
+        },
         bpMode: this.bpMode,
         pendingLevels: this.pendingLevels,
         attributePoints: this.attributePoints,
@@ -2307,6 +2318,7 @@ export class GameCore {
     }
     this.victory = snap.victory;
     this.endlessMode = snap.endlessMode;
+    this.pendingRestHeal = snap.pendingRestHeal;
     this.runId = runId;
     this.progressionSource = snap.progressionSource;
     this.talentRoute = snap.talentRoute ? copyTalentRoute(snap.talentRoute) : createTalentRouteState();
@@ -2406,6 +2418,15 @@ export class GameCore {
 
     this.recompute();
     this.player.hp = Math.min(snap.player.hp, this.player.maxhp);
+    const dash = snap.rest.dash;
+    if (Array.isArray(dash)) {
+      this.warriorTriSlotRe = [...dash];
+      this.player.dashCharges = Number(dash.includes(0));
+      this.player.dashRe = 0;
+    } else {
+      this.player.dashCharges = dash.charges;
+      this.player.dashRe = dash.recharge;
+    }
     const warrior = snap.weapons.warrior;
     if (this.prof === "warrior" && warrior) {
       if (this.warriorStyle === "katana") {

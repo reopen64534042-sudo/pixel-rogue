@@ -28,7 +28,7 @@ import { DOMAIN_DAMAGE, LASER_DAMAGE, MISSILE_DAMAGE } from "../game/data/combat
 import { domainCastInterval } from "../game/data/domain";
 import { MISSILE } from "../game/data/missile";
 import { BOSS, BOSS_HP_GROWTH, isBossWave } from "../game/data/boss";
-import { TALENT_FALLBACK_POINTS, fmtTime, hitAmountText } from "../game/data/constants";
+import { REST_HEAL_SECONDS, TALENT_FALLBACK_POINTS, fmtTime, hitAmountText } from "../game/data/constants";
 import { hpLossLabel } from "./hitInfo";
 import {
   ABYSS_START_WAVE,
@@ -319,7 +319,7 @@ function weaponNote(core: GameCore, stat: StatId, after: Player): string | undef
   if (stat === "regen" || stat === "lifesteal") {
     const healing = resolveHealingEfficiency(core.waveN + 1, core.difficultyTier);
     if (stat === "regen")
-      return healing < 1 ? `下波回复效率 ${pct(healing)}` : undefined;
+      return `下波回复效率 ${pct(healing)}，休整时补 ${REST_HEAL_SECONDS} 秒的量`;
     const limit = hitAmountText(lifestealLimit(core, after.maxhp, after.lifesteal, healing));
     const cap = `下波每秒至多回 ${limit}`;
     const rate = (n: number) => pct(n * healing * after.lifesteal);

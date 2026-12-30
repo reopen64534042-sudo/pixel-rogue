@@ -1,4 +1,5 @@
-import { resolveHealingEfficiency } from "../data/difficulty";
+import { resolveHealingEfficiency, type DifficultyTier } from "../data/difficulty";
+import { REST_HEAL_SECONDS, SURPLUS_POTION_RATIO, potionHealAmount } from "../data/constants";
 import { lifestealAmount, lifestealLimit } from "./DamageMath";
 import type { GameCore } from "./GameCore";
 import type { Player } from "./types";
@@ -17,6 +18,24 @@ function restoreHp(player: Player, amount: number): number {
 
 export function applyDirectHealing(core: GameCore, baseAmount: number): number {
   return restoreHp(core.player, baseAmount * currentHealingEfficiency(core));
+}
+
+/** 清场锁定实付额度，缺口到休整时再取。旧胜利断点按同一口径接续。 */
+export function restHealingAmount(regen: number, wave: number, tier: DifficultyTier): number {
+  return Math.max(0, regen) * resolveHealingEfficiency(wave, tier) * REST_HEAL_SECONDS;
+}
+
+/** 已拾取的药、宝箱及满额补偿已单独结算。剩下的地面药不跨波。 */
+export function settleSurplusPotions(core: GameCore): number {
+  if (!core.potions.length) return 0;
+  core.potions.length = 0;
+  return applyDirectHealing(core, Math.min(potionHealAmount(core.waveN), core.player.maxhp * SURPLUS_POTION_RATIO));
+}
+
+export function settleRestHealing(core: GameCore): number {
+  const amount = core.pendingRestHeal;
+  core.pendingRestHeal = null;
+  return restoreHp(core.player, amount ?? 0);
 }
 
 /** 每个玩家时间步只留一笔实回。暂停不走时钟，换目标、换招和重算均不会清账。 */

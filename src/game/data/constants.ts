@@ -23,6 +23,9 @@ export const POTION_GROW_CAP = 10;
 export const POTION_HEAL_BASE = 10;
 export const POTION_HEAL_STEP = 4;
 export const POTION_HEAL_CAP = 30;
+/** 整波清空后的供给试值。余药只取一笔，休整不实际推进模拟时钟。 */
+export const SURPLUS_POTION_RATIO = 0.1;
+export const REST_HEAL_SECONDS = 5;
 export function potionHealAmount(wave: number): number {
   const steps = Math.floor((Math.max(1, wave) - 1) / 4);
   return Math.min(
