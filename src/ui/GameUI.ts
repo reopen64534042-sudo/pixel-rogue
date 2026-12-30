@@ -5,7 +5,7 @@ import { nextEmblem } from "../game/core/ProgressionSystem";
 import type { GameCore } from "../game/core/GameCore";
 import { ARENA_OBJECTS } from "../game/data/arenaObjects";
 import { isBossWave } from "../game/data/boss";
-import { CURRENT_VERSION } from "../game/data/changelog";
+import { EDITION_VERSION } from "../game/data/editionChangelog";
 import { fmtTime } from "../game/data/constants";
 import { SHADOW_PRACTICE_ENABLED } from "../game/data/katanaRework";
 import { keyForEvent, keyLabel, loadKeyBindings } from "../game/data/keybindings";
@@ -627,7 +627,7 @@ export class GameUI {
       stats.push(`本局 · ${techLoadoutLabel(core.runTech)}${obeliskPauseDetail(core)}`);
     }
     element("pause-stats").textContent = stats.join("\n");
-    element("pause-version").textContent = `${gameTitle()} · ${IS_DEMO ? "DEMO · " : ""}${CURRENT_VERSION}`;
+    element("pause-version").textContent = `${gameTitle()} · ${EDITION_VERSION}`;
     const notice = element("pause-checkpoint");
     const saved = core.tutorialMode ? null : core.runSave.getSummary();
     notice.classList.toggle("accent", !core.tutorialMode && !saved);

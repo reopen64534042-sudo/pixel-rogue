@@ -2,6 +2,12 @@
 
 > WP-09 在 `f4e7f0c` 时已含 #305、#306，正式版已开放太刀极速流。文末 WP-09 原 v255–279 对应整合后 v262–286（原编号加 7）。历史复现、截图目录及太刀各阶段记录保留当时的版本与入口状态。当前进度按下方最新条目和两份更新日志核对。
 
+## Demo v0.1 · Web Demo 更新日志与版本号彻底独立（2026-12-30）
+
+- 基线为 `upstream/demo@73cb366`。按老板要求将 Demo 更新日志、版本号与正式开发版彻底分离，确保 Demo 界面与构建产物中完全不出现开发版（`v1–v340`）历史记录。
+- 新增 `CHANGELOG.demo.md`、`src/game/data/demoChangelog.ts`（`DEMO_CURRENT_VERSION = "Demo v0.1"` 与中英双语条目）及编译期路由 `src/game/data/editionChangelog.ts`；清理 `CHANGELOG.md` 与 `src/game/data/changelog.ts` 中的 `v340-demo.1` 并为 `CURRENT_VERSION` 添加 `/* @__PURE__ */` 标记；`StartMenuUI` / `GameUI` / `GameOverUI` 统一改走 `EDITION_VERSION` 与 `getEditionChangelog(getLocale())`，并支持设置页切换语言时热刷新已打开的更新日志弹窗。
+- **交付验证（按 2026-10-29 裁定）**：`npm run typecheck`、`npm run build`、`npm run build:demo`、`node scripts/audit-combat-contracts.mjs`（0 错）与 `git diff --check` 均通过；实测 `dist-demo/assets/*.js` 中 `v340`/`v339`/`version:"v数字"` 命中 0 次（较改造前主 JS 净减 244 KB 原始 / 98.38 KB gzip），正式版 `dist/` 中 `Demo v0.1` 命中 0 次。按约定未运行 Vitest / Playwright，未修改测试基线。
+
 ## v340-demo.1 · 《第 31 波 / Wave 31》免费网页 Demo、中英双语与新主视觉（2026-12-30）
 
 - 基线为 `upstream/demo@6630a33`（自 `upstream/main` v340 切出独立 Demo 分支）。本次由平台与工程部、系统策划部、美术与视听部协作在独立 worktree `E:\AllProjects\pixel-rogue-web-demo`（分支 `feat/web-demo-bilingual`）落地，面向 `upstream/demo` 合入，与正式版 `upstream/main` 彻底隔离。

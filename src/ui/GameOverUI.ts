@@ -5,7 +5,7 @@ import { achievementName, damageCauseName, damageSourceName, damageSourceTalent,
 import { renderDemoLinks } from "./demoLinks";
 import type { GameCore } from "../game/core/GameCore";
 import { hitDetails, hpLossLabel } from "./hitInfo";
-import { CURRENT_VERSION } from "../game/data/changelog";
+import { EDITION_VERSION } from "../game/data/editionChangelog";
 import { fmtTime, hitAmountText as hitValue } from "../game/data/constants";
 import {
   STANDARD_VICTORY_WAVE,
@@ -244,7 +244,7 @@ export class GameOverUI {
       : isEndlessDeath
         ? `已通关 W${STANDARD_VICTORY_WAVE} · 无尽第 ${summary.wave} 波 · ${fmtTime(summary.time)} · Lv.${summary.level}`
         : `第 ${summary.wave} 波 · ${fmtTime(summary.time)} · Lv.${summary.level}`;
-    element("over-weapon").textContent = `${profLabel} · ${CURRENT_VERSION}`;
+    element("over-weapon").textContent = `${profLabel} · ${EDITION_VERSION}`;
     element("over-badges").innerHTML = badges.join("");
 
     const cause = summary.death;
