@@ -78,6 +78,7 @@ export interface LaserAim {
 /** 一束在一个实际照射时段内对某个目标的贡献。防守方在整击结算时读取。 */
 export interface LaserExposure {
   rawAmount: number;
+  origin: Readonly<Point>;
   attackerStats: Readonly<CombatStatsSnapshot>;
   armorPen: number;
 }

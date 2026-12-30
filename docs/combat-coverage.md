@@ -116,21 +116,21 @@
 | [src/game/core/WarriorSystem.ts:1092](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:qi" \| "warrior:fissure" |
 | [src/game/core/WarriorSystem.ts:1434](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:flurry" |
 | [src/game/core/EnemyBehaviors.ts:36](../src/game/core/EnemyBehaviors.ts) | damagePlayer | "physical" \| "fire" \| "lightning" | "ranged" \| "melee" | "enemy:lob" \| "enemy:thrust" \| "enemy:tether" \| "enemy:stomp" \| "enemy:gaze" \| "enemy:collapse" \| "enemy:sonic" |
-| [src/game/core/ElementSystem.ts:194](../src/game/core/ElementSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:reaction" |
-| [src/game/core/ElementSystem.ts:423](../src/game/core/ElementSystem.ts) | hurtEnemy | "lightning" | "spell" | "mage:chain" |
-| [src/game/core/ElementSystem.ts:852](../src/game/core/ElementSystem.ts) | applyEnemyDotDamage | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | "spell" | "mage:burn" \| "mage:ground" |
-| [src/game/core/CombatSystem.ts:748](../src/game/core/CombatSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:shieldShock" |
-| [src/game/core/CombatSystem.ts:890](../src/game/core/CombatSystem.ts) | hurtEnemy | "physical" | "other" | "warrior:thorns" |
-| [src/game/core/CombatSystem.ts:935](../src/game/core/CombatSystem.ts) | applyEnemyDotDamage | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
+| [src/game/core/ElementSystem.ts:195](../src/game/core/ElementSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:reaction" |
+| [src/game/core/ElementSystem.ts:425](../src/game/core/ElementSystem.ts) | hurtEnemy | "lightning" | "spell" | "mage:chain" |
+| [src/game/core/ElementSystem.ts:860](../src/game/core/ElementSystem.ts) | applyEnemyDotDamage | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | "spell" | "mage:burn" \| "mage:ground" |
+| [src/game/core/CombatSystem.ts:749](../src/game/core/CombatSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:shieldShock" |
+| [src/game/core/CombatSystem.ts:891](../src/game/core/CombatSystem.ts) | hurtEnemy | "physical" | "other" | "warrior:thorns" |
+| [src/game/core/CombatSystem.ts:936](../src/game/core/CombatSystem.ts) | applyEnemyDotDamage | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
 | [src/game/core/DomainSystem.ts:210](../src/game/core/DomainSystem.ts) | hurtEnemy | "gravity" | "spell" | "domain:field" \| "domain:hole" \| "domain:fieldSlash" \| "domain:holeSlash" \| "domain:terminal" |
 | [src/game/core/DomainSystem.ts:291](../src/game/core/DomainSystem.ts) | hurtEnemy | "gravity" | "spell" | "domain:birth" |
 | [src/game/core/MissileCombat.ts:16](../src/game/core/MissileCombat.ts) | hurtEnemy | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
 | [src/game/core/MissileCombat.ts:138](../src/game/core/MissileCombat.ts) | hurtEnemy | "physical" \| "lightning" | "ranged" | "missile:main" \| "missile:pursuit" \| "missile:swarm" |
 | [src/game/core/MissileCombat.ts:249](../src/game/core/MissileCombat.ts) | hurtEnemy | "fire" | "ranged" | "missile:burn" |
-| [src/game/core/LaserSystem.ts:159](../src/game/core/LaserSystem.ts) | hurtEnemy | "energy" | "ranged" | "laser:main" |
-| [src/game/core/LaserSystem.ts:189](../src/game/core/LaserSystem.ts) | hurtEnemy | "energy" | "ranged" | "laser:auxiliary" |
-| [src/game/core/LaserSystem.ts:261](../src/game/core/LaserSystem.ts) | hurtEnemy | "energy" | "ranged" | "laser:pulse" |
-| [src/game/core/LaserSystem.ts:281](../src/game/core/LaserSystem.ts) | hurtEnemy | "energy" | "ranged" | "laser:scatter" |
+| [src/game/core/LaserSystem.ts:161](../src/game/core/LaserSystem.ts) | hurtEnemy | "energy" | "ranged" | "laser:main" |
+| [src/game/core/LaserSystem.ts:191](../src/game/core/LaserSystem.ts) | hurtEnemy | "energy" | "ranged" | "laser:auxiliary" |
+| [src/game/core/LaserSystem.ts:263](../src/game/core/LaserSystem.ts) | hurtEnemy | "energy" | "ranged" | "laser:pulse" |
+| [src/game/core/LaserSystem.ts:283](../src/game/core/LaserSystem.ts) | hurtEnemy | "energy" | "ranged" | "laser:scatter" |
 | [src/game/core/SpecialSystem.ts:136](../src/game/core/SpecialSystem.ts) | hurtEnemy | "physical" \| "true" | "other" | "charged:legacyLaser" |
 | [src/game/core/SpecialSystem.ts:223](../src/game/core/SpecialSystem.ts) | hurtEnemy | "physical" | "other" | "charged:legacyMissile" |
 | [src/game/core/EnemySystem.ts:307](../src/game/core/EnemySystem.ts) | damagePlayer | "frost" | "other" | "enemy:eliteNova" |
@@ -200,7 +200,7 @@
 | 源码 | 函数 |
 | --- | --- |
 | [src/game/core/EnemyDamageApplication.ts:32](../src/game/core/EnemyDamageApplication.ts) | applyEnemyHpDamage |
-| [src/game/core/CombatSystem.ts:840](../src/game/core/CombatSystem.ts) | damagePlayer |
+| [src/game/core/CombatSystem.ts:841](../src/game/core/CombatSystem.ts) | damagePlayer |
 
 ## 5. 保留的机制语义
 

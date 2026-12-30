@@ -104,14 +104,16 @@ function addAux(core: GameCore, line: LaserLine) {
   l.aux.push(line);
 }
 
-/** 仅合并同一时段、同穿甲的份额。锁定束和路过束的穿甲不能串用。 */
+/** 只有属性、穿甲和实际起点都相同的份额才可合并。目标朝向在结算时读取。 */
 function addExposure(batch: Map<Enemy, LaserExposure[]>, e: Enemy, rawAmount: number,
-  attackerStats: Readonly<CombatStatsSnapshot>, armorPen: number) {
+  line: LaserLine, armorPen: number) {
   if (rawAmount <= 0) return;
   const parts = batch.get(e) ?? [];
   const last = parts.at(-1);
-  if (last && last.attackerStats === attackerStats && last.armorPen === armorPen) last.rawAmount += rawAmount;
-  else parts.push({ rawAmount, attackerStats, armorPen });
+  const { x, y, stats } = line;
+  if (last && last.attackerStats === stats && last.armorPen === armorPen &&
+      last.origin.x === x && last.origin.y === y) last.rawAmount += rawAmount;
+  else parts.push({ rawAmount, origin: { x, y }, attackerStats: stats, armorPen });
   batch.set(e, parts);
 }
 
@@ -119,7 +121,7 @@ function addExposure(batch: Map<Enemy, LaserExposure[]>, e: Enemy, rawAmount: nu
 function laserParts(parts: LaserExposure[], profile: AttackProfile, shareCritical: boolean) {
   const first = parts[0];
   return {
-    attackerStats: first.attackerStats, armorPen: first.armorPen,
+    origin: first.origin, attackerStats: first.attackerStats, armorPen: first.armorPen,
     components: parts.slice(1).map(part => ({ ...profile, ...part, inheritBonuses: true, shareCritical })),
   };
 }
@@ -207,7 +209,7 @@ function accumulateAux(core: GameCore, lines: { line: LaserLine; dt: number }[])
     if (!canHitEnemy(core, e)) continue;
     const elapsed = covered.get(e) ?? 0;
     if (dt <= elapsed + EPSILON) continue;
-    addExposure(core.laser.pendingAux, e, laserExposureDamage(line.dps, dt - elapsed), line.stats, 0);
+    addExposure(core.laser.pendingAux, e, laserExposureDamage(line.dps, dt - elapsed), line, 0);
     covered.set(e, dt);
   }
 }
@@ -253,7 +255,7 @@ function firePulse(core: GameCore) {
       if (!canHitEnemy(core, e)) return;
       const raw = laserExposureDamage(base, 1, laserPierceMultiplier(retention, index));
       const pen = e === aim.target ? laserFocusPenetration(aim.focus, has(core, "锁相")) : 0;
-      addExposure(damage, e, raw, line.stats, pen);
+      addExposure(damage, e, raw, line, pen);
     });
     addAux(core, line);
   }
@@ -388,7 +390,7 @@ export function updateLaser(this: GameCore, dt: number) {
         const pen = e === aim.target ? laserFocusPenetration(aim.focus, locked) : 0;
         const focus = e === aim.target && locked ? laserFocusMultiplier(aim.focus) : 1;
         const raw = laserExposureDamage(line.dps, active, attenuation, focus);
-        addExposure(l.pendingMain, e, raw, line.stats, pen);
+        addExposure(l.pendingMain, e, raw, line, pen);
         if ((!shown.has(e) && shown.size < 6) || e === aim.target) {
           const along = Math.max(0, Math.min(length, (e.x - line.x) * ux + (e.y - line.y) * uy));
           l.contacts.push({ x: line.x + ux * along, y: line.y + uy * along,

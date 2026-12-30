@@ -25,6 +25,15 @@ export function reachesDamageThreshold(amount: number, threshold: number): boole
     threshold - amount <= 8 * Number.EPSILON * threshold);
 }
 
+/** 法阵与棱镜的反应保护。仅在整数附近消除运算尾差，真正的小数血量仍可留下不足 1 点。 */
+export function reactionLethalCap(hp: number, damage: number): number | undefined {
+  if (reachesDamageThreshold(1, hp) || !reachesDamageThreshold(damage, hp)) return undefined;
+  const nearest = Math.round(hp);
+  const integerHp = reachesDamageThreshold(Math.min(hp, nearest), Math.max(hp, nearest));
+  // 直接扣到 1，避免本次的机器尾差让下一击误以为生命仍大于 1。
+  return integerHp ? hp - 1 : Math.ceil(hp - 1);
+}
+
 /** 最终修正和留血已由上层结清，溢出不算实际损血。 */
 export function effectiveEnemyDamage(availableHp: number, settled: number): number {
   return Math.max(0, Math.min(availableHp, settled));

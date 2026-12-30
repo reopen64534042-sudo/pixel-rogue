@@ -56,6 +56,7 @@ import {
   gambleIncomingDamage,
   effectiveEnemyDamage,
   reachesDamageThreshold,
+  reactionLethalCap,
   thornsDamage,
 } from "./DamageMath";
 
@@ -141,7 +142,7 @@ export function hurtEnemy(
   const executing =
     opts.specialHit?.execution &&
     e.markStacks > 0 &&
-    e.hp <= e.maxhp * 0.2;
+    reachesDamageThreshold(e.maxhp * 0.2, e.hp);
   // 连闪·锐势：冲刺后 2 秒内，太刀近战暴击率/暴击伤害 +30%。
   // 大剑的连闪特化走「下一刀视为重斩」，不吃锐势暴击。
   const ruiShi = opts.form === "melee" && (opts.warriorAtLaunch?.ruiShi ??
@@ -212,8 +213,9 @@ export function hurtEnemy(
     (this.prof === "mage" ? mageSpellPen(this) : 0);
   // 所有分量先完成计算，再一次性应用。计算期间不扣血、不改防御和朝向。
   const defenderStats = getEnemyCombatStats(e, armorPen, resistancePen);
+  const origin = opts.origin ?? p;
   const calc = calculateDamage(DAMAGE_TYPES, {
-    rawAmount: dmg * enemyGuardMultiplier(e, opts.origin ?? p, opts.type ?? "physical", opts.kind ?? "hit"),
+    rawAmount: dmg * enemyGuardMultiplier(e, origin, opts.type ?? "physical", opts.kind ?? "hit"),
     type: opts.type ?? "physical",
     form: opts.form ?? "other",
     origin: opts.src ?? "hit",
@@ -238,7 +240,7 @@ export function hurtEnemy(
     const componentResistancePen = component.resistancePen ?? (sharedForm ? resistancePen
       : this.prof === "mage" && form === "spell" ? mageSpellPen(this) : 0);
     const extra = calculateDamage(DAMAGE_TYPES, {
-      rawAmount: component.rawAmount * enemyGuardMultiplier(e, opts.origin ?? p, component.type, opts.kind ?? "hit"),
+      rawAmount: component.rawAmount * enemyGuardMultiplier(e, component.origin ?? origin, component.type, opts.kind ?? "hit"),
       type: component.type,
       form,
       origin: opts.src ?? "hit",
@@ -283,11 +285,10 @@ export function hurtEnemy(
   const finalDamage = resolveEnemyHitDamage(this, e, settled, trueDamage);
   dmg = finalDamage.settledDamage;
   trueDamage = finalDamage.trueDamage;
-  // v76 反应保护是唯一保留的专用向上取整。目标生命为小数时可剩不足 1。
   // 反应基数由调用方另传，反应/连锁不得使用 lethalCap。
-  const protectedHit = opts.lethalCap === true && e.hp > 1 && reachesDamageThreshold(dmg, e.hp);
-  if (protectedHit) {
-    dmg = Math.ceil(e.hp - 1);
+  const cap = opts.lethalCap === true ? reactionLethalCap(e.hp, dmg) : undefined;
+  if (cap !== undefined) {
+    dmg = cap;
     trueDamage *= dmg / finalDamage.settledDamage;
   }
   // 主伤害和附带的真实伤害分开显示：主数字保持原样式，真实部分用小号 +N 紧跟右侧。
@@ -403,7 +404,7 @@ export function hurtEnemy(
     if (e.markStacks < opts.specialHit.markCap) e.markStacks++;
     e.markHits = 0;
   }
-  const hpBefore = cut ? cut.record(this, e, dmg, source) : applyEnemyHpDamage(e, dmg, protectedHit);
+  const hpBefore = cut ? cut.record(this, e, dmg, source) : applyEnemyHpDamage(e, dmg, cap !== undefined);
   // v148：吸血按目标实际损失的生命结算，溢出伤害不回血。
   const dealtHpLoss = effectiveEnemyDamage(hpBefore, dmg);
   if (dmg > 0 && opts.kind !== "dot" && e.action?.kind === "tether") interruptEnemyAction(e);

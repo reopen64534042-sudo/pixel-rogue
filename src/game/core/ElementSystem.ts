@@ -30,7 +30,7 @@ import {
   mageReactionDamageMul,
 } from "./MageProgressionSystem";
 import type { GameCore } from "./GameCore";
-import type { Enemy } from "./types";
+import type { Enemy, Point } from "./types";
 
 /** 独立命中与传播逐目标检查。已经生效的同击附着不再经过这道门。 */
 export function canReceiveElement(core: GameCore, e: Enemy): boolean {
@@ -141,7 +141,7 @@ function learnedReaction(
 /**
  * 法阵直伤结算前查询：目标是否满足一条已领悟反应。
  *
- * 供 MageSystem 把直伤压到 1 HP，让随后结算的反应完成击杀。
+ * 供 MageSystem 在致命直伤时为反应留血，具体上限见 reactionLethalCap。
  * v176 起超导/霜缚也有反应伤害，因此六反应统一享受这个保护。
  */
 export function mageReactionAvailableForHit(
@@ -176,6 +176,7 @@ function reactionDamage(
   noLifesteal = false,
   secondary: MageElement,
   consumedLayers = 1,
+  origin: Readonly<Point> = { x: e.x, y: e.y },
 ): boolean {
   const stats = mageReactionStats(
     getPlayerCombatStats(core.player),
@@ -192,6 +193,7 @@ function reactionDamage(
   if (amount <= 0) return false;
   const reactionId = reactionForPair(secondary, element) ?? undefined;
   const hit = core.hurtEnemy(e, amount, 0, 0, {
+    origin,
     noCrit: true,
     noChain: true,
     reactionId: reactionId ?? undefined,
@@ -594,6 +596,8 @@ function resolveReaction(
       return result;
     }
     case "blaze": {
+      // 主目标可能当场死亡，外溅仍从这次反应的发生点向外判盾。
+      const origin = { x: e.x, y: e.y };
       if (e.elemShockT !== undefined) delete e.elemShockT;
       reactionDamage(
         core,
@@ -603,6 +607,8 @@ function resolveReaction(
         ELEMENTAL_MAGE.reaction.blazeMain,
         noLifesteal,
         partner,
+        1,
+        origin,
       );
       if (!e.dead) applyBurn(core, e, ELEMENTAL_MAGE.reaction.carryOverStacks);
       const spec = hasMageUpgrade(core, MAGE_SPECIALIZATIONS.blaze.id);
@@ -618,15 +624,15 @@ function resolveReaction(
           (o) =>
             o !== e &&
             canReceiveElement(core, o) &&
-            Math.hypot(o.x - e.x, o.y - e.y) <= splashRadius,
+            Math.hypot(o.x - origin.x, o.y - origin.y) <= splashRadius,
         )
         .sort((a, b) => {
           const sa = isShocked(a) ? 0 : 1;
           const sb = isShocked(b) ? 0 : 1;
           if (sa !== sb) return sa - sb;
           return (
-            Math.hypot(a.x - e.x, a.y - e.y) -
-            Math.hypot(b.x - e.x, b.y - e.y)
+            Math.hypot(a.x - origin.x, a.y - origin.y) -
+            Math.hypot(b.x - origin.x, b.y - origin.y)
           );
         })
         .slice(0, splashCount);
@@ -647,6 +653,8 @@ function resolveReaction(
           ELEMENTAL_MAGE.reaction.blazeSplash,
           noLifesteal,
           partner,
+          1,
+          origin,
         );
         if (spec && hit && !o.dead)
           applyBurn(core, o, cfg.burnStacks);

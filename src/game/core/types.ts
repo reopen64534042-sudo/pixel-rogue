@@ -930,6 +930,8 @@ export interface DamageComponent {
   readonly rawAmount: number;
   readonly type: DamageTypeId;
   readonly inheritBonuses: boolean;
+  /** 同击各束可有不同来向，未指定时沿用主段入射点。 */
+  readonly origin?: Readonly<Point>;
   /** 默认为独立附伤，不共用主伤暴击，也不自动继承主伤特征。 */
   readonly shareCritical?: boolean;
   readonly features?: readonly AttackFeature[];
@@ -1006,8 +1008,8 @@ export interface HitOptions {
   /** 发射时攻击者快照（S3-B）：玩家弹丸命中按发射时属性结算；缺省读当前实体 */
   attackerStats?: Readonly<CombatStatsSnapshot>;
   /**
-   * v74 法师反应保护：目标满足反应条件、且这一发会击杀时，直伤最多
-   * 留 1 HP，让后续反应完成击杀。只允许法阵/陨星直伤使用；
+   * 法师反应保护：目标生命大于 1、满足反应条件且这一发会击杀时，
+   * 本体法阵或棱镜直伤最多留 1 HP，小数生命可以留不足 1；
    * 反应、连锁、灼烧等伤害不得传本选项（否则反应永远收不了尾）。
    */
   lethalCap?: boolean;
