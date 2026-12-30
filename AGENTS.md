@@ -8,7 +8,7 @@
 - src/game/scenes/GameScene.ts：唯一场景及其输入/更新/清理生命周期。
 - src/ui/ControllerNavigation.ts：按顶层可见面板与当前排版移动手柄焦点，复用原生 click 和输入事件。controllerLists.ts 处理分栏、只读条目预览与下拉暂选。涉及扣费、跳页或修改进度的动作不得随焦点自动触发。确认、刷新、退出等只触发一次，面板切换等待回中。新菜单保留可聚焦入口、逐层返回和原入口回焦。
 - src/input/：InputRouter 在场景更新前合成键盘、触屏与标准手柄输入。GamepadSource 按设备识别按下沿，接入、失焦和恢复时先回中。触屏摇杆偏好由 JoypadSettings 经 SaveBackend 读写原键 pixelrogue_joypad。手柄复用八向移动与技能命令，不模拟键盘事件，不另开帧循环。
-- src/game/core/：GameCore 状态与命令，Simulation 按原顺序调度规则；Player/Combat/Attack/Projectile/Enemy/Wave/Progression/Talent/Effects 各有实际职责，BossSystem 管理三首巨兽的入场、三阶段、预警招式、危险区与随从（data/boss.ts 配置；每 10 波替代普通/精英）；LaserSystem 管理射手激光照射/回充、焦点与时间预算；MissileSystem 管理导弹装填/制导/扫掠，MissileCombat 经统一管线结算爆破/电弧/余烬。Mage/MageProgression/Element（元素法师 v2：法杖等级 1–12、每 4 次成功施法轮盘、Lv1/3/6 元素、A/B 套装、六反应与棱镜/分影/终章；ElementMath 为纯计算层）随职业池接入，Damage/CombatSystem 构成 Combat Foundation 统一伤害管线（S1 纯计算 + S2 全路径接入），CombatStats 为实体属性适配层（S3-A 接线 + S3-B 方案甲数值），StatModel / StatKeyedMap 已用于玩家属性投影与敌人生成的运行时解析，StatSheets 仍为只读 shadow 对照工具，FixedClock 固定步长。
+- src/game/core/：GameCore 状态与命令，Simulation 按原顺序调度规则；Player/Combat/Attack/Projectile/Enemy/Wave/Progression/Talent/Effects 各有实际职责，BossSystem 管理三首巨兽的入场、三阶段、预警招式、危险区与随从（data/boss.ts 配置；每 10 波替代普通/精英）；LaserSystem 管理射手激光照射/回充、焦点与时间预算；MissileSystem 管理导弹装填/制导/扫掠，MissileCombat 经统一管线结算爆破/电弧/余烬。Mage/MageProgression/Element（元素法师 v2：法杖等级 1–12、每 4 次成功施法轮盘、Lv1/4/7/12 元素、A/B 套装、六反应与棱镜/分影/终章；ElementMath 为纯计算层）随职业池接入，Damage/CombatSystem 构成 Combat Foundation 统一伤害管线（S1 纯计算 + S2 全路径接入），CombatStats 为实体属性适配层（S3-A 接线 + S3-B 方案甲数值），StatModel / StatKeyedMap 已用于玩家属性投影与敌人生成的运行时解析，StatSheets 仍为只读 shadow 对照工具，FixedClock 固定步长。
 - src/game/data/：常量、初始属性、射手/法师/战士职业池与通用卡（talents/ 分文件；旧表已于 v165 删除）、元素法师 v2 规则（elementalMage.ts）、首领配置（boss.ts）、敌人配置及伤害类型注册与战斗基准。
 - src/game/rendering/：像素纹理、Phaser绘制和对象复用；MonsterAnimation采样17套204帧，MonsterVfx使用MonsterFxRecipes，只读真实enemyVisualEvents及AI阶段。BossArt 载入三阶段八姿态、地面序列和旧技能图集。BossVfx / ImpactFloor 分开采样前摇和实发，Battlefield 按波次切换三章。WebVfx 仅读取 core/WebSystem 的飞网与缠身时间。动态预览见docs/monster-animation-and-vfx.md。vfx/laser桥接器与播放器由Scene按固定步采集；MissileRenderer只读飞行和引爆，复用PixelPainter深度与对象池。
 - src/game/rendering/weaponHud/ 从固定步采样现有资源，按相同快照显示脚下计数与左下成长仪表。大剑没有武器经验。太刀的 katanaLevelHud 绘制经验与状态，katanaLight 按流派沿同一刃口绘制积势，脚下势条独立。仪表不得反写计数、触发攻击或更改玩家攻击特效。
@@ -29,7 +29,7 @@
 
 ### 战斗相关任务必须使用 skill
 
-涉及职业、武器、怪物、天赋、技能、伤害、防御、抗性、战斗属性、异常/控制、派生/触发规则或其数值展示说明的设计、实现、修复和重构，**开始前必须读取并使用 `.agents/skills/pixel-rogue-combat/SKILL.md`**，按其中的内容契约和来源→消费者链路执行；新增武器明确伤害属性与攻击形式，新增怪物明确护甲、抗性/弱点及控制规则。仅美术素材或纯布局改动按 skill 的触发边界判断。
+涉及职业、武器、怪物、天赋、技能、伤害、防御、抗性、战斗属性、异常/控制、派生/触发规则或其数值展示说明的设计、实现、修复和重构，**开始前必须读取并使用 `.agents/skills/pixel-rogue-combat/SKILL.md`**，按其中的内容契约和来源→消费者链路执行；新增武器逐分量明确伤害属性、攻击形式与特征，新增怪物明确护甲、抗性、材质弱点及控制规则。仅美术素材或纯布局改动按 skill 的触发边界判断。
 
 战斗代码交付前执行 `node scripts/audit-combat-contracts.mjs`，源路径变化后以 `--write` 刷新覆盖清单，再完成本文件规定的类型检查、构建与 diff 核对；静态核对不能代替玩法验收。提交、推送、PR 和合并仍各自需要用户对应授权。
 
@@ -88,7 +88,7 @@
 **验证标准（2026-10-29 用户裁定，覆盖本节及「验收」中与此冲突的旧要求）**：改动以**编译通过、无报错**（`npm run typecheck` + `npm run build`）为交付线；**默认不运行 Vitest / Playwright，不主动新增/扩展测试或补写基线**，用户点名才做。若改动会使既有测试断言过期，在提交信息与 docs/migration.md 中留痕说明，留待用户授权的测试批次统一处理。
 
 ## 验收
-核心不可回归：480×270视野、1392×1040世界、18条敌人图鉴（13种普通/特殊怪 + 子体 + 3种精英 + 三首巨兽首领）。完整自动攻击/伤害/掉落/经验、职业池与通用卡刷新（旧表已于v165删除）、清场→收球→选卡→报告→下一波、死亡和完整重置、最近50战绩兼容。初始经验6、阈值ceil(×1.13)。熔炉与置换系统已于v190（WP-01）彻底删除。整局伤害与本波报告分开。
+核心不可回归：480×270视野、1392×1040世界、18条敌人图鉴（13种普通/特殊怪 + 子体 + 3种精英 + 三首巨兽首领）。完整自动攻击/伤害/掉落/经验、职业池与通用卡刷新（旧表已于v165删除）、清场→收球→选卡→报告→下一波、死亡和完整重置、最近50战绩兼容。人物初始升级需求 6，后续按 `data/growthRules.xpRequired` 取值。熔炉与置换系统已于v190（WP-01）彻底删除。整局伤害与本波报告分开。
 
 非首领波配额 min(150,20+(n-1)×10)，按 data/waveBatches.ts 排为 2–5 批。core/WaveBatches.ts 按全场剩敌与最近配额击杀接批，批间不结算。第 5 波起普通怪每次最多两只，精英单独出场。第 4、8 波各一只岩石巨兽，12–19 波增加眼魔为两只，第 21 波起增加祭司为三只。T0–1 从第 8 波、T2–5 从第 4 波起带词缀。每 10 波为首领波，配额 1，不刷普通怪或精英。详见 docs/monster-numerics.md 第 5 节与 docs/boss-three-headed-beast.md。
 规则改动运行相关 Vitest、类型检查和构建；场景/UI 改动再做浏览器检查及截图，区分受控状态验证、自然生产试玩、截图视觉证据和未验证项。构建成功不能代替玩法验证。
@@ -115,7 +115,10 @@
 
 ## 战斗数值开发资料
 
-- 当前伤害、防御与抗性总览：`docs/combat-system-current.md`；完整现有攻击与怪物防御清单：`docs/combat-coverage.md`（由源码生成）。公共应用在 `EnemyDamageApplication`，七武器/派生与全部敌方伤害分类在 `data/attackProfiles.ts`，玩家键控来源在 `PlayerCombatSources`；属性学习/重算使用 `attributeStatSources` 同时投影标量与映射。
+- [战斗数值推演](.agents/skills/pixel-rogue-numerics/SKILL.md)复用正式规则。按问题选 `hit` 出伤、`incoming` 受击、`heal` 回复、`growth` 成长、`card` 选卡、`rest` 休整、`target` 目标或 `run` 整局。受控推演不能代替自然试玩。
+- v340 成长与休整看 `data/growthRules.ts` 和 `core/growth/`。战报从 `GameCore` 的结算量、有效扣血两本账追到 `src/ui/damageReport.ts`。`SpecialSystem` 保留的退役激光与导弹接口不属于现役武器接线遗漏。
+
+- 当前伤害、防御与抗性总览：`docs/combat-system-current.md`；完整现有攻击与怪物防御清单：`docs/combat-coverage.md`（由源码生成）。公共应用在 `EnemyDamageApplication`，七武器/派生与全部敌方伤害分类在 `data/attackProfiles.ts`，特征匹配与材质弱点按 `types.ts`、`DamageMath` 和 `data/enemies.ts` 追踪，玩家键控来源在 `PlayerCombatSources`；属性学习/重算使用 `attributeStatSources` 同时投影标量与映射。
 - 新增/修改职业、武器、怪物、战斗属性、伤害、防御、抗性、天赋与派生攻击，必须使用仓库 skill：`.agents/skills/pixel-rogue-combat/SKILL.md`，按其契约明确来源→解析→实体→攻击/快照→结算→死亡/统计/显示/重置；小改动只记录变化项，不强制新建文档。
 - 按任务查阅：`docs/combat-numerics-agent-guide.md`（权威文件、接线步骤与已知缺口）；完整怪物数值与成长见 `docs/monster-numerics.md`。
 - 交互图解 `docs/combat-numerics-explained.html` 与原始文字版 `docs/combat-numerics-explained.md` 保留作基础教学/历史参考；旧阶段、示例数值与未覆盖机制不作为当前完整规则。

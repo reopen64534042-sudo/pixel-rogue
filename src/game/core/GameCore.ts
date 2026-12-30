@@ -1464,7 +1464,7 @@ export class GameCore {
     //（已验证踩坑：测试全绿但功能未生效，靠截图才发现）。
     // 也不在这里直接调 openLevelPanel：那会走 rollPicks 消耗 Math.random，
     // 把基于种子的确定性测试与 parity 全部打乱。
-    // 太刀按武器等级发放，其他武器其余 7 次在 3/7/11/15/19/23/27 波末发放（见 WaveSystem.enterRest）。
+    // 太刀按武器等级入队。其他武器开局选一次，后续由 WaveSystem.enterRest 按 planRest 排期发放。
     this.pendingLevels = 1;
     this.startTalentPending = true; // #136：选完天赋才开跑（step 冻结）
     this.view.started();

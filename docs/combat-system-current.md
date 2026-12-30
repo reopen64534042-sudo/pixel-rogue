@@ -1,8 +1,8 @@
 # 当前伤害与防御系统
 
-> 2026-12-30 局部更新至 v339。六档难度、首领专属生命与精英攻击见[难度与深渊](monster-numerics.md#difficulty-v339)。巨兽失衡见[存满和触发](boss-three-headed-beast.md#boss-stagger)。精英见[精英失衡](migration.md#elite-v337)。太刀见[居合来向与疾刃](migration.md#iai-guard-v336)，首领见[三首巨兽的反击机会](migration.md#boss-opening-v335)。波末见[清场与收招](migration.md#clear-v333)和[休整回复与开波准备](migration.md#rest-v334)，续航见[吸血、拾药与残血成长](migration.md#healing-v332)。重叠攻击、钻地受击和导弹追踪见[领域覆盖、方向盾与导弹追踪](migration.md#overlap-v331)。玩家受击见[接触、相位与敌人出手](migration.md#incoming-v330)和[护盾、免死与损血战报](migration.md#player-hit-v329)，元素反应、处决和留血的边界见[方向盾与临界生命](migration.md#guard-v328)。战士见[大剑出刀与战士命中](migration.md#warrior-v327)，元素使见[分影与反应](elemental-mage-rework.md#mage-v324)，强化弹见第 5、6、7 节。未更新的段落保留 v317 的历史复算，v318 起的调整见[迁移记录](migration.md)。
+> v340 · 2026-12-30。按[迁移记录](migration.md)追踪主线。v318–320 为伤害分类、有效扣血、材质与旧档。v321–327 依次为强化弹、导弹、激光、元素、领域、传播与导弹命中、大剑。v328–334 为方向盾、玩家护盾与损血、接触与相位、覆盖与追踪、吸血与拾药、清场、休整。v335–340 为[首领反击](boss-three-headed-beast.md#boss-opening)、[居合](migration.md#iai-guard-v336)、[精英失衡](migration.md#elite-v337)、[首领失衡](boss-three-headed-beast.md#boss-stagger)、[难度](monster-numerics.md#difficulty-v339)和[成长与断点](migration.md#growth-v340)。
 >
-> 2026-12-28 按 v317（`d158f5a`）静态复核了玩家与怪物属性来源、七武器主要攻击、双方受击、伤害统计和下文算例。本文解释此版本源码，不代表实机或平衡验收。原始整理基于 2026-11-01 的 v172（`6c269e2`）和 v173。Combat Foundation v1 保留作设计历史。
+> [战斗数值推演](../.agents/skills/pixel-rogue-numerics/SKILL.md)复用正式规则。按问题选 `hit` 出伤、`incoming` 受击、`heal` 回复、`growth` 成长、`card` 选卡、`rest` 休整、`target` 目标或 `run` 整局。受控推演不能代替自然试玩。
 >
 > 查当前怎么算用[伤害系统解读](../.agents/skills/pixel-rogue-damage-trace/SKILL.md)，讨论未来怎么改用[伤害设计](../.agents/skills/pixel-rogue-damage-design/SKILL.md)。天赋、武器升级技能和属性都可重做。[设计决策](../.agents/skills/pixel-rogue-damage-design/references/decisions.md)单列方向与待定项。
 >
@@ -28,8 +28,8 @@
 
 ## 2. 从属性到扣血的实际分层
 
-1. **找来源**。[职业基础](../src/game/data/stats.ts)与[人物等级](../src/game/data/levelGrowth.ts)决定初始值和每级成长。属性卡查 `AttributeSystem.ATTR_DEFS`，天赋查 `TalentSystem.canOffer`、学习和重算。武器经验另走各武器系统，例如太刀人物升级与太刀武器升级各自生效。
-2. **算出实体属性**。`TalentSystem` 学习天赋与重算时都用 [attributeStatSources](../src/game/core/AttributeSources.ts) 将已选属性拆成标量与键控来源，再由 [applyTalentStatProjection](../src/game/core/TalentStatSources.ts) 合并基础、成长、天赋和局内持久来源。标量经 `StatModel` 写入玩家，例如 `attack → damage`、`critMultiplier → critMul`。映射由 `PlayerCombatSources` 和 `StatKeyedMap` 解析。机制型天赋还要找读取 `picks / upCounts` 的系统。怪物生成查第 3 节。
+1. **找来源**。[职业基础](../src/game/data/stats.ts)与[人物等级](../src/game/data/levelGrowth.ts)决定初始值和每级成长。人物经验、15/30/40 级节点与休整排期查 [growthRules](../src/game/data/growthRules.ts)。属性卡查 [AttributeOffers](../src/game/core/growth/AttributeOffers.ts) 的抽取和实际收益，旧组、待补天赋与徽记看 `GrowthLedger`，天赋查 `TalentSystem.canOffer`、学习和重算。武器经验另走各武器系统，例如太刀人物升级与太刀武器升级各自生效。
+2. **算出实体属性**。`TalentSystem` 学习天赋与重算时都由 [AttributeProjection](../src/game/core/growth/AttributeProjection.ts) 调用 [attributeStatSources](../src/game/core/AttributeSources.ts) 将已选属性拆成标量与键控来源，再由 [applyTalentStatProjection](../src/game/core/TalentStatSources.ts) 合并基础、成长、天赋和局内持久来源。标量经 `StatModel` 写入玩家，例如 `attack → damage`、`critMultiplier → critMul`。映射由 `PlayerCombatSources` 和 `StatKeyedMap` 解析。机制型天赋还要找读取 `picks / upCounts` 的系统。怪物生成查第 3 节。
 3. **取快照并形成原伤**。武器或怪物动作决定系数、攻击身份和取样时机。[CombatStats](../src/game/core/CombatStats.ts)复制属性映射。例如强化弹保留发射快照，目标生命与防御在命中时取，元素使灼烧按当前玩家属性结算。
 4. **检查能否受击**。攻击调用侧与 [CombatSystem](../src/game/core/CombatSystem.ts) 处理无敌、盾、条件修正和暴击判定。送进计算器的每个请求都指定原伤、分类、精度、攻防快照与暴击结果。无普通命中副作用的公共 DoT 入口另见第 5 节。
 5. **逐分量算伤害**。[calculateDamage](../src/game/core/DamageSystem.ts) 只做增伤、暴击倍率、防御和精度计算。它不掷骰、不改生命，也不决定是否触发控制。
@@ -97,7 +97,7 @@ StatModel **已经用于运行时**的玩家投影和敌人生成；StatSheets �
 
 ### 玩家可以获得哪些属性
 
-当前玩家属性选择有护甲和闪避；战士还有基础护甲及人物等级护甲成长。常规属性候选没有元素抗性、tough、类型/形式/技能增伤条目。Player 和快照“支持字段”，不等于普通玩家“能获得该属性”。
+常驻暴击率和闪避分别封顶 100% 和 65%。旧版护甲卡和新版防护卡的护甲之和 P 同时给三系各 P 点抗性，贡献 `P / (100 + P)`，玩家各系最终抗性上限 50%。职业、等级与天赋的护甲不参与此换算。常规属性候选不直接提供 tough 或类型、形式、技能增伤。
 
 战士近战在未指定穿甲时默认忽略 30% 护甲。元素使「破法」削减 15 个百分点的正元素抗性，灼烧也传入该参数。两者都在受击快照中处理，不永久改动目标。破甲则是目标自身的限时状态。
 
@@ -154,7 +154,7 @@ StatModel **已经用于运行时**的玩家投影和敌人生成；StatSheets �
 **控制独立判定。**
 
 - 冻结、眩晕、定身、牵引、击退与元素抗性相互独立。当前不存在统一的“控制抗性属性”自动覆盖各系统；Boss、精英、领域递减等规则由各自系统判定。
-- A1 方尖碑的 `arena:obeliskPulse` 以 physical / other 登记。进入光环并蓄满后，经 CombatSystem.applyArenaControl 对碑心 104px 内存活的地面非首领敌人施加 1.2 秒眩晕（与已有 stunT 取较长者），打断常规行动及角兽冲锋。免击退或霜牢目标不移动，其余向外击退 18px。首领本体、地下目标和练习木桩跳过。脉冲不走伤害命中，不触发元素、吸血、命中被动、经验或伤害统计。掉落的成长徽记另走原拾取逻辑。
+- A1 方尖碑的 `arena:obeliskPulse` 以 physical / other 登记。进入光环并蓄满后，经 CombatSystem.applyArenaControl 对碑心 104px 内存活的地面非首领敌人施加 1.2 秒眩晕（与已有 stunT 取较长者），打断常规行动及角兽冲锋。免击退或霜牢目标不移动，其余向外击退 18px。首领本体、地下目标和练习木桩跳过。脉冲不走伤害命中，不触发元素、吸血、命中被动、经验或伤害统计。成长徽记由 `ProgressionSystem` 按 `planRest` 判断加选、留存或溢出。
 - 领域的共享控制递减是领域路径自己的状态，不应描述为全游戏所有硬控统一递减。
 - v337 的精英失衡独立于眩晕、冻结和领域控制。30 点触发，按玩家固定步持续 72 步，结束后 120 步不积累。触发击照常结算，从下一笔独立命中起受伤 ×1.15，含真伤与持续伤害。具体来源与打断边界见[精英失衡](migration.md#elite-v337)。
 
@@ -172,15 +172,15 @@ StatModel **已经用于运行时**的玩家投影和敌人生成；StatSheets �
 
 ### 连续命中和持续伤害走哪条路
 
-- **激光主束**走 `hurtEnemy`，`hit + continuous` 表示保留浮点的命中，仍允许暴击。
+- **激光主束**走 `hurtEnemy`，`hit + continuous` 表示连续命中，仍允许暴击。`continuous` 不选择精度。正式离散命中也保留浮点，例如无其他修正时，1 点物理经 100 甲后为 1/3。
 - **导弹余烬与领域持续伤害**也走 `hurtEnemy`，但指定 `dot + continuous`，禁暴且无逐跳保底，不参评最高一击，由 `hurtEnemy` 处理死亡。导弹余烬按覆盖时段取强，通常每 0.2 秒或到期结算。不同齐射按各自快照计算，同一目标同一跳通过 `components` 合并扣血一次。领域连斩和形成爆发则是浮点命中。
 - **元素使灼烧与火地**分别按当前攻击基准与陨火出手时的攻击属性计算。前者不套四拍倍率，后者取实际覆盖时段内最强一份，不继承冲击。二者可同时生效，均走 `applyEnemyDotDamage`，按浮点扣血、同步首领阶段、计入 `dmgBy`，不更新最高一击，死亡由调用侧处理。普通灼烧先完成全体状态推进，再对本批幸存者传播。独立火地致死仍即时处理。旧焦土入口也委托该函数。旧 `applyBurnDot` 只为兼容保留，不能凭它仍在覆盖清单里就推断现役武器在用。
 
 ## 6. 从一击复算到战报
 
-以下两个例子使用假设输入，复算 v317 源码。它们没有假定某套构筑在某一波一定能出现。
+以下用假设输入说明 v340 的结算顺序，不代表特定波次能取得的构筑。
 
-### 例一 · 最高一击 60，战报增加 48，敌人只掉 30
+### 例一 · 最高一击候选 60，结算 48，有效扣血 30，溢出 18
 
 假设普通物理命中原伤 100，全局增伤 20%，敌人有效护甲 50，最终承伤倍率 0.8，剩余生命 30。无暴击、方向盾、其他增减伤或留血保护。
 
@@ -189,7 +189,7 @@ StatModel **已经用于运行时**的玩家投影和敌人生成；StatSheets �
 | 增伤后、防御前 | `100 × 1.2 = 120` | 计算器的 `beforeMitigation` |
 | 属性防御后 | `120 × 50 / (50 + 50) = 60` | 计算器的 `settledDamage`。本次只有主伤，60 参与最高一击比较 |
 | 最终应用 | `60 × 0.8 = 48` | `hurtEnemy` 返回的 `settledDamage`。对应来源的 `dmgBy` 增加 48，含溢出 |
-| 有效生命损失 | `min(30, 48) = 30` | `effectiveHpLoss`。普通吸血以此为基数，再看吸血倍率和治疗效率 |
+| 有效生命损失 | `min(30, 48) = 30` | `effectiveHpLoss`，战报主列增加 30，溢出 18。普通吸血以此为基数，再看吸血倍率和治疗效率 |
 
 正式战斗保留小数，无逐击保底。多分量合计后，命中先比较 `runHighestHit`，纯持续伤害不参评。之后由 `resolveEnemyHitDamage` 乘难度与首领状态倍率，再检查反应留血。
 
@@ -225,7 +225,7 @@ StatModel **已经用于运行时**的玩家投影和敌人生成；StatSheets �
 
 ### 统计与延迟结算
 
-- [GameCore.waveDamage()](../src/game/core/GameCore.ts) 从整局 `dmgBy` 扣除波初快照，供[休整报告](../src/ui/RestAndLevelUI.ts)使用。[整局结算](../src/ui/GameOverUI.ts)显示含溢出的总伤害。激光汇总飘字和元素使部分明细按有效损失统计，不要将明细重复加入总伤害。
+- [GameCore](../src/game/core/GameCore.ts) 分别累计结算量和有效扣血，本波取各自相对波初的增量。[休整、整局与历史报告](../src/ui/damageReport.ts)以有效扣血为主列，另列结算量和溢出。各来源占比分别除以所属账的总量，分母为零时不显示占比。旧档没有完整有效账时显示「旧档结算」，沿用旧分母。明细只解释来源，不再累加。
 - 太刀「神速」期间，`hurtEnemy` 按单次直击更新最高一击，再把含最终倍率的伤害交给 [TimeCut.record](../src/game/core/KatanaUltimate.ts)。逐击按顺序分配剩余生命，暂记致死即停止受击。`settle` 按来源入账、按目标集中扣血并处理死亡或首领阶段。合计飘字可以高于最高一击，收刀不再参评或重发攻击。
 - 玩家实际损血看 `hpLoss.total` 和 `hpLoss.byCause`，从 `hpLoss.fromWave` 开始累计。免伤、全挡、溢出和不屈重设的生命不计入。最近受击 `runRecentHits` 的 `amount` 是穿盾后伤害，`outcome` 另列实损、溢出、原本致命、免死方式、阵亡与本击结算生命。兼容字段 `runDamageTaken` 沿用旧口径，通常含溢出，明镜留血时只记实损。旧档在真正开始下一波时才新建损血记录，不从旧累计反推。
 
@@ -237,7 +237,7 @@ StatModel **已经用于运行时**的玩家投影和敌人生成；StatSheets �
 | 玩家映射来源 | AttributePoint/AttrDef 携带 key；PlayerCombatSources 支持 resistance/type/form/skill 四族 | 同次重建、稳定键所有权；来源失效清旧值，不向标量解析塞缺 key 的族名 |
 | 全部攻击分类 | attackProfiles 覆盖七武器主/派生与全部敌方技能/弹丸/接触/地面；所有实际受击调用有明确 type/form/skillId | 新路径登记声明并执行静态核对；时变属性不改变技能身份 |
 | 纯伤害公式 | 射手距离/发射/百分比生命/衰减、旧兼容武器、战士挥砍/居合/跃击/波、元素直伤/反应/链/DoT 均由 DamageMath 形成 raw；条件触发与状态仍在系统层 | 保留原运算顺序；已有职业数据仍拥有其参数，不复制一套系数；新增/改公式按统一入口处理 |
-| DoT 与触发 | 两类 DoT 见第 5 节。`hurtEnemy` 读取 `noCrit`、`noLifesteal`，当前未读取 `noOnHit`、`noChain` | 从实际触发处核对副作用，不凭调用侧传参推断。最终倍率只算一次 |
+| DoT 与触发 | 两类 DoT 见第 5 节。`hurtEnemy` 读取 `noCrit`、`noLifesteal`，以非 `dot` 且未设置 `noOnHit` 判断命中触发资格。非 `dot` 仍须允许暴击并满足预设结果或概率，附段仅 `shareCritical` 显式共暴。`noChain` 无统一读取 | 从实际触发处核对副作用，不凭调用侧传参推断。最终倍率只算一次 |
 | 派生基数（v321） | 强化弹裂变仅认可母弹出膛时的资格。每片用 `fissionDamage(contactBase)` 取本次接触原伤的 50%，结清死亡和经验后重新选目标、取属性。轨迹每段按留下时的弹体原伤取 15% 并独立取属性 | 逐项说明继承原伤、结算值或实际生命损失，防止无意重复增伤 |
 | 抗性展示 | RESISTANCE_TYPES 从注册表派生；通用/领域面板和敌人图鉴复用，图鉴护甲参数读取 combatBalance | 新伤害类型仍核对专属飘字/状态；抗性清单无需维护第二份固定三元素表 |
 

@@ -5,6 +5,8 @@ description: 用 Pixel Rogue 本仓库的正式 TypeScript 实现复算单击、
 
 # 像素秘境数值速算
 
+复现 v340 受控样本见[校准记录](references/calibration.md)和[静靶批量输入](references/benchmarks.json)。
+
 从仓库根目录运行 [calculate.mjs](scripts/calculate.mjs)，使用仓库已有的 Node 与 Vite。按本树 AGENTS.md 选择开发入口。遵守当前授权，禁止运行时只说明静态依据和未验证项。战斗规则变更先用 [战斗内容接入](../pixel-rogue-combat/SKILL.md)。
 
 将自然语言自行换成参数。先查 `--help`，不让用户写 JSON。用户只给角色时说明武器假设。只缺少非关键条件可明确给出默认值或并列场景。原伤或时序决定结论且无法推导时，先算已知部分。不要用一次受控算例推断真实循环、整波耗时、掉率实测或平衡。

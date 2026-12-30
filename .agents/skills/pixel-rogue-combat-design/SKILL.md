@@ -5,7 +5,9 @@ description: 为《像素秘境》设计或评审武器循环、触发时机、�
 
 # Pixel Rogue 战斗与成长设计
 
-按项目要求先应用[战斗内容接入](../pixel-rogue-combat/SKILL.md)，读过则沿用。这里整理 2026-12-29 确认至第八阶段 8.16 的策划原则。保留玩家想要的打法，允许重做天赋、招式、武器升级和属性。只讨论时交付设计与依据。落实时由[内容契约](../pixel-rogue-combat/references/content-contract.md)追到实际消费者。
+按项目要求先应用[战斗内容接入](../pixel-rogue-combat/SKILL.md)，读过则沿用。这里整理 2026-12-29 确认至第八阶段 8.16 的策划原则。现行 v340 另见[迁移记录](../../../docs/migration.md#growth-v340)与[战斗总览](../../../docs/combat-system-current.md)。保留玩家想要的打法，允许重做天赋、招式、武器升级和属性。只讨论时交付设计与依据。落实时由[内容契约](../pixel-rogue-combat/references/content-contract.md)追到实际消费者。
+
+[战斗数值推演](../pixel-rogue-numerics/SKILL.md)复用正式规则。按问题选 `hit` 出伤、`incoming` 受击、`heal` 回复、`growth` 成长、`card` 选卡、`rest` 休整、`target` 目标或 `run` 整局。受控推演不能代替自然试玩。
 
 ## 按问题选读
 
