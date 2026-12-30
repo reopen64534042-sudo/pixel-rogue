@@ -43,6 +43,7 @@ export class AudioService {
   private readonly settingsStore = new AudioSettings();
   private preferences = this.settingsStore.read();
   private context: AudioContext | null = null;
+  private autoplayUnlockArmed = false;
   private masterGain: GainNode | null = null;
   private bgmGain: GainNode | null = null;
   private bgmDuckGain: GainNode | null = null;
@@ -289,16 +290,48 @@ export class AudioService {
     const existing = cache.get(file);
     if (existing) return existing;
     const url = `${import.meta.env.BASE_URL}${file}`;
-    const pending = this.fetchAndDecode(url).catch(async (primaryError) => {
-      const fallback = alternateAudioUrl(url);
-      if (!fallback) throw primaryError;
-      return this.fetchAndDecode(fallback);
-    });
+    const pending = this.fetchAndDecode(url)
+      .catch(async (primaryError) => {
+        const fallback = alternateAudioUrl(url);
+        if (!fallback) throw primaryError;
+        return this.fetchAndDecode(fallback);
+      })
+      .catch((error) => {
+        if (cache.get(file) === pending) cache.delete(file);
+        throw error;
+      });
     cache.set(file, pending);
     return pending;
   }
 
   // ---- Scene-driven BGM controller ----
+
+  private readonly unlockAutoplay = () => {
+    if (!this.context || this.context.state === "running") {
+      this.disarmAutoplayUnlock();
+      return;
+    }
+    if (this.context.state === "suspended" && (this.audible || this.bgmAudible)) {
+      void this.context.resume().then(() => {
+        if (this.context?.state === "running") this.disarmAutoplayUnlock();
+      }).catch((error) => this.report(error));
+    }
+  };
+
+  private armAutoplayUnlock(): void {
+    if (this.autoplayUnlockArmed || typeof window === "undefined") return;
+    this.autoplayUnlockArmed = true;
+    const options = { passive: true, capture: true };
+    window.addEventListener("pointerdown", this.unlockAutoplay, options);
+    window.addEventListener("keydown", this.unlockAutoplay, options);
+  }
+
+  private disarmAutoplayUnlock(): void {
+    if (!this.autoplayUnlockArmed) return;
+    this.autoplayUnlockArmed = false;
+    window.removeEventListener("pointerdown", this.unlockAutoplay, true);
+    window.removeEventListener("keydown", this.unlockAutoplay, true);
+  }
 
   syncBgm(scene: BgmSceneId | null, ducked: boolean): void {
     this.setBgmDucked(ducked);
@@ -334,15 +367,18 @@ export class AudioService {
 
     if (!scene || typeof window === "undefined") return;
     const track = BGM_CATALOG[scene];
-    // No external BGM asset registered yet -> skip fetch completely (zero 404).
     if (!track.file) return;
 
-    void this.loadExternalBuffer(this.bgmBuffers, track.file)
+    // fetchAndDecode creates the context before awaiting the network.
+    const pending = this.loadExternalBuffer(this.bgmBuffers, track.file);
+    if (this.context?.state === "suspended") this.armAutoplayUnlock();
+    void pending
       .then((buffer) => {
         if (epoch !== this.bgmEpoch || this.bgmScene !== scene) return;
         const { ac } = this.ensureBuses();
-        if (ac.state === "suspended" && this.bgmAudible) {
-          void ac.resume().catch((error) => this.report(error));
+        if (ac.state === "suspended") {
+          this.armAutoplayUnlock();
+          if (this.bgmAudible) this.unlockAutoplay();
         }
         const source = ac.createBufferSource();
         const gain = ac.createGain();
@@ -734,6 +770,7 @@ export class AudioService {
   }
 
   dispose() {
+    this.disarmAutoplayUnlock();
     this.weapon.dispose();
     this.stopAllBgm();
     this.stopDomainAudio();

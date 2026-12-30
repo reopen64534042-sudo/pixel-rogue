@@ -1,12 +1,22 @@
 import type { Locale } from "../../i18n/types";
 import type { ChangelogEntry } from "./changelog";
 
-export const DEMO_CURRENT_VERSION = "Demo v0.1";
+export const DEMO_CURRENT_VERSION = "Demo v0.2";
 
 export const DEMO_CHANGELOG: Readonly<Record<Locale, readonly ChangelogEntry[]>> = {
   "zh-CN": [
     {
       version: DEMO_CURRENT_VERSION,
+      date: "2026-12-31",
+      title: "配乐与导弹音效升级",
+      items: [
+        "【新增】主界面、常规战、深渊战、首领战、休整和胜利各有一首暗黑科幻电子配乐。切换场景时音乐平滑淡入淡出，暂停或查看属性时音量自动降低。",
+        "【调整】重制了导弹发射、主弹爆炸、蜂群微弹和电弧命中的音效。密集连发和爆炸时，各种声音更容易分辨。",
+        "【调整】首次点击或按键后，浏览器能更顺畅地开始播放配乐。第三方声明中也补充了对 CC0 音频作者的致谢。",
+      ],
+    },
+    {
+      version: "Demo v0.1",
       date: "2026-12-30",
       title: "网页试玩首版开放",
       items: [
@@ -20,6 +30,16 @@ export const DEMO_CHANGELOG: Readonly<Record<Locale, readonly ChangelogEntry[]>>
   en: [
     {
       version: DEMO_CURRENT_VERSION,
+      date: "2026-12-31",
+      title: "Soundtrack & Missile SFX Upgrade",
+      items: [
+        "[New] Six dark sci-fi electronic tracks cover the main menu, regular battles, Abyss battles, boss fights, rest, and victory. Music fades smoothly between scenes and gets quieter when you pause or check your stats.",
+        "[Adjusted] Reworked Missile launches, main missile explosions, Swarm micro-missiles, and Ion arc hits. It’s easier to tell them apart during rapid fire and overlapping explosions.",
+        "[Adjusted] Music starts more smoothly in your browser after your first click or keypress. The third-party notices now thank the CC0 audio creators.",
+      ],
+    },
+    {
+      version: "Demo v0.1",
       date: "2026-12-30",
       title: "Web Demo Launch",
       items: [
