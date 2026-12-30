@@ -12,7 +12,7 @@ import type {
   ShooterWeapon,
   WarriorStyle,
 } from "../game/core/types";
-import { CHANGELOG, CURRENT_VERSION } from "../game/data/changelog";
+import { EDITION_VERSION, getEditionChangelog } from "../game/data/editionChangelog";
 import { SPECIAL_SHOT_EVERY } from "../game/data/constants";
 import {
   ABYSS_FULL_WAVE,
@@ -268,12 +268,7 @@ export class StartMenuUI {
     };
     element("btn-tutorial-start").onclick = () => this.finishTutorialRun();
     element("btn-changelog").onclick = () => {
-      element("changelog-list").innerHTML = CHANGELOG.map(
-        (e) =>
-          `<div class="px-card cl-entry"><div class="cl-head">${esc(e.version)} · ${esc(e.date)} · ${replaceEmojisWithIcons(e.title)}</div><ul>${e.items
-            .map((it) => `<li>${replaceEmojisWithIcons(it)}</li>`)
-            .join("")}</ul></div>`,
-      ).join("");
+      this.renderChangelog();
       show("ov-changelog");
       element("btn-changelog-close").focus();
     };
@@ -299,10 +294,19 @@ export class StartMenuUI {
     this.stopPreviewLoop();
   }
 
+  private renderChangelog(): void {
+    element("changelog-list").innerHTML = getEditionChangelog(getLocale()).map(
+      (e) =>
+        `<div class="px-card cl-entry"><div class="cl-head">${esc(e.version)} · ${esc(e.date)} · ${replaceEmojisWithIcons(e.title)}</div><ul>${e.items
+          .map((it) => `<li>${replaceEmojisWithIcons(it)}</li>`)
+          .join("")}</ul></div>`,
+    ).join("");
+  }
+
   private renderBrand(): void {
     const logo = element("ov-start");
     elementWithin(logo, "h1").textContent = gameTitle();
-    element("start-version").textContent = `${gameTitle()} · ${CURRENT_VERSION}`;
+    element("start-version").textContent = `${gameTitle()} · ${EDITION_VERSION}`;
     if (!IS_DEMO) return;
     show("start-demo-badge");
     show("start-demo-notice");
@@ -336,6 +340,7 @@ export class StartMenuUI {
 
   onLocaleChanged(): void {
     this.renderBrand();
+    if (!element("ov-changelog").classList.contains("hidden")) this.renderChangelog();
     this.renderProfessionStats();
     this.renderDifficultyPicker();
     if (this.core.state === "start" && !this.career.isOpen) this.refreshContinueButton();

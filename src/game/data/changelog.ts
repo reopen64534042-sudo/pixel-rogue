@@ -8,19 +8,6 @@ export interface ChangelogEntry {
 /** 更新日志（最新在前）。约定：功能 PR 合并时递增版本号，且每条按【加强】【削弱】【调整】【新增】【清理】【修复】【说明】分类开头。 */
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "v340-demo.1",
-    date: "2026-12-30",
-    title: "《第 31 波 / Wave 31》免费网页试玩版与中英双语",
-    items: [
-      "【新增】新增独立 Web Demo 构建模式（dev:demo / build:demo / preview:demo，输出至 dist-demo/，完整版 dist/ 不受影响）。",
-      "【新增】新增中英双语框架（src/i18n/），支持设置页热切中文 / English 并持久化，覆盖主菜单、选人、休整选卡、属性页、战报结算、图鉴、生涯、教程、Canvas HUD 与操作提示。",
-      "【新增】主页主视觉、浏览器图标与生涯页头更新为《第 31 波 / Wave 31》像素标志与金色翼状星渊徽记。",
-      "【调整】Web Demo 开放射手 3 把武器（强化弹、激光、导弹）与完整 W1–W30 通关及 W31+ 无尽模式，固定 T0 标准难度，关闭命运税与星渊科技树并停发星渊残片；未开放职业与系统保留带锁预览。",
-      "【调整】Demo 存档键独立隔离且不继承至正式版，生涯保留射手 3 武器徽章与 18 项开放成就（其余 10 项单列只读锁定区）。",
-      "【说明】Demo 线独立维护于 upstream/demo，使用 v340-demo.x 编号避免与正式版主线版本号冲突。",
-    ],
-  },
-  {
     version: "v340",
     date: "2026-12-30",
     title: "人物成长与休整选卡",
@@ -3629,4 +3616,4 @@ export const CHANGELOG: ChangelogEntry[] = [
   },
 ];
 
-export const CURRENT_VERSION = CHANGELOG[0].version;
+export const CURRENT_VERSION = /* @__PURE__ */ (() => CHANGELOG[0].version)();
