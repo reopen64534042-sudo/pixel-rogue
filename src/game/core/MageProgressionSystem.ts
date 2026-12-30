@@ -2,6 +2,7 @@ import {
   ELEMENTAL_MAGE,
   MAGE_ELEMENTS,
   MAGE_ELEMENT_CHOICES,
+  MAGE_ELEMENT_ORDER,
   MAGE_CASTS_PER_ELEMENT,
   MAGE_SPECIALIZATIONS,
   MAGE_REACTIONS,
@@ -61,6 +62,16 @@ export function mageElementForBeat(
 /** 当前轮盘/大法师拍对应的元素。 */
 export function mageCurrentElement(core: GameCore): MageElement | null {
   return mageElementForBeat(core, core.mageCastsInPhase);
+}
+
+/** 选主前沿用学习顺序。觉醒后沿原套装循环取当拍之后两系，不跟着副序反转。 */
+export function mageShadowElements(core: GameCore, current: MageElement): MageElement[] {
+  if (!mageIsGrandmaster(core) || !core.mageSuit)
+    return core.mageElements.filter(element => element !== current);
+  const from = MAGE_ELEMENT_ORDER.indexOf(current);
+  const direction = core.mageSuit === "A" ? 1 : -1;
+  const count = MAGE_ELEMENT_ORDER.length;
+  return [1, 2].map(step => MAGE_ELEMENT_ORDER[(from + step * direction + count) % count]);
 }
 
 /** 当前拍类型；未觉醒返回 null。 */
@@ -135,11 +146,6 @@ export function mageReactionDamageMul(_core: GameCore): number {
   return 1;
 }
 
-/** 每只敌人两次普通反应之间的基础间隔。 */
-export function mageReactionIcd(_core: GameCore): number {
-  return ELEMENTAL_MAGE.reaction.icdBase;
-}
-
 /** 元素/主元素选择面板的候选卡。 */
 export function mageElementPickSlots(core: GameCore): Slot[] {
   const cards =
@@ -188,8 +194,8 @@ function mageElementPreview(core: GameCore, el: MageElement) {
     const main = elementName(el);
     const { forms } = ELEMENTAL_MAGE.grandmaster;
     const effect = {
-      fire: "大范围陨火叠加灼烧，地面持续燃烧。",
-      frost: `${forms.frost.points} 处冰爆叠加凝冰，留下减速场。`,
+      fire: "陨火落在原地，命中叠两层灼烧。重叠火地取强。",
+      frost: `${forms.frost.delaySteps.length} 处冰爆叠加凝冰，留下减速场。`,
       lightning: `最多打击 ${forms.lightning.maxTargets} 个敌人，附加雷印和麻痹。`,
     };
     return {
@@ -538,6 +544,7 @@ export function devSetStaffLevel(this: GameCore, level: number): void {
   core.mageVisualEvents = [];
   core.mageDelayedBlasts = [];
   core.mageGroundZones = [];
+  core.mageFirePulse = null;
   core.mageBridgeFx = null;
   core.castPhase = "idle";
   core.castT = 0;

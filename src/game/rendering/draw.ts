@@ -22,7 +22,7 @@ import { buttonLabel } from "../../input/controls";
 import type { InputDevice } from "../../input/GamepadSource";
 import { isBrittle, isFrostLocked, isFrozen, isParalyzed, isShocked } from "../core/ElementMath";
 import { mageCircleRadius, mageWindup } from "../core/MageSystem";
-import { mageCurrentElement, mageBeatKind, mageIsGrandmaster } from "../core/MageProgressionSystem";
+import { mageCurrentElement, mageBeatKind, mageIsGrandmaster, mageShadowElements } from "../core/MageProgressionSystem";
 import { ELEMENTAL_MAGE, MAGE_ELEMENTS } from "../data/elementalMage";
 import type { MageReactionId } from "../data/elementalMage";
 import { drawKatanaShadows } from "./vfx/katanaShadow";
@@ -607,7 +607,7 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
     this.mageElements.length
   ) {
     const current = mageCurrentElement(this);
-    const others = this.mageElements.filter((el) => el !== current);
+    const others = current ? mageShadowElements(this, current) : [];
     for (let i = 0; i < 2; i++) {
       const element = others[i % Math.max(1, others.length)];
       if (!element) continue;

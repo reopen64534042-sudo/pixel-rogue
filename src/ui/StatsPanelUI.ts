@@ -44,7 +44,6 @@ import {
   mageDirectDamageMul,
   mageIsGrandmaster,
   magePrismTier,
-  mageReactionIcd,
 } from "../game/core/MageProgressionSystem";
 import {
   mageBodyDirectMul, mageCircleRadius, mageInterval, mageWardShieldAmount, mageWindup,
@@ -1950,10 +1949,10 @@ export class StatsPanelUI {
             splitTier === 2
               ? "双影协奏 · 第 2、4 次施法"
               : splitTier === 1
-                ? "分影 · 第 4 次施法"
+                ? "分影 · 第 2 次施法"
                 : "法杖 Lv.10 解锁",
           ],
-          [lbl("clock", "同一敌人反应间隔"), `${mageReactionIcd(this.core).toFixed(1)} 秒`],
+          [lbl("clock", "每次施法"), "同一敌人 · 本体和折射共 1 次反应"],
           ...((this.core.player.upCounts["护咒壁"] || 0) > 0
             ? ([
                 [
@@ -1993,7 +1992,7 @@ export class StatsPanelUI {
               ? ([
                   [
                     "强化招式",
-                    "火使陨石落地后持续燃烧。冰在三处引爆寒冰并留下减速场。雷同时打击多名敌人，施加雷印和麻痹。",
+                    "陨火在原地落下，至多等待 0.55 秒，赶上下一拍时先落地。落地冲击命中叠两层灼烧，火地取强。冰在三处引爆并留下减速场。雷同时打击多名敌人，施加雷印和麻痹。",
                   ],
                 ] as [string, string][])
               : []),
@@ -2017,15 +2016,15 @@ export class StatsPanelUI {
             ],
             [
               "死亡传播",
-              `敌人死亡时，将最近的元素状态传给 ${ELEMENTAL_MAGE.death.spreadRadius} px 内最多 ${ELEMENTAL_MAGE.death.spreadTargets} 个敌人。各传 1 层，不会直接触发反应。`,
+              `敌人死亡时，将仍保留的最近附着传给 ${ELEMENTAL_MAGE.death.spreadRadius} px 内最多 ${ELEMENTAL_MAGE.death.spreadTargets} 个敌人。各传 1 层，不会直接触发反应。`,
             ],
             [
-              "反应间隔",
-              `同一敌人两次反应通常要间隔 ${mageReactionIcd(this.core)} 秒。左右残影各自独立触发，不必等待。`,
+              "灼烧与火地",
+              "灼烧每层 3.25 秒，最多 3 层，满层不刷新。每半秒按当前属性一起结算。火地沿用陨火出手时的属性，能和灼烧同时伤敌。",
             ],
             [
               "双元素增伤",
-              "两种元素的伤害加成都生效。敌人用后一个元素的抗性抵挡反应伤害。",
+              "两个元素的增伤相加，同一条加成只算一次。反应只看触发元素的抗性。「轮转」和「满印成势」同时生效时共加 40%。",
             ],
             [
               "伤害计算",
@@ -2046,8 +2045,8 @@ export class StatsPanelUI {
                   [
                     "残影协助",
                     splitTier === 2
-                      ? "每轮第 2、4 次施法都能召来双影。法阵与本体同大，反应伤害为正常的 80%。残影只施加状态和触发反应。"
-                      : "每轮第 4 次施法召来双影。法阵半径为本体的 80%，反应伤害为正常的 60%。残影只施加状态和触发反应。",
+                      ? "第 2、4 拍双影协助，范围与本体相同，只施加状态和触发 80% 反应伤害。选主前跳过本拍元素按学习顺序出手。选主后从本拍元素沿 A 火→冰→雷→火或 B 火→雷→冰→火接力。"
+                      : "每轮第 2 次施法召来双影。法阵半径为本体的 80%，反应伤害为正常的 60%。残影只施加状态和触发反应。",
                   ],
                 ] as [string, string][])
               : []),

@@ -116,9 +116,9 @@
 | [src/game/core/WarriorSystem.ts:1062](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:qi" \| "warrior:fissure" |
 | [src/game/core/WarriorSystem.ts:1358](../src/game/core/WarriorSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:flurry" |
 | [src/game/core/EnemyBehaviors.ts:36](../src/game/core/EnemyBehaviors.ts) | damagePlayer | "physical" \| "fire" \| "lightning" | "ranged" \| "melee" | "enemy:lob" \| "enemy:thrust" \| "enemy:tether" \| "enemy:stomp" \| "enemy:gaze" \| "enemy:collapse" \| "enemy:sonic" |
-| [src/game/core/ElementSystem.ts:206](../src/game/core/ElementSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:reaction" |
-| [src/game/core/ElementSystem.ts:432](../src/game/core/ElementSystem.ts) | hurtEnemy | "lightning" | "spell" | "mage:chain" |
-| [src/game/core/ElementSystem.ts:878](../src/game/core/ElementSystem.ts) | applyEnemyDotDamage | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | "spell" | "mage:burn" \| "mage:ground" |
+| [src/game/core/ElementSystem.ts:194](../src/game/core/ElementSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:reaction" |
+| [src/game/core/ElementSystem.ts:421](../src/game/core/ElementSystem.ts) | hurtEnemy | "lightning" | "spell" | "mage:chain" |
+| [src/game/core/ElementSystem.ts:848](../src/game/core/ElementSystem.ts) | applyEnemyDotDamage | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | "spell" | "mage:burn" \| "mage:ground" |
 | [src/game/core/CombatSystem.ts:749](../src/game/core/CombatSystem.ts) | hurtEnemy | "physical" | "melee" | "warrior:shieldShock" |
 | [src/game/core/CombatSystem.ts:891](../src/game/core/CombatSystem.ts) | hurtEnemy | "physical" | "other" | "warrior:thorns" |
 | [src/game/core/CombatSystem.ts:936](../src/game/core/CombatSystem.ts) | applyEnemyDotDamage | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
@@ -136,10 +136,10 @@
 | [src/game/core/EnemySystem.ts:307](../src/game/core/EnemySystem.ts) | damagePlayer | "frost" | "other" | "enemy:eliteNova" |
 | [src/game/core/EnemySystem.ts:409](../src/game/core/EnemySystem.ts) | damagePlayer | "fire" | "other" | "enemy:bomber" |
 | [src/game/core/EnemySystem.ts:676](../src/game/core/EnemySystem.ts) | damagePlayer | "physical" | "melee" | "enemy:contact" \| "enemy:chargeContact" |
-| [src/game/core/MageSystem.ts:158](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:body" |
-| [src/game/core/MageSystem.ts:294](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:refract" |
-| [src/game/core/MageSystem.ts:451](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:body" \| "mage:meteor" |
-| [src/game/core/MageSystem.ts:560](../src/game/core/MageSystem.ts) | hurtEnemy | "lightning" | "spell" | "mage:body" |
+| [src/game/core/MageSystem.ts:165](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:body" |
+| [src/game/core/MageSystem.ts:300](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:refract" |
+| [src/game/core/MageSystem.ts:455](../src/game/core/MageSystem.ts) | hurtEnemy | MageElement | "spell" | "mage:body" \| "mage:meteor" |
+| [src/game/core/MageSystem.ts:583](../src/game/core/MageSystem.ts) | hurtEnemy | "lightning" | "spell" | "mage:body" |
 | [src/game/core/ProjectileSystem.ts:104](../src/game/core/ProjectileSystem.ts) | hurtEnemy | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |
 | [src/game/core/ProjectileSystem.ts:166](../src/game/core/ProjectileSystem.ts) | hurtEnemy | "energy" | "ranged" | "charged:trail" |
 | [src/game/core/ProjectileSystem.ts:202](../src/game/core/ProjectileSystem.ts) | damagePlayer | "physical" \| "energy" \| "gravity" \| "fire" \| "frost" \| "lightning" \| "true" | AttackForm | string |

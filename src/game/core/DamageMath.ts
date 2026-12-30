@@ -12,7 +12,7 @@ import { CONDITIONAL_DAMAGE as CD } from "../data/combatBalance";
 import { WARRIOR_BALANCE } from "../data/warriorBalance";
 import { LEGACY_DAMAGE as OLD } from "../data/combatBalance";
 import { MAGE_BALANCE as MB } from "../data/mageBalance";
-import { ELEMENTAL_MAGE, MAGE_ELEMENTS, type MageBeatKind, type MageElement } from "../data/elementalMage";
+import { ELEMENTAL_MAGE, MAGE_BUILD, MAGE_ELEMENTS, type MageBeatKind, type MageElement } from "../data/elementalMage";
 import {
   CURRENT_HP_DAMAGE_FRACTION, MAX_HP_DAMAGE_FRACTION, HP_DAMAGE_CAP_MUL, TRUE_DAMAGE_MUL,
   LASER_DAMAGE_MUL, MISSILE_DAMAGE_MUL, MISSILE_BURN_DPS_MUL, FISSION_DAMAGE_MUL,
@@ -198,9 +198,22 @@ export function shooterDistanceBonus(ratio: number): { damage: number; crit: num
 export const mageElementDamageBase = (attack: number) => attack * MB.elementBaseMul;
 export const mageDirectHitDamage = (base: number, upgrade: number, element: MageElement, fraction = 1) =>
   base * MB.directDamageMul * upgrade * MAGE_ELEMENTS[element].damageMul * fraction;
-export function mageReactionRawDamage(base: number, multiplier: number, state: number, upgrades: number,
-  cardMul = 1): number {
-  return base * multiplier * state * upgrades * cardMul;
+export function mageReactionRawDamage(base: number, multiplier: number, state: number, upgrades: number): number {
+  return base * multiplier * state * upgrades;
+}
+
+/** 两张反应卡同属普通增伤，与适用的元素、形式及技能加成相加。 */
+export function mageReactionStats(stats: CombatStatsSnapshot, rotation: boolean, charged: boolean) {
+  const bonus = (rotation ? MAGE_BUILD.rotation.reactionBonus : 0) +
+    (charged ? MAGE_BUILD.charge.reactionBonus : 0);
+  if (!bonus) return stats;
+  const key = PA.mageReaction.skillId;
+  return { ...stats, skillDamageBonus: { ...stats.skillDamageBonus,
+    [key]: (stats.skillDamageBonus?.[key] ?? 0) + bonus } };
+}
+
+export function mageGroundAmount(damage: number, seconds: number): number {
+  return damage * (seconds / ELEMENTAL_MAGE.grandmaster.forms.fire.ground.tick);
 }
 export const mageChainDamage = (base: number, mul = 1) => base * ELEMENTAL_MAGE.chain.damageMul * mul;
 export const mageBurnDamage = (base: number, layers: number) => layers * ELEMENTAL_MAGE.burn.damagePerLayer * base;

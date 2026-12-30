@@ -1,4 +1,5 @@
-import { applyEnemyDotDamage } from "./EnemyDamageApplication";
+import { applyEnemyDotDamage, canHitEnemy, canTargetEnemy, type EnemyDotPortion } from "./EnemyDamageApplication";
+import { getPlayerCombatStats } from "./CombatStats";
 import { bossInvulnerable } from "./BossSystem";
 import { PLAYER_ATTACK_PROFILES as PA, withDamageType } from "../data/attackProfiles";
 import {
@@ -12,7 +13,7 @@ import {
 import type { MageElement, MageReactionId } from "../data/elementalMage";
 import type { DamageTypeId } from "../data/damageTypes";
 import { mageElementDamageBase, mageReactionRawDamage,
-  mageChainDamage, mageBurnDamage } from "./DamageMath";
+  mageChainDamage, mageBurnDamage, mageReactionStats } from "./DamageMath";
 import {
   fireLayers,
   frostLayers,
@@ -27,14 +28,13 @@ import {
   hasMageUpgrade,
   mageStatusDurationBonus,
   mageReactionDamageMul,
-  mageReactionIcd,
 } from "./MageProgressionSystem";
 import type { GameCore } from "./GameCore";
 import type { Enemy } from "./types";
 
 /** 独立命中与传播逐目标检查。已经生效的同击附着不再经过这道门。 */
 export function canReceiveElement(core: GameCore, e: Enemy): boolean {
-  return !e.dead && e.hp > 0 && !bossInvulnerable(core, e);
+  return canHitEnemy(core, e);
 }
 
 /**
@@ -48,7 +48,7 @@ export function canReceiveElement(core: GameCore, e: Enemy): boolean {
  * 三条硬约束：
  * - 本体、棱镜和分影调用 `applyElementalBodyHit`；链/反应派生伤害只施加状态或纯伤害，
  *   不递归触发新反应。
- * - A/B 套装各是一条三元素循环，当前元素只对应一条已领悟反应；目标带匹配附着即可触发，
+ * - 觉醒前按套装与已领悟反应判断，觉醒后优先专精。目标带匹配附着即可触发，
  *   层数只决定强度，不再作为冻结/叠满门槛。
  * - DoT 经独立入口结算，不触发直击被动和飘字。
  */
@@ -133,7 +133,7 @@ function learnedReaction(
   if (!core.mageSuit) return null;
   for (const id of core.mageReactionIds) {
     const def = MAGE_REACTIONS[id];
-    if (def.to === element && def.suit === core.mageSuit) return id;
+    if (def.to === element && def.suit === core.mageSuit && reactionRequirementMet(id, snap)) return id;
   }
   return null;
 }
@@ -150,28 +150,20 @@ export function mageReactionAvailableForHit(
   element: MageElement,
   reactionBudget?: ReadonlySet<Enemy>,
 ): boolean {
-  // 反应 ICD 生效时 applyElementalBodyHit 会跳过反应，不能再给直伤留 1 HP。
-  if (!canReceiveElement(core, e) || (e.elemReactionCd ?? 0) > 0 || reactionBudget?.has(e))
-    return false;
+  return !!reactionForHit(core, e, element, reactionBudget);
+}
+
+/** 留血和实际消耗使用同一入口。两次查询之间可能发生首领转阶段。 */
+function reactionForHit(
+  core: GameCore,
+  e: Enemy,
+  element: MageElement,
+  budget?: ReadonlySet<Enemy>,
+) {
+  if (!canReceiveElement(core, e) || budget?.has(e)) return null;
   const snap = snapshot(e);
   const id = learnedReaction(core, element, snap);
-  if (!id) return false;
-  switch (id) {
-    case "quench":
-      return snap.burn > 0;
-    case "melt":
-      return snapshotHasFrostAttachment(snap);
-    case "overload":
-      return snap.burn > 0;
-    case "blaze":
-      return snap.shock;
-    case "superconduct":
-      return snapshotHasFrostAttachment(snap);
-    case "frostbind":
-      return snap.shock;
-    default:
-      return false;
-  }
+  return id ? { id, snap } : null;
 }
 
 /** 反应伤害：单独记入 reaction 分项，吃脆化/卡牌增伤；不吃暴击/连锁。 */
@@ -185,21 +177,17 @@ function reactionDamage(
   secondary: MageElement,
   consumedLayers = 1,
 ): boolean {
-  let cardMul = 1;
-  if (hasMageCard(core, MAGE_BUILD.rotation.name) && core.mageCastsInPhase === 0)
-    cardMul *= 1 + MAGE_BUILD.rotation.reactionBonus;
-  if (
-    hasMageCard(core, MAGE_BUILD.charge.name) &&
-    consumedLayers >= MAGE_BUILD.charge.layers
-  )
-    cardMul *= 1 + MAGE_BUILD.charge.reactionBonus;
+  const stats = mageReactionStats(
+    getPlayerCombatStats(core.player),
+    core.mageCastsInPhase === 0 && hasMageCard(core, MAGE_BUILD.rotation.name),
+    consumedLayers >= MAGE_BUILD.charge.layers && hasMageCard(core, MAGE_BUILD.charge.name),
+  );
   // 两系增伤交给同一分量加算，只用触发系判断抗性。
   const amount = mageReactionRawDamage(
     base,
     mul,
     reactionDamageMultiplier(e),
     mageReactionDamageMul(core),
-    cardMul,
   );
   if (amount <= 0) return false;
   const reactionId = reactionForPair(secondary, element) ?? undefined;
@@ -210,6 +198,7 @@ function reactionDamage(
     src: "reaction",
     ...withDamageType(PA.mageReaction, element),
     pairedType: secondary,
+    attackerStats: stats,
     noLifesteal,
   });
   if (hit && reactionId)
@@ -286,9 +275,9 @@ function spawnReactionFx(
 
 /** 施加灼烧：每层独立计时，最多 3 层。 */
 export function applyBurn(core: GameCore, e: Enemy, durationMul = 1): void {
-  e.elemLastAura = "fire";
   const arr = e.elemFire ?? (e.elemFire = []);
   if (arr.length >= ELEMENTAL_MAGE.burn.stackCap) return;
+  e.elemLastAura = "fire";
   arr.push(
     (ELEMENTAL_MAGE.burn.duration + mageStatusDurationBonus(core)) *
       durationMul,
@@ -315,8 +304,8 @@ export function applyFrost(
   suppressFreeze = false,
   durationMul = 1,
 ): void {
+  if (isFrozen(e) || isFrostLocked(e) || frostLayers(e) >= ELEMENTAL_MAGE.frost.stackCap) return;
   e.elemLastAura = "frost";
-  if (isFrozen(e) || isFrostLocked(e)) return;
   const arr = e.elemFrost ?? (e.elemFrost = []);
   const cap = ELEMENTAL_MAGE.frost.stackCap;
   const bonus = mageStatusDurationBonus(core);
@@ -412,7 +401,7 @@ function triggerChain(
     .filter(
       (o) =>
         o !== origin &&
-        canReceiveElement(core, o) &&
+        canTargetEnemy(core, o) &&
         Math.hypot(o.x - origin.x, o.y - origin.y) <
           ELEMENTAL_MAGE.chain.range,
     )
@@ -467,7 +456,7 @@ function resolveReaction(
   e: Enemy,
   element: MageElement,
   base: number,
-  snap: StatusSnapshot,
+  { id, snap }: { id: MageReactionId; snap: StatusSnapshot },
   noLifesteal: boolean,
 ): ReactionResult {
   const result: ReactionResult = {
@@ -476,13 +465,10 @@ function resolveReaction(
     forceChain: false,
     chainJumps: ELEMENTAL_MAGE.chain.jumps,
   };
-  const id = learnedReaction(core, element, snap);
-  if (!id) return result;
   const partner = MAGE_REACTIONS[id].from;
 
   switch (id) {
     case "quench": {
-      if (snap.burn <= 0) return result;
       const spec = hasMageUpgrade(core, MAGE_SPECIALIZATIONS.quench.id);
       const cfg = MAGE_SPEC_VALUES.quench;
       const layers = snap.burn;
@@ -525,7 +511,6 @@ function resolveReaction(
       return result;
     }
     case "melt": {
-      if (!snapshotHasFrostAttachment(snap)) return result;
       const spec = hasMageUpgrade(core, MAGE_SPECIALIZATIONS.melt.id);
       const cfg = MAGE_SPEC_VALUES.melt;
       const layers = Math.max(1, snap.frost);
@@ -569,7 +554,6 @@ function resolveReaction(
       return result;
     }
     case "overload": {
-      if (snap.burn <= 0) return result;
       const spec = hasMageUpgrade(core, MAGE_SPECIALIZATIONS.overload.id);
       const cfg = MAGE_SPEC_VALUES.overload;
       const layers = snap.burn;
@@ -607,7 +591,6 @@ function resolveReaction(
       return result;
     }
     case "blaze": {
-      if (!snap.shock) return result;
       if (e.elemShockT !== undefined) delete e.elemShockT;
       reactionDamage(
         core,
@@ -671,7 +654,6 @@ function resolveReaction(
       return result;
     }
     case "superconduct": {
-      if (!snapshotHasFrostAttachment(snap)) return result;
       const layers = Math.max(1, snap.frost);
       clearFrost(e);
       reactionDamage(
@@ -691,7 +673,6 @@ function resolveReaction(
       return result;
     }
     case "frostbind": {
-      if (!snap.shock) return result;
       if (e.elemShockT !== undefined) delete e.elemShockT;
       reactionDamage(
         core,
@@ -733,8 +714,6 @@ export interface ElementalHitOptions {
   noLifesteal?: boolean;
   /** 残影施加的元素状态持续时间倍率（0.6 = 60%）。 */
   statusDurationMul?: number;
-  /** 残影反应无视本体反应 ICD；仍受每怪每发预算限制。 */
-  ignoreReactionIcd?: boolean;
   /** 残影反应伤害倍率（0.6/0.8）；只缩放反应，不缩放附着。 */
   reactionDamageScale?: number;
 }
@@ -754,27 +733,18 @@ export function applyElementalBodyHit(
   opts: ElementalHitOptions = {},
 ): boolean {
   if (e.dead || e.hp <= 0) return false;
-  const blocked = bossInvulnerable(core, e);
-  if (blocked && !opts.directHitAccepted) return false;
-  const snap = snapshot(e);
-  const inBudget = opts.reactionBudget?.has(e) ?? false;
-  const icdBlocked =
-    !opts.ignoreReactionIcd && (e.elemReactionCd ?? 0) > 0;
-  const canReact =
-    !blocked && opts.allowReaction !== false && !inBudget && !icdBlocked;
+  if (!opts.directHitAccepted && !canReceiveElement(core, e)) return false;
+  const reaction = opts.allowReaction === false ? null : reactionForHit(core, e, element, opts.reactionBudget);
   const reactionBase = base * (opts.reactionDamageScale ?? 1);
-  const result = canReact
-    ? resolveReaction(core, e, element, reactionBase, snap, opts.noLifesteal ?? false)
+  const result = reaction
+    ? resolveReaction(core, e, element, reactionBase, reaction, opts.noLifesteal ?? false)
     : {
         triggered: false,
         skipStatus: false,
         forceChain: false,
         chainJumps: ELEMENTAL_MAGE.chain.jumps,
       };
-  if (result.triggered) {
-    opts.reactionBudget?.add(e);
-    e.elemReactionCd = mageReactionIcd(core);
-  }
+  if (result.triggered) opts.reactionBudget?.add(e);
   if (!e.dead && !result.skipStatus) {
     const durationMul = opts.statusDurationMul ?? 1;
     if (element === "fire") applyBurn(core, e, durationMul);
@@ -871,7 +841,7 @@ export function mageSpellPen(core: GameCore): number {
 export function applyDotDamage(
   core: GameCore,
   e: Enemy,
-  rawAmount: number,
+  rawAmount: number | readonly EnemyDotPortion[],
   type: DamageTypeId,
   profile: typeof PA.mageBurn | typeof PA.mageGround = PA.mageBurn,
 ): void {
@@ -905,11 +875,7 @@ export function updateMageElements(this: GameCore, dt: number): void {
     const e = this.enemies[i];
     if (e.dead) continue;
 
-    // 转场只暂停巨兽身上的附着、脆化和跳伤。反应冷却仍按战斗时间推进。
-    if (e.elemReactionCd !== undefined) {
-      e.elemReactionCd = Math.max(0, e.elemReactionCd - dt);
-      if (e.elemReactionCd === 0) delete e.elemReactionCd;
-    }
+    // 首领转场时，附着、脆化和跳伤一起暂停。独立法阵按施法重新判断。
     if (bossInvulnerable(this, e)) continue;
     let activeDt = dt;
 
@@ -960,15 +926,15 @@ export function updateMageElements(this: GameCore, dt: number): void {
 
     if (e.elemParaT !== undefined) {
       e.elemParaT = Math.max(0, e.elemParaT - activeDt);
-      if (e.elemParaT === 0) delete e.elemParaT;
+      if (e.elemParaT <= TIMER_EPSILON) delete e.elemParaT;
     }
     if (e.elemShockT !== undefined) {
       e.elemShockT = Math.max(0, e.elemShockT - activeDt);
-      if (e.elemShockT === 0) delete e.elemShockT;
+      if (e.elemShockT <= TIMER_EPSILON) delete e.elemShockT;
     }
     if (e.elemBrittleT !== undefined) {
       e.elemBrittleT = Math.max(0, e.elemBrittleT - activeDt);
-      if (e.elemBrittleT === 0) delete e.elemBrittleT;
+      if (e.elemBrittleT <= TIMER_EPSILON) delete e.elemBrittleT;
     }
   }
 }

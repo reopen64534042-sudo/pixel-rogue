@@ -57,18 +57,19 @@ export interface EnemyDotOptions {
   readonly resistancePen?: number;
 }
 
-/**
- * 无命中触发的 DoT 公共入口：纯计算→无敌/最终倍率→HP→Boss同步→记账。
- * 不暴击、不取整、不吸血、不制造飘字；死亡留在原调用侧，killed 恒为 false。
- * 保留旧路径“先校验计算，再将转阶段伤害归零”的次序。
- */
-export function applyEnemyDotDamage(
+/** 同一跳内的分段只记录攻击侧取值，结算时统一读取当前目标。 */
+export type EnemyDotPortion = Pick<EnemyDotOptions, "attackerStats" | "resistancePen"> & {
+  readonly rawAmount: number;
+};
+
+/** 同源火地比较强度时使用同一计算，不扣血、不记账。 */
+export function calculateEnemyDotDamage(
   core: GameCore,
   enemy: Enemy,
   rawAmount: number,
   opts: EnemyDotOptions,
-): DamageResult {
-  const calc = calculateDamage(DAMAGE_TYPES, {
+) {
+  return calculateDamage(DAMAGE_TYPES, {
     rawAmount,
     type: opts.type,
     form: opts.form,
@@ -81,6 +82,29 @@ export function applyEnemyDotDamage(
     attackerStats: opts.attackerStats ?? getPlayerCombatStats(core.player),
     defenderStats: getEnemyCombatStats(enemy, 0, opts.resistancePen ?? 0),
   });
+}
+
+/**
+ * 无命中触发的 DoT 公共入口：纯计算→无敌/最终倍率→HP→Boss同步→记账。
+ * 同一跳有多段来源时也只应用一次。死亡留在原调用侧。
+ */
+export function applyEnemyDotDamage(
+  core: GameCore,
+  enemy: Enemy,
+  rawAmount: number | readonly EnemyDotPortion[],
+  opts: EnemyDotOptions,
+): DamageResult {
+  const calc = typeof rawAmount === "number"
+    ? calculateEnemyDotDamage(core, enemy, rawAmount, opts)
+    : rawAmount.reduce((sum, part) => {
+        const portion = calculateEnemyDotDamage(core, enemy, part.rawAmount, { ...opts, ...part });
+        return {
+          rawDamage: sum.rawDamage + portion.rawDamage,
+          beforeMitigation: sum.beforeMitigation + portion.beforeMitigation,
+          settledDamage: sum.settledDamage + portion.settledDamage,
+          isCritical: false,
+        };
+      }, { rawDamage: 0, beforeMitigation: 0, settledDamage: 0, isCritical: false });
   const taken = !canCollideWithEnemy(core, enemy) || bossInvulnerable(core, enemy)
     ? 0 : enemyDotTakenDamage(
     calc.settledDamage, enemy.damageTakenMul ?? 1, bossDamageTakenMultiplier(core, enemy),

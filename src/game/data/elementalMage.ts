@@ -58,7 +58,7 @@ export const MAGE_ELEMENTS: Record<MageElement, MageElementDef> = {
     color: "#ff6a2b",
     damageMul: 0.6,
     statusName: "灼烧",
-    desc: "火系直伤倍率 60%。灼烧最多 3 层，每层独立持续 3 秒。每 0.5 秒每层造成元素基准 20% 的伤害。急淬或超载会消耗灼烧。",
+    desc: "火系直伤倍率 60%。灼烧最多 3 层，每层独立持续 3.25 秒，满层不刷新。每 0.5 秒一起结算，每层造成当前元素基准 20% 的伤害。急淬或超载会消耗灼烧。",
   },
   frost: {
     id: "frost",
@@ -106,8 +106,8 @@ export const MAGE_REACTIONS: Record<MageReactionId, MageReactionDef> = {
     to: "frost",
     suit: "A",
     color: "#9fe1ff",
-    effect: "冰击消耗灼烧，使敌人多受 15% 反应伤害。",
-    desc: "冰击消耗灼烧，每层造成 80% 伤害，并留下 1 层凝冰。敌人脆化 4 秒，期间受到的反应伤害提高 15%。",
+    effect: "冰击消耗灼烧，本次及脆化期间反应伤害提高 15%。",
+    desc: "冰击消耗灼烧，使敌人脆化 4 秒。本次及期间的反应伤害提高 15%。每层灼烧造成 80% 伤害，敌人存活时尝试留下 1 层凝冰。",
   },
   melt: {
     id: "melt",
@@ -127,7 +127,7 @@ export const MAGE_REACTIONS: Record<MageReactionId, MageReactionDef> = {
     suit: "B",
     color: "#ff9a3d",
     effect: "雷击引爆全部灼烧，层数越多伤害越高。",
-    desc: "雷击引爆灼烧，每层造成 125% 伤害。闪电链不会引爆灼烧。",
+    desc: "雷击引爆灼烧，每层造成 125% 伤害。存活目标留下雷印。闪电链不会引爆灼烧。",
   },
   blaze: {
     id: "blaze",
@@ -137,7 +137,7 @@ export const MAGE_REACTIONS: Record<MageReactionId, MageReactionDef> = {
     suit: "A",
     color: "#ff6a2b",
     effect: "火击引爆雷印，最多波及附近 3 个敌人。",
-    desc: "火击引爆雷印，主目标受到 120% 伤害并获得 1 层灼烧。附近最多 3 名敌人各受 60% 伤害，优先波及带雷印的敌人。",
+    desc: "火击引爆雷印，主目标受到 120% 伤害并获得 1 层灼烧。附近最多 3 名敌人各受 60% 伤害，优先波及带雷印的敌人，不消耗旁人的雷印。",
   },
   superconduct: {
     id: "superconduct",
@@ -147,7 +147,7 @@ export const MAGE_REACTIONS: Record<MageReactionId, MageReactionDef> = {
     suit: "A",
     color: "#d9a6ff",
     effect: "雷击消耗凝冰，本体必定连锁并多跳 1 次。",
-    desc: "雷击消耗凝冰并解除冻结，每层造成 45% 伤害。本体法阵必定触发闪电链，多跳 1 次，沿途施加雷印。棱镜与残影不会连锁。",
+    desc: "雷击消耗凝冰并解除冻结，保留霜牢。每层造成 45% 伤害。本体法阵必定触发闪电链，多跳 1 次，沿途施加雷印。棱镜与残影不会连锁。",
   },
   frostbind: {
     id: "frostbind",
@@ -157,7 +157,7 @@ export const MAGE_REACTIONS: Record<MageReactionId, MageReactionDef> = {
     suit: "B",
     color: "#57e6ff",
     effect: "冰击消耗雷印，用霜牢困敌。首领免疫霜牢。",
-    desc: "冰击消耗雷印，造成 40% 反应伤害。霜牢使敌人无法移动，受击会延长控制时间。首领免疫霜牢。",
+    desc: "冰击消耗雷印，造成 40% 反应伤害。已冻结时保留凝冰并转为霜牢。霜牢困住敌人，受直接攻击会延长时间。首领免疫霜牢。",
   },
 };
 
@@ -324,7 +324,7 @@ const PRISM = {
 } as const;
 
 export const PRISM_TARGETS = "选第二元素前集中在主法阵。A 套装最多分两处，平分伤害。B 套装集中在主法阵。";
-export const MAGE_REACTION_SOURCES = "每次施法，本体与棱镜对同一目标合计最多触发一次反应。每个分影独立计算，连锁和持续伤害不触发。";
+export const MAGE_REACTION_SOURCES = "每次施法，本体与棱镜对同一目标合计最多触发一次反应。两影各有一次，依次使用当时的附着。新施法重新判断，连锁、强化落点、持续伤害和传播不触发。";
 
 export const MAGE_STAFF_UPGRADES: readonly MageStaffUpgradeDef[] = [
   {
@@ -350,7 +350,7 @@ export const MAGE_STAFF_UPGRADES: readonly MageStaffUpgradeDef[] = [
     id: "splitShadow",
     name: "分影",
     ico: "👥",
-    desc: "每 4 次施法，左右残影在第 4 次各用另一种元素协助。法阵半径为本体的 80%，只施加状态和触发反应，反应伤害为正常的 60%。",
+    desc: "每轮第 2 次施法，左右残影各用另一种元素协助。法阵半径为本体的 80%，只施加状态和触发反应，反应伤害为正常的 60%。",
   },
   {
     id: "splitShadowPlus",
@@ -362,7 +362,7 @@ export const MAGE_STAFF_UPGRADES: readonly MageStaffUpgradeDef[] = [
     id: "grandmaster",
     name: "元素大法师",
     ico: "✧",
-    desc: "法杖 Lv.12 选定主元素，学会全部六种反应，保留已有三项专精。每轮先各施放一次副元素（×0.8），再施放主元素（×1.3）和强化主元素（×1.6）。休整时可交换两个副元素的顺序。",
+    desc: "法杖 Lv.12 选定主元素，学会全部六种反应，保留已有三项专精。每轮先各施放一次副元素（×0.8），再施放主元素（×1.3）和强化主元素（×1.6）。休整时可交换两个副元素的顺序。两影从当拍元素起依次接力，A 套沿火→冰→雷→火，B 套沿火→雷→冰→火。",
   },
 ];
 
@@ -385,7 +385,7 @@ export function mageUpgradeName(id: MageUpgradeId): string {
 export const ELEMENTAL_MAGE = {
   burn: {
     stackCap: 3,
-    duration: 3,
+    duration: 3.25,
     tick: 0.5,
     damagePerLayer: 0.2,
   },
@@ -422,8 +422,6 @@ export const ELEMENTAL_MAGE = {
     superconductJumps: 4,
   },
   reaction: {
-    /** 每只敌人两次反应之间的基础间隔；低于基础施法周期，避免前期误伤；精通再降低。 */
-    icdBase: 0.5,
     /** 反应后留下的触发元素附着层数；急淬不再额外挂 2 层。 */
     carryOverStacks: 1,
     quenchPerBurn: 0.8,
@@ -471,8 +469,8 @@ export const ELEMENTAL_MAGE = {
       },
       frost: {
         name: "极寒新星",
-        delay: 0.18,
-        points: 3,
+        // 60 Hz 固定步，强冰释放当步为 0。
+        delaySteps: [11, 15, 19],
         pointRadiusMul: 0.75,
         pointDamageMul: 0.5,
         frostStacks: 2,

@@ -798,7 +798,7 @@ export function damagePlayer(
   }
   // S3 法师：受击打断抬手段（前摇）。收束段不可打断。
   this.interruptMageCast();
-  // S3 法师「脱离」槽：相位与镜像都规避触发本次伤害；施法已在上一行被打断。
+  // 法师的相位与镜像规避本次伤害，上一步只会打断抬手。
   if (this.triggerPhaseEscape())
     return blockedHit(rawDmg, { dodged: true, shieldUsed: "none" });
   if (this.triggerMirrorDecoy())

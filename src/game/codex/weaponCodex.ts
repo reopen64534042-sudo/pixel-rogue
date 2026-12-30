@@ -64,7 +64,7 @@ export const OTHER_WEAPON_ENTRIES: readonly CodexEntry[] = [
   reference("arcane", "", "元素使",
     `边走边对最近的敌人施放法阵。法杖 Lv.1、4、7 依次选择元素，每完成 ${MAGE_CASTS_PER_ELEMENT} 次施法按顺序切换。让同一敌人先灼烧再受冰击，可触发急淬。反过来先冰后火则是融化。要先学会对应反应。${PRISM_TARGETS}`, "overview", "主武器"),
   reference("arcane", "growth", "法杖成长与反应",
-    `锁定目标并完成施法获得 1 点法杖经验，目标提前死亡也算。没有目标、施法中断或额外攻击都不计。每级所需为 ${xpText(STAFF_LEVELS.map(l => l.xpToNext))}。Lv.2 加快施法并扩大法阵，Lv.3 获得棱镜，Lv.6 强化棱镜。Lv.4 学会首个反应，Lv.7 再学两个，Lv.5、8、9 各强化一个反应。Lv.10 获得分影，Lv.11 升为双影协奏。Lv.12 确定主元素后学会全部六种反应，保留已有专精。${MAGE_REACTION_SOURCES}`),
+    `锁定目标并完成施法获得 1 点法杖经验，目标提前死亡也算。没有目标、施法中断或额外攻击都不计。每级所需为 ${xpText(STAFF_LEVELS.map(l => l.xpToNext))}。Lv.2 加快施法并扩大法阵，Lv.3 获得棱镜，Lv.6 强化棱镜。Lv.4 学会首个反应，Lv.7 再学两个，Lv.5、8、9 各强化一个反应。Lv.10 第 2 拍分影，反应伤害 60%。Lv.11 第 2、4 拍双影协奏，反应伤害 80%。两影不打直伤。Lv.12 休整选主后学会全部六种反应，保留已有专精。两影从当拍元素沿 A 火→冰→雷→火或 B 火→雷→冰→火接力。${MAGE_REACTION_SOURCES}`),
   ...Object.values(MAGE_ELEMENTS).map(e => reference("arcane", `element-${e.id}`, `${e.name}元素 · ${e.statusName}`,
     `${e.desc}法阵基础伤害为元素基准 ×${MAGE_BALANCE.directDamageMul} × 该元素直伤倍率。灼烧和闪电链单独计算，不乘法阵倍率。`, "mechanic", "法杖 Lv.1、4、7 可选", e.ico)),
   ...Object.values(MAGE_REACTIONS).map(r => reference("arcane", `reaction-${r.id}`, reactionLabel(r.id),

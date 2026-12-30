@@ -550,11 +550,6 @@ export interface Enemy extends Point {
   elemFrostLockTotal?: number;
   /** 上一次霜牢延长的时间点：0.2 秒内最多延长一次。 */
   elemFrostLockExtendAt?: number;
-  /**
-   * 元素反应内置冷却：每只敌人两次普通反应之间的剩余秒数。
-   * 基础 0.5 秒；分影/双影协奏的派生反应无视此冷却。
-   */
-  elemReactionCd?: number;
   /** 最近一次施加的元素附着：死亡传播据此选择传播元素；只在有实际状态时读取。 */
   elemLastAura?: MageElement;
   seed: number;

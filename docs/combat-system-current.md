@@ -1,6 +1,6 @@
 # 当前伤害与防御系统
 
-> 2026-12-30 局部更新至 v321。强化弹请看第 5、6、7 节标有 v321 的规则。其他武器和通用公式仍保留 v317 的历史复算，v318 起的调整见[迁移记录](migration.md)。
+> 2026-12-30 局部更新至 v324。元素使见第 5 节及[分影与反应](elemental-mage-rework.md#mage-v324)，强化弹请看第 5、6、7 节标有 v321 的规则。其他武器和通用公式仍保留 v317 的历史复算，v318 起的调整见[迁移记录](migration.md)。
 >
 > 2026-12-28 按 v317（`d158f5a`）静态复核了玩家与怪物属性来源、七武器主要攻击、双方受击、伤害统计和下文算例。本文解释此版本源码，不代表实机或平衡验收。原始整理基于 2026-11-01 的 v172（`6c269e2`）和 v173。Combat Foundation v1 保留作设计历史。
 >
@@ -132,7 +132,7 @@ StatModel **已经用于运行时**的玩家投影和敌人生成；StatSheets �
 | 强化弹射手（v321） | 弹体物理 / ranged，可转真实。轨迹能量 / ranged | [ProjectileSystem](../src/game/core/ProjectileSystem.ts) 按出膛时的升级与属性结算。标记和余韵只放大弹体与附带真伤。两份生命附伤独立走物理防御。每颗强化弹对每个实际损血目标给 1 点经验，轨迹和碎片不给 |
 | 激光射手 | 物理 / ranged | [LaserSystem](../src/game/core/LaserSystem.ts) 的主束按目标共享暴击窗口，附属束禁暴，武器共享吸血预算。「锁相」提高对锁定目标的伤害，「热穿」减少其后方的贯穿衰减，均未降低护甲 |
 | 导弹射手 | 主爆炸物理或离子雷电 / ranged | [MissileCombat](../src/game/core/MissileCombat.ts) 复用齐射快照和主弹暴击。离子转雷只作用于主弹，追击和微型弹仍为物理。余烬为火焰，弱点破译为真实 |
-| 元素使 | 火、冰、雷 / other | [MageSystem](../src/game/core/MageSystem.ts) 与 [ElementSystem](../src/game/core/ElementSystem.ts) 分开处理直伤、反应和灼烧。元素大法师的四拍为两个副元素各 ×0.8，再主元素 ×1.3、强化主元素 ×1.6。灼烧用当前攻击基准，不套四拍倍率 |
+| 元素使（v324） | 火、冰、雷 / spell，陨火落地另有 impact | [MageSystem](../src/game/core/MageSystem.ts) 与 [ElementSystem](../src/game/core/ElementSystem.ts) 分开处理直伤、反应和灼烧。元素大法师的四拍为两个副元素各 ×0.8，再主元素 ×1.3、强化主元素 ×1.6。反应合并两系增伤，同一条只计一次，只查触发系抗性。每次施法重新判断，本体与棱镜共享一次，两影各一次 |
 | 领域师 | 引力 / other，形成时另附真实 | [DomainSystem](../src/game/core/DomainSystem.ts) 给场和洞各取快照。形成时的三份伤害同次扣血，见第 6 节 |
 | 太刀战士 | 核心挥砍、居合为物理 / melee | [MeleeSystem](../src/game/core/MeleeSystem.ts) 和 `WarriorSystem` 处理主攻。残影另查 `KatanaShadow` 等模块，三条影路对同一目标共享一次伤害，真身独立。「神速」有延迟结算 |
 | 大剑战士 | 核心挥砍、三段斩为物理 / melee | [WarriorSystem.updateWarriorWaves](../src/game/core/WarriorSystem.ts) 处理飞行的剑气和裂地，二者仍按物理近战结算。盾反和反伤各查独立声明 |
@@ -141,7 +141,7 @@ StatModel **已经用于运行时**的玩家投影和敌人生成；StatSheets �
 
 - **激光主束**走 `hurtEnemy`，`hit + continuous` 表示保留浮点的命中，仍允许暴击。
 - **导弹余烬与领域持续伤害**也走 `hurtEnemy`，但指定 `dot + continuous`，禁暴且无逐跳保底。会经过最高一击比较，由 `hurtEnemy` 处理死亡。领域连斩和形成爆发则是浮点命中。
-- **元素使灼烧**走 `applyEnemyDotDamage`，按浮点扣血、同步首领阶段、计入 `dmgBy`，不更新最高一击，死亡由调用侧处理。旧焦土入口也委托该函数。旧 `applyBurnDot` 只为兼容保留，不能凭它仍在覆盖清单里就推断现役武器在用。
+- **元素使灼烧与火地（v324）**分别按当前攻击基准与陨火出手时的攻击属性计算。前者不套四拍倍率，后者取实际覆盖时段内最强一份，不继承冲击。二者可同时生效，均走 `applyEnemyDotDamage`，按浮点扣血、同步首领阶段、计入 `dmgBy`，不更新最高一击，死亡由调用侧处理。旧焦土入口也委托该函数。旧 `applyBurnDot` 只为兼容保留，不能凭它仍在覆盖清单里就推断现役武器在用。
 
 ## 6. 从一击复算到战报
 

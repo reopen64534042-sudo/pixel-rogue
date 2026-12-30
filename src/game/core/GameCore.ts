@@ -671,7 +671,7 @@ export class GameCore {
   magePhaseCd = 0;
   /** 「镜像」冷却剩余秒数。 */
   mageMirrorCd = 0;
-  /** 「镜像」虚影剩余秒数（期间不可受击、无视碰撞、不能施法）。 */
+  /** 「镜像」虚影剩余秒数（期间不可受击、无视碰撞、不能开始新施法）。 */
   magePhaseT = 0;
   /** 「镜像」残影（吸引仇恨的诱饵）。 */
   mageDecoys: MageDecoy[] = [];
@@ -738,6 +738,8 @@ export class GameCore {
     element: MageElement;
     kind: "meteor" | "nova";
     damage: number;
+    attackerStats: Readonly<CombatStatsSnapshot>;
+    resistancePen: number;
   }[] = [];
   /** 大法师主强留下的燃烧地面/寒霜减速场。 */
   mageGroundZones: {
@@ -750,7 +752,14 @@ export class GameCore {
     element: MageElement;
     kind: "burn" | "frost";
     damage: number;
+    attackerStats?: Readonly<CombatStatsSnapshot>;
+    resistancePen?: number;
   }[] = [];
+  /** 重叠火地共享节拍。逐目标保存各最强来源实际覆盖的秒数。 */
+  mageFirePulse: {
+    remaining: number;
+    coverage: Map<Enemy, Map<GameCore["mageGroundZones"][number], number>>;
+  } | null = null;
   /** 副元素拍的主球→落点连线与主元素盖章表现。 */
   mageBridgeFx: {
     x1: number;
@@ -883,6 +892,7 @@ export class GameCore {
     this.obeliskReward = undefined;
     this.mageDelayedBlasts = [];
     this.mageGroundZones = [];
+    this.mageFirePulse = null;
     this.mageBridgeFx = null;
     this.waveStartDamage = { ...this.dmgBy };
     this.damageErrors = {};
@@ -1238,6 +1248,7 @@ export class GameCore {
     this.weaponEvents = [];
     this.mageDelayedBlasts = [];
     this.mageGroundZones = [];
+    this.mageFirePulse = null;
     this.mageBridgeFx = null;
     this.mageShadows = [];
     this.mageElementPickPending = prof === "mage" && this.mageWeapon === "arcane" ? "first" : null;

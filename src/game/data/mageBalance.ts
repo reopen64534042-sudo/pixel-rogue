@@ -46,7 +46,7 @@ export interface MageBalance {
    * 直伤降低后，状态 DoT、闪电链与反应仍按 `elementBaseMul` 结算。
    */
   directDamageMul: number;
-  /** 无目标时的重试间隔（秒）：避免每帧空转找目标。 */
+  /** 抬手被打断后的重试间隔（秒）。没有合法目标时保持就绪。 */
   castIdleRetry: number;
   // —— 充能护盾（保留旧卡「护咒壁」）——
   /** 满充能所需的成功施法次数。 */
