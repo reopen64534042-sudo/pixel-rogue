@@ -179,7 +179,7 @@ function explodeCircle(
     hits++;
     core.mageDmgBy.body += hit.effectiveHpLoss;
     if (e.dead) continue;
-    applyElementalBodyHit(core, e, el, base, { directHitAccepted: true, reactionBudget });
+    applyElementalBodyHit(core, e, el, base, { directHitAccepted: true, reactionBudget, stagger });
   }
   if (hits) {
     core.shake = Math.min(core.shake + 1.5, 5);

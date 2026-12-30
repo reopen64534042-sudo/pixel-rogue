@@ -1,6 +1,6 @@
 import { DAMAGE_TYPES } from "../data/damageTypes";
 import { STAGGER } from "../data/combatBalance";
-import { emptyStagger, isStaggered, resolveStagger, type StaggerCredit } from "./Stagger";
+import { bossStaggerWindow, emptyStagger, isStaggered, resolveStagger, type StaggerAction, type StaggerCredit } from "./Stagger";
 import { interruptEnemyAction } from "./EnemyBehaviors";
 import type { DamageTypeId } from "../data/damageTypes";
 import { bossDamageTakenMultiplier, bossInvulnerable, syncBossPhase } from "./BossSystem";
@@ -21,10 +21,18 @@ export function canHitEnemy(core: GameCore, enemy: Enemy): boolean {
 }
 
 /** 动作按实际扣血、主束与场按实际覆盖提交。已有控制照常计时，不写入第二份眩晕。 */
-export function applyStagger(core: GameCore, enemy: Enemy, credit: StaggerCredit | undefined): void {
-  if (!credit || !enemy.elite || enemy.boss || !canHitEnemy(core, enemy)) return;
+export function applyStagger(core: GameCore, enemy: Enemy, credit: StaggerCredit | undefined, immuneControl = false): void {
+  if ((!credit && !immuneControl) || !canHitEnemy(core, enemy)) return;
   const step = core.combatStep;
   const before = enemy.stagger ?? emptyStagger();
+  if (enemy.boss) {
+    const boss = core.bossState;
+    if (boss?.enemy === enemy) enemy.stagger = resolveStagger(before, {
+      target: "boss", step, window: bossStaggerWindow(boss), credit, immuneControl,
+    });
+    return;
+  }
+  if (!enemy.elite || !credit) return;
   enemy.stagger = resolveStagger(before, { target: "elite", step, window: "open", credit });
   if (before.activeUntil <= step && isStaggered(core, enemy)) {
     interruptEnemyAction(enemy);
@@ -32,8 +40,26 @@ export function applyStagger(core: GameCore, enemy: Enemy, credit: StaggerCredit
   }
 }
 
+/** 调用方已确认硬控本应生效。多路控制随同一动作去重，不写入实际控制状态。 */
+export function compensateBossControl(core: GameCore, enemy: Enemy, action?: StaggerAction): void {
+  if (!enemy.boss || !canHitEnemy(core, enemy) || (action && !action.claimImmuneControl(enemy))) return;
+  applyStagger(core, enemy, undefined, true);
+}
+
+/** 本段覆盖在结伤前已发生。若正是本段伤害过线，存入贡献而不提前兑现。 */
+export function applyCoverage(core: GameCore, enemy: Enemy, credit: Extract<StaggerCredit, { seconds: number }>,
+  phaseBefore: number | undefined): void {
+  const boss = core.bossState;
+  if (boss?.enemy === enemy && phaseBefore !== undefined && boss.phase > phaseBefore && canCollideWithEnemy(core, enemy)) {
+    enemy.stagger = resolveStagger(enemy.stagger ?? emptyStagger(), {
+      target: "boss", step: core.combatStep, window: "phaseChange", credit,
+    });
+  } else applyStagger(core, enemy, credit);
+}
+
 function temporaryVulnerability(core: GameCore, enemy: Enemy) {
-  return Math.max(bossDamageTakenMultiplier(core, enemy), isStaggered(core, enemy) ? STAGGER.vulnerability : 1);
+  if (enemy.boss) return bossDamageTakenMultiplier(core, enemy);
+  return isStaggered(core, enemy) ? STAGGER.vulnerability : 1;
 }
 
 /** 自动主攻和重新索敌另排除下潜、地下、出土预警。 */

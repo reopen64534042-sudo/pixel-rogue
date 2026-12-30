@@ -1,6 +1,6 @@
 # 当前伤害与防御系统
 
-> 2026-12-30 局部更新至 v337。精英见[精英失衡](migration.md#elite-v337)。太刀见[居合来向与疾刃](migration.md#iai-guard-v336)，首领见[三首巨兽的反击机会](migration.md#boss-opening-v335)。波末见[清场与收招](migration.md#clear-v333)和[休整回复与开波准备](migration.md#rest-v334)，续航见[吸血、拾药与残血成长](migration.md#healing-v332)。重叠攻击、钻地受击和导弹追踪见[领域覆盖、方向盾与导弹追踪](migration.md#overlap-v331)。玩家受击见[接触、相位与敌人出手](migration.md#incoming-v330)和[护盾、免死与损血战报](migration.md#player-hit-v329)，元素反应、处决和留血的边界见[方向盾与临界生命](migration.md#guard-v328)。战士见[大剑出刀与战士命中](migration.md#warrior-v327)，元素使见[分影与反应](elemental-mage-rework.md#mage-v324)，强化弹见第 5、6、7 节。未更新的段落保留 v317 的历史复算，v318 起的调整见[迁移记录](migration.md)。
+> 2026-12-30 局部更新至 v338。巨兽失衡见[存满和触发](boss-three-headed-beast.md#boss-stagger)。精英见[精英失衡](migration.md#elite-v337)。太刀见[居合来向与疾刃](migration.md#iai-guard-v336)，首领见[三首巨兽的反击机会](migration.md#boss-opening-v335)。波末见[清场与收招](migration.md#clear-v333)和[休整回复与开波准备](migration.md#rest-v334)，续航见[吸血、拾药与残血成长](migration.md#healing-v332)。重叠攻击、钻地受击和导弹追踪见[领域覆盖、方向盾与导弹追踪](migration.md#overlap-v331)。玩家受击见[接触、相位与敌人出手](migration.md#incoming-v330)和[护盾、免死与损血战报](migration.md#player-hit-v329)，元素反应、处决和留血的边界见[方向盾与临界生命](migration.md#guard-v328)。战士见[大剑出刀与战士命中](migration.md#warrior-v327)，元素使见[分影与反应](elemental-mage-rework.md#mage-v324)，强化弹见第 5、6、7 节。未更新的段落保留 v317 的历史复算，v318 起的调整见[迁移记录](migration.md)。
 >
 > 2026-12-28 按 v317（`d158f5a`）静态复核了玩家与怪物属性来源、七武器主要攻击、双方受击、伤害统计和下文算例。本文解释此版本源码，不代表实机或平衡验收。原始整理基于 2026-11-01 的 v172（`6c269e2`）和 v173。Combat Foundation v1 保留作设计历史。
 >
@@ -83,7 +83,7 @@ StatModel **已经用于运行时**的玩家投影和敌人生成；StatSheets �
 | 护甲穿透 / 破甲 | 各减甲效果独立按原护甲计算，先取最低结果，再对剩余正甲应用穿透 | 不降低元素抗性，穿透由调用路径提供 |
 | 元素抗性穿透 | 敌方快照中的正抗性变为 `max(0, res - pen)`，再走原 floor/cap；负抗性不放大 | 不是护甲穿透；当前来源为元素使「破法」15% |
 | 难度承伤倍率 | `Enemy.damageTakenMul`，计算器之外最终乘算 | 真实、百分比生命伤害和 DoT 仍受影响 |
-| Boss 状态倍率 | 转阶段无敌，`bossDamageTakenMultiplier` 读取冲撞硬直与收招破绽，同类易伤取最高 | 独立于防御与抗性 |
+| Boss 状态倍率 | 转阶段无敌，`bossDamageTakenMultiplier` 读取冲撞硬直、收招破绽与失衡，同类易伤取最高 | 独立于防御与抗性 |
 
 例如原始伤害 100、无增伤/暴击、目标 DEF=50、火抗=25%、tough=20%：
 

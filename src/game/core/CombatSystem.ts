@@ -10,7 +10,7 @@ import { emitEnemyVisual } from "./EnemyVisualEvents";
 import { clearBossTransient, syncBossPhase } from "./BossSystem";
 import { CONDITIONAL_DAMAGE as CD, PLAYER_DEFENSE, PLAYER_PROTECTION } from "../data/combatBalance";
 import { PLAYER_ATTACK_PROFILES as PA, type ARENA_ATTACK_PROFILES } from "../data/attackProfiles";
-import { applyEnemyDotDamage, applyEnemyHpDamage, applyStagger, canHitEnemy, resolveEnemyHitDamage } from "./EnemyDamageApplication";
+import { applyEnemyDotDamage, applyEnemyHpDamage, applyStagger, compensateBossControl, canHitEnemy, resolveEnemyHitDamage } from "./EnemyDamageApplication";
 import type { GameCore } from "./GameCore";
 import {
   BOX_DROP_CAP,
@@ -409,17 +409,19 @@ export function hurtEnemy(
   const hpBefore = cut ? cut.record(this, e, dmg, source) : applyEnemyHpDamage(e, dmg, cap !== undefined);
   // v148：吸血按目标实际损失的生命结算，溢出伤害不回血。
   const dealtHpLoss = effectiveEnemyDamage(hpBefore, dmg);
-  if (e.elite && !e.boss) {
+  if (e.elite || e.boss) {
     if (e.hp <= 0 || this.ultimate.frozen(e)) delete e.stagger;
-    else if (dealtHpLoss > 0 && opts.stagger)
-      applyStagger(this, e, opts.stagger.claim(e, opts.staggerFallback));
+    else {
+      const credit = dealtHpLoss > 0 ? opts.stagger?.claim(e, opts.staggerFallback) : undefined;
+      if (!cut && e.boss) syncBossPhase(this, e, credit);
+      applyStagger(this, e, credit);
+    }
   }
   if (dmg > 0 && opts.kind !== "dot" && e.action?.kind === "tether") interruptEnemyAction(e);
   // 霜牢：受到直接伤害延长 0.4 秒（0.2 秒内最多一次，总时长至多 4.5 秒）。
   // DoT 不是直接伤害，不延长。
   if (onHit && e.hp > 0 && isFrostLocked(e))
     extendFrostLock(e, this.time);
-  if (!cut) syncBossPhase(this, e);
   if (opts.kind !== 'dot' && !opts.noFlash) e.flash = 0.08;
   // 裂甲：非引爆命中叠层；第 3 层命中已在上方加伤，这里清空并破甲。
   if (lieJiaOwned) {
@@ -745,7 +747,8 @@ export function damagePlayer(
           src: "shock",
           ...PA.shock,
         });
-        if (!o.boss) o.stunT = Math.max(
+        if (o.boss) compensateBossControl(this, o);
+        else o.stunT = Math.max(
           o.stunT ?? 0,
           WARRIOR_BALANCE.shieldChain.shockStunT,
         );

@@ -13,7 +13,7 @@ import { dangerTicks } from "./MonsterFxRecipes";
 import { drawGeneratedBreath, drawGeneratedImpact } from "./BossGeneratedVfx";
 
 export type BossView = Pick<GameCore, "bossState" | "bossHazards" | "bossStrikes" | "bossImpacts" | "time" | "state" | "player" | "enemies">
-  & Partial<Pick<GameCore, "enemyTime" | "ultimate">>;
+  & Partial<Pick<GameCore, "enemyTime" | "ultimate" | "combatStep">>;
 export const BOSS_STAGGER_LABEL = `易伤 +${Math.round((BOSS_DAMAGE.vulnerability - 1) * 100)}%`;
 
 /** 头顶只留一行。切阶段立即撤销旧状态，不向伤害飘字队列写入独立计时的副本。 */
@@ -350,10 +350,12 @@ export function drawAnimatedBoss(core: BossView, ctx: PixelPainter): boolean {
   const s = core.bossState;
   if (!s || s.enemy.dead || !ctx.hasTexture(BOSS_ATLAS)) return false;
   const t = core.ultimate?.cut?.marks.get(s.enemy)?.frozenAt ?? core.enemyTime ?? core.time;
-  const e = s.enemy, pose = bossPose(s, t);
+  const e = s.enemy;
+  const held = e.stagger && core.combatStep !== undefined && core.combatStep < e.stagger.activeUntil;
+  const pose = held ? "stagger" : bossPose(s, t);
   const frame = bossFrame(s.phase, pose);
   // Fixed anchor and integer placement; never resize each pose independently.
-  const y = Math.round(e.y + (s.action === "chase" ? Math.sin(t * 14) > 0 ? 1 : 0 : 0));
+  const y = Math.round(e.y + (!held && s.action === "chase" ? Math.sin(t * 14) > 0 ? 1 : 0 : 0));
   ctx.polygon([e.x - 27, e.y + 19, e.x - 19, e.y + 15, e.x + 20, e.y + 15,
     e.x + 29, e.y + 21, e.x + 18, e.y + 25, e.x - 19, e.y + 25], P.ink0, 0.4);
   if (s.action === "dash") for (let i = 3; i >= 1; i--) {

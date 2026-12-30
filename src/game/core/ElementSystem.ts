@@ -1,4 +1,5 @@
-import { applyEnemyDotDamage, canHitEnemy, canTargetEnemy, type EnemyDotPortion } from "./EnemyDamageApplication";
+import { applyEnemyDotDamage, compensateBossControl, canHitEnemy, canTargetEnemy, type EnemyDotPortion } from "./EnemyDamageApplication";
+import type { StaggerAction } from "./Stagger";
 import { getPlayerCombatStats } from "./CombatStats";
 import { bossInvulnerable } from "./BossSystem";
 import { PLAYER_ATTACK_PROFILES as PA, withDamageType } from "../data/attackProfiles";
@@ -305,6 +306,7 @@ export function applyFrost(
   stacks = 1,
   suppressFreeze = false,
   durationMul = 1,
+  action?: StaggerAction,
 ): void {
   if (isFrozen(e) || isFrostLocked(e) || frostLayers(e) >= ELEMENTAL_MAGE.frost.stackCap) return;
   e.elemLastAura = "frost";
@@ -319,7 +321,10 @@ export function applyFrost(
     }
     if (arr.length >= cap) {
       // Boss 免疫冻结；保留满层凝冰，由减速承担冰系收益。
-      if (!suppressFreeze && !e.boss) freeze(e, durationMul);
+      if (!suppressFreeze) {
+        if (e.boss) compensateBossControl(core, e, action);
+        else freeze(e, durationMul);
+      }
       break;
     }
   }
@@ -341,8 +346,8 @@ export function applyLightningStatus(
 }
 
 /** 施加霜牢：初始 2 秒；已在霜牢中则至少刷新到 2 秒。Boss 免疫控制。 */
-function applyFrostLock(e: Enemy): void {
-  if (e.boss) return;
+function applyFrostLock(core: GameCore, e: Enemy, action?: StaggerAction): void {
+  if (e.boss) return compensateBossControl(core, e, action);
   const base = ELEMENTAL_MAGE.frostLock.duration;
   if (isFrostLocked(e)) {
     e.elemFrostLockT = Math.max(e.elemFrostLockT ?? 0, base);
@@ -462,6 +467,7 @@ function resolveReaction(
   base: number,
   { id, snap }: { id: MageReactionId; snap: StatusSnapshot },
   noLifesteal: boolean,
+  action?: StaggerAction,
 ): ReactionResult {
   const result: ReactionResult = {
     triggered: false,
@@ -702,7 +708,7 @@ function resolveReaction(
           // 本次冰击的 1 层凝冰保留；本会冻结时由霜牢压制。
           applyFrost(core, e, ELEMENTAL_MAGE.reaction.carryOverStacks, true);
         }
-        applyFrostLock(e);
+        applyFrostLock(core, e, action);
       }
       spawnReactionFx(core, e, id);
       result.triggered = true;
@@ -713,6 +719,7 @@ function resolveReaction(
 }
 
 export interface ElementalHitOptions {
+  stagger?: StaggerAction;
   /** 本体、棱镜直击已通过受击检查。本击跨过血线仍可附着，独立反应要重判。 */
   directHitAccepted?: boolean;
   /** 同一次施法内共享的反应预算：棱镜折射与本体不重复触发同一怪物。 */
@@ -748,7 +755,7 @@ export function applyElementalBodyHit(
   const reaction = opts.allowReaction === false ? null : reactionForHit(core, e, element, opts.reactionBudget);
   const reactionBase = base * (opts.reactionDamageScale ?? 1);
   const result = reaction
-    ? resolveReaction(core, e, element, reactionBase, reaction, opts.noLifesteal ?? false)
+    ? resolveReaction(core, e, element, reactionBase, reaction, opts.noLifesteal ?? false, opts.stagger)
     : {
         triggered: false,
         skipStatus: false,
@@ -759,7 +766,7 @@ export function applyElementalBodyHit(
   if (!e.dead && !result.skipStatus) {
     const durationMul = opts.statusDurationMul ?? 1;
     if (element === "fire") applyBurn(core, e, durationMul);
-    else if (element === "frost") applyFrost(core, e, 1, false, durationMul);
+    else if (element === "frost") applyFrost(core, e, 1, false, durationMul, opts.stagger);
     else applyLightningStatus(core, e, durationMul);
   }
 

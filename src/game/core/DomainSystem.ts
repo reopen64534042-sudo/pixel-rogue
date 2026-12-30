@@ -6,7 +6,7 @@ import { PLAYER_ATTACK_PROFILES as PA } from '../data/attackProfiles';
 import { WORLD, clamp } from '../data/constants';
 import { applyDirectHealing } from './Healing';
 import { getPlayerCombatStats } from './CombatStats';
-import { applyStagger, canHitEnemy, canTargetEnemy } from './EnemyDamageApplication';
+import { applyCoverage, compensateBossControl, canHitEnemy, canTargetEnemy } from './EnemyDamageApplication';
 import { StaggerAction } from './Stagger';
 import { domainAttackPower, domainAttackStats, domainCurrentHpDamage, domainDamage, domainTickDamage, domainWeaponMultiplier,
   domainHealingCap, domainOverlapDamage, domainPrimaryHealing, domainSiphonHealing, guardedHitPower } from './DamageMath';
@@ -179,10 +179,24 @@ function applyCc(c:GameCore,cc:Map<Enemy,CcRequest>) {
   }
 }
 /** One information load per target, even when several fields/the hole overlap. */
-function information(c:GameCore,dt:number,cc:Map<Enemy,CcRequest>) {
+function information(c:GameCore,dt:number,cc:Map<Enemy,CcRequest>,bossLoad:number) {
   const d=c.domain;
   for (const e of c.enemies) {
-    if (!canCaptureOrControl(e) || e.boss) {e.domainInfo=0;continue;}
+    if (!canCaptureOrControl(e)) {e.domainInfo=0;continue;}
+    // 首领只记录真实覆盖和一次机会后的恢复，不写入眩晕、递减或静滞增伤。
+    if (e.boss) {
+      if (!canHitEnemy(c,e)) continue;
+      // 到达恢复截止时，刚走完的一步仍属于恢复期，下一步才重新蓄积。
+      if ((e.domainImmuneUntil??0)>c.time || (e.domainOverloadReadyAt??0)>c.time-dt+1e-8 ||
+        (e.domainStunUntil??0)>c.time) {e.domainInfo=0;continue;}
+      e.domainInfo=bossLoad>0?Math.min(1,(e.domainInfo??0)+bossLoad/C.infoBuild):Math.max(0,(e.domainInfo??0)-dt/C.infoDecay);
+      if (e.domainInfo>=1-1e-8) {
+        e.domainInfo=0;
+        e.domainOverloadReadyAt=c.time+C.infoRecovery;
+        compensateBossControl(c,e);
+      }
+      continue;
+    }
     let M=0;
     if (!d.collapse) for (const f of d.fields)
       if (domainUpgrade(f.stats,'void') && near(e,f,f.stats.fieldR)) M=Math.max(M,f.stats.M);
@@ -348,10 +362,14 @@ function targetsIn(c:GameCore,center:Point,radius:number) {
   return c.enemies.filter(e=>near(e,center,radius) && canHitEnemy(c,e));
 }
 /** 计入走完的时间。按当前位置和实际半径取目标，收拢牵引名单不替代覆盖。 */
-function cover(c:GameCore,center:Point,radius:number,seconds:number) {
-  if (seconds<=0) return;
-  for (const e of c.enemies) if (e.elite && near(e,center,radius))
-    applyStagger(c,e,{coverage:'domain',seconds});
+function cover(c:GameCore,center:Point,radius:number,seconds:number,s:DomainSnapshot,phaseBefore=c.bossState?.phase) {
+  if (seconds<=0) return 0;
+  let load=0;
+  for (const e of c.enemies) if ((e.elite || e.boss) && near(e,center,radius)) {
+    applyCoverage(c,e,{coverage:'domain',seconds},phaseBefore);
+    if (e.boss && domainUpgrade(s,'void') && canHitEnemy(c,e)) load=seconds*s.M;
+  }
+  return load;
 }
 function tickFields(c:GameCore) {
   const d=c.domain;
@@ -458,6 +476,7 @@ export function updateDomain(this:GameCore,dt:number) {
   flushSlashNumbers(this);
   if (this.wavePhase!=='fight') return;
   const cc=new Map<Enemy,CcRequest>();
+  let bossLoad=0;
   for (const e of this.enemies) {
     if ((e.domainImmuneUntil??0)>0 && this.time>=e.domainImmuneUntil!) {e.domainImmuneUntil=0;e.domainCcLevel=0;}
     else if (!(e.domainImmuneUntil??0) && this.time>=(e.domainCcResetAt??Infinity)) e.domainCcLevel=0;
@@ -480,8 +499,9 @@ export function updateDomain(this:GameCore,dt:number) {
   if (h) {
     const step=Math.min(dt,Math.max(0,h.life-h.age));h.age+=step;h.tick+=step;h.slash+=step;h.pulse+=step;
     moveHole(this,h,step);
+    const phaseBefore=this.bossState?.phase;
     if (h.tick>=C.holeTick-1e-8 || h.age>=h.life-1e-8) {tickHole(this,h,h.tick);h.tick=0;}
-    cover(this,h,h.stats.holeR,step);
+    bossLoad=cover(this,h,h.stats.holeR,step,h.stats,phaseBefore);
     if (domainUpgrade(h.stats,'slash') && h.slash>=C.holeSlash-1e-8) {
       h.slash-=C.holeSlash;
       const targets=targetsIn(this,h,h.stats.holeR);
@@ -501,7 +521,7 @@ export function updateDomain(this:GameCore,dt:number) {
     const remaining=C.collapse-d.collapse.fromAge;
     const t=remaining>1e-8?clamp((d.collapse.age-d.collapse.fromAge)/remaining,0,1):1,ease=t*t*(3-2*t);
     for (const f of d.fields) {f.x=f.fromX+(d.collapse.x-f.fromX)*ease;f.y=f.fromY+(d.collapse.y-f.fromY)*ease;}
-    for (const f of d.fields) cover(this,f,domainFieldRadius(this,f),step);
+    for (const f of d.fields) bossLoad=Math.max(bossLoad,cover(this,f,domainFieldRadius(this,f),step,f.stats));
     if (d.collapse.age>=C.collapse-1e-8) birth(this);
   } else {
     let landed:GravityField|null=null;
@@ -518,9 +538,11 @@ export function updateDomain(this:GameCore,dt:number) {
       }
     }
     for (const f of d.fields) if (f!==landed) {f.age+=dt;f.tick+=Math.min(dt,Math.max(0,f.life-f.age+dt));}
+    const phaseBefore=this.bossState?.phase;
     tickFields(this);
     if (this.domain!==d || this.state!=='play') return;
-    for (const f of d.fields) if (f!==landed) cover(this,f,f.stats.fieldR,Math.min(dt,f.life-f.age+dt));
+    for (const f of d.fields) if (f!==landed) bossLoad=Math.max(bossLoad,
+      cover(this,f,f.stats.fieldR,Math.min(dt,f.life-f.age+dt),f.stats,phaseBefore));
     d.fields=d.fields.filter(f=>f.age<f.life-1e-8);
     if (!d.deployment && d.fields.length===3 && this.time+1e-8>=d.collapseLockedUntil) startCollapse(this,cc);
     // 第四场须在解锁前落地。同一步优先收拢，不消费就绪或打断已起手的部署。
@@ -536,6 +558,6 @@ export function updateDomain(this:GameCore,dt:number) {
   if (d.fieldSlash>=C.fieldSlash-1e-8) {
     d.fieldSlash=Math.max(0,d.fieldSlash-C.fieldSlash);fieldSlashVolley(this);
   }
-  information(this,dt,cc);
+  information(this,dt,cc,bossLoad);
   applyCc(this,cc);
 }

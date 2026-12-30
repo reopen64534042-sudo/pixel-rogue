@@ -10,7 +10,7 @@ import { leaveKatanaShadow } from "./KatanaShadow";
 import { isKatanaRun, hasKatanaShadow, hasKatanaTechnique, SHADOW_CORE } from "../data/katanaRework";
 import { WORLD, clamp, DASH_SPEED } from "../data/constants";
 import { FIXED_STEP } from "./FixedClock";
-import { canHitEnemy, canTargetEnemy } from "./EnemyDamageApplication";
+import { compensateBossControl, canHitEnemy, canTargetEnemy } from "./EnemyDamageApplication";
 import { KNOCK, KNOCK_DAMP } from "../data/knockback";
 import { bossInvulnerable } from "./BossSystem";
 import { isFrostLocked } from "./ElementMath";
@@ -109,8 +109,10 @@ function landWarriorLeap(core: GameCore, leap: WarriorLeapState) {
   if (!leap.triStage3) core.warriorLianShanDash(leap.fromX, leap.fromY);
   const hits = core.meleeSwing(leap.impact);
   if (leap.triStage3) {
-    for (const e of hits)
-      if (!e.boss) e.stunT = Math.max(e.stunT ?? 0, WB.triDash.stunT);
+    for (const e of hits) {
+      if (e.boss) compensateBossControl(core, e);
+      else e.stunT = Math.max(e.stunT ?? 0, WB.triDash.stunT);
+    }
     advanceWarriorTriDash.call(core);
     core.warriorLeapInvulnT = WB.triDash.leapInvulnT;
   }
@@ -1141,8 +1143,10 @@ function updateWarriorWaves(this: GameCore, dt: number): void {
         src: w.kind === "qi" ? "qi" : "fissure",
         ...(w.kind === "qi" ? PA.qi : PA.fissure),
       });
-      if (hit && hit.effectiveHpLoss > 0 && !e.dead && !e.boss && w.stun > 0)
-        e.stunT = Math.max(e.stunT ?? 0, w.stun);
+      if (hit && hit.effectiveHpLoss > 0 && !e.dead && w.stun > 0) {
+        if (e.boss) compensateBossControl(this, e);
+        else e.stunT = Math.max(e.stunT ?? 0, w.stun);
+      }
     }
   }
 }

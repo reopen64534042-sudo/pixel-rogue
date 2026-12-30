@@ -3,6 +3,7 @@ import { WORLD, clamp } from "../data/constants";
 import { BOSS_ATTACK_PROFILES } from "../data/attackProfiles";
 import { bossAttackDamage, bossGroundTickDamage, bossRewardXp, bossVulnerability, reachesDamageThreshold } from "./DamageMath";
 import { tickCountdown } from "./FixedClock";
+import { emptyStagger, isStaggered, resolveStagger, type StaggerCredit } from "./Stagger";
 import { frostSlowFactor } from "./ElementMath";
 import { tickDefenseReductions } from "./CombatStats";
 import { distanceToWall } from "./EnemyMovement";
@@ -11,6 +12,7 @@ import type { GameCore } from "./GameCore";
 import type { BossAttackId, BossPhase, BossState, Enemy, Point } from "./types";
 
 export function clearBossTransient(core: GameCore, preserveSlows = false): void {
+  if (core.bossState) delete core.bossState.enemy.stagger;
   core.bossState = null;
   core.bossHazards = [];
   core.bossStrikes = [];
@@ -27,7 +29,7 @@ export function bossInvulnerable(core: GameCore, e: Enemy): boolean {
 
 export function bossDamageTakenMultiplier(core: GameCore, e: Enemy): number {
   const s = core.bossState;
-  return e.boss && s?.enemy === e ? bossVulnerability(s.action === "stagger", s.openingT > 0) : 1;
+  return e.boss && s?.enemy === e ? bossVulnerability(s.action === "stagger", s.openingT > 0, isStaggered(core, e)) : 1;
 }
 
 function cooldowns(): BossState["cooldowns"] {
@@ -55,13 +57,17 @@ export function spawnBoss(core: GameCore): void {
 }
 
 /** 直伤和各 DoT 扣血后立即检查；同一帧后续命中也会受到转换无敌保护。 */
-export function syncBossPhase(core: GameCore, e: Enemy): void {
+export function syncBossPhase(core: GameCore, e: Enemy, credit?: StaggerCredit): void {
   const s = core.bossState;
   if (!e.boss || !s || s.enemy !== e || e.dead || e.hp <= 0) return;
   const ratio = e.hp / e.maxhp;
   const phase: BossPhase = reachesDamageThreshold(BOSS.thresholds[1], ratio) ? 3
     : reachesDamageThreshold(BOSS.thresholds[0], ratio) ? 2 : 1;
   if (phase <= s.phase) return;
+  // 过线先于兑现。DoT 与神速收刀也从这里截断失衡，不重新领取暂记贡献。
+  e.stagger = resolveStagger(e.stagger ?? emptyStagger(), {
+    target: "boss", step: core.combatStep, window: "phaseChange", credit,
+  });
   s.phase = phase;
   s.action = "transition";
   s.actionT = BOSS.transition;
@@ -389,6 +395,7 @@ export function updateBosses(core: GameCore, dt: number): boolean {
   else s.farT = 0;
   if (s.farT >= BOSS.enrageTime) s.enraged = true;
   if (distance < BOSS.enrageEndDistance) s.enraged = false;
+  if (s.action === "chase" && isStaggered(core, e)) return false;
   s.actionT = hasOpening(s.attack) ? tickCountdown(s.actionT, dt) : s.actionT - dt;
   if (s.action === "intro" || s.action === "transition") {
     if (s.actionT <= 0) {

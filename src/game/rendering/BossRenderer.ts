@@ -1,5 +1,7 @@
 import { BOSS, BOSS_ATTACKS, BOSS_PHASES } from "../data/boss";
 import { W } from "../data/constants";
+import { STAGGER } from "../data/combatBalance";
+import { FIXED_STEP } from "../core/FixedClock";
 import { PALETTE_HEX as P } from "../data/palette";
 import { BOSS_STAGGER_LABEL, breathPulsesPending, drawBossWorld } from "./BossVfx";
 import { pendingBossSummon } from "../core/BossSystem";
@@ -66,7 +68,18 @@ export function drawBossHead(core: GameCore, ctx: PixelPainter): void {
   ctx.globalAlpha = 1;
 }
 
-function bossHudTitle(s: BossState): string {
+function staggerMeter(s: BossState, step: number) {
+  const state = s.enemy.stagger, limit = STAGGER.boss.threshold;
+  if (state && step < state.activeUntil)
+    return { label: "失衡中", active: true, ratio: (state.activeUntil - step) * FIXED_STEP / STAGGER.boss.duration, color: "#5de9f4" };
+  if (state && step < state.lockedUntil)
+    return { label: "失衡暂缓积累", ratio: (state.lockedUntil - step) * FIXED_STEP / STAGGER.recovery, color: "#8592ac" };
+  const points = state?.points ?? 0;
+  if (points >= limit) return { label: "失衡已满", ratio: 1, color: "#ffe686", saved: true };
+  return { label: `失衡 ${Math.floor(points)}/${limit}`, ratio: points / limit, color: "#e1ab4c" };
+}
+
+function bossHudTitle(s: BossState, { label, active }: ReturnType<typeof staggerMeter>): string {
   const phase = BOSS_PHASES[s.phase].name;
   if (s.action === "transition") {
     const summon = pendingBossSummon(s);
@@ -77,10 +90,11 @@ function bossHudTitle(s: BossState): string {
   if (s.attack && (s.action === "windup" || s.action === "dash" ||
     (s.action === "cast" && (s.attack !== "breath" || breathPulsesPending(s))))) {
     const step = s.attack === "nova" ? (s.action === "windup" ? " 1/2" : " 2/2") : "";
-    return `${phase} · ${BOSS_ATTACKS[s.attack].name}${step}`;
+    return `${BOSS_ATTACKS[s.attack].name}${step} · ${label}`;
   }
-  if (s.action === "chase" && s.enraged) return `${phase} · 加速追击`;
-  return `${BOSS.name} · ${phase}`;
+  if (s.openingT > 0) return `${phase} · 破绽 · ${label}`;
+  if (s.action === "chase" && s.enraged && !active) return `加速追击 · ${label}`;
+  return `${phase} · ${label}`;
 }
 
 export function drawBossHud(core: GameCore, ctx: PixelPainter): void {
@@ -100,14 +114,30 @@ export function drawBossHud(core: GameCore, ctx: PixelPainter): void {
   for (const threshold of BOSS.thresholds) ctx.fillRect(x + Math.round(240 * threshold), y, 1, 6);
   // 固定标题必须压住同色的首领爆发和伤害飘字。转阶段只让血条闪烁，提示保持清晰。
   const hudAlpha = s.action === "transition" ? 1 : ctx.globalAlpha;
+  const meter = staggerMeter(s, core.combatStep);
+  ctx.globalAlpha = hudAlpha;
+  ctx.fillRect(x - 1, y + 7, 242, 5);
+  ctx.fillStyle = "#343143";
+  ctx.fillRect(x, y + 8, 240, 3);
+  ctx.fillStyle = meter.color;
+  ctx.fillRect(x, y + 8, Math.round(240 * meter.ratio), 3);
+  if (meter.saved) {
+    ctx.fillStyle = "#cc8736";
+    for (let i = 0; i < 238; i += 8) {
+      ctx.fillRect(x + i, y + 10, 3, 1);
+      ctx.fillRect(x + i + 1, y + 9, 3, 1);
+      ctx.fillRect(x + i + 2, y + 8, 3, 1);
+    }
+  }
+  ctx.fillStyle = "#10131f";
   ctx.globalAlpha = hudAlpha * 0.94;
-  ctx.fillRect(x + 36, y - 19, 168, 18);
+  ctx.fillRect(x + 30, y - 19, 180, 18);
   ctx.fillRect(x + 212, y - 15, 29, 11);
   ctx.globalAlpha = hudAlpha;
   ctx.font = '12px "Fusion Pixel 12px", monospace';
   ctx.textAlign = "center";
   ctx.fillStyle = phase.color;
-  ctx.fillText(bossHudTitle(s), W / 2, y - 6);
+  ctx.fillText(bossHudTitle(s, meter), W / 2, y - 6);
   for (const i of [1, 2, 3] as const) {
     ring(ctx, x + 218 + (i - 1) * 8, y - 10, i === s.phase ? 2.5 : 1.5,
       i <= s.phase ? BOSS_PHASES[i].color : "#525266", hudAlpha);
