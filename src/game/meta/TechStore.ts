@@ -1,3 +1,4 @@
+import { isTechTreeEnabled } from "../../config/edition";
 import { getSaveBackend, saveErrorMessage, type SyncSaveStore } from "../../services/SaveBackend";
 import { isRunId, StorageService } from "../../services/StorageService";
 import {
@@ -69,6 +70,7 @@ export class TechStore {
   }
 
   load(): TechProfile | null {
+    if (!isTechTreeEnabled()) return null;
     this.lastError = null;
     try {
       return parseProfile(this.storage.getItem(TECH_KEY));
@@ -97,6 +99,7 @@ export class TechStore {
   }
 
   configure(command: TechCommand): TechProfile | null {
+    if (!isTechTreeEnabled()) return null;
     return this.change((profile) => {
       if (command.kind === "pure") {
         if (typeof command.pure !== "boolean") throw new Error("纯净模式选项无效");
@@ -129,6 +132,7 @@ export class TechStore {
 
   /** 只接受实际清完的阶段。批量补发传入需保留的局，断点不可读时传 null 禁止淘汰。 */
   claim(runId: string, claim: ShardClaim, retain?: ReadonlySet<string> | null): boolean {
+    if (!isTechTreeEnabled()) return false;
     return this.change((profile) => {
       if (!isRunId(runId) || !isShardClaim(claim)) throw new Error("残片结算凭据无效");
       const prior = profile.credits.find((item) => item.runId === runId);

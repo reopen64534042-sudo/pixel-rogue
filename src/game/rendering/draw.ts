@@ -1,3 +1,4 @@
+import { isEn, pickText } from "../../i18n";
 import { isStaggered } from "../core/Stagger";
 import { drawBattlefield } from "./Battlefield";
 import { iaiFlashProgress, iaiRushProgress } from "../core/IaiMotion";
@@ -1372,11 +1373,12 @@ export function draw(this: GameCore, ctx: PixelPainter, laserAnimation?: () => b
       ctx.fillStyle = t.c;
       ctx.fillTextSlot(slots[2], t.s, x, y);
     } else {
+      const label = numeric || !isEn() ? t.s : floatingLabels.get(t.s) ?? t.s;
       ctx.font = numeric ? '9px "Fusion Pixel 12px", monospace' : '8px "Fusion Pixel 12px", monospace';
       ctx.fillStyle = "#10131f";
-      ctx.fillTextSlot(slots[0], t.s, x + 1, y + 1);
+      ctx.fillTextSlot(slots[0], label, x + 1, y + 1);
       ctx.fillStyle = t.c;
-      ctx.fillTextSlot(slots[1], t.s, x, y);
+      ctx.fillTextSlot(slots[1], label, x, y);
     }
   }
   ctx.globalAlpha = ctx.alphaScale = 1;
@@ -1603,6 +1605,11 @@ function layoutProgressNotices(core: GameCore, labels: NoticeLabel[], viewY: num
   }
 }
 
+const floatingLabels = new Map(Object.entries({
+  "闪避!": "Dodge!", "反震!": "Shock!", "护盾抵挡!": "Blocked!", 虚影: "Phantom",
+  复活: "Revived", 召唤: "Summon", 冰霜新星: "Frost Nova", 惊弓: "Hair Trigger", 逆矢: "Countershot",
+  "不屈战魂!!": "Unyielding!!", 已清空天赋: "Talents cleared",
+}));
 const DAMAGE_NUMBER = /^\+?\d+(?:\.\d+)?$/;
 
 /** 角色、脚下资源条与生命变化优先。只和少量生命提示比较，不做伤害数字两两碰撞。 */
@@ -1971,7 +1978,7 @@ function drawTopHud(core: GameCore, ctx: PixelPainter, device: InputDevice = "ke
   const waveText = "W" + Math.max(1, Math.floor(core.waveN));
   const summonsLeft = !bossActive && !core.tutorialMode && core.wavePhase === "fight" && isBossWave(core.waveN)
     ? core.enemies.reduce((count, e) => count + (e.bossSummon && !e.dead ? 1 : 0), 0) : 0;
-  const stateText = summonsLeft ? `随从 ×${summonsLeft}` : isRest ? "休整" : fmtTime(Math.max(0, core.time));
+  const stateText = summonsLeft ? pickText(`随从 ×${summonsLeft}`, `Minions ×${summonsLeft}`) : isRest ? pickText("休整", "Rest") : fmtTime(Math.max(0, core.time));
   const waveTextW = measureHudText(waveText, HUD_FONT_SIZE);
   const stateTextW = measureHudText(stateText, HUD_FONT_SIZE);
   const centerPadX = 5;
@@ -1985,7 +1992,7 @@ function drawTopHud(core: GameCore, ctx: PixelPainter, device: InputDevice = "ke
 
   // 3. 左上角：等级徽章、延迟扣血与生命值。小数上限的精度与属性页一致。
   const lvText = "Lv." + Math.max(1, Math.floor(core.player.lvl));
-  const lvTextW = Math.max(measureHudText(lvText, HUD_FONT_SIZE), HUD_FONT_SIZE * 2);
+  const lvTextW = Math.max(measureHudText(levelNotice ?? lvText, HUD_FONT_SIZE), HUD_FONT_SIZE * 2);
   const lvPadX = 4;
   const lvIconW = 3;
   const lvGap = 2;

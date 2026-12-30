@@ -34,9 +34,14 @@ function stripDevPreviewDirs(): Plugin {
   };
 }
 
-export default defineConfig({
-  base: "./",
-  plugins: [stripDevPreviewDirs()],
-  // Offline art preview templates contain placeholders for their export scripts.
-  optimizeDeps: { entries: ["index.html"] },
+export default defineConfig(({ mode }) => {
+  const isDemo = mode === "demo" || process.env.VITE_BUILD_EDITION === "demo";
+  return {
+    base: "./",
+    plugins: [stripDevPreviewDirs()],
+    define: { "import.meta.env.VITE_BUILD_EDITION": JSON.stringify(isDemo ? "demo" : "full") },
+    build: { outDir: isDemo ? "dist-demo" : "dist" },
+    // Offline art preview templates contain placeholders for their export scripts.
+    optimizeDeps: { entries: ["index.html"] },
+  };
 });

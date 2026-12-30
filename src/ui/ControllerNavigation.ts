@@ -10,7 +10,7 @@ const REPEAT_DELAY = 360;
 const REPEAT_INTERVAL = 110;
 
 function usable(node: HTMLElement): boolean {
-  return !node.matches(':disabled,[aria-disabled="true"]') &&
+  return !node.matches(':disabled,.is-demo-locked,[aria-disabled="true"]') &&
     !node.closest(".hidden,[hidden],[inert]") && node.getClientRects().length > 0 &&
     getComputedStyle(node).visibility === "visible";
 }
@@ -165,7 +165,7 @@ export class ControllerNavigation {
       this.root = root;
     }
     const inPanel = active instanceof HTMLElement && root.contains(active) &&
-      !active.matches(":disabled") && !active.closest(".hidden,[inert],[hidden]");
+      !active.matches(":disabled,.is-demo-locked") && !active.closest(".hidden,[inert],[hidden]");
     if (!inPanel || changed) {
       this.cancelEdit();
       if (!inPanel) focusFirst(root);

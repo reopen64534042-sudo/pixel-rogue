@@ -1,3 +1,4 @@
+import { pickText } from "../i18n";
 import {
   getDisplayPreferences,
   getDisplaySettingsError,
@@ -96,6 +97,10 @@ export class DisplaySettingsUI {
     node.classList.toggle("is-active", active);
   }
 
+  onLocaleChanged(): void {
+    if (this.isOpen) this.render();
+  }
+
   private render(): void {
     const prefs = getDisplayPreferences();
     for (const { mode, id } of SCALE_CONTROLS) {
@@ -117,20 +122,20 @@ export class DisplaySettingsUI {
     element("display-ally-fx-opacity-value").textContent = `${percent}%`;
 
     const highContrastBtn = element("btn-display-high-contrast");
-    highContrastBtn.textContent = prefs.highContrastTelegraph ? "已开启" : "已关闭";
+    highContrastBtn.textContent = prefs.highContrastTelegraph ? pickText("已开启", "On") : pickText("已关闭", "Off");
     highContrastBtn.setAttribute("aria-pressed", String(prefs.highContrastTelegraph));
     highContrastBtn.classList.toggle("is-active", prefs.highContrastTelegraph);
 
     const lowHpBtn = element("btn-display-low-hp");
-    lowHpBtn.textContent = prefs.lowHpVignette ? "已开启" : "已关闭";
+    lowHpBtn.textContent = prefs.lowHpVignette ? pickText("已开启", "On") : pickText("已关闭", "Off");
     lowHpBtn.setAttribute("aria-pressed", String(prefs.lowHpVignette));
     lowHpBtn.classList.toggle("is-active", prefs.lowHpVignette);
 
     const error = getDisplaySettingsError();
     const hint = element("display-save-hint");
     hint.textContent = error
-      ? "本地设置无法读取或保存 · 当前调整仍在本次打开期间生效"
-      : "调整立即生效，自动保存到此浏览器";
+      ? pickText("本地设置无法读取或保存 · 当前调整仍在本次打开期间生效", "Storage unavailable. Changes last this session.")
+      : pickText("调整立即生效，自动保存到此浏览器", "Changes apply now and save in this browser.");
     hint.classList.toggle("is-error", Boolean(error));
     hint.title = error ?? "";
   }

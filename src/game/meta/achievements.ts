@@ -1,3 +1,4 @@
+import { isAchievementAvailable } from "../../config/edition";
 import type { RunRecordWeapon } from "../../services/StorageService";
 import { reachesDamageThreshold } from "../core/DamageMath";
 import { STANDARD_VICTORY_WAVE } from "../data/difficulty";
@@ -84,6 +85,10 @@ export const ACHIEVEMENTS = [
 
 export type Achievement = typeof ACHIEVEMENTS[number];
 export type AchievementId = Achievement["id"];
+
+export function availableAchievements(): readonly Achievement[] {
+  return ACHIEVEMENTS.filter(goal => isAchievementAvailable(goal.id));
+}
 
 export function earnedAchievements(totals: CareerTotals): Achievement[] {
   return ACHIEVEMENTS.filter(goal => goal.measure(totals) >= goal.target);

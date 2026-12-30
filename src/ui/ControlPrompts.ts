@@ -1,3 +1,4 @@
+import { getLocale, pickText } from "../i18n";
 import { canControlPlayer, canDash, canUseSkill, weaponSkill } from "../game/core/CombatInput";
 import type { GameCore } from "../game/core/GameCore";
 import { H, W } from "../game/data/constants";
@@ -39,6 +40,12 @@ export class ControlPrompts {
       node.setAttribute("aria-hidden", "true");
       this.stage.appendChild(node);
     }
+  }
+
+  invalidate(): void {
+    this.signature = "";
+    this.lastDevice = undefined;
+    this.clearCaps();
   }
 
   dispose() {
@@ -85,13 +92,13 @@ export class ControlPrompts {
   private syncBattle(core: GameCore, device: InputDevice, right: boolean) {
     const skill = weaponSkill(core);
     const keys = core.keybinds;
-    const id = device + ":" + skill + ":" + keys.dash + ":" + keys.skill;
+    const id = getLocale() + ":" + device + ":" + skill + ":" + keys.dash + ":" + keys.skill;
     if (id !== this.signature || this.actor !== core.player) {
       this.signature = id;
       this.actor = core.player;
       this.shownAt = core.time;
-      this.bar.innerHTML = prompt(dash, buttonLabel(device, keys, "dash"), "冲刺") +
-        (skill ? prompt(blade, buttonLabel(device, keys, "skill"), skill) : "");
+      this.bar.innerHTML = prompt(dash, buttonLabel(device, keys, "dash"), pickText("冲刺", "Dash")) +
+        (skill ? prompt(blade, buttonLabel(device, keys, "skill"), pickText(skill, { 居合: "Iai", 跃击: "Leap", 旋斩: "Spin", 扇斩: "Sweep" }[skill])) : "");
     }
     if (this.bar.hidden) this.bar.hidden = false;
     this.bar.firstElementChild?.classList.toggle("spent", !canDash(core));
@@ -126,7 +133,7 @@ export class ControlPrompts {
     const pick = active.matches(".talent-pick");
     const attr = active.matches(".attr-card");
     if (pick || attr) this.add(document.getElementById(pick ? "level-footer" : "attr-footer"),
-      keycap("Enter", PAD.accept) + "选取", true);
+      keycap("Enter", PAD.accept) + pickText("选取", "Pick"), true);
     if (pick || active.matches(".refr")) {
       const button = active.closest(".talent-card")?.querySelector(".refr") ?? null;
       this.add(button, pick ? keycap("Y", PAD.refresh) : keycap("Enter", PAD.accept), true);
@@ -138,17 +145,17 @@ export class ControlPrompts {
       this.add(tabs, cap(PAD.leftBumper), true);
       this.add(tabs, cap(PAD.rightBumper));
       this.add(document.querySelector("#career-head .back"), cap(PAD.back), true);
-      const hint = this.editing ? cap(PAD.accept) + "应用 " + cap(PAD.back) + "取消"
-        : active.matches("select") ? cap(PAD.accept) + "筛选"
-        : active.closest(".entries,.subtabs,.award-list,.paper,.achievement-card") ? "右摇杆翻阅"
-        : active.matches("button:not(.back)") ? cap(PAD.accept) + "确认" : "";
+      const hint = this.editing ? cap(PAD.accept) + pickText("应用 ", "Apply ") + cap(PAD.back) + pickText("取消", "Cancel")
+        : active.matches("select") ? cap(PAD.accept) + pickText("筛选", "Filter")
+        : active.closest(".entries,.subtabs,.award-list,.paper,.achievement-card") ? pickText("右摇杆翻阅", "RS Scroll")
+        : active.matches("button:not(.back)") ? cap(PAD.accept) + pickText("确认", "Confirm") : "";
       this.add(element("career-foot"), hint);
     } else if (active.matches("#ov-pause button,#ov-over button,#bp-katana-skip,#bp-boxskip")) {
       this.add(active, cap(PAD.accept));
     } else if (active.closest("#bp-rest")) {
       const report = element("rest-details");
       if (report.scrollHeight > report.clientHeight + 1)
-        this.add(document.querySelector("#bp-rest .bp-actions"), "右摇杆翻阅", true);
+        this.add(document.querySelector("#bp-rest .bp-actions"), pickText("右摇杆翻阅", "RS Scroll"), true);
     }
   }
 

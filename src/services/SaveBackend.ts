@@ -11,11 +11,14 @@
  * - `keybindings`：`pixelrogue_keys`
  * - `JoypadSettings`：`pixelrogue_joypad`（触屏摇杆）
  * - `AudioSettings`：`pixelrogue_audio`
+ * - `localeStore`：`pixelrogue_locale_v1`
  * - `tutorialState`：`pixelrogue_tutorial_v1`
  *
  * Web 默认使用 `localStorage` 同步适配器；后续 WP-14（Electron 本地文件 / Steam Cloud）
  * 可在启动时通过 `registerSaveBackend()` 注入自定义同步或异步后端。
  */
+
+import { IS_DEMO, physicalSaveKey } from "../config/edition";
 
 export type MaybePromise<T> = T | Promise<T>;
 
@@ -48,7 +51,13 @@ export function saveErrorMessage(error: unknown): string {
  * 每次调用时动态解析 `globalThis.localStorage`，确保测试桩或运行环境变更即时生效，
  * 并原样抛出隐私模式 `SecurityError` / 配额满 `QuotaExceededError` 供调用方写入 `lastError`。
  */
-export function createLocalStorageBackend(): SaveBackend {
+export function createLocalStorageBackend(keyPrefix = ""): SaveBackend {
+  const resolve = (key: string) => IS_DEMO ? physicalSaveKey(key) : keyPrefix + key;
+  const writable = (key: string) => {
+    const name = resolve(key);
+    if (!name) throw new Error("Unavailable demo save key");
+    return name;
+  };
   const storage = (): Storage => {
     const s = globalThis.localStorage;
     if (!s) throw new Error("存储不可用");
@@ -57,22 +66,28 @@ export function createLocalStorageBackend(): SaveBackend {
   return {
     kind: "localStorage",
     getItem(key: string): string | null {
-      return storage().getItem(key);
+      const name = resolve(key);
+      return name === null ? null : storage().getItem(name);
     },
     setItem(key: string, value: string): void {
-      storage().setItem(key, value);
+      const name = writable(key);
+      storage().setItem(name, value);
     },
     removeItem(key: string): void {
-      storage().removeItem(key);
+      const name = writable(key);
+      storage().removeItem(name);
     },
     getItemAsync(key: string): string | null {
-      return storage().getItem(key);
+      const name = resolve(key);
+      return name === null ? null : storage().getItem(name);
     },
     setItemAsync(key: string, value: string): void {
-      storage().setItem(key, value);
+      const name = writable(key);
+      storage().setItem(name, value);
     },
     removeItemAsync(key: string): void {
-      storage().removeItem(key);
+      const name = writable(key);
+      storage().removeItem(name);
     },
     flush(): void {
       // localStorage 为同步落盘，无需额外刷写。

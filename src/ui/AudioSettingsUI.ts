@@ -1,3 +1,4 @@
+import { pickText } from "../i18n";
 import type { AudioService } from "../services/AudioService";
 import type { AudioVolumeChannel } from "../services/AudioSettings";
 import { element, trapTabFocus } from "./dom";
@@ -54,6 +55,10 @@ export class AudioSettingsUI {
     this.render();
   }
 
+  onLocaleChanged(): void {
+    if (this.isOpen) this.render();
+  }
+
   private render(): void {
     for (const { channel, id } of VOLUME_CONTROLS) {
       const percent = Math.round(this.audio[channel] * 100);
@@ -65,29 +70,29 @@ export class AudioSettingsUI {
     }
     const blurMute = element("btn-audio-blur-mute");
     const muteOnBlur = this.audio.muteOnBlur;
-    blurMute.textContent = muteOnBlur ? "已开启" : "已关闭";
+    blurMute.textContent = muteOnBlur ? pickText("已开启", "On") : pickText("已关闭", "Off");
     blurMute.setAttribute("aria-pressed", String(muteOnBlur));
     blurMute.classList.toggle("is-active", muteOnBlur);
 
     const muted = this.audio.muted;
     const sfxSilent = muted || this.audio.masterVolume === 0 || this.audio.sfxVolume === 0;
     const mute = element("btn-audio-mute");
-    mute.innerHTML = `${muted ? "取消静音" : "全部静音"} <span class="px-keycap">M</span>`;
+    mute.innerHTML = `${muted ? pickText("取消静音", "Unmute") : pickText("全部静音", "Mute All")} <span class="px-keycap">M</span>`;
     mute.setAttribute("aria-pressed", String(muted));
     (element("btn-audio-preview") as HTMLButtonElement).disabled = sfxSilent;
     element("audio-status").textContent = muted
-      ? "当前已静音 · 取消静音后恢复所设音量"
+      ? pickText("当前已静音 · 取消静音后恢复所设音量", "Muted. Unmute to restore volume.")
       : this.audio.masterVolume === 0
-        ? "总音量为 0 · 调高总音量后恢复声音"
+        ? pickText("总音量为 0 · 调高总音量后恢复声音", "Raise Master to hear sound.")
         : sfxSilent
-          ? "音效音量为 0 · 调高音效音量后可试听"
+          ? pickText("音效音量为 0 · 调高音效音量后可试听", "Raise SFX to test sounds.")
           : this.audio.bgmVolume === 0
-            ? "音效已开启 · 音乐音量为 0"
-            : "声音已开启 · 点击试听感受当前音量";
+            ? pickText("音效已开启 · 音乐音量为 0", "Sound on · Music at zero")
+            : pickText("声音已开启 · 点击试听感受当前音量", "Sound on · Test your volume");
     const hint = element("audio-save-hint");
     hint.textContent = this.audio.settingsError
-      ? "本地设置无法读取或保存 · 当前调整仍在本次打开期间生效"
-      : "调整立即生效，自动保存到此浏览器";
+      ? pickText("本地设置无法读取或保存 · 当前调整仍在本次打开期间生效", "Storage unavailable. Changes last this session.")
+      : pickText("调整立即生效，自动保存到此浏览器", "Changes apply now and save in this browser.");
     hint.classList.toggle("is-error", Boolean(this.audio.settingsError));
     hint.title = this.audio.settingsError ?? "";
   }

@@ -1,3 +1,4 @@
+import { IS_DEMO, isWeaponAvailable, isProfessionAvailable, isShardsEnabled, isTechTreeEnabled } from "../../config/edition";
 import type { KatanaShadow } from "./KatanaShadow";
 import { KatanaFootprints } from "./KatanaReturn";
 import { KatanaUltimate } from "./KatanaUltimate";
@@ -16,7 +17,7 @@ import { clearMissileTransient, devSetMissileLevel, missileDash } from "./Missil
 import { devSetLaserLevel, laserDash } from "./LaserSystem";
 import { AudioService } from "../../services/AudioService";
 import {
-  ACTIVE_RUN_VERSION,
+  ACTIVE_RUN_VERSION, isActiveRunSnapshot,
   RunSaveService,
   awaitsEndlessChoice,
   checkpointIdentity,
@@ -55,6 +56,7 @@ import { WORLD } from "../data/constants";
 import {
   normalizeDifficultyTier,
   type DifficultyTier,
+  STANDARD_VICTORY_WAVE,
 } from "../data/difficulty";
 import { CombatInput, hasTriDash } from "./CombatInput";
 import { DEFAULT_KEYBINDS, FIXED_MOVEMENT, type KeyBindings } from "../data/keybindings";
@@ -1137,12 +1139,12 @@ export class GameCore {
     difficultyTier: DifficultyTier = 0,
     fateTax = false,
   ) {
+    if (!isProfessionAvailable(prof)) return;
     // S3：职业必须在重建 Player 之前确定——属性投影以 statBase(prof) 重建，
     // 法师的施法速度/施法距离与战士的武器形态来自职业 base。
     if (import.meta.env.DEV) clearDevKatanaTrial(this);
     this.prof = prof;
-    this.difficultyTier = normalizeDifficultyTier(difficultyTier);
-    this.fateTax = fateTax;
+    this.setDifficulty(difficultyTier, fateTax);
     this.victory = false;
     this.endlessMode = false;
     this.runId = undefined;
@@ -1410,8 +1412,8 @@ export class GameCore {
    * 施法速度/施法距离 base 也随职业重建。
    */
   setDifficulty(tier: DifficultyTier, fateTax: boolean) {
-    this.difficultyTier = normalizeDifficultyTier(tier);
-    this.fateTax = fateTax;
+    this.difficultyTier = IS_DEMO ? 0 : normalizeDifficultyTier(tier);
+    this.fateTax = IS_DEMO ? false : fateTax;
   }
   startGame(
     prof?: Profession,
@@ -1421,6 +1423,9 @@ export class GameCore {
     difficultyTier: DifficultyTier = this.difficultyTier,
     fateTax: boolean = this.fateTax,
   ) {
+    const nextProf = prof ?? "shooter";
+    if (!isProfessionAvailable(nextProf)) return;
+    if (IS_DEMO && (!isWeaponAvailable(shooterWeapon ?? "charged") || difficultyTier !== 0 || fateTax !== false)) return;
     // 新局、重试及教程转正式局都必须在替换旧断点前拦截。
     if (KATANA_ENTRY_PAUSED && prof === "warrior" && warriorStyle !== "greatsword") return;
     // 选职业、武器或自动教程期间可能已经换档。清档前核对，避免先重建新局再发现冲突。
@@ -1446,7 +1451,7 @@ export class GameCore {
       return;
     }
     this.resetGame(
-      prof ?? "shooter",
+      nextProf,
       warriorStyle,
       shooterWeapon,
       mageWeapon,
@@ -1454,7 +1459,7 @@ export class GameCore {
       fateTax,
     );
     if (KATANA_BRANCHING_ENABLED && isKatanaRun(this)) this.katanaRoute = "branch";
-    this.runTech = createRunTech(this.techStore.load());
+    this.runTech = isTechTreeEnabled() ? createRunTech(this.techStore.load()) : createRunTech();
     this.lastRunSaveError = this.runSave.lastError;
     if (this.prof === 'mage' && this.mageWeapon === 'domain') this.audio.warmDomain();
     this.state = "play";
@@ -1820,6 +1825,7 @@ export class GameCore {
 
   /** 只有自然收球完毕才产生凭据。W30 进入无尽再次 enterRest 不经过这里。 */
   completeShardMilestone(): void {
+    if (!isShardsEnabled()) return;
     if (this.tutorialMode || this.prof === "common" || this.wavePhase !== "collect" ||
         this.endlessMode || this.state !== "play") return;
     const stage = SHARD_MILESTONES.find(({ wave }) => wave === this.waveN);
@@ -1829,6 +1835,7 @@ export class GameCore {
 
   /** 先落科技账，再将凭据从待发移到已领。断点写失败时靠同一 runId + 实际波次去重。 */
   private retryRunShards(): void {
+    if (!isShardsEnabled()) return;
     const tech = this.runTech;
     if (!tech.pending.length || this.tutorialMode || this.runStatus() !== "active" || this.runSave.lastError) return;
     this.runId ??= createRunId();
@@ -1839,7 +1846,7 @@ export class GameCore {
   }
 
   private creditSavedShards(summary: ActiveRunSummary): boolean {
-    if (!summary.tech?.pending.length) return true;
+    if (!isShardsEnabled() || !summary.tech?.pending.length) return true;
     if (this.runSave.hasChanged() || this.runSave.lastError) return false;
     const status = this.storage.checkRun(checkpointIdentity(summary));
     if (status !== "missing" && status !== "active") return false;
@@ -1850,11 +1857,11 @@ export class GameCore {
 
   /** 主菜单只修改下一局的偏好，不写回 runTech 或当前断点。 */
   readTechProfile(): TechProfile | null {
-    return this.state === "start" ? this.techStore.load() : null;
+    return isTechTreeEnabled() && this.state === "start" ? this.techStore.load() : null;
   }
 
   configureTech(command: TechCommand): TechProfile | null {
-    return this.state === "start" ? this.techStore.configure(command) : null;
+    return isTechTreeEnabled() && this.state === "start" ? this.techStore.configure(command) : null;
   }
 
   /** 战绩和残片独立恢复。即使残片先到账，也要留住未登记的终局。 */
@@ -1866,7 +1873,7 @@ export class GameCore {
     if (status === "conflict" || status === "unavailable") {
       return { checkpoint: !record.pendingShards, recordPending: true };
     }
-    const paid = !record.pendingShards || this.techStore.claim(record.runId, record.pendingShards);
+    const paid = !isShardsEnabled() || !record.pendingShards || this.techStore.claim(record.runId, record.pendingShards);
     const result: PendingDefeat = { ...record };
     if (paid) delete result.pendingShards;
     const saved = this.storage.saveRunResult(result) !== null;
@@ -1920,6 +1927,7 @@ export class GameCore {
       : unknownSlot && this.runSave.hasHeldVictory
       ? { checkpoint: !this.runSave.hasHeldShards, recordPending: this.runSave.hasHeldUnregisteredVictory }
       : this.retryPendingDefeat(slot?.defeat ?? null);
+    if (!isShardsEnabled()) return { history: true, ...recovery, conflict };
     let credited = false;
     const history = this.storage.retryShardClaims((id, claim, retain) => {
       if (id === checkpointId && conflict) return false;
@@ -1956,7 +1964,7 @@ export class GameCore {
       v: RUN_RECORD_VERSION,
       runId,
       ...(settled ? { settled: true } : {}),
-      ...(this.runTech.pending.length ? {
+      ...(isShardsEnabled() && this.runTech.pending.length ? {
         pendingShards: { waves: [...this.runTech.pending], fateTax: this.fateTax },
       } : {}),
       d: this.runRecordTimestamp ?? this.pendingVictoryRecord?.d ?? recoveredAt ?? Date.now(),
@@ -2043,6 +2051,7 @@ export class GameCore {
   /** WP-07：从 W30 胜利结算无缝进入 W31 无尽休整流程，保留本次已达成的通关认证。 */
   continueEndless(): boolean {
     if (this.state !== "over" || !this.victory || this.endlessMode) return false;
+    if (IS_DEMO && (this.waveN !== STANDARD_VICTORY_WAVE || this.prof !== "shooter" || !isWeaponAvailable(this.shooterWeapon) || this.difficultyTier !== 0 || this.fateTax)) return false;
     // 当前窗口的胜利可继续挑战。战绩未核实时，persistCheckpoint 不会覆盖已有通关断点。
     if (this.runStatus() === "changed") {
       this.view.checkpointChanged?.();
@@ -2066,6 +2075,7 @@ export class GameCore {
       return null;
     }
     return {
+      ...(IS_DEMO && { edition: "web-demo" as const }),
       v: ACTIVE_RUN_VERSION,
       growth: structuredClone(this.growth),
       pendingRestHeal: awaitsEndlessChoice(this) ? this.pendingRestHeal ?? 0 : null,
@@ -2265,6 +2275,7 @@ export class GameCore {
       this.lastRunSaveError = this.runSave.lastError;
       return false;
     }
+    if ((IS_DEMO && !isActiveRunSnapshot(snap)) || !isProfessionAvailable(snap.prof)) return false;
     const katana = isKatanaRun(snap);
     if (katana && KATANA_ENTRY_PAUSED) return false;
     const runId = checkpointRunId(snap);
@@ -2303,8 +2314,8 @@ export class GameCore {
       snap.warriorStyle,
       snap.shooterWeapon,
       snap.mageWeapon,
-      snap.difficultyTier,
-      snap.fateTax,
+      IS_DEMO ? 0 : snap.difficultyTier,
+      IS_DEMO ? false : snap.fateTax,
     );
     if (this.prof === "mage" && this.mageWeapon === "domain") {
       this.audio.warmDomain();
@@ -2316,7 +2327,7 @@ export class GameCore {
     this.progressionSource = snap.progressionSource;
     this.growth = structuredClone(snap.growth);
     this.talentRoute = snap.talentRoute ? copyTalentRoute(snap.talentRoute) : createTalentRouteState();
-    this.runTech = snap.tech ? copyRunTech(snap.tech) : createRunTech();
+    this.runTech = isTechTreeEnabled() && snap.tech ? copyRunTech(snap.tech) : createRunTech();
     this.runRecordTimestamp = snap.runRecordTimestamp;
     this.waveN = snap.waveN;
     this.time = this.enemyTime = snap.time;

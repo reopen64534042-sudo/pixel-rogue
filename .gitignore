@@ -8,6 +8,7 @@
 
 node_modules/
 dist/
+dist-demo/
 .playwright-cli/
 output/
 test-results/

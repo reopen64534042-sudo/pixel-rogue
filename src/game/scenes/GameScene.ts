@@ -1,3 +1,4 @@
+import { pickText } from "../../i18n";
 import { WeaponHud } from "../rendering/weaponHud/WeaponHud";
 import { WeaponEffects } from "../rendering/weapons/WeaponEffects";
 import { CampCamera } from "../rendering/CampCamera";
@@ -249,7 +250,7 @@ export class GameScene extends Phaser.Scene {
         this.core.addText(
           this.core.player.x,
           this.core.player.y - 14,
-          this.core.audio.muted ? "静音" : "声音开",
+          this.core.audio.muted ? pickText("静音", "Muted") : pickText("声音开", "Sound On"),
           "#9aa3c7",
         );
       }

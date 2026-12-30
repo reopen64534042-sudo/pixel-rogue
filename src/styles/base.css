@@ -79,6 +79,17 @@ canvas {
   padding: 2vmin;
 }
 /* 显式隐藏优先于 .btn 的布局方式，例如无触屏时的设置入口。 */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 .hidden,
 .btn.hidden {
   display: none;
@@ -441,3 +452,23 @@ p {
 @media (pointer: coarse) {
   .pause-actions .btn { min-height: 44px; }
 }
+
+.demo-badge, .hud-demo-badge { color: var(--px-accent-gold); background: #161526e6; border: 1px solid currentColor; padding: 2px 6px; font-size: 12px; line-height: 1.1; letter-spacing: 1px; }
+.hud-demo-badge { position: absolute; bottom: 1%; left: 50%; transform: translateX(-50%); z-index: 2; pointer-events: none; opacity: .68; font-size: clamp(9px, 1.6cqh, 13px); }
+.demo-links:not(.hidden) { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.demo-links a {
+  display: inline-flex;
+  align-items: center;
+  color: var(--px-accent-cyan, #83e9fc);
+  background: #101c32;
+  border: 1px solid currentColor;
+  box-shadow: inset 0 -2px #243957, 0 2px #050916;
+  padding: 3px 7px 5px;
+  text-decoration: none;
+  line-height: 1.15;
+}
+.demo-links a:is(:hover, :focus-visible) { color: #ffcf67; background: #222f46; }
+.demo-links a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.demo-links a:active { transform: translateY(1px); }
+.demo-edition button.is-demo-locked { cursor: not-allowed; filter: grayscale(.8); opacity: .72; }
+html[lang="en"] :is(.btn, .px-heading, .settings-hint) { letter-spacing: normal; overflow-wrap: anywhere; min-width: 0; }

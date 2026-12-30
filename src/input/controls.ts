@@ -1,3 +1,4 @@
+import { pickText } from "../i18n";
 import type { CombatAction } from "../game/core/CombatInput";
 import { keyLabel, type KeyBindings } from "../game/data/keybindings";
 import { PAD, type InputDevice, type PadFamily } from "./GamepadSource";
@@ -36,7 +37,7 @@ export function buttonLabel(device: InputDevice, keys: KeyBindings, action: Batt
   if (isPad(device)) return padLabel(device, BATTLE_BUTTONS[action]);
   if (device === "keyboard") return keyLabel(keys[action]);
   return {
-    dash: "冲刺", skill: "武器技", ultimate: "主终极", secondaryUltimate: "副终极",
-    finish: "主收招", secondaryFinish: "副收招", stats: "属性", pause: "暂停",
+    dash: pickText("冲刺", "Dash"), skill: pickText("武器技", "Weapon Skill"), ultimate: pickText("主终极", "Ult 1"), secondaryUltimate: pickText("副终极", "Ult 2"),
+    finish: pickText("主收招", "Finish 1"), secondaryFinish: pickText("副收招", "Finish 2"), stats: pickText("属性", "Stats"), pause: pickText("暂停", "Pause"),
   }[action];
 }

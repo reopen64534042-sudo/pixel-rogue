@@ -1,3 +1,4 @@
+import { IS_DEMO, isProfessionAvailable, isWeaponAvailable } from "../../config/edition";
 import { newGrowthLedger } from "./growth/GrowthLedger";
 import { KATANA_ENTRY_PAUSED, SHADOW_CORE, SHADOW_SEVER, SHADOW_RETURN, SHADOW_PRACTICE_ENABLED, SHADOW_WEAVE, SHADOW_SWAP, hasKatanaShadow, isKatanaRun } from "../data/katanaRework";
 import { KATANA_THRESHOLDS } from "../data/katanaGrowth";
@@ -43,6 +44,8 @@ export function startTutorial(
   shooterWeapon: ShooterWeapon = "charged",
   mageWeapon: MageWeapon = "arcane",
 ) {
+  if (!isProfessionAvailable(prof)) return;
+  if (IS_DEMO && (!isWeaponAvailable(shooterWeapon) || this.difficultyTier !== 0 || this.fateTax)) return;
   if (KATANA_ENTRY_PAUSED && isKatanaRun({ prof, warriorStyle })) return;
   this.resetGame(
     prof,
@@ -171,7 +174,7 @@ export type ShadowLesson = keyof typeof SHADOW_LESSONS;
 
 /** 独立练习，不改变新手教程的课程、通关条件或已读标记。 */
 export function startShadowPractice(core: GameCore, lesson: ShadowLesson = "core") {
-  if (!SHADOW_PRACTICE_ENABLED) return;
+  if (!isProfessionAvailable("warrior") || !SHADOW_PRACTICE_ENABLED) return;
   core.startTutorial("warrior", "katana");
   const p = core.player;
   p.picks.push(SHADOW_CORE);

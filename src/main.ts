@@ -1,3 +1,5 @@
+import { initLocale } from "./i18n";
+import { IS_DEMO } from "./config/edition";
 import "./styles/game.css";
 import "./styles/codex.css";
 import "./styles/touch.css";
@@ -8,6 +10,9 @@ import {
   getDisplayPreferences,
   subscribeDisplayPreferences,
 } from "./services/DisplaySettings";
+
+initLocale();
+if (IS_DEMO) document.getElementById("stage")?.classList.add("demo-edition");
 
 function fit() {
   const { scaleMode } = getDisplayPreferences();

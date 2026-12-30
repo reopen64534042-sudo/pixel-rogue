@@ -1,3 +1,5 @@
+import { pickText } from "../i18n";
+import { subscribeLocale, isEn, t } from "../i18n";
 import type { GameCore } from "../game/core/GameCore";
 import { canDash, canUseSkill, dashCount, canControlPlayer, weaponSkill, type CombatAction } from "../game/core/CombatInput";
 import { readUltimateSlot } from "../game/rendering/weaponHud/ultimateState";
@@ -38,6 +40,8 @@ export class TouchControls {
   /** 开始界面键位提示的原文案，dispose 时还原 */
   private hintsBackup: string | null = null;
 
+  private unsubscribeLocale?: () => void;
+
   constructor(
     private readonly core: GameCore,
     private readonly canvas: HTMLCanvasElement,
@@ -67,6 +71,11 @@ export class TouchControls {
     // 供样式区分触屏档（缩小/放大既有控件用），不影响任何规则
     document.getElementById("stage")?.classList.add("touch-mode");
     this.bind();
+    this.unsubscribeLocale = subscribeLocale(() => {
+      this.renderMode();
+      this.syncActions();
+      this.rewriteStartHints();
+    });
     this.layout();
     this.renderMode();
   }
@@ -109,10 +118,10 @@ export class TouchControls {
     if (!hints) return;
     this.hintsBackup = hints.innerHTML;
     hints.innerHTML = [
-      "左半屏拖拽 移动",
-      "右侧 冲刺与武器技",
-      "攻击全自动",
-      "点暂停可查看属性和图鉴",
+      pickText("左半屏拖拽 移动", "Drag left to move"),
+      pickText("右侧 冲刺与武器技", "Dash and skills on the right"),
+      pickText("攻击全自动", "Auto Fire"),
+      pickText("点暂停可查看属性和图鉴", "Pause for stats and Codex"),
     ]
       .map((text) => `<span class="key">${text}</span>`)
       .join("");
@@ -261,6 +270,7 @@ export class TouchControls {
 
   /** 每个物理位置有固定含义。发动后不会把原来的指针变成收招。 */
   private command(action: CombatAction, name: string, icon: IconId, enabled: boolean) {
+    if (isEn()) name = t(`keybinds.${action}`);
     let button = this.commands.get(action);
     if (!button) {
       button = document.createElement("button");
@@ -284,9 +294,9 @@ export class TouchControls {
       button.dataset.name = name;
       button.innerHTML = renderIcon(icon, "1.25em") + "<span></span>";
       button.lastElementChild!.textContent = name;
-      const prefix = action === "skill" ? "武器技" : action.startsWith("secondary") ? "副" : "主";
+      const prefix = action === "skill" ? pickText("武器技", "Weapon Skill") : action.startsWith("secondary") ? "副" : "主";
       const title = action === "skill" ? prefix : prefix + (action === "finish" || action === "secondaryFinish" ? "收招" : "终极");
-      button.setAttribute("aria-label", title + " " + name);
+      button.setAttribute("aria-label", isEn() ? name : title + " " + name);
     }
     return button;
   }
@@ -383,11 +393,11 @@ export class TouchControls {
     }
     const description =
       this.joy.mode === "float"
-        ? "浮动：左半屏任意位置按下即在该处生成摇杆中心（推荐）"
-        : "固定：摇杆固定显示在左下角，按住该区域拖动";
+        ? pickText("浮动：左半屏任意位置按下即在该处生成摇杆中心（推荐）", "Floating Stick · Press anywhere on the left to move.")
+        : pickText("固定：摇杆固定显示在左下角，按住该区域拖动", "Fixed Stick · Drag from the lower left to move.");
     this.modeDesc.textContent = this.settings.lastError === null
       ? description
-      : `摇杆设置未保存，仅本次有效。${description}`;
+      : pickText("摇杆设置未保存，仅本次有效。", "Session only. ") + description;
   }
 
   private openSettings() {
@@ -401,6 +411,7 @@ export class TouchControls {
   }
 
   dispose() {
+    this.unsubscribeLocale?.();
     if (!this.enabled) return;
     this.canvas.removeEventListener("pointerdown", this.onJoystickDown);
     this.canvas.removeEventListener("pointermove", this.onJoystickMove);

@@ -27,44 +27,18 @@
   width: 100%;
   margin-bottom: clamp(10px, 2.4cqh, 32px);
 }
-.start-sigil {
-  width: clamp(120px, 32cqh, 348px);
-  aspect-ratio: 116 / 52;
-  background: url("./abyss-mark.svg") center / contain no-repeat;
-  filter: drop-shadow(0 3px 0 #07080f) drop-shadow(0 0 12px rgba(87,230,255,.24));
+.start-logo-art {
+  display: block;
+  width: auto;
+  max-width: min(94%, 560px);
+  height: clamp(84px, 31cqh, 290px);
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+  filter: drop-shadow(0 4px 0 rgba(7, 8, 15, .85))
+    drop-shadow(0 0 18px rgba(87, 230, 255, .22))
+    drop-shadow(0 0 6px rgba(255, 210, 74, .14));
 }
-.start-panel h1 {
-  font-size: 72px;
-  font-weight: 400;
-  line-height: 1.15;
-  letter-spacing: 6px;
-  padding-left: 6px;
-  color: var(--px-accent-cyan);
-  background-image: linear-gradient(#fff 0 28%, #bcf5ff 28% 50%, var(--pal-ice-cyan) 50% 76%, #33b8f3 76%);
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  text-shadow: none;
-  filter: drop-shadow(0 4px 0 #1e3a8a) drop-shadow(0 4px 0 #0b0c1e);
-}
-.start-eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 18px;
-  line-height: 1.35;
-  letter-spacing: 6px;
-  color: var(--px-accent-gold);
-  text-shadow: 0 2px 0 #1a0a2a, 0 0 9px #07080f;
-  margin-top: 7px;
-}
-.start-eyebrow::before, .start-eyebrow::after {
-  content: "";
-  width: 44px;
-  height: 6px;
-  background: linear-gradient(90deg, transparent, currentColor);
-  clip-path: polygon(0 33%, 85% 33%, 85% 0, 100% 0, 100% 100%, 85% 100%, 85% 66%, 0 66%);
-}
-.start-eyebrow::after { transform: scaleX(-1); }
 .start-tagline {
   color: var(--px-text-primary);
   font-size: 16px;
@@ -218,14 +192,11 @@
 }
 .start-sub-btn .px-icon { width: 20px !important; height: 20px !important; }
 @container (min-height: 900px) {
-  .start-panel h1 { font-size: 96px; }
-  .start-eyebrow { font-size: 24px; letter-spacing: 8px; }
+  .start-logo-art { max-width: min(94%, 600px); height: clamp(290px, 31cqh, 310px); }
   .start-sub-btn { font-size: 16px; }
 }
 @container (max-height: 650px) {
-  .start-panel h1 { font-size: 48px; }
-  .start-sigil { width: 154px; }
-  .start-eyebrow { font-size: 14px; margin-top: 6px; }
+  .start-logo-art { height: clamp(92px, 31cqh, 176px); }
   .start-tagline { font-size: 14px; margin-top: 5px; }
   .start-logo { margin-bottom: 8px; }
   .start-actions { width: min(100%, 510px); margin-top: 5px; }
@@ -234,9 +205,7 @@
   .continue-main { font-size: 17px; }
 }
 @container (max-height: 440px) {
-  .start-sigil { display: none; }
-  .start-panel h1 { font-size: 36px; letter-spacing: 3px; }
-  .start-eyebrow { font-size: 12px; }
+  .start-logo-art { height: clamp(68px, 30cqh, 120px); }
   .start-logo { margin-bottom: 1px; }
   .start-tagline { font-size: 12px; }
   .start-actions { margin-top: 1px; gap: 6px; }
@@ -838,14 +807,13 @@
   .start-tagline { line-height: 1.3; }
 }
 @container (max-height: 320px) {
-  .start-eyebrow { display: none; }
+  .start-logo-art { height: clamp(60px, 29cqh, 84px); }
   .start-panel { gap: 6px; padding-block: 7px; }
   .start-panel:has(.start-continue:not(.hidden)) .start-tagline:not(#run-notice) { display: none; }
   .start-panel .version { padding: 2px 6px; }
   .btn.start-main, .btn.start-main.start-secondary { padding: 5px 8px; }
   .prof-stat { line-height: 1.2; }
   .prof-stat b { white-space: normal; }
-  .start-panel h1 { font-size: 24px; }
   .start-overlay .version { top: 9px; right: 8px; bottom: auto; }
   .start-overlay { gap: 2px; }
 }
@@ -878,4 +846,17 @@
   padding: .25em .8em;
   border: 1px solid currentColor;
   background: var(--px-surface-l2);
+}
+
+.demo-save-notice { margin: 0; color: var(--px-accent-gold); font-size: clamp(11px, 1.9cqh, 15px); text-align: center; }
+.start-logo .demo-badge { margin: 2px 0; }
+.prof-card.is-demo-locked { position: relative; }
+.demo-lock { display: inline-flex; align-items: center; justify-content: center; gap: 4px; color: var(--px-accent-gold); background: #141329; padding: 2px 4px; font-size: clamp(10px, 1.7cqh, 14px); }
+html[lang="en"] :is(.prof-card-name,.prof-card-role,.start-tech-title,.diff-tier-btn) { white-space: normal; overflow-wrap: anywhere; letter-spacing: normal; line-height: 1.15; }
+html[lang="en"] .prof-card-role { font-size: clamp(10px, 1.8cqh, 15px); }
+@container (max-height: 420px) {
+  .demo-edition .start-panel { gap: 4px; }
+  .demo-edition .start-logo { margin: 0; }
+  .demo-edition .start-logo .start-tagline { display: none; }
+  .demo-edition .start-logo .demo-badge { padding-block: 0; font-size: 10px; }
 }

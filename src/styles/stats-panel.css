@@ -1775,3 +1775,22 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+html[lang="en"] :is(.stat-label-text, .stat-group-grid .k, .weapon-rules .v, .kpi-sub, .stats-group-title, .td-desc, .tb-name, .stats-weapon-name) {
+  min-width: 0;
+  letter-spacing: normal;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+html[lang="en"] :is(.hero-pill, .stats-dim-toggle, .stats-topbar, .stats-main-title) {
+  min-width: 0;
+  letter-spacing: normal;
+  column-gap: 4px;
+}
+@container stage (max-width: 720px) {
+  html[lang="en"] :is(.stats-group-title, .stats-dim-toggle, .stat-label-text, .hero-pill, .kpi-sub) {
+    font-size: 12px;
+    line-height: 1.15;
+  }
+}

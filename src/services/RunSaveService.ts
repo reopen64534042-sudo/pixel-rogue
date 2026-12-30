@@ -1,3 +1,6 @@
+import { IS_DEMO, isWeaponAvailable } from "../config/edition";
+import { t } from "../i18n";
+import { createRunTech } from "../game/meta/techTree";
 import { katanaDraft, katanaSchools } from "../game/data/katanaDraft";
 import { KATANA_BRANCHING_ENABLED, type KatanaRoute, KATANA_TALENT_RENAMES, SHADOW_ADVANCED_NAMES, SHADOW_CORE, SHADOW_ARTS, shadowChoiceNames, SHADOW_ENABLED } from "../game/data/katanaRework";
 import { KATANA_MAX_XP, katanaIaiCap, secondaryRoundSettled } from "../game/data/katanaGrowth";
@@ -109,6 +112,7 @@ export type ProgressionSource = "v1-unknown" | "v317";
 
 /** 同一存档槽在结算失败时只保留终局凭据。此类型不含可供继续冒险的玩家状态。 */
 interface DefeatSlot {
+  edition?: "web-demo";
   v: typeof ACTIVE_RUN_VERSION;
   kind: "pending-defeat";
   record: PendingDefeat;
@@ -147,6 +151,7 @@ export interface SavedSlot {
 }
 
 export interface RunSnapshotBase {
+  edition?: "web-demo";
   v: 4 | 5;
   /** 仅 W30 胜利未选无尽时为数字，已含本波治疗效率。余药已结算，不存地面掉落。 */
   pendingRestHeal: number | null;
@@ -816,7 +821,13 @@ function validTalentRoutes(
 }
 
 export function isActiveRunSnapshot(value: unknown): value is ActiveRunSnapshot {
-  return isGrowthSnapshotV5(value);
+  return isGrowthSnapshotV5(value) && (!IS_DEMO || (
+    value.edition === "web-demo" && value.prof === "shooter" && isWeaponAvailable(value.shooterWeapon) &&
+    value.difficultyTier === 0 && value.fateTax === false && !("pendingShards" in value) &&
+    (!value.tech || (value.tech.pure && !value.tech.enabled.length && !value.tech.pending.length && !value.tech.paid.length)) &&
+    value.victory === (value.waveN >= STANDARD_VICTORY_WAVE) &&
+    (value.waveN <= STANDARD_VICTORY_WAVE || value.endlessMode)
+  ));
 }
 
 export function isRunSnapshotBase(value: unknown, readLegacy = false): value is RunSnapshotBase {
@@ -1268,7 +1279,20 @@ export class RunSaveService {
   }
 
   private parseSlot(raw: string): RunSlot {
-    const parsed: unknown = JSON.parse(raw);
+    let parsed: unknown;
+    try { parsed = JSON.parse(raw); }
+    catch (error) {
+      if (IS_DEMO) throw new Error(t("demo.incompatibleSave"));
+      throw error;
+    }
+    if (IS_DEMO) {
+      if (isPlainObject(parsed) && parsed.v === ACTIVE_RUN_VERSION && parsed.edition === "web-demo") {
+        if (parsed.kind === "pending-defeat" && Object.keys(parsed).length === 4 && isPendingDefeat(parsed.record))
+          return { v: ACTIVE_RUN_VERSION, edition: "web-demo", kind: "pending-defeat", record: parsed.record };
+        if (!("kind" in parsed) && isActiveRunSnapshot(parsed)) return parsed;
+      }
+      throw new Error(t("demo.incompatibleSave"));
+    }
     if (!isPlainObject(parsed) || (parsed.v !== 1 && parsed.v !== 2 && parsed.v !== 3 && parsed.v !== 4 && parsed.v !== ACTIVE_RUN_VERSION)) {
       throw new Error("断点版本不兼容，保留原数据");
     }
@@ -1496,8 +1520,8 @@ export class RunSaveService {
   savePendingDefeat(record: PendingDefeat): boolean {
     this.lastError = null;
     try {
-      if (!isPendingDefeat(record)) throw new Error("待补发的终局记录无效");
-      const slot: DefeatSlot = { v: ACTIVE_RUN_VERSION, kind: "pending-defeat", record };
+      if (!isPendingDefeat(record)) throw new Error(IS_DEMO ? t("demo.incompatibleSave") : "待补发的终局记录无效");
+      const slot: DefeatSlot = { ...(IS_DEMO && { edition: "web-demo" as const }), v: ACTIVE_RUN_VERSION, kind: "pending-defeat", record };
       this.holdResult(slot, record.runId);
       this.writeSlot(slot);
       return true;
@@ -1577,6 +1601,10 @@ export class RunSaveService {
       if (settled) {
         this.markSettled();
         return false;
+      }
+      if (IS_DEMO) {
+        snapshot = { ...snapshot, edition: "web-demo", tech: snapshot.tech ?? createRunTech() };
+        if (!isActiveRunSnapshot(snapshot)) throw new Error(t("demo.incompatibleSave"));
       }
       if (!isActiveRunSnapshot(snapshot)) {
         throw new Error("待保存的断点存档校验未通过");

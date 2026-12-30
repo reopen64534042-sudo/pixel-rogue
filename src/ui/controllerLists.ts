@@ -7,7 +7,7 @@ const PREVIEW = "#codex-grid .cx-cell,#tech-branches [role=tab],.entries .run,.a
 
 /** 只对浏览条目触发原本的详情选择。总览的武器按钮会跳页，必须显式确认。 */
 export function previewSelection(node: HTMLElement): boolean {
-  if (!node.matches(PREVIEW) || node.matches('[aria-pressed="true"],[aria-selected="true"]')) return false;
+  if (node.matches(":disabled,.is-demo-locked") || !node.matches(PREVIEW) || node.matches('[aria-pressed="true"],[aria-selected="true"]')) return false;
   node.click();
   return true;
 }
@@ -18,7 +18,7 @@ export function listLink(root: HTMLElement, current: HTMLElement, dx: number, dy
   // 下到固定底栏优先选返回，需要横向移动才能还原设置。
   if (dy > 0 && current.closest(SETTINGS)) return get(".settings-actions button:last-child");
   if (dy < 0 && current.closest(".settings-actions")) {
-    const items = get(SETTINGS)?.querySelectorAll<HTMLElement>("button:enabled:not(.hidden),input:enabled");
+    const items = get(SETTINGS)?.querySelectorAll<HTMLElement>("button:enabled:not(.hidden,.is-demo-locked),input:enabled:not(.is-demo-locked)");
     return items?.item(items.length - 1);
   }
   switch (root.id) {
