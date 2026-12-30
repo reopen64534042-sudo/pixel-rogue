@@ -12,3 +12,5 @@ dist/
 output/
 test-results/
 playwright-report/
+assets/audio/weapons/_candidates/
+scripts/weapon-sfx/__pycache__/

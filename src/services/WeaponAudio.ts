@@ -34,6 +34,9 @@ export const DOMAIN_ATTACKS: Partial<Record<DomainSoundId, Attack | null>> = {
   "slash-c": "slash",
 };
 
+const priorityAttacks = new Set<Attack>(["blast", "heavyStrike", "laserMeltdown", "collapse"]);
+const replaceableVoices = new Set<WeaponCue>(["blastMicro", "ignite", "contact", "shot"]);
+
 const cooldown: Partial<Record<Attack, number>> = {
   contact: 0.115,
   pierce: 0.1,
@@ -41,7 +44,9 @@ const cooldown: Partial<Record<Attack, number>> = {
   charged: 0.055,
   launch: 0.09,
   ignite: 0.09,
-  blast: 0.095,
+  blast: 0.085,
+  blastMicro: 0.042,
+  blastIon: 0.075,
   focus: 0.19,
   slash: 0.18,
   laserStart: 0.08,
@@ -123,7 +128,12 @@ export class WeaponAudio {
     }
     if (this.mix === "fast" && (key === "contact" || key === "pierce")) level *= 0.58 / 0.93;
     if (age(key) < 0.18) level *= 0.76;
-    if (this.voices.size >= 8) return;
+    if (this.voices.size >= 8) {
+      if (!priorityAttacks.has(key)) return;
+      const victim = Array.from(this.voices).find((voice) => replaceableVoices.has(voice.key));
+      if (!victim) return;
+      this.fade(victim);
+    }
     this.last.set(key, now);
     // Independent round-robin takes never consume combat randomness.
     const cue = WEAPON_CUES[key];

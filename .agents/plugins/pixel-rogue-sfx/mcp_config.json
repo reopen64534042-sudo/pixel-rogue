@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "pixel-rogue-sfx": {
+      "command": "node",
+      "args": [
+        "-e",
+        "import('node:fs').then(async fs => { const p = ['scripts/sfx-mcp.mjs', '../../../scripts/sfx-mcp.mjs'].find(f => fs.existsSync(f)); if (!p) throw new Error('Cannot locate scripts/sfx-mcp.mjs from ' + process.cwd()); const { pathToFileURL } = await import('node:url'); const { resolve } = await import('node:path'); await import(pathToFileURL(resolve(p)).href); })"
+      ]
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "pixel-rogue-sfx",
+  "displayName": "Pixel Rogue SFX Studio",
+  "version": "1.0.0",
+  "description": "项目级全武器音效工坊与批量候选 MCP 工具，覆盖《像素秘境》全部 7 把武器试听、批量生成候选音效与一键采纳重建音库。",
+  "suggestedPrompts": [
+    "打开像素秘境全武器音效工坊网页",
+    "为导弹命中批量生成 4 组不同打击感风格的候选音效",
+    "列出全部 7 把武器当前的音效状态与候选清单"
+  ]
+}
