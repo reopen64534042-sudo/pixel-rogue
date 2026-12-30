@@ -97,13 +97,11 @@ export class ControlPrompts {
     this.bar.firstElementChild?.classList.toggle("spent", !canDash(core));
     this.bar.children[1]?.classList.toggle("spent", !canUseSkill(core));
     this.bar.classList.toggle("compact", core.time - this.shownAt >= 2.15);
-    this.bar.classList.toggle("right", right);
-    const high = !!core.ultimate.art;
-    this.bar.classList.toggle("high", high);
-    // 成长条在下墙先让位。提示比成长条更高，角色从上方经过时单独隐去。
+    this.bar.classList.toggle("raised", right);
+    // 提示固定在右下。武器栏移到右侧避让玩家时，提示抬到它上方。
     const x = core.player.x - core.cam.x, y = core.player.y - core.cam.y;
-    const top = H - (high ? 70 : 44);
-    this.bar.classList.toggle("dodge", (right ? W - x : x) < 192 && y > top - 42 && y < top + 28);
+    const top = H - (right ? 70 : 11);
+    this.bar.classList.toggle("dodge", W - x < 192 && y > top - 42 && y < top + 28);
   }
 
   private clearCaps() {

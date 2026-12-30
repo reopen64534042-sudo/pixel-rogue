@@ -116,20 +116,21 @@ function focusFirst(root: HTMLElement) {
 export function handleChoiceKey(root: HTMLElement, key: string, event: KeyboardEvent): boolean {
   const dx = Number(key === "arrowright") - Number(key === "arrowleft");
   const dy = Number(key === "arrowdown") - Number(key === "arrowup");
-  if (!dx && !dy && key !== "enter" && key !== "y") return false;
+  const refreshKey = root.id === "bp-attr" ? key === "r" : root.id === "bp-level" && key === "y";
+  if (!dx && !dy && key !== "enter" && !refreshKey) return false;
   const active = document.activeElement;
   if (active instanceof HTMLElement && active.matches("input,select,textarea,[contenteditable]")) return false;
   if (key === "enter" && active instanceof HTMLElement && active.matches(ACTION) && !root.contains(active)) return false;
   event.preventDefault();
   if (event.repeat) return true;
-  if (key === "y" && root.id === "bp-attr") {
+  if (refreshKey && root.id === "bp-attr") {
     refresh(root, root);
     return true;
   }
   if (!(active instanceof HTMLElement) || !root.contains(active) || !usable(active)) focusFirst(root);
   else if (dx || dy) move(root, active, dx, dy);
   else if (!revealIfClipped(active, root)) {
-    if (key === "y") refresh(root, active);
+    if (refreshKey) refresh(root, active);
     else if (active.matches(ACTION)) active.click();
   }
   return true;

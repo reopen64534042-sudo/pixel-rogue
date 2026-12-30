@@ -288,7 +288,7 @@ export class GameUI {
    * #182：把当前键位写回按钮文案。
    *
    * 此前 `index.html` 把 `(P)` / `(C)` 直接写在按钮里，设置里改键后永远不更新。
-   * 固定键（R 重开、F/X 教程、M 静音、F2 开发者面板）不参与改键，保持原样。
+   * 固定键（结算页 R 重开、F2 开发者面板）不参与改键，保持原样。
    * 构造、切换输入设备、恢复默认或改键时同步。
    */
   syncKeyLabels(): void {
@@ -466,6 +466,10 @@ export class GameUI {
     return false;
   }
 
+  handleRightClick(): boolean {
+    return this.settings.handleRightClick();
+  }
+
   handleMenuKey(event: KeyboardEvent): boolean {
     // 设置负责自己的按键捕获和子窗口。其余弹层只在最上层循环 Tab。
     if (this.settings.handleKey(event)) return true;
@@ -477,8 +481,18 @@ export class GameUI {
         event.preventDefault();
         return true;
       }
-      if (!root.inert && !root.classList.contains("hidden") &&
-          handleChoiceKey(root, keyForEvent(event, this.core.keybinds), event)) return true;
+      if (!root.inert && !root.classList.contains("hidden")) {
+        const key = keyForEvent(event, this.core.keybinds);
+        if (handleChoiceKey(root, key, event)) return true;
+        // 选卡只消费当前面板的数字键，切换面板后不再分发同一次按键。
+        if ((mode === "level" && /^[1-3]$/.test(key)) || (mode === "attr" && /^[1-4]$/.test(key))) {
+          event.preventDefault();
+          if (event.repeat) return true;
+          if (mode === "level") this.choose(Number(key) - 1);
+          else this.core.chooseAttr(Number(key) - 1);
+          return true;
+        }
+      }
     }
     if (event.key !== "Tab") return false;
     const id = [...MODAL_OVERLAY_IDS].reverse().find((id) => !element(id).classList.contains("hidden"));

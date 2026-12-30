@@ -117,7 +117,7 @@ export class InputRouter {
     return true;
   }
 
-  releaseKey(event: KeyboardEvent) {
+  releaseKey(event: Pick<KeyboardEvent, "code" | "key">) {
     // 按住期间切换 Shift 或输入布局，keyup 的 key 可能已与按下时不同。
     const id = event.code || event.key.toLowerCase();
     const key = this.heldKeys.get(id);

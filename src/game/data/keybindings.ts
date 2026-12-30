@@ -6,7 +6,7 @@ import {
 } from "../../services/SaveBackend";
 
 export const FIXED_MOVEMENT = { up: "w", down: "s", left: "a", right: "d" } as const;
-export type KeyAction = CombatAction | "pause" | "stats" | "nextWave";
+export type KeyAction = CombatAction | "pause" | "stats" | "nextWave" | "skipTutorial" | "mute";
 export type KeyBindings = typeof FIXED_MOVEMENT & Record<KeyAction, string>;
 
 export const KEY_ACTIONS: readonly { action: KeyAction; label: string }[] = [
@@ -18,7 +18,9 @@ export const KEY_ACTIONS: readonly { action: KeyAction; label: string }[] = [
   { action: "secondaryFinish", label: "副收招" },
   { action: "stats", label: "角色属性" },
   { action: "pause", label: "暂停" },
-  { action: "nextWave", label: "下一波" },
+  { action: "nextWave", label: "下一波 / 教程下一步" },
+  { action: "skipTutorial", label: "跳过教程 / 结束练习" },
+  { action: "mute", label: "静音" },
 ];
 
 export const DEFAULT_KEYBINDS: KeyBindings = {
@@ -32,8 +34,11 @@ export const DEFAULT_KEYBINDS: KeyBindings = {
   pause: "p",
   stats: "c",
   nextWave: "f",
+  skipTutorial: "x",
+  mute: "m",
 };
 
+export const MOUSE_RIGHT = "mouse2";
 export const KEY_STORE = "pixelrogue_keys";
 
 let keybindingsLastError: string | null = null;
@@ -44,7 +49,7 @@ export function getKeyBindingsLastError(): string | null {
 
 const RESERVED = new Set([
   ...Object.values(FIXED_MOVEMENT), "arrowup", "arrowdown", "arrowleft", "arrowright",
-  "escape", "enter", "tab", "1", "2", "3", "4", "m", "x", "y",
+  "escape", "enter", "tab",
   "dead", "process", "unidentified",
 ]);
 
@@ -65,15 +70,15 @@ export function keyForEvent(
   return event.location === 1 ? "shiftleft" : event.location === 2 ? "shiftright" : key;
 }
 
-export function isBindableKey(key: string, action?: KeyAction): boolean {
+export function isBindableKey(key: string): boolean {
   const k = normalizeKey(key);
   // 功能键（F1-F12）留给浏览器/DEV，不在游戏内改键。
-  return k.length > 0 && !RESERVED.has(k) && !/^f\d{1,2}$/.test(k) &&
-    (k !== "f" || action === "nextWave") && (k !== "r" || action === "finish");
+  return k.length > 0 && !RESERVED.has(k) && !/^f\d{1,2}$/.test(k);
 }
 
 export function keyLabel(key: string): string {
   const k = normalizeKey(key);
+  if (k === MOUSE_RIGHT) return "鼠标右键";
   if (k === " ") return "空格";
   if (k === "shiftleft") return "左 Shift";
   if (k === "shiftright") return "右 Shift";
@@ -138,7 +143,7 @@ export function loadKeyBindings(
       if (typeof candidate !== "string" || !candidate)
         throw new Error("键位设置格式损坏，保留原数据");
       const key = normalizeKey(candidate);
-      if (!isBindableKey(key, action)) continue;
+      if (!isBindableKey(key)) continue;
       if (taken(key)) throw new Error("键位设置存在冲突，保留原数据");
       assigned.set(action, key);
     }
@@ -149,7 +154,7 @@ export function loadKeyBindings(
       if (!assigned.has(action) && !taken(defaults[action])) assigned.set(action, defaults[action]);
     }
     for (const { action } of KEY_ACTIONS) {
-      const key = assigned.get(action) ?? [..."jkgvhbnuiolzqet"].find(k => !taken(k));
+      const key = assigned.get(action) ?? [..."jkgvhbnuiolzqetfrxmycp"].find(k => !taken(k));
       if (!key) throw new Error("没有空闲键位，保留原数据");
       assigned.set(action, key);
       loaded[action] = key;
@@ -171,7 +176,7 @@ export function saveKeyBindings(
   try {
     for (const { action } of KEY_ACTIONS) {
       const key = bindings[action];
-      if (!isBindableKey(key, action) || findKeyConflict(bindings, key, action))
+      if (!isBindableKey(key) || findKeyConflict(bindings, key, action))
         throw new Error("键位被保留或存在冲突，未保存");
     }
     const { skill, ...rest } = bindings;

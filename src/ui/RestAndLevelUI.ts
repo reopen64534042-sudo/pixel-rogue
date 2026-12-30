@@ -1305,7 +1305,7 @@ export class RestAndLevelUI {
     btn.disabled = used;
     btn.innerHTML = used
       ? `${renderIcon("check", 16)} <span>本轮已刷新</span>`
-      : `${renderIcon("refresh", 16)} <span>刷新全部</span> ${keycap("Y", PAD.refresh)}`;
+      : `${renderIcon("refresh", 16)} <span>刷新全部</span> ${keycap("R", PAD.refresh)}`;
   }
 
   private ensureStructure(): void {

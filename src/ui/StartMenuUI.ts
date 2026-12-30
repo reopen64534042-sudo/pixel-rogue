@@ -1,3 +1,4 @@
+import { keyLabel } from "../game/data/keybindings";
 import { CHARACTER_ART } from "../game/data/characterArt";
 import { isDomain } from "../game/core/DomainSystem";
 import type { GameCore } from "../game/core/GameCore";
@@ -29,8 +30,6 @@ import { MAGE_BALANCE } from "../game/data/mageBalance";
 import { MISSILE } from "../game/data/missile";
 import { statBase } from "../game/data/stats";
 import {
-  TUTORIAL_NEXT_KEY,
-  TUTORIAL_SKIP_KEY,
   markTutorialSeen,
   tutorialSeen,
 } from "../game/data/tutorialState";
@@ -1094,10 +1093,10 @@ export class StartMenuUI {
     this.completeTutorial();
   }
 
-  /** F 推进教程，X 跳过。手动练习结束后回主菜单，开局引导结束后正式开局。 */
+  /** 用下一波键推进教程，跳过键结束练习。手动练习结束后回主菜单，开局引导结束后正式开局。 */
   handleTutorialKey(key: string): boolean {
-    if (key === TUTORIAL_NEXT_KEY) return this.tutorialCommand("advance");
-    if (key === TUTORIAL_SKIP_KEY) return this.tutorialCommand("skip");
+    if (key === this.core.keybinds.nextWave) return this.tutorialCommand("advance");
+    if (key === this.core.keybinds.skipTutorial) return this.tutorialCommand("skip");
     return false;
   }
 
@@ -1151,7 +1150,7 @@ export class StartMenuUI {
     hud.classList.toggle("art-running", shadow && !!this.core.ultimate.shadow);
     const progress = shadow ? this.shadowProgress()
       : this.core.tutorialStepReady ? "" : this.lessonHint(prof, step);
-    const sig = `${shadow}:${this.shadowLesson}:${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady}:${this.manualPractice}:${currentInput()}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.skill}:${kb.ultimate}:${kb.finish}:${kb.pause}:${kb.stats}`;
+    const sig = `${shadow}:${this.shadowLesson}:${prof}:${this.core.mageWeapon}:${this.core.shooterWeapon}:${this.core.warriorStyle}:${step}:${this.core.tutorialStepReady}:${this.manualPractice}:${currentInput()}:${kb.up}:${kb.down}:${kb.left}:${kb.right}:${kb.dash}:${kb.skill}:${kb.ultimate}:${kb.finish}:${kb.pause}:${kb.stats}:${kb.nextWave}:${kb.skipTutorial}`;
     // 进度变化只更新标题，保持教程按钮与键盘焦点稳定。
     if (sig === this.tutorialSig && progress === this.lessonProgress) return;
     this.lessonProgress = progress;
@@ -1169,12 +1168,12 @@ export class StartMenuUI {
         ? course
         : `${course} · ${step + 1} / ${total}${this.core.tutorialStepReady ? " · 已达成" : ""}`;
 
-    const next = keycap(TUTORIAL_NEXT_KEY.toUpperCase(), PAD.accept);
+    const next = keycap(keyLabel(kb.nextWave), PAD.accept);
     element("tutorial-body").textContent = this.manualPractice && step >= total
       ? "返回主菜单后，已有的冒险进度会保留。"
       : content.body;
     element("btn-tutorial-skip").innerHTML =
-      (this.manualPractice ? "结束练习" : "跳过教程") + keycap(TUTORIAL_SKIP_KEY.toUpperCase(), PAD.back);
+      (this.manualPractice ? "结束练习" : "跳过教程") + keycap(keyLabel(kb.skipTutorial), PAD.back);
     element("btn-tutorial-start").innerHTML =
       (this.manualPractice ? "返回主菜单" : "开始正式战斗") + next;
     element("btn-tutorial-next").innerHTML = (shadow ? "再练一次" : "下一步") + next;
