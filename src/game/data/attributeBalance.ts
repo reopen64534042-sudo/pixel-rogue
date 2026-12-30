@@ -1,10 +1,9 @@
 import { WARRIOR_BALANCE } from "./warriorBalance";
-import type { Profession } from "../core/types";
 
 /**
- * 属性强化的硬上限（2026-10-30 用户确认）。
+ * 属性强化的硬上限。
  *
- * - 吸血：射手 10%，其他职业维持 30%：防止满配强化弹靠高频命中站桩回满；
+ * - 吸血率三职业共用 30%，各武器可吸血的攻击和实回上限在结算时处理；
  * - 生命回复 10/秒：防止后期单次选择把续航堆到无伤；
  * - 攻速 / 移速按**本职业基础值**的相对倍率封顶，而不是固定绝对值，
  *   这样法师施法速度、战士太刀/大剑的差异不会被上限抹平；
@@ -15,10 +14,8 @@ import type { Profession } from "../core/types";
  * 因此不受这里的硬顶限制。
  */
 export const ATTRIBUTE_CAPS = {
-  /** 非射手吸血总上限（比例） */
+  /** 全职业吸血总上限（比例） */
   lifesteal: 0.3,
-  /** 射手吸血总上限（比例） */
-  shooterLifesteal: 0.1,
   /** 生命回复总上限（HP/秒） */
   regen: 10,
   /** 攻速总上限 = 职业基础攻速 × 该倍率（2.5 = +150%） */
@@ -38,8 +35,7 @@ export const DODGE_OFFER_LIMIT = 0.6;
 /** Domain growth revision: white/green/purple/gold; shares the total cap with character growth. */
 export const DOMAIN_VALUE_GAINS=[6,9,12,18] as const;
 
-export function lifestealCap(prof: Profession): number {
-  return prof === "shooter"
-    ? ATTRIBUTE_CAPS.shooterLifesteal
-    : ATTRIBUTE_CAPS.lifesteal;
+/** 12 次 2.5% 的浮点尾差也要视作已满。 */
+export function clampLifesteal(value: number): number {
+  return value >= ATTRIBUTE_CAPS.lifesteal - 1e-9 ? ATTRIBUTE_CAPS.lifesteal : value;
 }

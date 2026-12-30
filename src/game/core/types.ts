@@ -203,6 +203,8 @@ export interface DamageCalculation {
 export interface DamageResult extends DamageCalculation {
   /** Compound hit's primary component share of actual HP loss (domain lifesteal). */
   primaryHpLoss?: number;
+  /** 本次命中实际回到玩家生命的普通吸血，不含独立回复。 */
+  lifestealHealed?: number;
   /**
    * 受击直接扣除的生命。闪避和全挡为 0。明镜先保留 1 点，不屈先损血再重设。
    * 例如 8/100 生命承受 20 点伤害，阵亡、明镜、不屈三种结果分别记 8、7、8。
@@ -1012,7 +1014,9 @@ export interface HitOptions {
   noChain?: boolean;
   /** 导弹/激光/爆炸等附加效果不参与生命汲取 */
   noLifesteal?: boolean;
-  /** 吸血效率倍率；缺省 1，强化弹直击/轨迹为 0.3 */
+  /** 导弹主爆与溅射使用齐射时的吸血率，其余取结算时的属性。 */
+  lifestealRate?: number;
+  /** 招式吸血系数。缺省 1，强化弹直击、轨迹、主束和主弹爆炸为 0.3。 */
   lifestealMul?: number;
   /** 「附带真实伤害」：按转真、标记与余韵生效后的弹体计算，不含生命附伤。 */
   trueFraction?: number;

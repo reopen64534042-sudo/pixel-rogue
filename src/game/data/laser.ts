@@ -15,7 +15,6 @@ export const LASER = {
   focusTime: 0.8,
   focusGrace: 0.15,
   xpPerSecond: 1,
-  lifeStealHpPerSecond: 0.02,
   afterglowLife: 0.25,
   afterglowInterval: 0.15,
   echoLife: 1,
@@ -103,8 +102,6 @@ export interface LaserState extends LaserAim {
   cycleXp: number;
   cycleXpCap: number;
   recycle: number;
-  healBudget: number;
-  heals: { at: number; amount: number }[];
   afterglowT: number;
   escapeCd: number;
   dashCoolingUsed: boolean;
@@ -137,7 +134,7 @@ export function createLaserState(): LaserState {
     sideAims: { [-1]: createLaserAim(), [1]: createLaserAim() },
     phase: "idle", remaining: 0, total: 0, tickT: 0, auxTickT: 0,
     cycleLevel: 1, cycleUpgrades: [], cycleXp: 0, cycleXpCap: 0,
-    recycle: 0, healBudget: 0, heals: [], afterglowT: 0, escapeCd: 0,
+    recycle: 0, afterglowT: 0, escapeCd: 0,
     dashCoolingUsed: false, lines: [], contacts: [], aux: [], pendingMain: new Map(),
     pendingAux: new Map(), procs: new Map(), texts: new Map(),
   };

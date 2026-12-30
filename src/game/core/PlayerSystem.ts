@@ -17,7 +17,7 @@ import {
   updateWarriorLeapMotion,
   warriorIaiGainDistance,
 } from "./WarriorSystem";
-import { currentHealingEfficiency } from "./CombatSystem";
+import { applyDirectHealing } from "./Healing";
 import { dashCount, hasTriDash, spendTriCharge, weaponSkill } from "./CombatInput";
 import type { GameCore } from "./GameCore";
 
@@ -249,11 +249,7 @@ export function updatePlayer(this: GameCore, dt: number, motion?: "dash" | "skil
   p.x = clamp(p.x, 24, WORLD.w - 24);
   p.y = clamp(p.y, 24, WORLD.h - 24);
   p.hurtCd = tickCountdown(p.hurtCd, dt);
-  if (p.regen)
-    p.hp = Math.min(
-      p.maxhp,
-      p.hp + p.regen * dt * currentHealingEfficiency(this),
-    );
+  if (p.regen) applyDirectHealing(this, p.regen * dt);
   // 护盾回复
   if (p.shieldMax && p.shield < p.shieldMax) {
     p.shieldCd -= dt;

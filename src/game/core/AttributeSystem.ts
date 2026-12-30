@@ -1,5 +1,5 @@
 import { isKatanaRun } from "../data/katanaRework";
-import { ATTRIBUTE_CAPS, DODGE_OFFER_LIMIT, DOMAIN_VALUE_GAINS, lifestealCap } from "../data/attributeBalance";
+import { ATTRIBUTE_CAPS, DODGE_OFFER_LIMIT, DOMAIN_VALUE_GAINS, clampLifesteal } from "../data/attributeBalance";
 import { statBase } from "../data/stats";
 import { TIERS } from "../data/talents";
 import type { MageWeapon, Player, Profession, ShooterWeapon, WarriorStyle } from "./types";
@@ -155,7 +155,7 @@ export const ATTR_DEFS: readonly AttrDef[] = [
     stage: "flat",
     base: 0.025,
     kind: "pct",
-    capped: (p, prof) => p.lifesteal >= lifestealCap(prof),
+    capped: p => clampLifesteal(p.lifesteal) >= ATTRIBUTE_CAPS.lifesteal,
   },
   // 续航之二（#135）：每秒固定回复。v139 白档 0.6 → 0.2/秒。
   {
@@ -459,13 +459,7 @@ export function chooseAttr(this: GameCore, index: number) {
   if (this.attributePoints > 0) this.attributePoints--;
   this.recompute();
   if (choice.def.stat === "maxHp" && this.player.maxhp > maxBefore) {
-    this.player.hp = Math.max(
-      1,
-      Math.min(
-        this.player.maxhp,
-        Math.round(this.player.maxhp * hpRatio),
-      ),
-    );
+    this.player.hp = Math.max(0, Math.min(this.player.maxhp, this.player.maxhp * hpRatio));
   }
   if (this.wavePhase === "rest") {
     this.advanceRestChoices();

@@ -430,6 +430,8 @@ export class GameCore {
   domain = createDomainState();
   missile = createMissileState();
   laser = createLaserState();
+  /** 当前战斗的普通吸血实回记录。与武器临时状态分离，不写入休整断点。 */
+  readonly lifestealWindow: { at: number; amount: number }[] = [];
   laserLevel = 1;
   laserXp = 0;
   laserUpgrades: LaserUpgradeId[] = [];
@@ -1137,6 +1139,7 @@ export class GameCore {
     this.shooterWeapon = prof === "shooter" ? shooterWeapon : "charged";
     this.missile = createMissileState();
     this.laser = createLaserState();
+    this.lifestealWindow.length = 0;
     this.laserLevel = 1;
     this.laserXp = 0;
     this.laserUpgrades = [];

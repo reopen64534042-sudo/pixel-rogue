@@ -2,8 +2,7 @@ import { MISSILE as M, MISSILE_UPGRADES, MISSILE_XP, missileMarkActive } from ".
 import type { GuidedMissile, MissileVolley } from "../data/missile";
 import { MISSILE_DAMAGE as MD } from "../data/combatBalance";
 import { missileArcDamage, missileBlastDamage, missileBurnDps, missileDecodeDamage,
-  missileDotAmount, missileGroundPower, missileHealing, missileMainFraction, missileResonanceDamage } from "./DamageMath";
-import { currentHealingEfficiency } from "./CombatSystem";
+  missileDotAmount, missileGroundPower, missileMainFraction, missileResonanceDamage } from "./DamageMath";
 import { canCollideWithEnemy, canHitEnemy, canTargetEnemy } from "./EnemyDamageApplication";
 import { shooterUpgradePool } from "./ShooterUpgrades";
 import type { GameCore } from "./GameCore";
@@ -38,15 +37,6 @@ function gainXp(core: GameCore, volley: MissileVolley) {
     showReward(core, upgrade.name);
   } else showReward(core, "导弹升级");
   if (s.level === MISSILE_XP.length) s.xp = 0;
-}
-
-function heal(core: GameCore, loss: number, volley: MissileVolley) {
-  const s = core.missile, p = core.player;
-  const healEff = currentHealingEfficiency(core);
-  s.heals = s.heals.filter(h => core.time - h.at < 1);
-  const budget = Math.max(0, p.maxhp * M.healHpPerSecond * healEff - s.heals.reduce((n, h) => n + h.amount, 0));
-  const amount = Math.min(budget, Math.max(0, p.maxhp - p.hp), missileHealing(loss, volley.lifesteal) * healEff);
-  if (amount > 0) { p.hp += amount; s.heals.push({ at: core.time, amount }); }
 }
 
 function impact(core: GameCore, x: number, y: number, radius: number, ion: boolean, micro = false, resonance = false) {
@@ -148,14 +138,15 @@ export function detonateMissile(core: GameCore, p: GuidedMissile, direct: Enemy)
         origin: p,
         noCrit: !main, critical: main ? v.critical : undefined,
         noOnHit: !(firstContact && e === direct), noChain: !(firstContact && e === direct),
-        noLifesteal: true, fromExplode: true, attackerStats: v.stats,
+        noLifesteal: !main, lifestealMul: MD.lifesteal, lifestealRate: v.lifesteal,
+        fromExplode: true, attackerStats: v.stats,
       });
     if (!result) continue;
     if (main && e === direct) {
       directAccepted = true;
       v.contactUsed = true;
     }
-    if (result.effectiveHpLoss > 0) { effective = true; if (main) { gainXp(core, v); heal(core, result.effectiveHpLoss, v); } }
+    if (result.effectiveHpLoss > 0) { effective = true; if (main) gainXp(core, v); }
     killedAny ||= result.killed;
     if (e === beacon && result.killed) killedBeacon = true;
   }

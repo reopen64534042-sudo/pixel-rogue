@@ -1,10 +1,11 @@
 import {
   ATTRIBUTE_POINTS_PER_LEVEL, CHEST_BLESSING_CAP, CHEST_HEAL,
-  OVERFLOW_REWARD_XP, potionHealAmount,
+  OVERFLOW_REWARD_XP, hitAmountText, potionHealAmount,
 } from "../data/constants";
 import { levelGrowthFor } from "../data/levelGrowth";
 import { showLevelGain, showReward } from "./ProgressNotices";
-import { currentHealingEfficiency } from "./CombatSystem";
+import { reachesDamageThreshold } from "./DamageMath";
+import { applyDirectHealing, currentHealingEfficiency } from "./Healing";
 import type { GameCore } from "./GameCore";
 import { tutorialGemStep } from "./TutorialSystem";
 
@@ -22,10 +23,9 @@ export function grantPlayerXp(core: GameCore, amount: number) {
     core.attributePoints += ATTRIBUTE_POINTS_PER_LEVEL;
   }
   if (gained > 0) {
-    // v149：等级自动成长走权威属性投影；重算后把本次升级的生命成长
-    // 同步加到当前生命，保持「上限 +1、当前生命 +1」。
+    // 上限由属性投影重建，本次成长再等量加给当前生命，不计入治疗。
     core.recompute();
-    p.hp = Math.min(
+    if (p.hp > 0) p.hp = Math.min(
       p.maxhp,
       p.hp + (levelGrowthFor(core.prof, core.mageWeapon, core.warriorStyle)?.maxHp ?? 0) * gained,
     );
@@ -35,22 +35,22 @@ export function grantPlayerXp(core: GameCore, amount: number) {
 
 function consumePotion(core: GameCore) {
   const p = core.player;
-  const before = p.hp;
-  const healEff = currentHealingEfficiency(core);
-  p.hp = Math.min(p.maxhp, p.hp + potionHealAmount(core.waveN) * healEff);
-  const healed = Math.round(p.hp - before);
+  const healed = applyDirectHealing(core, potionHealAmount(core.waveN));
   if (healed > 0) {
-    core.addText(p.x, p.y - 10, "+" + healed, "#4dff88").playerHealth = true;
+    core.addText(p.x, p.y - 10, "+" + hitAmountText(healed), "#4dff88").playerHealth = true;
     core.audio.beep(700, 0.12, "triangle", 0.06, 200);
   }
+  return healed;
 }
 
 /** 战斗中保留脚下掉落；收球或休整时直接兑现，避免存档早于下一帧拾取。 */
 export function grantOverflowReward(core: GameCore) {
   grantPlayerXp(core, OVERFLOW_REWARD_XP);
-  if (core.wavePhase === "fight")
+  if (core.wavePhase === "fight") {
     core.potions.push({ x: core.player.x, y: core.player.y });
-  else consumePotion(core);
+    return 0;
+  }
+  return consumePotion(core);
 }
 
 export function updateProgression(this: GameCore, dt: number) {
@@ -86,22 +86,21 @@ export function updateProgression(this: GameCore, dt: number) {
       grantPlayerXp(this, g.v);
     }
   }
-  // v148：满血时不吸附，但踩上去仍会拾取并消耗，回复 0 且不显示数字——随意走位会浪费血瓶。
+  // 自动吸附按半瓶有效药量，轻伤可主动踩药。每次取药后用真实缺口重判下一瓶。
   const pullR = p.magnet * 0.4; // 血瓶吸附范围 ≤ 经验球的一半
+  const pullThreshold = Math.min(potionHealAmount(this.waveN) * currentHealingEfficiency(this), p.maxhp) / 2;
   for (let i = this.potions.length - 1; i >= 0; i--) {
+    if (p.hp <= 0 || p.hp >= p.maxhp) break;
     const o = this.potions[i];
     const dx = p.x - o.x,
       dy = p.y - o.y;
     const d = Math.hypot(dx, dy);
-    if (p.hp < p.maxhp && d >= 6 && d < pullR) {
+    if (d >= 6 && d < pullR && reachesDamageThreshold(p.maxhp - p.hp, pullThreshold)) {
       const s = 140;
       o.x += (dx / d) * s * dt;
       o.y += (dy / d) * s * dt;
     }
-    if (dx * dx + dy * dy < 36) {
-      consumePotion(this);
-      this.potions.splice(i, 1);
-    }
+    if (d < 6 && consumePotion(this) > 0) this.potions.splice(i, 1);
   }
   // 成长徽记 / 普通宝箱：平时留在原地等玩家踩上去；波次结束（auto）后像经验球一样飞过来。
   // 波末自动飞行**不看血量**：收球阶段要等 boxes 清空才开属性面板，
@@ -117,9 +116,7 @@ export function updateProgression(this: GameCore, dt: number) {
     }
     if (dx * dx + dy * dy < 64) {
       this.boxes.splice(i, 1);
-      // v79：普通/精英宝箱拾取回血相同；满血时回复 0，但属性/经验照常。
-      // 取整：p.hp 可能是小数（生命汲取、生命回复都走浮点），直接相减会得到
-      // 4.63000000000001 这类值并被原样拼进飘字（用户反馈「宝箱弹出一串小数」）。
+      // 满血时宝箱与徽记仍发放其他奖励。治疗只在显示时格式化。
       if (b.kind === "token") {
         const granted = this.grantAttrPicks(1);
         // 同批回收时两种徽记可能各得不同奖励，按来源分开合并飘字。
@@ -133,14 +130,8 @@ export function updateProgression(this: GameCore, dt: number) {
           showReward(this, `${source} · 本波新增额度已满 · 经验 +${OVERFLOW_REWARD_XP} · 血包`, "#9aa3c7");
         }
       } else {
-        const healed = Math.round(
-          Math.min(
-            CHEST_HEAL * currentHealingEfficiency(this),
-            Math.max(0, p.maxhp - p.hp),
-          ),
-        );
-        if (healed > 0) p.hp = Math.min(p.maxhp, p.hp + healed);
-        const healText = healed > 0 ? ` · 生命 +${healed}` : "";
+        const healed = applyDirectHealing(this, CHEST_HEAL);
+        const healText = healed > 0 ? ` · 生命 +${hitAmountText(healed)}` : "";
         if (this.attrQualityBoosts < CHEST_BLESSING_CAP) {
           this.attrQualityBoosts++;
           showReward(this, `宝箱祝福 +1${healText}`);

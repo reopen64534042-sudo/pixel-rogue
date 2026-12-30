@@ -13,7 +13,7 @@ import {
   type AttrChoice,
   type AttrGroup,
 } from "../game/core/AttributeSystem";
-import { laserDps } from "../game/core/DamageMath";
+import { laserDps, lifestealLimit } from "../game/core/DamageMath";
 import type { GameCore } from "../game/core/GameCore";
 import { laserRange, laserRecharge } from "../game/core/LaserSystem";
 import { mageCircleRadius, mageInterval, mageWindup } from "../game/core/MageSystem";
@@ -23,10 +23,9 @@ import type { StatId } from "../game/core/StatModel";
 import { applyTalentStatProjection } from "../game/core/TalentStatSources";
 import { eliteQuotaForWave, isTalentWave } from "../game/core/WaveSystem";
 import type { Player, Talent } from "../game/core/types";
-import { ATTRIBUTE_CAPS, DODGE_OFFER_LIMIT, lifestealCap } from "../game/data/attributeBalance";
+import { ATTRIBUTE_CAPS, DODGE_OFFER_LIMIT } from "../game/data/attributeBalance";
 import { DOMAIN_DAMAGE, LASER_DAMAGE, MISSILE_DAMAGE } from "../game/data/combatBalance";
 import { domainCastInterval } from "../game/data/domain";
-import { LASER } from "../game/data/laser";
 import { MISSILE } from "../game/data/missile";
 import { BOSS, BOSS_HP_GROWTH, isBossWave } from "../game/data/boss";
 import { TALENT_FALLBACK_POINTS, fmtTime, hitAmountText } from "../game/data/constants";
@@ -145,6 +144,7 @@ const ENEMY_NAME_MAP: ReadonlyMap<string, string> = new Map(
 
 interface AttrPreview {
   label: string;
+  weaponNote?: string;
   gainText: string;
   gainUnit?: string;
   capLabel: string;
@@ -261,7 +261,7 @@ function resolveStatCap(core: GameCore, stat: StatId): number | null {
     case "dodge":
       return DODGE_OFFER_LIMIT;
     case "lifesteal":
-      return lifestealCap(core.prof);
+      return ATTRIBUTE_CAPS.lifesteal;
     case "regen":
       return ATTRIBUTE_CAPS.regen;
     case "attackRange":
@@ -314,24 +314,26 @@ function formatProjectedStat(core: GameCore, stat: StatId, p: Player): string {
   return formatStatValue(stat, readStatValue(p, stat));
 }
 
-function weaponNote(core: GameCore, stat: StatId): string | undefined {
+function weaponNote(core: GameCore, stat: StatId, after: Player): string | undefined {
   const pct = (n: number) => Math.round(n * 10000) / 100 + "%";
   if (stat === "regen" || stat === "lifesteal") {
     const healing = resolveHealingEfficiency(core.waveN + 1, core.difficultyTier);
-    const effective = (n: number) => pct(n * healing);
     if (stat === "regen")
       return healing < 1 ? `下波回复效率 ${pct(healing)}` : undefined;
+    const limit = hitAmountText(lifestealLimit(core, after.maxhp, after.lifesteal, healing));
+    const cap = `下波每秒至多回 ${limit}`;
+    const rate = (n: number) => pct(n * healing * after.lifesteal);
     if (core.prof === "shooter" && core.shooterWeapon === "charged")
-      return `下波普通弹 ${pct(healing)}，强化弹及轨迹 ${effective(SPECIAL_LIFESTEAL_MUL)}`;
+      return `${cap}，强化弹及轨迹按 ${pct(SPECIAL_LIFESTEAL_MUL)} 折算`;
     if (core.prof === "mage" && core.mageWeapon === "arcane")
-      return `下波本体 ${pct(healing)}，棱镜、分影不吸血`;
+      return `${cap}，棱镜、分影不吸血`;
     if (core.prof === "shooter" && core.shooterWeapon === "laser")
-      return `下波仅主光束 ${effective(LASER_DAMAGE.lifesteal)}，每秒至多 ${effective(LASER.lifeStealHpPerSecond)} 最大生命`;
+      return `${cap}，仅主光束吸 ${rate(LASER_DAMAGE.lifesteal)}`;
     if (core.prof === "shooter" && core.shooterWeapon === "missile")
-      return `下波仅主爆炸 ${effective(MISSILE_DAMAGE.lifesteal)}，每秒至多 ${effective(MISSILE.healHpPerSecond)} 最大生命`;
+      return `${cap}，仅主爆吸 ${rate(MISSILE_DAMAGE.lifesteal)}`;
     if (core.prof === "mage" && core.mageWeapon === "domain")
-      return `下波仅黑洞主爆发 ${effective(DOMAIN_DAMAGE.lifesteal)}，每次至多 ${effective(DOMAIN_DAMAGE.lifestealCap)} 最大生命`;
-    if (healing < 1) return `下波吸血效率 ${pct(healing)}`;
+      return `下波黑洞主爆吸 ${rate(DOMAIN_DAMAGE.lifesteal)}，每次至多回 ${hitAmountText(after.maxhp * DOMAIN_DAMAGE.lifestealCap * healing)}`;
+    return cap;
   }
   if (stat === "fireRate") {
     if (core.prof === "mage") return core.mageWeapon === "domain"
@@ -419,6 +421,7 @@ function computeAttrPreview(core: GameCore, choice: AttrChoice, simBefore: Playe
 
   return {
     label,
+    weaponNote: weaponNote(core, stat, simAfter),
     gainText,
     gainUnit,
     capLabel,
@@ -1095,7 +1098,7 @@ export class RestAndLevelUI {
       const cap = capNote(c.def.stat, preview);
       const condition = preview.derivedMitBefore !== null && preview.derivedMitAfter !== null
         ? `物理减伤 ${preview.derivedMitBefore}% → ${preview.derivedMitAfter}%`
-        : weaponNote(this.core, c.def.stat) ?? c.hint;
+        : preview.weaponNote ?? c.hint;
       const boost = preview.blessed
         ? preview.cappedWithoutBoost ? "，宝箱祝福升档" : "，宝箱祝福升档，选取消耗一次"
         : this.core.attrQualityBoosts > 0 ? "，保留宝箱祝福" : "";

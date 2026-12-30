@@ -27,7 +27,7 @@ export function clearMissileTransient(core: GameCore, clearInventory = false, fi
   const old = core.missile;
   core.missile = { ...createMissileState(), level: old.level, xp: old.xp, upgrades: [...old.upgrades],
     rounds: old.rounds, nextId: old.nextId, ammo: clearInventory ? 0 : old.ammo,
-    heals: clearInventory ? [] : old.heals, chaseUntil: clearInventory ? 0 : old.chaseUntil,
+    chaseUntil: clearInventory ? 0 : old.chaseUntil,
     escapeUntil: clearInventory ? 0 : old.escapeUntil,
     impacts: finishVisuals ? old.impacts : [], launches: finishVisuals ? old.launches : [],
     arcs: finishVisuals ? old.arcs : [], escapes: finishVisuals ? old.escapes : [] };
@@ -214,7 +214,6 @@ export function updateMissile(this: GameCore, dt: number) {
   s.impacts = s.impacts.filter(e => this.time - e.at < 0.69);
   s.arcs = s.arcs.filter(e => this.time - e.at < MISSILE_VFX.arcLife);
   s.escapes = s.escapes.filter(e => this.time - e.at < 0.25);
-  s.heals = s.heals.filter(h => this.time - h.at < 1);
   // 只暂停本步开始前仍有效的首领标记，不复活已到期的标记，也不触发续标表现。
   const previous = this.time - dt;
   for (const [enemy, charge] of s.charges) {

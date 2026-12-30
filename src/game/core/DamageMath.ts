@@ -6,7 +6,8 @@ import type { LaserLane } from "../data/laser";
 import type { AttackFeature, ChargedRound, CombatStatsSnapshot, DamageComponent, DamageRequest, Enemy, MaterialBonuses, Player, PlayerHitOutcome, Point } from "./types";
 import { PLAYER_ATTACK_PROFILES as PA } from "../data/attackProfiles";
 import { LASER_DAMAGE as LD, MISSILE_DAMAGE as MD } from "../data/combatBalance";
-import { COMBAT_BALANCE as CB, PLAYER_DEFENSE, WEAKNESS_CAP } from "../data/combatBalance";
+import { COMBAT_BALANCE as CB, LIFESTEAL_CURVES, PLAYER_DEFENSE, WEAKNESS_CAP } from "../data/combatBalance";
+import type { GameCore } from "./GameCore";
 import { ENEMY_SKILL_DAMAGE } from "../data/combatBalance";
 import { CONDITIONAL_DAMAGE as CD } from "../data/combatBalance";
 import { WARRIOR_BALANCE } from "../data/warriorBalance";
@@ -38,6 +39,25 @@ export function playerMitigation(tough: number, laser = false, missile = false):
 /** 生命和数值盾用相同的近等判定，避免恰好抵消时留下微量盾或漏血。 */
 export function remainingAfterAbsorption(amount: number, absorbed: number): number {
   return reachesDamageThreshold(absorbed, amount) ? 0 : amount - absorbed;
+}
+
+/** 一秒内最多回多少生命。导弹用齐射时的吸血率计算本笔金额与限额。 */
+export function lifestealLimit(
+  weapon: Pick<GameCore, "prof" | "shooterWeapon" | "mageWeapon">,
+  maxHp: number, rate: number, efficiency: number,
+): number {
+  if (weapon.prof === "mage" && weapon.mageWeapon === "domain") return 0;
+  const curve = weapon.prof === "warrior" ? LIFESTEAL_CURVES.warrior
+    : weapon.prof === "shooter" && weapon.shooterWeapon !== "charged"
+      ? LIFESTEAL_CURVES.laserMissile : LIFESTEAL_CURVES.chargedElement;
+  return maxHp * (curve.base + rate / curve.divisor) * efficiency;
+}
+
+/** 只折算一次本波效率。扣除的 used 已经是实回量，不能再次打折。 */
+export function lifestealAmount(
+  loss: number, rate: number, coefficient: number, efficiency: number, limit: number, used: number,
+): number {
+  return Math.min(loss * rate * coefficient * efficiency, remainingAfterAbsorption(limit, used));
 }
 
 export function resolvePlayerHit(
@@ -475,7 +495,6 @@ export const missileArcDamage = (base: number, relay: boolean) => base * MD.arc 
 export const missileResonanceDamage = (base: number) => base * MD.resonance;
 export const missileBurnDps = (base: number) => base * MD.burn;
 export const missileDotAmount = (dps: number, seconds: number) => dps * seconds;
-export const missileHealing = (loss: number, lifesteal: number) => loss * lifesteal * MD.lifesteal;
 
 /** All overlapping grounds have the same defender/fire mitigation; compare offensive power only. */
 export function missileGroundPower(dps: number, stats: CombatStatsSnapshot) {

@@ -9,7 +9,7 @@ import { FIXED_STEP } from "../game/core/FixedClock";
 import { SHADOW_ART_DAMAGE, SHADOW_DAMAGE_RATIO } from "../game/data/combatBalance";
 import { katanaSchools } from "../game/data/katanaDraft";
 import { hasKatanaTechnique, isKatanaRun, SHADOW_CORE, SHADOW_SEVER, SHADOW_RETURN } from "../game/data/katanaRework";
-import { iaiDamageRatio, playerMitigation, playerResistance } from "../game/core/DamageMath";
+import { iaiDamageRatio, lifestealLimit, playerMitigation, playerResistance } from "../game/core/DamageMath";
 import { activePlayerMitigation } from "../game/core/CombatStats";
 import { chargedFireRate } from "../game/core/AttackSystem";
 import { professionPierce } from "../game/core/AttributeSources";
@@ -60,7 +60,7 @@ import { katanaLevel } from "../game/data/katanaGrowth";
 import { warriorIaiCap, warriorIaiStep, warriorSwingDamage, warriorSwingRate } from "../game/core/WarriorSystem";
 import { currentHealingEfficiency } from "../game/core/CombatSystem";
 import { CONDITIONAL_DAMAGE, LASER_DAMAGE, MISSILE_DAMAGE } from "../game/data/combatBalance";
-import { fmtHp, SPECIAL_SHOT_EVERY } from "../game/data/constants";
+import { fmtHp, hitAmountText, SPECIAL_SHOT_EVERY } from "../game/data/constants";
 import { DAMAGE_TYPES, RESISTANCE_TYPES } from "../game/data/damageTypes";
 import { difficultyPercent } from "../game/data/difficulty";
 import { DOMAIN, domainXpNext } from "../game/data/domain";
@@ -267,7 +267,8 @@ function laserReadout(core: GameCore, healing: number) {
   }
   rules.push(
     ["暴击与命中", `同一敌人每 ${LASER.procInterval} 秒最多判定一次暴击、触发一次命中特效。多束共用这次判定，暴击伤害随照射时的面板变化。`],
-    ["吸血", lifestealRule("主光束", LASER_DAMAGE.lifesteal, LASER.lifeStealHpPerSecond, healing, "每秒")],
+    ["吸血", lifestealRule("主光束", LASER_DAMAGE.lifesteal, lifestealLimit(core, 1, p.lifesteal, 1), healing, "近 1 秒") +
+      "照射时读取吸血率，多束、多目标共享上限。"],
   );
   return { rows, rules, state };
 }
@@ -961,6 +962,8 @@ export class StatsPanelUI {
 
     const hpRatio = p.maxhp > 0 ? Math.max(0, Math.min(100, (p.hp / p.maxhp) * 100)) : 0;
     const hpLow = hpRatio > 0 && hpRatio < 45;
+    const hpWidth = p.hp > 0 && p.hp < p.maxhp
+      ? `clamp(1px, ${hpRatio}%, 100% - 1px)` : `${hpRatio}%`;
 
     const defVal = p.defense ?? 0;
     const physMit = physMitPct(defVal);
@@ -1021,7 +1024,7 @@ export class StatsPanelUI {
         <div class="px-card stats-kpi kpi-hp${hpLow ? " is-low" : ""}">
           <div class="kpi-k">${renderIcon("heart", "1em")} <span>生命</span></div>
           <div class="kpi-v px-num">${esc(fmtHp(p.hp, p.maxhp))}</div>
-          <div class="kpi-hp-track" aria-hidden="true"><div class="kpi-hp-fill" style="width:${hpRatio.toFixed(1)}%"></div></div>
+          <div class="kpi-hp-track" aria-hidden="true"><div class="kpi-hp-fill" style="width:${hpWidth}"></div></div>
         </div>
         <div class="px-card stats-kpi kpi-def">
           <div class="kpi-k">${renderIcon("armor", "1em")} <span>护甲减伤</span></div>
@@ -1550,6 +1553,8 @@ export class StatsPanelUI {
       [lbl("fang", "吸血"), p.lifesteal ? Number((p.lifesteal * 100).toFixed(2)) + "%" : "—"],
       [lbl("sparkle", "生命回复"), p.regen ? (p.regen * healing).toFixed(2) + "/秒" : "—"],
     ];
+    if (p.lifesteal > 0) sustainRows.push([lbl("blood", "近 1 秒吸血上限"),
+      `${hitAmountText(lifestealLimit(this.core, p.maxhp, p.lifesteal, healing))} HP`]);
     if (healing < 1 || wave.preview) {
       sustainRows.push([lbl("tornado", "本波治疗和吸血效率"), difficultyPercent(healing)]);
     }
@@ -1837,7 +1842,8 @@ export class StatsPanelUI {
               ? `本轮发射时需 ${m.reloadTotal.toFixed(2)} 秒。${p.upCounts["惯性装填"] ? m.dashUsed ? "本轮冲刺加速已用。" : "本轮可冲刺一次缩短剩余时间。" : ""}`
               : "有目标才发射。常规装填按当前属性计算，每轮发射时确定。"],
             ["暴击与命中", "同一轮的主弹一起暴击或都不暴击。通用命中特效只在首次直击时触发。"],
-            ["吸血", lifestealRule("主弹爆炸", MISSILE_DAMAGE.lifesteal, MISSILE.healHpPerSecond, healing, "每秒")],
+            ["吸血", lifestealRule("主弹爆炸（含溅射）", MISSILE_DAMAGE.lifesteal, lifestealLimit(this.core, 1, p.lifesteal, 1), healing, "近 1 秒") +
+              "使用齐射时的吸血率，双联和后续齐射共享上限。"],
             ...(p.upCounts["蜂群回收"]
               ? [["回收库存", "已安排补射的弹药仍在库存里。找到目标并发射时才扣除，回收弹击杀不返还。"]] as [string, string][]
               : []),
@@ -2131,7 +2137,7 @@ export class StatsPanelUI {
             ["武器经验", "每颗强化弹直击时，每让一个目标损失生命就得 1 点经验。穿透后还能再得。普通弹、轨迹和碎片不计。"],
             ["穿透与射程", "穿透 1 次，可以再打一个目标。Lv.3 起强化弹可飞出射程，索敌距离不变。穿透和弹射用完后命中，或飞出地图，弹丸消失。"],
             ["伤害基准", "按单发计算，不含距离、齐射、连发、过载、命中特效和敌方防御。"],
-            ["吸血", `本波普通弹按吸血属性的 ${difficultyPercent(healing)} 生效，强化弹直击和轨迹按 ${difficultyPercent(SPECIAL_LIFESTEAL_MUL * healing)} 生效。`],
+            ["吸血", `本波普通弹按吸血属性的 ${difficultyPercent(healing)} 生效，强化弹直击和轨迹按 ${difficultyPercent(SPECIAL_LIFESTEAL_MUL * healing)} 生效。所有命中共享近 1 秒上限。`],
           ];
           if (p.distanceDmg > 0) {
             const bullet = charged.enhanced ? "强化弹和普通弹" : "强化弹";

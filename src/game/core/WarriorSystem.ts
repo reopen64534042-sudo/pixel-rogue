@@ -1,5 +1,5 @@
 import { iaiFlashProgress, iaiFoldClock, iaiRushProgress } from "./IaiMotion";
-import { currentHealingEfficiency } from "./CombatSystem";
+import { applyDirectHealing } from "./Healing";
 import { katanaIaiCap, katanaLevel, katanaMoveStep } from "../data/katanaGrowth";
 import {
   WARRIOR_BALANCE as WB,
@@ -354,8 +354,7 @@ function sweepWarriorIaiPath(
       const p = core.player;
       const level = katanaLevel(core.katanaXp);
       if (rush.extreme && level >= WB.extreme.level) {
-        const heal = Math.min(p.maxhp - p.hp, p.maxhp * WB.extreme.healRatio * currentHealingEfficiency(core));
-        if (heal > 0) p.hp += heal;
+        const heal = applyDirectHealing(core, p.maxhp * WB.extreme.healRatio);
         // 满血时仍提示满势命中，只有有效回复才附加绿色数字。
         const amount = heal < 0.05 ? "<0.1" : String(+heal.toFixed(1));
         const text = core.addText(p.x, p.y - 29, heal > 0 ? "流·极 +" + amount : "流·极",

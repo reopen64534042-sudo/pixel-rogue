@@ -133,7 +133,7 @@ export function recompute(this: GameCore) {
   );
   restoreRuntimeState(this.player, runtime);
   reconcileRuntimeToCaps(this.player, capsBefore, effectiveCaps(this.player));
-  this.player.hp = Math.max(1, Math.min(hpBefore, this.player.maxhp));
+  this.player.hp = Math.max(0, Math.min(hpBefore, this.player.maxhp));
 }
 
 /** 开局与旧存档保持单派处理。选项一律按队首等级计算，不取当前最终等级。 */

@@ -24,7 +24,7 @@ import {
   hitAmountText,
 } from "../data/constants";
 import { DAMAGE_TYPES } from "../data/damageTypes";
-import { resolveHealingEfficiency } from "../data/difficulty";
+import { applyLifesteal } from "./Healing";
 import { MAGE_ELEMENTS } from "../data/elementalMage";
 import { KNOCK } from "../data/knockback";
 import {
@@ -73,10 +73,7 @@ const GROUPED_ATTACK_SOUNDS: ReadonlySet<string> = new Set([
   PA.missileMain, PA.missilePursuit, PA.missileSwarm, PA.missileArc, PA.missileDecode, PA.missileResonance, PA.missileBurn,
 ].map(profile => profile.skillId));
 
-/** WP-07：当前波次与难度阶层下的有效治疗/吸血效率（1.0 → 0.70，高难最低 0.50）。 */
-export function currentHealingEfficiency(core: GameCore): number {
-  return resolveHealingEfficiency(core.waveN, core.difficultyTier);
-}
+export { currentHealingEfficiency } from "./Healing";
 
 /** 拦下的命中不进入损血账。保护和脱离保留旧返回值，属性闪避另有独立标记。 */
 function blockedHit(
@@ -437,15 +434,9 @@ export function hurtEnemy(
     }
   }
   if (!cut) this.recordDamage(source, dmg, dealtHpLoss);
-  if (isHit && this.player.lifesteal && !opts.noLifesteal)
-    this.player.hp = Math.min(
-      this.player.maxhp,
-      this.player.hp +
-        dealtHpLoss *
-          this.player.lifesteal *
-          (opts.lifestealMul ?? 1) *
-          currentHealingEfficiency(this),
-    );
+  // 吸血不占用命中特效窗口。神速在此已按目标尚可扣的生命分配，收刀不重发。
+  const healed = isHit && !opts.noLifesteal
+    ? applyLifesteal(this, dealtHpLoss, opts.lifestealMul, opts.lifestealRate) : 0;
   if ((kx || ky) && !e.noKnock && !e.boss && !isFrostLocked(e)) {
     moveOnGround(e, kx, ky);
   }
@@ -465,6 +456,7 @@ export function hurtEnemy(
     ...calc,
     settledDamage: dmg,
     effectiveHpLoss: dealtHpLoss,
+    ...(healed > 0 ? { lifestealHealed: healed } : {}),
     ...(opts.components ? {primaryHpLoss: settled > 0 ? dealtHpLoss * primarySettled / settled : 0} : {}),
     dodged: false,
     shieldUsed: "none",
@@ -713,7 +705,7 @@ export function damagePlayer(
       this.specialLoaded = true;
     if ((p.upCounts["余韵"] || 0) > 0) this.dodgeNextDmg = CD.dodgeNextHit;
     if ((p.upCounts["赌命"] || 0) > 0)
-      this.dodgeProcT = reachesDamageThreshold(p.maxhp * 0.3, p.hp) ? 4 : 2;
+      this.dodgeProcT = reachesDamageThreshold(p.maxhp * CD.gambleHpRatio, p.hp) ? 4 : 2;
     return blockedHit(dmg, { dodged: true, attributeDodged: true, shieldUsed: "none" });
   }
   if (p.shield > 0) {

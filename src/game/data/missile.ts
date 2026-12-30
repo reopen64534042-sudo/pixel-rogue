@@ -17,7 +17,6 @@ export const MISSILE = {
   escapeKnock: 12, escapeCooldown: 3.5, mainKnock: 10, microKnock: 3,
   dashReload: 0.65, armorWindow: 0.35, clearedBullets: 2,
   groundLife: 1.6, groundTick: 0.2, groundRadius: 0.55, trailLife: 0.24,
-  healHpPerSecond: 0.02,
 } as const;
 
 export const MISSILE_XP: readonly (number | null)[] = [4, 7, 11, 16, 22, 29, 37, 46, 56, 67, 79, null];
@@ -72,7 +71,7 @@ export interface MissileWeaponState {
   charges: Map<Enemy, { count: number; until: number }>;
   flights: GuidedMissile[]; pending: PendingMissile[]; grounds: MissileGround[];
   groundTick: number; groundDamage: Map<Enemy, Map<Readonly<CombatStatsSnapshot>, number>>;
-  heals: { at: number; amount: number }[]; lastVolley: MissileVolley | null;
+  lastVolley: MissileVolley | null;
   launches: { x: number; y: number; angle: number; at: number; micro: boolean }[];
   impacts: { x: number; y: number; at: number; radius: number; look: MissileVisual; kind?: "impact" | "resonance" }[];
   arcs: { x: number; y: number; x2: number; y2: number; at: number; relay?: boolean }[];
@@ -83,5 +82,5 @@ export function createMissileState(): MissileWeaponState {
     armorUntil: 0, dashUsed: false, ammo: 0, reservedAmmo: 0, chaseUntil: 0, escapeUntil: 0,
     beacon: null, beaconUntil: 0, beaconId: 0, beaconAppliedAt: 0, decode: 0,
     charges: new Map(), flights: [], pending: [], grounds: [],
-    groundTick: 0, groundDamage: new Map(), heals: [], lastVolley: null, launches: [], impacts: [], arcs: [], escapes: [] };
+    groundTick: 0, groundDamage: new Map(), lastVolley: null, launches: [], impacts: [], arcs: [], escapes: [] };
 }

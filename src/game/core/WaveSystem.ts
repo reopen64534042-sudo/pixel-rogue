@@ -53,6 +53,8 @@ export function startNextWave(this: GameCore) {
     }
   }
   this.bpMode = null;
+  // 仅真正开波才清空窗口，与从休整断点继续一致。同波增援不经过此处。
+  this.lifestealWindow.length = 0;
   clearBossTransient(this);
   this.enemyVisualEvents = [];
   this.texts = this.texts.filter(t => !t.progressNotice);

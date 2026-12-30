@@ -154,7 +154,7 @@ export function waveInfo(core: GameCore) {
 
 /** 吸血比例和回复上限都按本波折算，休整时也不预扣下一波的降幅。 */
 export function lifestealRule(
-  source: string, base: number, cap: number, healing: number, period: "每秒" | "每次",
+  source: string, base: number, cap: number, healing: number, period: "近 1 秒" | "每次",
 ): string {
   const rate = healing < 1
     ? `本波吸血属性按 ${difficultyPercent(base * healing)} 生效（基础 ${difficultyPercent(base)}）`

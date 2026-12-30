@@ -17,6 +17,9 @@ import type { PixelPainter } from "./PixelPainter";
 import type { ShooterEchoDrawing } from "./characters/ShooterCharacter";
 import { MAGE_STATUS, type MageVfx } from "./vfx/MageVfx";
 import { W, H, VIEW, WORLD, clamp, fmtTime, fmtHp } from "../data/constants";
+import { CONDITIONAL_DAMAGE } from "../data/combatBalance";
+import { katanaLevel } from "../data/katanaGrowth";
+import { isKatanaRun } from "../data/katanaRework";
 import { PALETTE_HEX as P } from "../data/palette";
 import { buttonLabel } from "../../input/controls";
 import type { InputDevice } from "../../input/GamepadSource";
@@ -2049,7 +2052,8 @@ function drawTopHud(core: GameCore, ctx: PixelPainter, device: InputDevice = "ke
     ctx.fillRect(barX + 1, barY + 1, trailW, 1);
   }
   if (hpRatio > 0) {
-    const fillW = Math.min(barInnerW, Math.max(1, Math.round(barInnerW * hpRatio)));
+    const fillW = curHp === maxHp ? barInnerW :
+      Math.min(barInnerW - 1, Math.max(1, Math.round(barInnerW * hpRatio)));
     ctx.fillStyle = lowHp
       ? pulseOn
         ? HUD_COLORS.fireOrange
@@ -2070,6 +2074,20 @@ function drawTopHud(core: GameCore, ctx: PixelPainter, device: InputDevice = "ke
     const tickX = barX + Math.round(barInnerW * step / 4);
     ctx.fillRect(tickX, barY + 1, 1, 1);
     ctx.fillRect(tickX, barY + 6, 1, 1);
+  }
+  // 外沿短刻度只标技能门槛，不代表已经触发。危险色和心形仍按原血线变化。
+  const threshold = core.player.upCounts["赌命"] > 0 ? CONDITIONAL_DAMAGE.gambleHpRatio
+    : isKatanaRun(core) && !core.katanaMirrorUsed && katanaLevel(core.katanaXp) >= WB.mirror.level
+      ? WB.mirror.threshold : null;
+  if (threshold !== null) {
+    const x = barX + 1 + Math.round(threshold * barInnerW);
+    ctx.fillStyle = "#151525";
+    ctx.fillRect(x - 3, barY - 3, 7, 3);
+    ctx.fillRect(x - 1, barY, 3, 2);
+    ctx.fillStyle = "#ffeb9c";
+    ctx.fillRect(x - 2, barY - 3, 5, 1);
+    ctx.fillRect(x - 1, barY - 2, 3, 1);
+    ctx.fillRect(x, barY - 1, 1, 2);
   }
   ctx.fillStyle = lowHp ? HUD_COLORS.danger : HUD_COLORS.textPrimary;
   ctx.fillText(hpText, barX + barOuterW + barGap, HUD_TEXT_Y);

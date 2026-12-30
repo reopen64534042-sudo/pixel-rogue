@@ -1,6 +1,6 @@
 import { isKatanaRun } from "../data/katanaRework";
 /** 现役职业天赋、角色成长与属性点共用一次投影。血瓶成长来自持久状态。 */
-import { ATTRIBUTE_CAPS, lifestealCap } from "../data/attributeBalance";
+import { ATTRIBUTE_CAPS, clampLifesteal } from "../data/attributeBalance";
 import { statBase } from "../data/stats";
 import { WARRIOR_BALANCE } from "../data/warriorBalance";
 import { KEYED_STAT_FAMILIES, resolveStats, type StatModifier } from "./StatModel";
@@ -349,7 +349,7 @@ export function applyTalentStatProjection(
   // 全局增伤进入战斗快照前必须投影；只写已有来源，保留缺省字段形状。
   if (resolved.globalDamageBonus !== undefined)
     p.globalDamageBonus = resolved.globalDamageBonus;
-  p.lifesteal = Math.min(p.lifesteal, lifestealCap(prof));
+  p.lifesteal = clampLifesteal(p.lifesteal);
   p.regen = Math.min(p.regen, ATTRIBUTE_CAPS.regen);
   // defense 无 base（键缺席 = 0），有来源才出现——与旧 f 的键存在性一致
   if (resolved.defense !== undefined) p.defense = resolved.defense;

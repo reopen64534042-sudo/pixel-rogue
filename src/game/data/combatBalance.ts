@@ -71,6 +71,13 @@ export const PLAYER_PROTECTION = { damage: 0.6, layer: 0.5, phaseLanding: 0.25 }
 /** 只限制负甲和材质收益。负抗沿用 resistanceFloor，二者均不限制整击。 */
 export const WEAKNESS_CAP = { armor: 0.5, material: 0.15 } as const;
 
+/** 普通吸血每秒共享上限的首轮试值。领域形成按单次结算，不叠加此限制。 */
+export const LIFESTEAL_CURVES = {
+  warrior: { base: 0.07, divisor: 4 },
+  laserMissile: { base: 0.015, divisor: 5 },
+  chargedElement: { base: 0.022, divisor: 5 },
+} as const;
+
 /** v132 激光首版系数，集中留待自然试玩校准。 */
 export const LASER_DAMAGE = {
   // v137：先提升单束基本盘，三联与聚焦在此基础上成长。
@@ -139,6 +146,7 @@ export const CONDITIONAL_DAMAGE = {
   specialMarkPerStack: 0.15,
   executionCritBonus: 0.4,
   gambleIncoming: 1.25,
+  gambleHpRatio: 0.3,
   /** 余韵：下一次强化弹直击的伤害倍率。 */
   dodgeNextHit: 1.3,
   armorBreakStackCap: 3,
