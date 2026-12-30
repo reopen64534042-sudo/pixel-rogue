@@ -261,7 +261,7 @@ function pickRarity(lvl: number): number {
   return 0;
 }
 
-function quantize(def: AttrDef, raw: number): number {
+export function quantize(def: AttrDef, raw: number): number {
   // 整数型保底 1，避免「金色 +0 攻击」这种笑话；百分比保留 3 位小数；
   // dec 型（生命回复）保留 1 位小数、保底 0.1 —— 0.6 若不保留小数会被 round 成 1。
   if (def.kind === "int") return Math.max(1, Math.round(raw));
