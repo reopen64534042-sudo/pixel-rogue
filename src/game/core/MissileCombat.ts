@@ -64,15 +64,17 @@ function charge(core: GameCore, e: Enemy, v: MissileVolley, bursts: { x: number;
   core.missile.charges.set(e, { count, until: core.time + M.chargeLife });
 }
 
-function arcs(core: GameCore, x: number, y: number, hits: readonly Enemy[], v: MissileVolley,
-  bursts: { x: number; y: number }[]) {
+function arcs(core: GameCore, missile: GuidedMissile, hits: readonly Enemy[], bursts: { x: number; y: number }[]) {
+  const { x, y, radius, volley: v } = missile;
   for (const e of hits) v.arcVisited.add(e);
-  const next = (px: number, py: number) => core.enemies.filter(e => canTargetEnemy(core, e) && !v.arcVisited.has(e) &&
+  // 分裂子体不在原命中名单中。首跳还需核对主爆边界，接力只排除已访问目标。
+  const next = (px: number, py: number, root = false) => core.enemies.filter(e => canTargetEnemy(core, e) && !v.arcVisited.has(e) &&
+    (!root || Math.hypot(e.x - x, e.y - y) > radius + e.r) &&
     Math.hypot(e.x - px, e.y - py) <= v.range * M.arcRange)
     .sort((a, b) => Math.hypot(a.x - px, a.y - py) - Math.hypot(b.x - px, b.y - py))[0];
   // Reserve both roots before relaying, so a relay cannot consume the other branch's root.
   const roots: Enemy[] = [];
-  for (let i = 0; i < M.arcRoots; i++) { const e = next(x, y); if (!e) break; v.arcVisited.add(e); roots.push(e); }
+  for (let i = 0; i < M.arcRoots; i++) { const e = next(x, y, true); if (!e) break; v.arcVisited.add(e); roots.push(e); }
   const hit = (px: number, py: number, e: Enemy, relay: boolean) => {
     const result = auxiliary(core, e, missileArcDamage(v.damage, relay), v, PA.missileArc, "missileArc", { x: px, y: py });
     if (!result) return false;
@@ -173,7 +175,7 @@ export function detonateMissile(core: GameCore, p: GuidedMissile, direct: Enemy)
   }
   if (main && v.arcRound) {
     if (directAccepted) charge(core, direct, v, bursts);
-    if (effective && !v.arcUsed) { v.arcUsed = true; arcs(core, p.x, p.y, hits, v, bursts); }
+    if (effective && !v.arcUsed) { v.arcUsed = true; arcs(core, p, hits, bursts); }
   }
   for (const burst of bursts) {
     impact(core, burst.x, burst.y, v.resonanceRadius, true, false, true);
@@ -240,10 +242,16 @@ export function updateMissileGround(core: GameCore, dt: number) {
   s.groundTick += dt;
   if (s.groundTick + 1e-9 < M.groundTick && !expired) return;
   s.groundTick = 0;
-  for (const [e, byStats] of s.groundDamage) for (const [stats, raw] of byStats) {
-    if (e.dead) break;
+  for (const [e, byStats] of s.groundDamage) {
+    if (e.dead || !byStats.size) continue;
+    // 不同齐射的增伤分别计算。同一跳只扣血一次，避免转阶段截掉后半跳。
+    const [[stats, raw], ...rest] = byStats;
     core.hurtEnemy(e, raw, 0, 0, { src: "missileBurn", ...PA.missileBurn, kind: "dot", continuous: true,
-      noCrit: true, noOnHit: true, noChain: true, noLifesteal: true, fromExplode: true, attackerStats: stats });
+      noCrit: true, noOnHit: true, noChain: true, noLifesteal: true, fromExplode: true, attackerStats: stats,
+      components: rest.map(([attackerStats, rawAmount]) => ({
+        ...PA.missileBurn, rawAmount, attackerStats, inheritBonuses: true,
+      })),
+    });
   }
   s.groundDamage.clear();
 }

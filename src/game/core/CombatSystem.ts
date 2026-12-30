@@ -472,12 +472,13 @@ export function hurtEnemy(
   };
 }
 
-export function killEnemy(this: GameCore, e: Enemy, _fromExplode?: boolean, suppressKillShake = false) {
+export function killEnemy(this: GameCore, e: Enemy, _fromExplode?: boolean, suppressKillShake = false,
+  auraCandidates?: readonly Enemy[]) {
   if (e.dead) return;
   e.dead = true;
   this.waveBatches?.recordKill(e, this.time);
   // v176 元素使死亡传播：带附着死亡时把最近附着传给附近敌人；只施加状态，不触发反应。
-  spreadMageAuraOnDeath(this, e);
+  spreadMageAuraOnDeath(this, e, auraCandidates);
   this.kills++;
   if (e.katanaReward) grantKatanaXp(this, e.katanaReward);
   if (e.boss) {

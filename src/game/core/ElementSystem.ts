@@ -358,13 +358,15 @@ function clearFrost(e: Enemy, keepStacks = false): void {
   if (!keepStacks && e.elemFrost) delete e.elemFrost;
 }
 
-/** 解除霜牢。自然结束保留凝冰，融化由调用方先清层；碎裂专精在此传播凝冰。 */
-function clearFrostLock(core: GameCore, e: Enemy, shatter = true): void {
+/** 自然结束时保留原有凝冰，主动融化由调用方先清层。 */
+function clearFrostLock(e: Enemy): void {
   if (e.elemFrostLockT !== undefined) delete e.elemFrostLockT;
   if (e.elemFrostLockTotal !== undefined) delete e.elemFrostLockTotal;
   if (e.elemFrostLockExtendAt !== undefined) delete e.elemFrostLockExtendAt;
-  if (!shatter || !hasMageUpgrade(core, MAGE_SPECIALIZATIONS.frostbind.id))
-    return;
+}
+
+function shatterFrostLock(core: GameCore, e: Enemy): void {
+  if (!hasMageUpgrade(core, MAGE_SPECIALIZATIONS.frostbind.id)) return;
   const cfg = MAGE_SPEC_VALUES.frostbind;
   const applyShatterFrost = (o: Enemy) => {
     if (!canReceiveElement(core, o)) return;
@@ -518,7 +520,8 @@ function resolveReaction(
       const controlledMul =
         spec && wasControlled ? 1 + cfg.controlledBonus : 1;
       clearFrost(e);
-      clearFrostLock(core, e, snap.frostLock);
+      clearFrostLock(e);
+      if (snap.frostLock) shatterFrostLock(core, e);
       reactionDamage(
         core,
         e,
@@ -791,11 +794,11 @@ function dominantMageAura(e: Enemy): MageElement | null {
  * v176 死亡传播：带元素附着的敌人死亡时，把最近附着以 1 层传播给
  * 90px 内最多 2 个敌人。只施加状态，不触发反应、不递归。
  */
-export function spreadMageAuraOnDeath(core: GameCore, e: Enemy): void {
+export function spreadMageAuraOnDeath(core: GameCore, e: Enemy, candidates: readonly Enemy[] = core.enemies): void {
   if (core.prof !== "mage" || core.mageWeapon === "domain") return;
   const aura = dominantMageAura(e);
   if (!aura) return;
-  const targets = core.enemies
+  const targets = candidates
     .filter(
       (o) =>
         o !== e &&
@@ -844,14 +847,16 @@ export function applyDotDamage(
   rawAmount: number | readonly EnemyDotPortion[],
   type: DamageTypeId,
   profile: typeof PA.mageBurn | typeof PA.mageGround = PA.mageBurn,
+  deferredDeaths?: Enemy[],
 ): void {
   const hit = applyEnemyDotDamage(core, e, rawAmount, {
     ...withDamageType(profile, type),
     src: "element",
     resistancePen: mageSpellPen(core),
   });
-  // 灼烧和陨火火地共用致死出口。先处理死亡与传播，后续独立跳伤再读新状态。
-  if (hit.lethal && !e.dead) core.killEnemy(e);
+  if (!hit.lethal || e.dead) return;
+  if (deferredDeaths) deferredDeaths.push(e);
+  else core.killEnemy(e);
 }
 
 // 60 Hz 累减后，整秒边界可能留有极小正数。
@@ -871,6 +876,8 @@ function advanceLayers(layers: number[], dt: number): void {
 export function updateMageElements(this: GameCore, dt: number): void {
   if (this.prof === "mage" && this.mageWeapon === "domain") return;
   const burnBase = mageElementDamageBase(this.player.damage);
+  const burnDeaths: Enemy[] = [];
+  const expiredLocks: Enemy[] = [];
   for (let i = 0, count = this.enemies.length; i < count; i++) {
     const e = this.enemies[i];
     if (e.dead) continue;
@@ -889,8 +896,8 @@ export function updateMageElements(this: GameCore, dt: number): void {
           if (duration + TIMER_EPSILON >= tickAt) layers++;
         }
         if (!layers) break;
-        applyDotDamage(this, e, mageBurnDamage(burnBase, layers), "fire");
-        if (e.dead) break;
+        applyDotDamage(this, e, mageBurnDamage(burnBase, layers), "fire", PA.mageBurn, burnDeaths);
+        if (e.hp <= 0) break;
         // 这跳刚好越过血线，保留跳点之后的剩余时间，恢复时从完整间隔开始。
         if (bossInvulnerable(this, e)) {
           activeDt = Math.min(dt, tickAt);
@@ -899,7 +906,7 @@ export function updateMageElements(this: GameCore, dt: number): void {
         }
         tickAt += interval;
       }
-      if (e.dead) continue;
+      if (e.hp <= 0) continue;
       advanceLayers(e.elemFire, activeDt);
       if (e.elemFire.length === 0) {
         delete e.elemFire;
@@ -921,7 +928,10 @@ export function updateMageElements(this: GameCore, dt: number): void {
     }
     if (e.elemFrostLockT !== undefined) {
       e.elemFrostLockT -= activeDt;
-      if (e.elemFrostLockT <= TIMER_EPSILON) clearFrostLock(this, e, true);
+      if (e.elemFrostLockT <= TIMER_EPSILON) {
+        clearFrostLock(e);
+        expiredLocks.push(e);
+      }
     }
 
     if (e.elemParaT !== undefined) {
@@ -936,5 +946,12 @@ export function updateMageElements(this: GameCore, dt: number): void {
       e.elemBrittleT = Math.max(0, e.elemBrittleT - activeDt);
       if (e.elemBrittleT <= TIMER_EPSILON) delete e.elemBrittleT;
     }
+  }
+  // 同步到期的霜牢先全部解除，再向存活目标传播。新层从下一步起计时。
+  for (const e of expiredLocks) shatterFrostLock(this, e);
+  // 固定分裂前的幸存名单，同批死亡不占传播名额，新生子体也不补领。
+  if (burnDeaths.length) {
+    const survivors = this.enemies.filter(e => canReceiveElement(this, e));
+    for (const e of burnDeaths) this.killEnemy(e, false, false, survivors);
   }
 }
