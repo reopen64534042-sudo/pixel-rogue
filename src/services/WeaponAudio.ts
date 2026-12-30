@@ -41,7 +41,9 @@ const cooldown: Partial<Record<Attack, number>> = {
   charged: 0.055,
   launch: 0.09,
   ignite: 0.09,
-  blast: 0.095,
+  blast: 0.085,
+  blastMicro: 0.042,
+  blastIon: 0.075,
   focus: 0.19,
   slash: 0.18,
   laserStart: 0.08,
@@ -51,6 +53,9 @@ const cooldown: Partial<Record<Attack, number>> = {
   laserScatter: 0.2,
   laserEcho: 0.12,
 };
+
+const priorityAttacks = new Set<Attack>(["blast", "heavyStrike", "laserMeltdown", "collapse"]);
+const replaceableVoices = new Set<WeaponCue>(["blastMicro", "ignite", "contact", "shot"]);
 
 /** Audio time limits simultaneous voices. Game state alone owns sustained sounds.
  * Loading the bank never queues a delayed attack or restarts a stopped loop. */
@@ -123,7 +128,12 @@ export class WeaponAudio {
     }
     if (this.mix === "fast" && (key === "contact" || key === "pierce")) level *= 0.58 / 0.93;
     if (age(key) < 0.18) level *= 0.76;
-    if (this.voices.size >= 8) return;
+    if (this.voices.size >= 8) {
+      if (!priorityAttacks.has(key)) return;
+      const victim = [...this.voices].find((voice) => replaceableVoices.has(voice.key));
+      if (!victim) return;
+      this.fade(victim);
+    }
     this.last.set(key, now);
     // Independent round-robin takes never consume combat randomness.
     const cue = WEAPON_CUES[key];

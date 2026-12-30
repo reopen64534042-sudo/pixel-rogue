@@ -75,8 +75,18 @@ function playAttack(audio: WeaponAudio, event: WeaponEvent) {
       return audio.play(event.special ? "pierce" : "contact");
     case "launch":
     case "ignite":
-    case "blast":
       return audio.play(event.kind, event.micro ? 0.55 : 1);
+    case "blast": {
+      if (event.micro) {
+        audio.play("blastMicro", 0.78, 1);
+      } else {
+        const radiusScale = clamp((event.radius - 44) / 60, -0.1, 0.25);
+        const rate = clamp(1 - radiusScale * 0.22, 0.88, 1.06);
+        audio.play("blast", clamp(1 + radiusScale * 0.25, 0.95, 1.15), rate);
+      }
+      if (event.ion) audio.play("blastIon", event.micro ? 0.62 : 0.92, event.micro ? 1.12 : 1);
+      return;
+    }
     case "swing": {
       const strike = event.hits.length > 0;
       return audio.play(event.heavy ? (strike ? "heavyStrike" : "heavySwing") : strike ? "strike" : "swing");
