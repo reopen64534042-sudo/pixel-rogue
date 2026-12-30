@@ -345,6 +345,12 @@ export function enemyGuardMultiplier(e: Enemy, origin: Readonly<Point>, type: Da
   const delta = Math.atan2(Math.sin(angle - g.angle), Math.cos(angle - g.angle));
   return Math.abs(delta) <= g.arc / 2 ? g.mul : 1;
 }
+
+/** 同种直击择强时只有入射方向的防御不同。仅供比较，正式结算仍传原伤。 */
+export function guardedHitPower(power: number, target: Enemy, origin: Readonly<Point>, type: DamageTypeId) {
+  return power * enemyGuardMultiplier(target, origin, type, "hit");
+}
+
 import { DOMAIN_DAMAGE as DD } from "../data/combatBalance";
 import { DOMAIN, domainUpgrade, type DomainSnapshot } from "../data/domain";
 

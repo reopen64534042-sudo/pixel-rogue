@@ -1,6 +1,11 @@
 import type { CombatStatsSnapshot, Enemy } from "../core/types";
 import { MISSILE_DAMAGE } from "./combatBalance";
 
+/** 固定步累加的浮点尾差不延长电荷或信标的有效期。 */
+export function missileMarkActive(until: number, now: number) {
+  return until > now + 1e-9;
+}
+
 export const MISSILE = {
   reload: 1.1, eject: 0.12, ignite: 0.18, ejectSpeed: 90, turnRate: 7.5,
   mainRadius: 28, microRadius: 12, resonanceRadius: 14, microSpeed: 1.2,

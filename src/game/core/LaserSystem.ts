@@ -1,10 +1,10 @@
 import { LASER as LB, LASER_UPGRADES, LASER_XP, createLaserState, equippedLaserUpgrades, getLaserAim } from "../data/laser";
-import type { LaserAim, LaserExposure, LaserLane, LaserLine, LaserUpgradeId } from "../data/laser";
+import type { LaserAim, LaserAuxSample, LaserExposure, LaserLane, LaserLine, LaserUpgradeId } from "../data/laser";
 import { LASER_DAMAGE as LD } from "../data/combatBalance";
 import { WORLD } from "../data/constants";
 import { getPlayerCombatStats } from "./CombatStats";
 import {
-  damageBeforeCritical, laserAuxDps, laserDps, laserEscapeDamage, laserExposureDamage,
+  damageBeforeCritical, guardedHitPower, laserAuxDps, laserDps, laserEscapeDamage, laserExposureDamage,
   laserFocusMultiplier, laserFocusPenetration, laserLaneDamage, laserPierceMultiplier, laserPierceRetention, laserPulseDamage,
 } from "./DamageMath";
 import { currentHealingEfficiency } from "./CombatSystem";
@@ -104,17 +104,22 @@ function addAux(core: GameCore, line: LaserLine) {
   l.aux.push(line);
 }
 
-/** 只有属性、穿甲和实际起点都相同的份额才可合并。目标朝向在结算时读取。 */
 function addExposure(batch: Map<Enemy, LaserExposure[]>, e: Enemy, rawAmount: number,
   line: LaserLine, armorPen: number) {
   if (rawAmount <= 0) return;
   const parts = batch.get(e) ?? [];
+  appendExposure(parts, rawAmount, line, armorPen);
+  batch.set(e, parts);
+}
+
+/** 只有属性、穿甲和实际起点都相同的份额才可合并。目标朝向在结算时读取。 */
+function appendExposure(parts: LaserExposure[], rawAmount: number,
+  line: Pick<LaserLine, "x" | "y" | "stats">, armorPen: number) {
   const last = parts.at(-1);
   const { x, y, stats } = line;
   if (last && last.attackerStats === stats && last.armorPen === armorPen &&
       last.origin.x === x && last.origin.y === y) last.rawAmount += rawAmount;
   else parts.push({ rawAmount, origin: { x, y }, attackerStats: stats, armorPen });
-  batch.set(e, parts);
 }
 
 /** 各段独立读取属性、暴伤与穿甲。一次应用，只有主束能共享本目标的暴击。 */
@@ -186,8 +191,22 @@ function settleMain(core: GameCore) {
 }
 
 function settleAux(core: GameCore) {
-  for (const [e, parts] of core.laser.pendingAux) {
+  for (const [e, samples] of core.laser.pendingAux) {
     if (!canHitEnemy(core, e)) continue;
+    // 覆盖按原固定步，方向盾按结算时的位置与朝向。强段先到期时，弱段只补余下时间。
+    if (e.guard) {
+      const power = (s: LaserAuxSample) => guardedHitPower(s.power, e, s, PA.laserAux.type);
+      samples.sort((a, b) => a.start - b.start || power(b) - power(a));
+    }
+    const parts: LaserExposure[] = [];
+    let coveredUntil = 0;
+    for (const sample of samples) {
+      const from = Math.max(coveredUntil, sample.start);
+      if (sample.end <= from + EPSILON) continue;
+      appendExposure(parts, laserExposureDamage(sample.dps, sample.end - from), sample, 0);
+      coveredUntil = sample.end;
+    }
+    if (!parts.length) continue;
     const result = core.hurtEnemy(e, parts[0].rawAmount, 0, 0, {
       src: "laser", ...PA.laserAux, continuous: true,
       noCrit: true, noOnHit: true, noChain: true, noLifesteal: true,
@@ -199,18 +218,21 @@ function settleAux(core: GameCore) {
 }
 
 function accumulateAux(core: GameCore, lines: { line: LaserLine; dt: number }[]) {
-  // 先按每秒伤害从强到弱分配本步的覆盖时间。较强一段先到期，余下时间才取弱段。
   if (!lines.length) return;
+  // 只判断这一步实际覆盖了谁。保留所有候选，不能用采样时的方向盾提前淘汰弱段。
+  const { auxTickT: start, pendingAux } = core.laser;
   const ranked = lines.filter(({ line, dt }) => line.dps > 0 && dt > EPSILON)
     .map(({ line, dt }) => ({ line, dt, power: damageBeforeCritical(line.dps, line.stats, PA.laserAux) }))
     .sort((a, b) => b.power - a.power);
-  const covered = new Map<Enemy, number>();
-  for (const { line, dt } of ranked) for (const e of lineHits(core, line)) {
-    if (!canHitEnemy(core, e)) continue;
-    const elapsed = covered.get(e) ?? 0;
-    if (dt <= elapsed + EPSILON) continue;
-    addExposure(core.laser.pendingAux, e, laserExposureDamage(line.dps, dt - elapsed), line, 0);
-    covered.set(e, dt);
+  for (const { line, dt, power } of ranked) {
+    const { x, y, dps, stats } = line;
+    const sample = { x, y, dps, stats, power, start, end: start + dt };
+    for (const e of lineHits(core, line)) {
+      if (!canHitEnemy(core, e)) continue;
+      const samples = pendingAux.get(e);
+      if (samples) samples.push(sample);
+      else pendingAux.set(e, [sample]);
+    }
   }
 }
 

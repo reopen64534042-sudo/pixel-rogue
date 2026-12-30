@@ -83,6 +83,13 @@ export interface LaserExposure {
   armorPen: number;
 }
 
+/** 本次结算窗内的实照区间。同一步的候选共享起点，寿命可在半步耗尽。 */
+export interface LaserAuxSample extends Pick<LaserLine, "x" | "y" | "dps" | "stats"> {
+  start: number;
+  end: number;
+  power: number;
+}
+
 /** 主束瞄准态由自身持有，两个副束各持有自己的状态；没有同步副本。 */
 export interface LaserState extends LaserAim {
   sideAims: Record<-1 | 1, LaserAim>;
@@ -106,7 +113,7 @@ export interface LaserState extends LaserAim {
   contacts: { x: number; y: number; target: boolean; lane?: LaserLane }[];
   aux: LaserLine[];
   pendingMain: Map<Enemy, LaserExposure[]>;
-  pendingAux: Map<Enemy, LaserExposure[]>;
+  pendingAux: Map<Enemy, LaserAuxSample[]>;
   procs: Map<Enemy, { next: number; crit: boolean }>;
   texts: Map<Enemy, { amount: number; crit: boolean; next: number }>;
 }

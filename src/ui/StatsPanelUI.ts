@@ -86,7 +86,7 @@ import { KNOCK, knockLevel } from "../game/data/knockback";
 import { LASER, LASER_UPGRADES, LASER_XP, equippedLaserUpgrades } from "../game/data/laser";
 import { levelGrowthSteps, levelGrowthSummary } from "../game/data/levelGrowth";
 import { MAGE_BALANCE } from "../game/data/mageBalance";
-import { MISSILE, MISSILE_UPGRADES, MISSILE_XP } from "../game/data/missile";
+import { MISSILE, MISSILE_UPGRADES, MISSILE_XP, missileMarkActive } from "../game/data/missile";
 import {
   OVERLOAD_DAMAGE_MUL,
   OVERLOAD_EVERY,
@@ -1775,13 +1775,14 @@ export class StatsPanelUI {
         specialEl.innerHTML = renderRows(rows);
         const statusRows: [string, string | number][] = [];
         const beaconActive =
-          !!m.beacon && !m.beacon.dead && m.beaconUntil > this.core.time;
+          !!m.beacon && !m.beacon.dead && missileMarkActive(m.beaconUntil, this.core.time);
+        const beaconRemaining = beaconActive ? m.beaconUntil - this.core.time : 0;
         if (p.upCounts["猎杀信标"])
           statusRows.push(
             [lbl("target", "猎杀信标"), beaconActive ? "已锁定" : "无目标"],
             [
               lbl("hourglass", "信标剩余"),
-              (beaconActive ? m.beaconUntil - this.core.time : 0).toFixed(1) + "s",
+              beaconActive && beaconRemaining < 0.1 - 1e-9 ? "＜0.1s" : beaconRemaining.toFixed(1) + "s",
             ],
           );
         if (p.upCounts["弱点破译"])
@@ -1796,7 +1797,7 @@ export class StatsPanelUI {
           );
         if (p.upCounts["过载共振"]) {
           const charges = [...m.charges].filter(
-            ([enemy, charge]) => !enemy.dead && charge.until > this.core.time,
+            ([enemy, charge]) => !enemy.dead && missileMarkActive(charge.until, this.core.time),
           );
           statusRows.push(
             [lbl("lightning", "带电目标"), charges.length + " 个"],

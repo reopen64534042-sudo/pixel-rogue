@@ -6,16 +6,15 @@ import { PLAYER_ATTACK_PROFILES as PA } from '../data/attackProfiles';
 import { WORLD, clamp } from '../data/constants';
 import { currentHealingEfficiency } from './CombatSystem';
 import { getPlayerCombatStats } from './CombatStats';
-import { bossInvulnerable } from './BossSystem';
-import { canTargetEnemy } from './EnemyDamageApplication';
+import { canHitEnemy, canTargetEnemy } from './EnemyDamageApplication';
 import { domainAttackPower, domainAttackStats, domainCurrentHpDamage, domainDamage, domainTickDamage, domainWeaponMultiplier,
-  domainHealingCap, domainOverlapDamage, domainPrimaryHealing, domainSiphonHealing } from './DamageMath';
+  domainHealingCap, domainOverlapDamage, domainPrimaryHealing, domainSiphonHealing, guardedHitPower } from './DamageMath';
 import type { GameCore } from './GameCore';
 import { showReward } from './ProgressNotices';
 import type { Enemy, Point } from './types';
 
 export const isDomain=(c:GameCore)=>c.prof==='mage' && c.mageWeapon==='domain';
-const valid=(e:Enemy)=>!e.dead && e.burrowState===undefined;
+const canCaptureOrControl=(e:Enemy)=>!e.dead && e.burrowState===undefined;
 const near=(e:Point,p:Point,r:number)=>Math.hypot(e.x-p.x,e.y-p.y)<=r;
 const domainStunned=(c:GameCore,e:Enemy)=>!e.boss && (e.domainStunUntil??0)>c.time;
 const attackerFor=(c:GameCore,e:Enemy,s:DomainSnapshot)=>e.boss?s.bossAttacker:domainStunned(c,e)?s.stunnedAttacker:s.attacker;
@@ -157,13 +156,13 @@ function updateCollapseFocus(c:GameCore) {
 
 type CcRequest={stun:number;root:number};
 function request(cc:Map<Enemy,CcRequest>,e:Enemy,kind:keyof CcRequest,base:number,M:number) {
-  if (e.boss || !valid(e)) return;
+  if (e.boss || !canCaptureOrControl(e)) return;
   const r=cc.get(e)??{stun:0,root:0};
   r[kind]=Math.max(r[kind],Math.min(C.ccCap,base*M)*(e.elite?.5:1));cc.set(e,r);
 }
 function applyCc(c:GameCore,cc:Map<Enemy,CcRequest>) {
   for (const [e,r] of cc) {
-    if (!valid(e) || (e.domainImmuneUntil??0)>c.time) continue;
+    if (!canCaptureOrControl(e) || (e.domainImmuneUntil??0)>c.time) continue;
     const level=e.domainCcLevel??0, mul=C.ccDiminishing[level];
     if (!r.stun && !r.root) continue;
     const stunEnd=r.stun?Math.max(e.domainStunUntil??0,c.time+r.stun*mul):e.domainStunUntil??0;
@@ -182,7 +181,7 @@ function applyCc(c:GameCore,cc:Map<Enemy,CcRequest>) {
 function information(c:GameCore,dt:number,cc:Map<Enemy,CcRequest>) {
   const d=c.domain;
   for (const e of c.enemies) {
-    if (!valid(e) || e.boss) {e.domainInfo=0;continue;}
+    if (!canCaptureOrControl(e) || e.boss) {e.domainInfo=0;continue;}
     let M=0;
     if (!d.collapse) for (const f of d.fields)
       if (domainUpgrade(f.stats,'void') && near(e,f,f.stats.fieldR)) M=Math.max(M,f.stats.M);
@@ -251,8 +250,9 @@ function fieldSlashVolley(c:GameCore) {
   const selected=new Map<Enemy,{stats:DomainSnapshot;power:number;origin:Point}>();
   for (const f of c.domain.fields) if (domainUpgrade(f.stats,'slash')) {
     const radius=domainFieldRadius(c,f);
-    for (const e of c.enemies) if (valid(e) && near(e,f,radius)) {
-      const power=domainAttackPower(f.stats,'fieldSlash',attackerFor(c,e,f.stats));
+    for (const e of targetsIn(c,f,radius)) {
+      const attack=domainAttackPower(f.stats,'fieldSlash',attackerFor(c,e,f.stats));
+      const power=guardedHitPower(attack,e,f,PA.domainFieldSlash.type);
       const old=selected.get(e);
       if (!old || power>old.power) selected.set(e,{stats:f.stats,power,origin:f});
     }
@@ -262,7 +262,7 @@ function fieldSlashVolley(c:GameCore) {
 }
 function startCollapse(c:GameCore,cc:Map<Enemy,CcRequest>) {
   const d=c.domain,s=domainSnapshot(c),point={x:d.fields.reduce((v,f)=>v+f.x,0)/3,y:d.fields.reduce((v,f)=>v+f.y,0)/3};
-  const targets=c.enemies.filter(e=>valid(e) && d.fields.some(f=>near(e,f,f.stats.fieldR)));
+  const targets=c.enemies.filter(e=>canCaptureOrControl(e) && d.fields.some(f=>near(e,f,f.stats.fieldR)));
   const target=selectCollapseTarget(c,targets,s.range);
   d.collapse={x:target?.x??point.x,y:target?.y??point.y,age:0,fromAge:0,target,targets,stats:s};
   d.collapseLockedUntil=c.time+C.collapseLock;d.refundUsed=0;
@@ -287,7 +287,6 @@ function birth(c:GameCore) {
   let primaryLoss=0,count=0,critical=false,bossHit=false;
   // 固定本次形成爆发的目标。主爆击杀后分裂的新对象不追加进同一击。
   for (const e of targetsIn(c,h,s.holeR)) {
-    if (!valid(e) || bossInvulnerable(c,e)) continue;
     const result=c.hurtEnemy(e,domainDamage(s,'birth'),0,0,{src:'domain',...PA.domainBirth,continuous:true,
       attackerStats:attackerFor(c,e,s),noOnHit:true,noChain:true,noLifesteal:true,silentSound:true,armorPen:s.armorPen,domainHit:'collapse',origin:h,
       components:[{rawAmount:domainCurrentHpDamage(s,e.hp),...PA.domainCompression,inheritBonuses:false}]});
@@ -321,7 +320,7 @@ function birth(c:GameCore) {
 /** Follow a dense nearby group with a bounded speed; never teleport or repeat the birth hit. */
 function moveHole(c:GameCore,h:DomainHole,dt:number) {
   if (!h.seek || h.seek.target.dead || c.time>=h.seek.nextAt) {
-    const candidates=c.enemies.filter(e=>valid(e) && !bossInvulnerable(c,e) && near(e,h,C.holeSeekRange));
+    const candidates=c.enemies.filter(e=>canTargetEnemy(c,e) && near(e,h,C.holeSeekRange));
     if (!candidates.length) {h.seek=undefined;return;}
     const previous=h.seek?.target;
     const ordered=previous && candidates.includes(previous)?[previous,...candidates.filter(e=>e!==previous)]:candidates;
@@ -342,9 +341,9 @@ function moveHole(c:GameCore,h:DomainHole,dt:number) {
   h.x=clamp(h.x+dx/distance*step,20,WORLD.w-20);
   h.y=clamp(h.y+dy/distance*step,20,WORLD.h-20);
 }
-/** 每次范围攻击开始时固定名单。上一击产生的子体可进入下一击。 */
+/** 每次范围攻击独立固定名单。钻地不免疫已有覆盖，上一击产生的子体可进入下一击。 */
 function targetsIn(c:GameCore,center:Point,radius:number) {
-  return c.enemies.filter(e=>valid(e) && near(e,center,radius));
+  return c.enemies.filter(e=>near(e,center,radius) && canHitEnemy(c,e));
 }
 function tickFields(c:GameCore) {
   const d=c.domain;
@@ -392,7 +391,7 @@ function endHole(c:GameCore,h:DomainHole) {
 function pullEnemies(c:GameCore,dt:number) {
   const d=c.domain;
   for (const e of c.enemies) {
-    if (!valid(e)) continue;
+    if (!canCaptureOrControl(e)) continue;
     let best:{point:Point;force:number;kind:'field'|'hole'|'collapse'|'other'}|null=null,slow=0;
     const consider=(p:Point,force:number,s:DomainSnapshot|null,kind:'field'|'hole'|'collapse'|'other')=>{
       const absolute=s && domainHas(s,'绝对引力');

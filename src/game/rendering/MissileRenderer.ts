@@ -1,6 +1,6 @@
 import type { GameCore } from "../core/GameCore";
 import type { PixelPainter } from "./PixelPainter";
-import { MISSILE as M } from "../data/missile";
+import { MISSILE as M, missileMarkActive } from "../data/missile";
 import { PALETTE_HEX as C } from "../data/palette";
 import { captureMissileVfx } from "./vfx/missile/MissileVfxBridge";
 import { missileVfxCommands } from "./vfx/missile/MissileVfxPlayer";
@@ -39,7 +39,7 @@ export function drawMissileBeacon(core: GameCore, ctx: PixelPainter) {
   if (!active(core)) return;
   const s=core.missile, alpha=ctx.globalAlpha;
   ctx.globalAlpha=1;
-  if (s.beacon && !s.beacon.dead && s.beacon.burrowState !== "under" && s.beaconUntil > core.time) {
+  if (s.beacon && !s.beacon.dead && s.beacon.burrowState !== "under" && missileMarkActive(s.beaconUntil, core.time)) {
     const e = s.beacon;
     for (let i = 0; i < s.decode; i++) { ctx.fillStyle = C.bone; ctx.fillRect(Math.round(e.x - 3 + i * 4), Math.round(e.y - e.r - 6), 2, 1); }
   }

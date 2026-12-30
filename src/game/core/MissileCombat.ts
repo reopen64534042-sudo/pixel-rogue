@@ -1,4 +1,4 @@
-import { MISSILE as M, MISSILE_UPGRADES, MISSILE_XP } from "../data/missile";
+import { MISSILE as M, MISSILE_UPGRADES, MISSILE_XP, missileMarkActive } from "../data/missile";
 import type { GuidedMissile, MissileVolley } from "../data/missile";
 import { MISSILE_DAMAGE as MD } from "../data/combatBalance";
 import { missileArcDamage, missileBlastDamage, missileBurnDps, missileDecodeDamage,
@@ -54,14 +54,20 @@ function impact(core: GameCore, x: number, y: number, radius: number, ion: boole
     ...(resonance ? { kind: "resonance" as const } : {}) });
 }
 
-/** 电弧轮的主弹直击与电弧共用每敌一次叠电，放电不递归。 */
+/** 同轮主弹直击与电弧共享一次叠层，后续合格命中只续时，不重复放电。 */
 function charge(core: GameCore, e: Enemy, v: MissileVolley, bursts: { x: number; y: number }[]) {
-  if (!v.traits["过载共振"] || v.charged.has(e) || !canCollideWithEnemy(core, e)) return;
-  v.charged.add(e);
+  if (!v.traits["过载共振"] || !canCollideWithEnemy(core, e)) return;
   const old = core.missile.charges.get(e);
-  let count = (old && old.until > core.time ? old.count : 0) + 1;
+  const active = old && missileMarkActive(old.until, core.time) ? old : undefined;
+  const until = core.time + M.chargeLife;
+  if (v.charged.has(e)) {
+    if (active) active.until = until;
+    return;
+  }
+  v.charged.add(e);
+  let count = (active?.count ?? 0) + 1;
   if (count >= M.chargeThreshold) { count -= M.chargeCost; bursts.push({ x: e.x, y: e.y }); }
-  core.missile.charges.set(e, { count, until: core.time + M.chargeLife });
+  core.missile.charges.set(e, { count, until });
 }
 
 function arcs(core: GameCore, missile: GuidedMissile, hits: readonly Enemy[], bursts: { x: number; y: number }[]) {
@@ -96,7 +102,7 @@ export interface MissilePursuit {
 /** 同标续时沿用进度。换标后回到原目标也是新标，不恢复旧进度。 */
 function setBeacon(core: GameCore, target: Enemy, transfer = false) {
   const s = core.missile;
-  if (s.beacon !== target || s.beaconUntil <= core.time) {
+  if (s.beacon !== target || !missileMarkActive(s.beaconUntil, core.time)) {
     s.beaconId++;
     s.decode = transfer ? Math.min(1, s.decode) : 0;
   }
@@ -110,7 +116,7 @@ export function detonateMissile(core: GameCore, p: GuidedMissile, direct: Enemy)
   const s = core.missile, v = p.volley, main = p.source === "main";
   const micro = p.source === "swarm" || p.source === "recovered";
   const ion = main && v.ion;
-  const beacon = s.beaconUntil > core.time ? s.beacon : null;
+  const beacon = missileMarkActive(s.beaconUntil, core.time) ? s.beacon : null;
   const sustained = p.source === "sustained";
   const hits = core.enemies.filter(e => canCollideWithEnemy(core, e) && (e === direct || (!sustained && Math.hypot(e.x - p.x, e.y - p.y) <= p.radius + e.r)))
     .sort((a, b) => a === b ? 0 : a === direct ? -1 : b === direct ? 1 : Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));

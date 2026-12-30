@@ -1,4 +1,4 @@
-import { MISSILE as M, MISSILE_TALENT_NAMES, MISSILE_UPGRADES, MISSILE_XP, createMissileState } from "../data/missile";
+import { MISSILE as M, MISSILE_TALENT_NAMES, MISSILE_UPGRADES, MISSILE_XP, createMissileState, missileMarkActive } from "../data/missile";
 import type { GuidedMissile, MissileSource, MissileTalentName, MissileUpgradeId, MissileVolley, PendingMissile } from "../data/missile";
 import { MISSILE_NOSE } from "../data/missileGeometry";
 import { MISSILE_VFX } from "../data/missileVfx";
@@ -66,13 +66,13 @@ function beginVolley(core: GameCore, target: Enemy) {
   const v: MissileVolley = {
     ...equipmentSnapshot(core), id: ++s.nextId, lifesteal: p.lifesteal, traits,
     arcRound, legacyIon, ion: arcRound && (legacyIon || traits["雷爆攻坚"]),
-    lockedBeacon: traits["持续追击"] && target === s.beacon && s.beaconUntil > core.time ? target : null,
+    lockedBeacon: traits["持续追击"] && target === s.beacon && missileMarkActive(s.beaconUntil, core.time) ? target : null,
     lockedBeaconId: s.beaconId, beaconUsed: false, pressure: third && missileUpgrade(core, "pressure"),
     critical: Math.random() < p.crit, xpGiven: false, contactUsed: false, arcUsed: false, chaseUsed: false,
     cleared: 0, charged: new Set(), arcVisited: new Set(), roots: [target],
   };
   if (v.twin) {
-    const beacon = s.beacon === target && s.beaconUntil > core.time;
+    const beacon = s.beacon === target && missileMarkActive(s.beaconUntil, core.time);
     v.roots.push(beacon ? target : nearest(core, p.x, p.y, v.range, new Set([target])) ?? target);
   }
   s.lastVolley = v;
@@ -89,7 +89,9 @@ function beginVolley(core: GameCore, target: Enemy) {
 }
 
 function smallTarget(core: GameCore, v: MissileVolley, x: number, y: number, range: number, self?: GuidedMissile) {
-  const primary = v.roots.find(e => canCollideWithEnemy(core, e) && core.enemies.includes(e) && Math.hypot(e.x - x, e.y - y) <= range);
+  // 延后出舱可沿用母轮的锁定，已在途的小弹失靶后须按新目标资格重新选择。
+  const eligible = self ? canTargetEnemy : canCollideWithEnemy;
+  const primary = v.roots.find(e => eligible(core, e) && core.enemies.includes(e) && Math.hypot(e.x - x, e.y - y) <= range);
   if (!v.traits["分导协同"]) return primary ?? nearest(core, x, y, range);
   const reserved = new Set(core.missile.flights.filter(p => p !== self && p.alive && p.source !== "main" && p.target && !p.target.dead).map(p => p.target as Enemy));
   const covered = new Set(core.enemies.filter(e => v.roots.some(root => !root.dead && Math.hypot(e.x - root.x, e.y - root.y) <= v.mainRadius + e.r)));
@@ -214,13 +216,13 @@ export function updateMissile(this: GameCore, dt: number) {
   s.escapes = s.escapes.filter(e => this.time - e.at < 0.25);
   s.heals = s.heals.filter(h => this.time - h.at < 1);
   // 只暂停本步开始前仍有效的首领标记，不复活已到期的标记，也不触发续标表现。
-  const previous = this.time - dt + 1e-9, now = this.time + 1e-9;
+  const previous = this.time - dt;
   for (const [enemy, charge] of s.charges) {
-    if (!enemy.dead && charge.until > previous && bossInvulnerable(this, enemy)) charge.until += dt;
-    if (enemy.dead || charge.until <= now) s.charges.delete(enemy);
+    if (!enemy.dead && missileMarkActive(charge.until, previous) && bossInvulnerable(this, enemy)) charge.until += dt;
+    if (enemy.dead || !missileMarkActive(charge.until, this.time)) s.charges.delete(enemy);
   }
-  if (s.beacon && !s.beacon.dead && s.beaconUntil > previous && bossInvulnerable(this, s.beacon)) s.beaconUntil += dt;
-  if (s.beacon && (!canCollideWithEnemy(this, s.beacon) || !this.enemies.includes(s.beacon) || s.beaconUntil <= now)) {
+  if (s.beacon && !s.beacon.dead && missileMarkActive(s.beaconUntil, previous) && bossInvulnerable(this, s.beacon)) s.beaconUntil += dt;
+  if (s.beacon && (!canCollideWithEnemy(this, s.beacon) || !this.enemies.includes(s.beacon) || !missileMarkActive(s.beaconUntil, this.time))) {
     s.beacon = null; s.decode = 0;
   }
   if (!this.tutorialMode && this.wavePhase !== "fight") return;
